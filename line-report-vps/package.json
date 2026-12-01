@@ -1,12 +1,13 @@
 {
   "name": "dmx-line-report-vps",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "login": "node src/login.mjs",
     "list-chats": "node src/list-chats.mjs",
-    "run-once": "node src/scheduler.mjs"
+    "run-once": "node src/scheduler.mjs --once",
+    "start": "node src/scheduler.mjs --daemon"
   },
   "dependencies": {
     "@evex-dev/linejs": "3.6.5"

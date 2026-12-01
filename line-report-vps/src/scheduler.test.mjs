@@ -6,16 +6,86 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-test("scheduled custom text is sent unchanged without loading report data", async () => {
+import {
+  buildMentionPayload,
+  extractIncomingMentions,
+  formatUnrepliedPrivateReport,
+} from "./mentions.mjs";
+
+const srcDir = dirname(fileURLToPath(import.meta.url));
+
+test("buildMentionPayload builds LINE MENTION metadata for @all and individual members (including diacritic-insensitive & longest-first)", () => {
+  const members = [
+    { mid: "u_an", displayName: "Nguyễn Văn An" },
+    { mid: "u_anh", displayName: "Nguyễn Văn Anh" },
+    { mid: "u_linh", displayName: "Đỗ Mỹ Linh", overrideName: "Linh ĐMX" },
+  ];
+
+  // 1. @all + exact member + diacritic-insensitive member + email must NOT trigger mention
+  const text = "@all Nhờ @Nguyễn Văn Anh và @Do My Linh kiểm tra email test@all.com nhé!";
+  const res = buildMentionPayload(text, members);
+  assert.equal(res.mentionees.length, 3);
+  assert.deepEqual(res.mentionees[0], { S: "0", E: "4", A: "1" });
+  assert.equal(text.substring(Number(res.mentionees[1].S), Number(res.mentionees[1].E)), "@Nguyễn Văn Anh");
+  assert.equal(res.mentionees[1].M, "u_anh");
+  assert.equal(text.substring(Number(res.mentionees[2].S), Number(res.mentionees[2].E)), "@Do My Linh");
+  assert.equal(res.mentionees[2].M, "u_linh");
+
+  const metaParsed = JSON.parse(res.contentMetadata.MENTION);
+  assert.equal(metaParsed.MENTIONEES.length, 3);
+
+  // 2. Plain text without mentions returns contentMetadata = undefined
+  const plain = buildMentionPayload("Báo cáo doanh thu sáng nay", members);
+  assert.equal(plain.contentMetadata, undefined);
+  assert.deepEqual(plain.mentionees, []);
+});
+
+test("extractIncomingMentions handles individual tags and @all (excluding sender and bot)", () => {
+  const allMsg = {
+    from: { id: "u_mgr" },
+    text: "@all báo cáo gấp",
+    raw: {
+      id: "m1",
+      from: "u_mgr",
+      createdTime: 1_700_000_000_000,
+      contentMetadata: { MENTION: JSON.stringify({ MENTIONEES: [{ S: "0", E: "4", A: "1" }] }) },
+    },
+  };
+  const exAll = extractIncomingMentions(allMsg, ["u_mgr", "u_bot", "u_nv1", "u_nv2"], "u_bot");
+  assert.equal(exAll.isAll, true);
+  assert.deepEqual(exAll.targetMids, ["u_nv1", "u_nv2"]);
+
+  const dm = formatUnrepliedPrivateReport(
+    {
+      groupName: "DMX 275",
+      senderName: "Quản Lý",
+      text: "@all báo cáo gấp",
+      isAll: true,
+      targetMids: ["u_nv1", "u_nv2"],
+      createdAt: 1_700_000_000_000,
+      waitMinutes: 15,
+    },
+    { groupName: "DMX 275", senderName: "Quản Lý", missingNames: ["Nhân Viên 02"] }
+  );
+  assert.match(dm, /BÁO CÁO CHƯA TRẢ LỜI \(sau 15 phút\)/);
+  assert.match(dm, /@all báo cáo gấp/);
+  assert.match(dm, /• Nhân Viên 02/);
+  assert.match(dm, /Đã phản hồi: 1\/2 người/);
+});
+
+test("scheduled custom text with @all and @member sends MENTION metadata without loading report data", async () => {
   const folder = await mkdtemp(join(tmpdir(), "dmx-text-schedule-"));
   try {
-    const source = await readFile(join(dirname(fileURLToPath(import.meta.url)), "scheduler.mjs"), "utf8");
-    await writeFile(join(folder, "scheduler.mjs"), source);
+    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs"]) {
+      const content = await readFile(join(srcDir, file), "utf8");
+      await writeFile(join(folder, file), content);
+    }
     await writeFile(join(folder, "api.mjs"), `
       import { appendFileSync } from "node:fs";
       let marked = 0;
       process.on("exit", () => appendFileSync(process.env.DMX_TEST_OUT, JSON.stringify({ marked }) + "\\n"));
       export async function sbRest(path, options = {}) {
+        if (path === "dmx_line_cau_hinh_nhac") return [];
         if (path === "dmx_line_lich_gui" && options.method === "PATCH") { marked++; return null; }
         if (path === "dmx_line_lich_gui" && options.single) return { id: "schedule-1" };
         if (path === "dmx_line_lich_gui") return [{
@@ -33,28 +103,159 @@ test("scheduled custom text is sent unchanged without loading report data", asyn
       const sent = [];
       process.on("exit", () => appendFileSync(process.env.DMX_TEST_OUT, JSON.stringify({ sent }) + "\\n"));
       export async function createLineClient() {
-        const chat = { mid: "c-test", name: "Test", fetchMessages: async () => [] };
+        const chat = {
+          mid: "c-test",
+          name: "Test",
+          raw: { extra: { groupExtra: { memberMids: { u_nv1: 1, u_bot: 1 } } } },
+          fetchMessages: async () => []
+        };
         return {
-          base: { talk: {
-            getAllChatMids: async () => ({ invitedChatMids: [] }),
-            sendMessage: async input => { sent.push(input); return {}; }
-          } },
+          base: {
+            profile: { mid: "u_bot" },
+            talk: {
+              getAllChatMids: async () => ({ invitedChatMids: [] }),
+              getContacts: async () => [{ mid: "u_nv1", displayName: "Trần Nam" }],
+              sendMessage: async input => { sent.push(input); return {}; }
+            }
+          },
           client: { fetchJoinedChats: async () => [chat] }
         };
       }
     `);
+
     const output = join(folder, "result.jsonl");
-    const message = "Báo cáo sáng ~ 275QT\nHẹn gặp lúc 09:30 🟢";
-    const run = spawnSync(process.execPath, [join(folder, "scheduler.mjs")], {
+    const stateFile = join(folder, "state.json");
+    const message = "@all Nhờ @Trần Nam gửi báo cáo sáng 09:30 🟢";
+    const run = spawnSync(process.execPath, [join(folder, "scheduler.mjs"), "--once"], {
       encoding: "utf8",
-      env: { ...process.env, DMX_TEST_TEXT: message, DMX_TEST_OUT: output },
+      env: { ...process.env, DMX_TEST_TEXT: message, DMX_TEST_OUT: output, DMX_STATE_PATH: stateFile },
       timeout: 10_000,
     });
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stdout, /SENT_SCHEDULE=schedule-1/);
     const events = (await readFile(output, "utf8")).trim().split("\n").map(JSON.parse);
-    assert.deepEqual(events.find(event => event.sent)?.sent, [{ to: "c-test", text: message, e2ee: true }]);
-    assert.equal(events.find(event => "marked" in event)?.marked, 1);
+    const sent = events.find((event) => event.sent)?.sent;
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, "c-test");
+    assert.equal(sent[0].text, message);
+    const meta = JSON.parse(sent[0].contentMetadata.MENTION);
+    assert.deepEqual(meta.MENTIONEES, [
+      { S: "0", E: "4", A: "1" },
+      { S: "9", E: "18", M: "u_nv1" },
+    ]);
+    assert.equal(events.find((event) => "marked" in event)?.marked, 1);
+  } finally {
+    if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("overdue mention reminder is sent ONLY via private DM to the account that bound the group (never to the group)", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "dmx-mention-dm-"));
+  try {
+    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs"]) {
+      const content = await readFile(join(srcDir, file), "utf8");
+      await writeFile(join(folder, file), content);
+    }
+
+    const stateFile = join(folder, "state.json");
+    const past = Date.now() - 40 * 60_000;
+    await writeFile(
+      stateFile,
+      JSON.stringify({
+        groupBinders: {
+          "c-grp": { binderMid: "u_binder", binderName: "Chủ Nhóm", groupName: "Siêu Thị 275", boundAt: past },
+        },
+        groupLastSeen: {
+          "c-grp": { createdTime: past - 5000, messageId: "m0" },
+        },
+        trackedMentions: [],
+      })
+    );
+
+    await writeFile(join(folder, "api.mjs"), `
+      export async function sbRest(path) {
+        if (path === "dmx_line_cau_hinh_nhac") {
+          return [{ line_group_id: "c-grp", bat_nhac_phan_hoi: true, so_phut_cho: 10 }];
+        }
+        if (path === "dmx_line_lich_gui") return [];
+        return [];
+      }
+      export async function sbStorageSign() { return ""; }
+    `);
+
+    await writeFile(join(folder, "client.mjs"), `
+      import { appendFileSync } from "node:fs";
+      const sent = [];
+      process.on("exit", () => appendFileSync(process.env.DMX_TEST_OUT, JSON.stringify({ sent }) + "\\n"));
+      export async function createLineClient() {
+        const tTag = Number(process.env.DMX_TAG_TIME);
+        const chat = {
+          mid: "c-grp",
+          name: "Siêu Thị 275",
+          raw: { extra: { groupExtra: { memberMids: { u_binder: 1, u_nv1: 1, u_nv2: 1, u_bot: 1 } } } },
+          fetchMessages: async () => [
+            {
+              isMyMessage: false,
+              from: { id: "u_binder" },
+              text: "@NV Một @NV Hai kiểm tra tồn kho giúp anh",
+              raw: {
+                id: "m1",
+                from: "u_binder",
+                createdTime: tTag,
+                contentMetadata: {
+                  MENTION: JSON.stringify({
+                    MENTIONEES: [
+                      { S: "0", E: "7", M: "u_nv1" },
+                      { S: "8", E: "15", M: "u_nv2" }
+                    ]
+                  })
+                }
+              }
+            },
+            {
+              isMyMessage: false,
+              from: { id: "u_nv1" },
+              text: "Dạ em đã kiểm tra xong ạ",
+              raw: { id: "m2", from: "u_nv1", createdTime: tTag + 60_000, contentMetadata: {} }
+            }
+          ]
+        };
+        return {
+          base: {
+            profile: { mid: "u_bot" },
+            talk: {
+              getAllChatMids: async () => ({ invitedChatMids: [] }),
+              getContacts: async () => [
+                { mid: "u_binder", displayName: "Chủ Nhóm" },
+                { mid: "u_nv1", displayName: "NV Một" },
+                { mid: "u_nv2", displayName: "NV Hai" }
+              ],
+              sendMessage: async input => { sent.push(input); return {}; }
+            }
+          },
+          client: { fetchJoinedChats: async () => [chat] }
+        };
+      }
+    `);
+
+    const output = join(folder, "result.jsonl");
+    const run = spawnSync(process.execPath, [join(folder, "scheduler.mjs"), "--once"], {
+      encoding: "utf8",
+      env: { ...process.env, DMX_TEST_OUT: output, DMX_STATE_PATH: stateFile, DMX_TAG_TIME: String(past) },
+      timeout: 10_000,
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const events = (await readFile(output, "utf8")).trim().split("\n").map(JSON.parse);
+    const sent = events.find((e) => e.sent)?.sent || [];
+
+    // Đảm bảo CHỈ gửi 1 tin nhắn RIÊNG tới u_binder (tuyệt đối không gửi vào nhóm c-grp!)
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, "u_binder");
+    assert.match(sent[0].text, /Siêu Thị 275/);
+    assert.match(sent[0].text, /kiểm tra tồn kho giúp anh/);
+    assert.match(sent[0].text, /• NV Hai/);
+    assert.doesNotMatch(sent[0].text, /• NV Một/);
+    assert.match(sent[0].text, /Đã phản hồi: 1\/2 người/);
   } finally {
     if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
   }

@@ -1,6 +1,18 @@
 import { createHash } from "node:crypto";
 import { sbRest, sbStorageSign } from "./api.mjs";
 import { createLineClient } from "./client.mjs";
+import {
+  buildMentionPayload,
+  extractIncomingMentions,
+  formatPendingSummaryDM,
+  formatUnrepliedPrivateReport,
+} from "./mentions.mjs";
+import {
+  getBinderForGroup,
+  loadBotState,
+  saveBotState,
+  setBinderForGroup,
+} from "./state-store.mjs";
 
 const CUSTOM_TEXT_PREFIX = "dmx_text_v1:";
 const ALLOWED_IMAGE_HOST_SUFFIXES = [
@@ -10,6 +22,12 @@ const ALLOWED_IMAGE_HOST_SUFFIXES = [
   "drive.google.com",
   "i.ibb.co",
 ];
+
+const DAEMON_MODE = process.argv.includes("--daemon") || process.env.DMX_DAEMON === "1";
+const POLL_INTERVAL_MS = Math.max(5_000, Number(process.env.DMX_POLL_INTERVAL_MS || 10_000) || 10_000);
+const CHAT_REFRESH_MS = Math.max(30_000, Number(process.env.DMX_CHAT_REFRESH_MS || 60_000) || 60_000);
+const MEMBER_CACHE_TTL_MS = 5 * 60_000;
+const CONTACT_CACHE_TTL_MS = 30 * 60_000;
 
 function isAllowedImageUrl(rawUrl) {
   try {
@@ -139,6 +157,7 @@ async function ganNhom(ma, lineGroupId, tenNhom) {
     method: "DELETE",
     query: { ma_hash: `eq.${bamMa(ma)}` },
   });
+  return { nguoiDungId: String(maGan.nguoi_dung_id) };
 }
 
 async function layLichDenHan() {
@@ -156,6 +175,32 @@ async function layLichDenHan() {
     if (soPhut(item.gio) > phutHienTai) return false;
     return !item.lan_gui_cuoi || ngayVietNam(item.lan_gui_cuoi) !== ngay;
   });
+}
+
+/**
+ * Đọc cấu hình nhắc phản hồi (bật/tắt & số phút chờ) từ bảng dmx_line_cau_hinh_nhac trên Supabase.
+ */
+async function layCauHinhNhacMap() {
+  const map = new Map();
+  try {
+    const rows = await sbRest("dmx_line_cau_hinh_nhac", {
+      query: {
+        select: "line_group_id,bat_nhac_phan_hoi,so_phut_cho",
+        bat_nhac_phan_hoi: "eq.true",
+      },
+    });
+    for (const r of Array.isArray(rows) ? rows : []) {
+      const gid = String(r?.line_group_id || "").trim().toLowerCase();
+      if (!gid) continue;
+      map.set(gid, {
+        bat: Boolean(r.bat_nhac_phan_hoi),
+        soPhutCho: Math.max(1, Math.min(1440, Number(r.so_phut_cho || 30))),
+      });
+    }
+  } catch {
+    // Không làm gián đoạn luồng gửi lịch nếu chưa có cấu hình nhắc
+  }
+  return map;
 }
 
 async function kiemTraAnhMoi(lineGroupId, nguoiDungId, sieuThiId, loai, phienBanAnh) {
@@ -281,13 +326,169 @@ async function taiBaoCaoTuSupabase(loai, userId, sieuThiId) {
   };
 }
 
-async function sendText(chat, text) {
-  try {
-    return await base.talk.sendMessage({ to: chat.mid, text, e2ee: true });
-  } catch (error) {
-    if (error?.data?.code !== "E2EE_RETRY_PLAIN") throw error;
-    await base.talk.sendMessage({ to: chat.mid, text, e2ee: false });
+// ============================================================================
+// PHIÊN LINE DUY NHẤT + CACHE THÀNH VIÊN NHÓM + GỬI TIN KÈM MENTION / DM RIÊNG
+// ============================================================================
+
+const { base, client } = await createLineClient();
+const botMid = String(base.profile?.mid || "").trim();
+
+const contactNameCache = new Map(); // mid -> { displayName, overrideName, expiresAt }
+const groupMembersCache = new Map(); // chatMid -> { members: [{mid, displayName, overrideName}], expiresAt }
+const warnedMissingBinder = new Set();
+
+function extractMemberMidsFromChat(chat) {
+  const mapObj = chat?.raw?.extra?.groupExtra?.memberMids;
+  if (mapObj && typeof mapObj === "object") {
+    return Object.keys(mapObj).filter((m) => typeof m === "string" && m.length > 0);
   }
+  if (Array.isArray(chat?.memberMids)) {
+    return chat.memberMids.filter((m) => typeof m === "string" && m.length > 0);
+  }
+  return [];
+}
+
+async function resolveContactNames(mids) {
+  const now = Date.now();
+  const missing = [];
+  for (const rawMid of Array.isArray(mids) ? mids : []) {
+    const mid = String(rawMid || "").trim();
+    if (!mid) continue;
+    const cached = contactNameCache.get(mid);
+    if (!cached || cached.expiresAt <= now) {
+      missing.push(mid);
+    }
+  }
+
+  const uniqueMissing = Array.from(new Set(missing));
+  for (let i = 0; i < uniqueMissing.length; i += 80) {
+    const batch = uniqueMissing.slice(i, i + 80);
+    let filled = false;
+
+    // Ưu tiên getContacts (TalkService) — trả trực tiếp mảng Contact có displayName & displayNameOverridden
+    if (typeof base.talk?.getContacts === "function") {
+      try {
+        const contacts = await base.talk.getContacts({ mids: batch });
+        for (const c of Array.isArray(contacts) ? contacts : []) {
+          const mid = String(c?.mid || "").trim();
+          if (!mid) continue;
+          contactNameCache.set(mid, {
+            displayName: String(c?.displayName || "").trim(),
+            overrideName: String(c?.displayNameOverridden || "").trim(),
+            expiresAt: now + CONTACT_CACHE_TTL_MS,
+          });
+        }
+        filled = true;
+      } catch {
+        filled = false;
+      }
+    }
+
+    // Dự phòng getContactsV2
+    if (!filled && typeof base.talk?.getContactsV2 === "function") {
+      try {
+        const res2 = await base.talk.getContactsV2({ mids: batch });
+        for (const [mid, entry] of Object.entries(res2?.contacts || {})) {
+          const c = entry?.contact || entry || {};
+          contactNameCache.set(mid, {
+            displayName: String(c?.displayName || "").trim(),
+            overrideName: String(c?.displayNameOverridden || "").trim(),
+            expiresAt: now + CONTACT_CACHE_TTL_MS,
+          });
+        }
+        filled = true;
+      } catch {
+        filled = false;
+      }
+    }
+
+    // Dự phòng getContactsV3 (RelationService)
+    if (!filled && typeof base.relation?.getContactsV3 === "function") {
+      try {
+        const res3 = await base.relation.getContactsV3({ mids: batch });
+        for (const r of Array.isArray(res3?.responses) ? res3.responses : []) {
+          const mid = String(r?.targetUserMid || r?.contact?.mid || "").trim();
+          const c = r?.contact || r || {};
+          if (!mid) continue;
+          contactNameCache.set(mid, {
+            displayName: String(c?.displayName || "").trim(),
+            overrideName: String(c?.displayNameOverridden || "").trim(),
+            expiresAt: now + CONTACT_CACHE_TTL_MS,
+          });
+        }
+      } catch {
+        // Bỏ qua nếu không lấy được contact
+      }
+    }
+  }
+
+  return (mid, fallback = "") => {
+    const cached = contactNameCache.get(String(mid || "").trim());
+    return cached?.overrideName || cached?.displayName || fallback || `Thành viên (${String(mid || "").slice(-6)})`;
+  };
+}
+
+async function getGroupMembers(chat) {
+  const now = Date.now();
+  const cached = groupMembersCache.get(chat.mid);
+  if (cached && cached.expiresAt > now) {
+    return cached.members;
+  }
+
+  let mids = extractMemberMidsFromChat(chat);
+  if (mids.length === 0 && typeof client.getChat === "function") {
+    try {
+      const fresh = await client.getChat(chat.mid);
+      mids = extractMemberMidsFromChat(fresh);
+    } catch {
+      // Giữ mảng rỗng nếu không lấy được
+    }
+  }
+
+  if (mids.length === 0) {
+    return [];
+  }
+
+  await resolveContactNames(mids);
+  const members = mids.map((mid) => {
+    const c = contactNameCache.get(mid);
+    return {
+      mid,
+      displayName: c?.displayName || "",
+      overrideName: c?.overrideName || "",
+    };
+  });
+
+  groupMembersCache.set(chat.mid, { members, expiresAt: now + MEMBER_CACHE_TTL_MS });
+  return members;
+}
+
+async function sendTextToTarget(targetMid, text, { contentMetadata = undefined } = {}) {
+  const payload = contentMetadata
+    ? { to: targetMid, text, contentMetadata, e2ee: true }
+    : { to: targetMid, text, e2ee: true };
+  try {
+    return await base.talk.sendMessage(payload);
+  } catch (error) {
+    const errText = `${error?.data?.code || ""} ${error?.message || ""}`;
+    if (!/E2EE_RETRY_PLAIN|Not support E2EE|NoE2EEKey/i.test(errText)) throw error;
+    const plain = contentMetadata
+      ? { to: targetMid, text, contentMetadata, e2ee: false }
+      : { to: targetMid, text, e2ee: false };
+    return await base.talk.sendMessage(plain);
+  }
+}
+
+async function sendGroupTextWithMentions(chat, rawText) {
+  const text = String(rawText || "").slice(0, 5000);
+  if (!text) return;
+  let contentMetadata;
+  if (text.includes("@")) {
+    const members = await getGroupMembers(chat);
+    const built = buildMentionPayload(text, members);
+    contentMetadata = built.contentMetadata;
+  }
+  await sendTextToTarget(chat.mid, text, { contentMetadata });
 }
 
 async function acceptInvitations() {
@@ -303,110 +504,400 @@ async function acceptInvitations() {
   }
 }
 
-const { base, client } = await createLineClient();
-await acceptInvitations();
-const chats = await client.fetchJoinedChats();
+// ============================================================================
+// VÒNG LẶP XỬ LÝ: QUÉT NHÓM (GẮN NHÓM + THEO DÕI @TAG) + GỬI LỊCH + BÁO RIÊNG
+// ============================================================================
 
-for (const chat of chats) {
-  try {
-    const messages = await chat.fetchMessages(10);
-    for (const message of messages) {
-      if (message.isMyMessage) continue;
-      const match = String(message.text || "").trim().match(/^\/gannhom\s+(\d{6})$/i);
-      if (!match) continue;
-      try {
-        await ganNhom(match[1], chat.mid, chat.name);
-        await sendText(chat, "✅ Đã gắn nhóm với ứng dụng DMX. Bây giờ có thể chọn nhóm này và lưu lịch gửi trong app.");
-        console.log(`LINKED_GROUP=${chat.mid}`);
-      } catch {
-        // Mã đã dùng/hết hạn hoặc tin nhắn cũ: bỏ qua để không làm phiền nhóm.
+const state = await loadBotState();
+let cachedChats = [];
+let lastChatsRefreshAt = 0;
+let tickCount = 0;
+
+async function refreshChatsIfNeeded(force = false) {
+  const now = Date.now();
+  if (!force && cachedChats.length > 0 && now - lastChatsRefreshAt < CHAT_REFRESH_MS) {
+    return cachedChats;
+  }
+  await acceptInvitations();
+  cachedChats = await client.fetchJoinedChats();
+  lastChatsRefreshAt = now;
+  return cachedChats;
+}
+
+function sortMessagesOldestFirst(messages) {
+  return [...(Array.isArray(messages) ? messages : [])].sort((a, b) => {
+    const ta = Number(a?.raw?.createdTime ?? a?.createdTime ?? 0);
+    const tb = Number(b?.raw?.createdTime ?? b?.createdTime ?? 0);
+    if (ta !== tb) return ta - tb;
+    return String(a?.raw?.id ?? a?.id ?? "").localeCompare(String(b?.raw?.id ?? b?.id ?? ""));
+  });
+}
+
+async function scanChatMessages(chat, reminderConfig, stateChangedRef) {
+  const isMonitored = Boolean(reminderConfig?.bat);
+  const limit = isMonitored ? 20 : 10;
+  const rawMessages = await chat.fetchMessages(limit);
+  const messages = sortMessagesOldestFirst(rawMessages);
+  if (messages.length === 0) return;
+
+  const existingBinder = getBinderForGroup(state, chat.mid);
+
+  // 1. Kiểm tra lệnh /gannhom <6 chữ số> (gắn nhóm + lưu đích danh tài khoản đã gắn nhóm để nhận báo riêng)
+  for (const message of messages) {
+    if (message.isMyMessage) continue;
+    const text = String(message.text || "").trim();
+    const match = text.match(/^\/gannhom\s+(\d{6})$/i);
+    if (!match) continue;
+    const senderMid = String(message.from?.id || message.raw?.from || "").trim();
+    try {
+      const { nguoiDungId } = await ganNhom(match[1], chat.mid, chat.name);
+      const getName = senderMid ? await resolveContactNames([senderMid]) : () => "";
+      const binderName = senderMid ? getName(senderMid) : "";
+      if (senderMid) {
+        setBinderForGroup(state, chat.mid, {
+          binderMid: senderMid,
+          binderName,
+          groupName: chat.name,
+          nguoiDungId,
+          boundAt: Date.now(),
+        });
+        warnedMissingBinder.delete(chat.mid.toLowerCase());
+        stateChangedRef.dirty = true;
+      }
+      await sendTextToTarget(
+        chat.mid,
+        "✅ Đã gắn nhóm với ứng dụng DMX. Bây giờ có thể chọn nhóm này và lưu lịch gửi trong app."
+      );
+      if (senderMid) {
+        await sendTextToTarget(
+          senderMid,
+          `✅ Bạn đã gắn nhóm "${chat.name}" thành công.\nKhi bật nhắc phản hồi trên app DMX, báo cáo người bị @tag chưa trả lời sẽ chỉ gửi riêng tại khung chat này cho bạn (gõ /chuatraloi trong nhóm để xem ngay bất cứ lúc nào).`
+        ).catch(() => {});
+      }
+      console.log(`LINKED_GROUP=${chat.mid} BINDER=${senderMid}`);
+    } catch {
+      // Nếu nhóm đã gắn từ trước và chưa có binderMid, nhưng tin /gannhom cũ vẫn còn trong lịch sử gần đây -> tự phục hồi binderMid!
+      if (!existingBinder && senderMid && !getBinderForGroup(state, chat.mid)) {
+        const getName = await resolveContactNames([senderMid]);
+        setBinderForGroup(state, chat.mid, {
+          binderMid: senderMid,
+          binderName: getName(senderMid),
+          groupName: chat.name,
+          boundAt: Date.now(),
+        });
+        stateChangedRef.dirty = true;
+        console.log(`RECOVERED_BINDER=${chat.mid} BINDER=${senderMid}`);
       }
     }
-  } catch (error) {
-    console.error(`GROUP_SCAN_FAILED=${chat.mid}`, error);
+  }
+
+  // 2. Theo dõi ai được @tag & ai đã trả lời (chỉ chạy khi nhóm có bật nhắc phản hồi trong App DMX)
+  if (!isMonitored) return;
+
+  const groupKey = chat.mid;
+  const lastSeen = state.groupLastSeen[groupKey];
+
+  // Lần đầu tiên thấy nhóm -> đặt mốc tại tin nhắn mới nhất để không báo lại các tag cũ từ mấy ngày trước
+  if (!lastSeen) {
+    const newest = messages[messages.length - 1];
+    state.groupLastSeen[groupKey] = {
+      createdTime: Number(newest?.raw?.createdTime ?? newest?.createdTime ?? Date.now()),
+      messageId: String(newest?.raw?.id ?? newest?.id ?? ""),
+    };
+    stateChangedRef.dirty = true;
+    return;
+  }
+
+  let newestTime = Number(lastSeen.createdTime || 0);
+  let newestId = String(lastSeen.messageId || "");
+  let groupMemberMids = null;
+
+  for (const message of messages) {
+    const msgId = String(message?.raw?.id ?? message?.id ?? "");
+    const msgTime = Number(message?.raw?.createdTime ?? message?.createdTime ?? 0);
+    const isNewer = msgTime > newestTime || (msgTime === newestTime && msgId && msgId !== newestId);
+    if (!isNewer) continue;
+
+    newestTime = msgTime;
+    newestId = msgId;
+
+    const senderMid = String(message.from?.id || message.raw?.from || "").trim();
+    const text = String(message.text || "").trim();
+
+    // A. Bất kỳ tin nhắn mới nào của thành viên trong nhóm -> tự gạch tên người đó khỏi các tin đang chờ phản hồi
+    if (senderMid && !message.isMyMessage) {
+      for (const rec of state.trackedMentions) {
+        if (rec.notified || rec.groupMid !== groupKey) continue;
+        if (msgTime < rec.createdAt) continue;
+        if (!rec.targetMids.includes(senderMid)) continue;
+        if (!rec.repliedMids.includes(senderMid)) {
+          rec.repliedMids.push(senderMid);
+          if (rec.targetMids.every((m) => rec.repliedMids.includes(m))) {
+            rec.notified = true;
+          }
+          stateChangedRef.dirty = true;
+        }
+      }
+    }
+
+    // B. Lệnh /chuatraloi -> CHỈ trả tin nhắn riêng cho tài khoản đã gắn nhóm (không nhắn vào nhóm!)
+    if (!message.isMyMessage && /^\/chuatraloi$/i.test(text)) {
+      const binder = getBinderForGroup(state, groupKey);
+      if (binder?.binderMid && senderMid === binder.binderMid) {
+        const activeRecs = state.trackedMentions.filter((r) => !r.notified && r.groupMid === groupKey);
+        const allMids = activeRecs.flatMap((r) => r.targetMids || []);
+        const resolveName = await resolveContactNames(allMids);
+        const dm = formatPendingSummaryDM(activeRecs, {
+          groupName: chat.name,
+          resolveName,
+        });
+        await sendTextToTarget(binder.binderMid, dm).catch((err) =>
+          console.error(`PENDING_DM_FAILED=${binder.binderMid}`, err)
+        );
+      }
+      continue;
+    }
+
+    // C. Kiểm tra tin nhắn có tag @Tên hoặc @all hay không (kể cả tin do chính bot gửi có @all / @Tên!)
+    if (groupMemberMids === null) {
+      const members = await getGroupMembers(chat);
+      groupMemberMids = members.map((m) => m.mid);
+    }
+    const extracted = extractIncomingMentions(message, groupMemberMids, botMid);
+    if (extracted.targetMids.length > 0) {
+      const trackId = `${groupKey}:${extracted.messageId || extracted.createdAt}`;
+      const alreadyTracked = state.trackedMentions.some((r) => r.id === trackId);
+      if (!alreadyTracked) {
+        const midsToResolve = [extracted.senderMid, ...extracted.targetMids].filter(Boolean);
+        const resolveName = await resolveContactNames(midsToResolve);
+        const targetNames = {};
+        for (const mid of extracted.targetMids) {
+          targetNames[mid] = resolveName(mid);
+        }
+        const waitMinutes = Number(reminderConfig.soPhutCho || 30);
+        state.trackedMentions.push({
+          id: trackId,
+          groupMid: groupKey,
+          groupName: chat.name,
+          messageId: extracted.messageId,
+          senderMid: extracted.senderMid,
+          senderName: extracted.senderMid === botMid ? "Bot DMX" : resolveName(extracted.senderMid, "Thành viên"),
+          text: extracted.text.slice(0, 1000),
+          isAll: extracted.isAll,
+          targetMids: extracted.targetMids,
+          targetNames,
+          repliedMids: [],
+          createdAt: extracted.createdAt,
+          dueAt: extracted.createdAt + waitMinutes * 60_000,
+          waitMinutes,
+          notified: false,
+        });
+        stateChangedRef.dirty = true;
+        console.log(`TRACKED_MENTION=${trackId} targets=${extracted.targetMids.length} wait=${waitMinutes}m`);
+      }
+    }
+  }
+
+  if (newestTime !== lastSeen.createdTime || newestId !== lastSeen.messageId) {
+    state.groupLastSeen[groupKey] = { createdTime: newestTime, messageId: newestId };
+    stateChangedRef.dirty = true;
   }
 }
 
-const dueList = await layLichDenHan();
-if (!Array.isArray(dueList) || dueList.length === 0) {
-  console.log("NO_DUE_REPORTS");
+async function processDueMentionReports(chatByMid, stateChangedRef) {
+  const now = Date.now();
+  for (const rec of state.trackedMentions) {
+    if (rec.notified) continue;
+    if (now < Number(rec.dueAt || 0)) continue;
+
+    const repliedSet = new Set(rec.repliedMids || []);
+    const missingMids = (rec.targetMids || []).filter((mid) => !repliedSet.has(mid));
+    if (missingMids.length === 0) {
+      rec.notified = true;
+      stateChangedRef.dirty = true;
+      continue;
+    }
+
+    const binder = getBinderForGroup(state, rec.groupMid);
+    if (!binder?.binderMid) {
+      const warnKey = String(rec.groupMid || "").toLowerCase();
+      if (!warnedMissingBinder.has(warnKey)) {
+        warnedMissingBinder.add(warnKey);
+        console.warn(
+          `MENTION_NO_BINDER=${rec.groupMid} (Gửi lại /gannhom <mã> trong nhóm để xác định tài khoản nhận báo riêng)`
+        );
+      }
+      continue;
+    }
+
+    const resolveName = await resolveContactNames([rec.senderMid, ...missingMids].filter(Boolean));
+    const missingNames = missingMids.map((mid) => resolveName(mid, rec.targetNames?.[mid]));
+    const chat = chatByMid.get(String(rec.groupMid || "").toLowerCase());
+    const dmText = formatUnrepliedPrivateReport(rec, {
+      groupName: chat?.name || rec.groupName,
+      senderName: rec.senderName || resolveName(rec.senderMid, "Thành viên"),
+      missingNames,
+    });
+
+    try {
+      await sendTextToTarget(binder.binderMid, dmText);
+      rec.notified = true;
+      stateChangedRef.dirty = true;
+      console.log(`MENTION_DM_SENT=${rec.id} to=${binder.binderMid} missing=${missingNames.length}`);
+    } catch (error) {
+      console.error(`MENTION_DM_FAILED=${rec.id} to=${binder.binderMid}`, error);
+    }
+  }
+}
+
+async function runSingleTick() {
+  tickCount += 1;
+  const stateChangedRef = { dirty: false };
+
+  const chats = await refreshChatsIfNeeded(tickCount === 1);
+  const reminderConfigs = await layCauHinhNhacMap();
+  const chatByMid = new Map(chats.map((chat) => [chat.mid.toLowerCase(), chat]));
+
+  // 1. Quét tin nhắn nhóm: nhóm có bật nhắc phản hồi quét mỗi 10s, nhóm thường quét mỗi 20s để nhẹ tải
+  for (const chat of chats) {
+    const cfg = reminderConfigs.get(chat.mid.toLowerCase());
+    const shouldScan = Boolean(cfg?.bat) || !DAEMON_MODE || tickCount === 1 || tickCount % 2 === 0;
+    if (!shouldScan) continue;
+    try {
+      await scanChatMessages(chat, cfg, stateChangedRef);
+    } catch (error) {
+      console.error(`GROUP_SCAN_FAILED=${chat.mid}`, error);
+    }
+  }
+
+  // 2. Gửi báo cáo riêng (DM) cho tài khoản gắn nhóm đối với các tin @tag đã quá hạn chưa có người trả lời
+  await processDueMentionReports(chatByMid, stateChangedRef);
+
+  // 3. Kiểm tra & gửi các lịch hẹn báo cáo / tin nhắn văn bản (hỗ trợ @all & @Tên)
+  const dueList = await layLichDenHan();
+  if (!Array.isArray(dueList) || dueList.length === 0) {
+    if (!DAEMON_MODE) console.log("NO_DUE_REPORTS");
+  } else {
+    for (const schedule of dueList) {
+      try {
+        if (!await stillActive(schedule.id)) continue;
+        const groupKey = String(schedule.line_group_id || "").toLowerCase();
+        let chat = chatByMid.get(groupKey);
+        if (!chat) {
+          const freshChats = await refreshChatsIfNeeded(true);
+          for (const c of freshChats) chatByMid.set(c.mid.toLowerCase(), c);
+          chat = chatByMid.get(groupKey);
+        }
+        const relation = Array.isArray(schedule.dmx_line_nhom)
+          ? schedule.dmx_line_nhom[0]
+          : schedule.dmx_line_nhom;
+        const savedGroupName = String(relation?.ten_nhom || "").trim();
+        if (!chat) throw new Error(`Tài khoản BOT chưa ở trong nhóm "${savedGroupName || schedule.line_group_id}"`);
+
+        let success = true;
+        for (const rawType of schedule.cac_noi_dung || []) {
+          if (!await stillActive(schedule.id)) { success = false; break; }
+          if (schedule.kieu_gui === "text") {
+            const customText = customTextContent(rawType);
+            if (customText && customText.trim()) {
+              await sendGroupTextWithMentions(chat, customText);
+            }
+            continue;
+          }
+
+          const type = reportType(rawType);
+          const report = await taiBaoCaoTuSupabase(type, schedule.nguoi_dung_id, schedule.sieu_thi_id);
+
+          const imageUrl = String(report.imageUrl || "");
+          if (imageUrl) {
+            if (!isAllowedImageUrl(imageUrl)) {
+              throw new Error(`Từ chối URL ảnh không thuộc miền tin cậy: ${imageUrl.slice(0, 120)}`);
+            }
+            const version = [report.reportType || type, report.date || "", report.updatedAt || "", report.updatedAt ? "" : imageUrl].join("|");
+            const canGui = await kiemTraAnhMoi(
+              schedule.line_group_id,
+              schedule.nguoi_dung_id,
+              schedule.sieu_thi_id,
+              type,
+              version
+            );
+            if (!canGui) continue;
+            const imageResponse = await fetch(imageUrl);
+            if (!imageResponse.ok) {
+              const fallback = String(report.fullText || report.text || "").trim();
+              if (!fallback) throw new Error(`Không tải được ảnh ${type}: HTTP ${imageResponse.status}`);
+              await sendGroupTextWithMentions(chat, `⚠️ Ảnh báo cáo không còn trên kho, gửi nội dung thay thế:\n\n${fallback}`);
+              continue;
+            }
+            const imageBlob = await imageResponse.blob();
+            try {
+              await base.obs.uploadMediaByE2EE({
+                data: imageBlob, oType: "image", to: chat.mid, filename: `${type}.jpg`,
+              });
+            } catch (error) {
+              if (error?.data?.code !== "E2EE_RETRY_PLAIN") throw error;
+              await base.obs.uploadObjTalk(chat.mid, "image", imageBlob, undefined, `${type}.jpg`);
+            }
+            await danhDauAnhDaGui(
+              schedule.line_group_id,
+              schedule.nguoi_dung_id,
+              schedule.sieu_thi_id,
+              type,
+              version
+            );
+          }
+          const title = String(report.text || "").trim();
+          if (title) await sendGroupTextWithMentions(chat, title);
+        }
+        if (success) await mark(schedule.id);
+        console.log(`SENT_SCHEDULE=${schedule.id}`);
+      } catch (error) {
+        console.error(`SCHEDULE_FAILED=${schedule.id}`, error);
+      }
+    }
+  }
+
+  if (stateChangedRef.dirty) {
+    await saveBotState(state).catch((err) => console.error("STATE_SAVE_FAILED", err));
+  }
+}
+
+if (!DAEMON_MODE) {
+  await runSingleTick();
   process.exit(0);
 }
 
-const chatByMid = new Map(chats.map((chat) => [chat.mid.toLowerCase(), chat]));
+console.log(`DMX_LINE_DAEMON_STARTED intervalMs=${POLL_INTERVAL_MS}`);
+let stopping = false;
+let consecutiveErrors = 0;
 
-for (const schedule of dueList) {
+function handleShutdown(signal) {
+  console.log(`DMX_LINE_DAEMON_STOPPING signal=${signal}`);
+  stopping = true;
+}
+process.on("SIGINT", handleShutdown);
+process.on("SIGTERM", handleShutdown);
+
+while (!stopping) {
+  const startedAt = Date.now();
   try {
-    if (!await stillActive(schedule.id)) continue;
-    const groupKey = String(schedule.line_group_id || "").toLowerCase();
-    const chat = chatByMid.get(groupKey);
-    const relation = Array.isArray(schedule.dmx_line_nhom)
-      ? schedule.dmx_line_nhom[0]
-      : schedule.dmx_line_nhom;
-    const savedGroupName = String(relation?.ten_nhom || "").trim();
-    if (!chat) throw new Error(`Tài khoản BOT chưa ở trong nhóm "${savedGroupName || schedule.line_group_id}"`);
-
-    let success = true;
-    for (const rawType of schedule.cac_noi_dung || []) {
-      if (!await stillActive(schedule.id)) { success = false; break; }
-      if (schedule.kieu_gui === "text") {
-        const customText = customTextContent(rawType);
-        if (customText && customText.trim()) {
-          await sendText(chat, customText.slice(0, 5000));
-        }
-        continue;
-      }
-
-      const type = reportType(rawType);
-      const report = await taiBaoCaoTuSupabase(type, schedule.nguoi_dung_id, schedule.sieu_thi_id);
-
-      const imageUrl = String(report.imageUrl || "");
-      if (imageUrl) {
-        if (!isAllowedImageUrl(imageUrl)) {
-          throw new Error(`Từ chối URL ảnh không thuộc miền tin cậy: ${imageUrl.slice(0, 120)}`);
-        }
-        const version = [report.reportType || type, report.date || "", report.updatedAt || "", report.updatedAt ? "" : imageUrl].join("|");
-        const canGui = await kiemTraAnhMoi(
-          schedule.line_group_id,
-          schedule.nguoi_dung_id,
-          schedule.sieu_thi_id,
-          type,
-          version
-        );
-        if (!canGui) continue;
-        const imageResponse = await fetch(imageUrl);
-        if (!imageResponse.ok) {
-          const fallback = String(report.fullText || report.text || "").trim();
-          if (!fallback) throw new Error(`Không tải được ảnh ${type}: HTTP ${imageResponse.status}`);
-          await sendText(chat, `⚠️ Ảnh báo cáo không còn trên kho, gửi nội dung thay thế:\n\n${fallback}`.slice(0, 5000));
-          continue;
-        }
-        const imageBlob = await imageResponse.blob();
-        try {
-          await base.obs.uploadMediaByE2EE({
-            data: imageBlob, oType: "image", to: chat.mid, filename: `${type}.jpg`,
-          });
-        } catch (error) {
-          if (error?.data?.code !== "E2EE_RETRY_PLAIN") throw error;
-          await base.obs.uploadObjTalk(chat.mid, "image", imageBlob, undefined, `${type}.jpg`);
-        }
-        await danhDauAnhDaGui(
-          schedule.line_group_id,
-          schedule.nguoi_dung_id,
-          schedule.sieu_thi_id,
-          type,
-          version
-        );
-      }
-      const title = String(report.text || "").trim();
-      if (title) await sendText(chat, title.slice(0, 5000));
-    }
-    if (success) await mark(schedule.id);
-    console.log(`SENT_SCHEDULE=${schedule.id}`);
+    await runSingleTick();
+    consecutiveErrors = 0;
   } catch (error) {
-    console.error(`SCHEDULE_FAILED=${schedule.id}`, error);
+    consecutiveErrors += 1;
+    console.error(`DAEMON_TICK_ERROR count=${consecutiveErrors}`, error);
+    if (consecutiveErrors >= 5) {
+      await saveBotState(state).catch(() => {});
+      console.error("DAEMON_FATAL_EXIT too many consecutive errors — systemd will restart cleanly.");
+      process.exit(1);
+    }
+  }
+  const elapsed = Date.now() - startedAt;
+  const delay = Math.max(1_000, POLL_INTERVAL_MS - elapsed);
+  if (!stopping) {
+    await new Promise((resolve) => setTimeout(resolve, delay));
   }
 }
 
+await saveBotState(state).catch(() => {});
 process.exit(0);
-

@@ -1,14 +1,18 @@
 [Unit]
-Description=DMX scheduled LINE reports
+Description=DMX scheduled LINE reports & mention monitor daemon (10s)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=oneshot
+Type=simple
+Restart=always
+RestartSec=5
 WorkingDirectory=/opt/dmx-line-report
 EnvironmentFile=-/etc/dmx-line-report.env
-ExecStart=/usr/bin/node /opt/dmx-line-report/src/scheduler.mjs
 Environment=NODE_ENV=production
+Environment=DMX_DAEMON=1
+Environment=DMX_POLL_INTERVAL_MS=10000
+ExecStart=/usr/bin/node /opt/dmx-line-report/src/scheduler.mjs --daemon
 
 [Install]
 WantedBy=multi-user.target
