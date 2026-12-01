@@ -561,6 +561,7 @@ final class DichVuAnhBaoCaoBot {
         SecItemDelete(query as CFDictionary)
         var them = query
         them[kSecValueData as String] = data
+        them[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         SecItemAdd(them as CFDictionary, nil)
     }
 

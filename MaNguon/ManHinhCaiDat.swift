@@ -107,9 +107,8 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
 
         let dsKeyNhap = cd.danhSachKeyNguoiDungNhap
         if dsKeyNhap.isEmpty {
-            let duoi = String(CaiDatDMX.geminiKeyMacDinh.suffix(6))
-            nhanTrangThaiGeminiKey.text = "🔑 Đang dùng: 1 Key Gemini Flash tích hợp sẵn trong app (...\(duoi))"
-            nhanTrangThaiGeminiKey.textColor = BangMauBCTD.xanhLaDam
+            nhanTrangThaiGeminiKey.text = "🔑 Chưa nhập Gemini API Key (nhập Key cá nhân bên dưới để bật quét/phân tích AI)"
+            nhanTrangThaiGeminiKey.textColor = BangMauBCTD.chuMo
         } else {
             let tomTat = dsKeyNhap.enumerated().map { "Key \($0.offset + 1) (...\(String($0.element.suffix(4))))" }.joined(separator: " · ")
             nhanTrangThaiGeminiKey.text = "🔑 Đang dùng đúng \(dsKeyNhap.count) Key Gemini Flash: \(tomTat)"
@@ -147,10 +146,9 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         khiThayDoiCaiDat?()
         let dsKeyNhap = cd.danhSachKeyNguoiDungNhap
         if dsKeyNhap.isEmpty {
-            let duoi = String(CaiDatDMX.geminiKeyMacDinh.suffix(6))
             hienThongBao(
-                tieuDe: "✅ Đã lưu cài đặt Key",
-                noiDung: "Đang sử dụng 1 API Key Gemini Flash tích hợp sẵn trong ứng dụng (...\(duoi))."
+                tieuDe: "⚠️ Chưa có Gemini API Key",
+                noiDung: "Bạn đã xóa hết Key Gemini. Hãy nhập ít nhất 1 API Key cá nhân (từ Google AI Studio) nếu muốn dùng tính năng quét ảnh & phân tích AI."
             )
         } else {
             let chiTiet = dsKeyNhap.enumerated().map { "• Key \($0.offset + 1): ...\(String($0.element.suffix(6)))" }.joined(separator: "\n")
@@ -170,8 +168,8 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         capNhatHienThiGeminiKey(tu: KhoDuLieu.dungChung.caiDat)
         khiThayDoiCaiDat?()
         hienThongBao(
-            tieuDe: "✅ Đã chuyển về Key có sẵn",
-            noiDung: "Đã xóa các ô nhập tay và sử dụng 1 API Key Gemini Flash tích hợp sẵn trong ứng dụng."
+            tieuDe: "✅ Đã xóa Key Gemini",
+            noiDung: "Đã xóa các API Key đang lưu trong Cài đặt. Nhập Key mới từ Google AI Studio khi cần dùng AI."
         )
     }
 

@@ -317,12 +317,7 @@ final class DichVuQuetAnhGemini {
             return
         }
         let cap = cacCap[chiSo]
-        guard var thanhPhan = URLComponents(string: "https://generativelanguage.googleapis.com/v1beta/models/\(cap.model):generateContent") else {
-            goiGeminiChoMotAnh(cacCap: cacCap, chiSo: chiSo + 1, cheDo: cheDo, imageData: imageData, promptTuChon: promptTuChon, luoiOTuChon: luoiOTuChon, hoanTat: hoanTat)
-            return
-        }
-        thanhPhan.queryItems = [URLQueryItem(name: "key", value: cap.key)]
-        guard let url = thanhPhan.url,
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(cap.model):generateContent"),
               let bodyData = taoBodyData(imageData: imageData, cheDo: cheDo, tatThinking: cap.tatThinking, promptTuChon: promptTuChon) else {
             goiGeminiChoMotAnh(cacCap: cacCap, chiSo: chiSo + 1, cheDo: cheDo, imageData: imageData, promptTuChon: promptTuChon, luoiOTuChon: luoiOTuChon, hoanTat: hoanTat)
             return
@@ -331,6 +326,7 @@ final class DichVuQuetAnhGemini {
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(cap.key, forHTTPHeaderField: "x-goog-api-key")
         req.httpBody = bodyData
 
         URLSession.shared.dataTask(with: req) { [weak self] data, response, error in

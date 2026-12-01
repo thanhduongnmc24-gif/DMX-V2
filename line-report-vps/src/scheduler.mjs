@@ -3,6 +3,26 @@ import { sbRest, sbStorageSign } from "./api.mjs";
 import { createLineClient } from "./client.mjs";
 
 const CUSTOM_TEXT_PREFIX = "dmx_text_v1:";
+const ALLOWED_IMAGE_HOST_SUFFIXES = [
+  ".supabase.co",
+  ".workers.dev",
+  ".googleusercontent.com",
+  "drive.google.com",
+  "i.ibb.co",
+];
+
+function isAllowedImageUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || ""));
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return ALLOWED_IMAGE_HOST_SUFFIXES.some((suffix) =>
+      suffix.startsWith(".") ? host.endsWith(suffix) : host === suffix
+    );
+  } catch {
+    return false;
+  }
+}
 
 function reportType(value) {
   return String(value || "").split("~", 1)[0];
@@ -314,26 +334,16 @@ if (!Array.isArray(dueList) || dueList.length === 0) {
 }
 
 const chatByMid = new Map(chats.map((chat) => [chat.mid.toLowerCase(), chat]));
-const chatsByName = new Map();
-for (const chat of chats) {
-  const key = chat.name.trim().toLocaleLowerCase("vi-VN");
-  chatsByName.set(key, [...(chatsByName.get(key) || []), chat]);
-}
 
 for (const schedule of dueList) {
   try {
     if (!await stillActive(schedule.id)) continue;
     const groupKey = String(schedule.line_group_id || "").toLowerCase();
-    let chat = chatByMid.get(groupKey);
-    let savedGroupName = "";
-    if (!chat) {
-      const relation = Array.isArray(schedule.dmx_line_nhom)
-        ? schedule.dmx_line_nhom[0]
-        : schedule.dmx_line_nhom;
-      savedGroupName = String(relation?.ten_nhom || "").trim();
-      const matches = chatsByName.get(savedGroupName.toLocaleLowerCase("vi-VN")) || [];
-      if (matches.length === 1) chat = matches[0];
-    }
+    const chat = chatByMid.get(groupKey);
+    const relation = Array.isArray(schedule.dmx_line_nhom)
+      ? schedule.dmx_line_nhom[0]
+      : schedule.dmx_line_nhom;
+    const savedGroupName = String(relation?.ten_nhom || "").trim();
     if (!chat) throw new Error(`Tài khoản BOT chưa ở trong nhóm "${savedGroupName || schedule.line_group_id}"`);
 
     let success = true;
@@ -352,6 +362,9 @@ for (const schedule of dueList) {
 
       const imageUrl = String(report.imageUrl || "");
       if (imageUrl) {
+        if (!isAllowedImageUrl(imageUrl)) {
+          throw new Error(`Từ chối URL ảnh không thuộc miền tin cậy: ${imageUrl.slice(0, 120)}`);
+        }
         const version = [report.reportType || type, report.date || "", report.updatedAt || "", report.updatedAt ? "" : imageUrl].join("|");
         const canGui = await kiemTraAnhMoi(
           schedule.line_group_id,

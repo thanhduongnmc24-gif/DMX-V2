@@ -270,7 +270,6 @@ final class DichVuDongBo {
     private let diaChiWorkerR2 = URL(string: "https://dmx-line-bot.thanhduongnmc24.workers.dev")!
     private let diaChiSupabase = URL(string: "https://isxrxeaxytyiydxiwvuc.supabase.co")!
     private let khoaCongKhaiSupabase = "sb_publishable_mafynf1XYupP9W_WeLYSRg_M7cjJXPS"
-    private let khoaBiMatSupabase = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlzeHJ4ZWF4eXR5aXlkeGl3dnVjIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc4NDQ1OTY1OCwiZXhwIjoyMTAwMDM1NjU4fQ.V7zW8iMiwuKCHGY-1tG1ociK-aeUXwX0BnhqDf1rTo4"
     private let tenBucket = "dmx-du-lieu"
     private let hauToEmailDmx = "@dmx.internal.duongnt.io.vn"
 
@@ -415,48 +414,11 @@ final class DichVuDongBo {
                 self.phien = phienMoi
                 self.luuKeychain(phienMoi)
 
-                if tenHienThi == Self.taiKhoanAdminGoc, let uid = authRes.user?.id, !uid.isEmpty {
-                    self.damBaoMetadataAdminChoDuongnt(userId: uid, metadataHienTai: authRes.user?.userMetadata)
-                }
                 self.thucHienKhoiTaoAdminVaXoaTaiKhoanCuNeuCan()
                 hoanTat(.success(()))
 
             case .failure(let loi):
-                if tenChuan == Self.taiKhoanAdminGoc {
-                    self.kiemTraVaKhoiTaoDuongntNeuChuaCo(matKhau: matKhau, loiGoc: loi, hoanTat: hoanTat)
-                    return
-                }
                 hoanTat(.failure(loi))
-            }
-        }
-    }
-
-    private func kiemTraVaKhoiTaoDuongntNeuChuaCo(
-        matKhau: String,
-        loiGoc: Error,
-        hoanTat: @escaping (Result<Void, Error>) -> Void
-    ) {
-        layDanhSachUsersSupabaseAdmin { [weak self] kq in
-            guard let self else { return }
-            switch kq {
-            case .success(let users):
-                let daCoDuongnt = users.contains {
-                    self.trichTenDangNhap(tu: $0).lowercased() == Self.taiKhoanAdminGoc
-                }
-                if daCoDuongnt {
-                    DispatchQueue.main.async { hoanTat(.failure(loiGoc)) }
-                } else {
-                    self.adminTaoTaiKhoanMoi(tenDangNhap: Self.taiKhoanAdminGoc, matKhau: matKhau, laAdmin: true) { kqTao in
-                        switch kqTao {
-                        case .success:
-                            self.dangNhap(tenDangNhap: Self.taiKhoanAdminGoc, matKhau: matKhau, hoanTat: hoanTat)
-                        case .failure:
-                            DispatchQueue.main.async { hoanTat(.failure(loiGoc)) }
-                        }
-                    }
-                }
-            case .failure:
-                DispatchQueue.main.async { hoanTat(.failure(loiGoc)) }
             }
         }
     }
@@ -490,9 +452,13 @@ final class DichVuDongBo {
         KhoDuLieu.dungChung.datLaiSauDangXuat()
     }
 
-    // MARK: - 3. Quản lý Tài khoản & Phân quyền Admin
+    // MARK: - 3. Quản lý Tài khoản & Phân quyền Admin (Xác thực & kiểm quyền hoàn toàn trên Cloudflare Worker)
 
     func thucHienKhoiTaoAdminVaXoaTaiKhoanCuNeuCan(batBuoc: Bool = false, hoanTat: (() -> Void)? = nil) {
+        guard daDangNhap else {
+            hoanTat?()
+            return
+        }
         khoaTrangThai.lock()
         if daKhoiTaoAdminTrongPhien && !batBuoc {
             khoaTrangThai.unlock()
@@ -502,111 +468,19 @@ final class DichVuDongBo {
         daKhoiTaoAdminTrongPhien = true
         khoaTrangThai.unlock()
 
-        layDanhSachUsersSupabaseAdmin { [weak self] kq in
-            guard let self else { hoanTat?(); return }
-            guard case .success(let tatCaUsers) = kq else {
-                hoanTat?()
-                return
-            }
-
-            let dmxUsers = tatCaUsers.filter { self.laUserThuocDMX($0) }
-            let userDuongnt = dmxUsers.first {
-                self.trichTenDangNhap(tu: $0).lowercased() == Self.taiKhoanAdminGoc
-            }
-
-            if let duongnt = userDuongnt {
-                let daLaAdmin = self.xacDinhLaAdmin(user: duongnt, tenDangNhap: Self.taiKhoanAdminGoc)
-                if !daLaAdmin || duongnt.userMetadata?["la_admin"] != "true" {
-                    self.damBaoMetadataAdminChoDuongnt(userId: duongnt.id, metadataHienTai: duongnt.userMetadata)
-                }
-            }
-
-            let daDonDepTrenCloud = (userDuongnt?.userMetadata?["da_don_dep_tai_khoan_v1"] == "true")
-            let daDonDepLocal = UserDefaults.standard.bool(forKey: self.khoaDaDonDepLocal)
-
-            if !daDonDepTrenCloud && !daDonDepLocal {
-                UserDefaults.standard.set(true, forKey: self.khoaDaDonDepLocal)
-                self.adminXoaTatCaTaiKhoanKhacGiuDuongnt { [weak self] _ in
-                    guard let self else { hoanTat?(); return }
-                    if self.daDangNhap && self.tenDangNhap.lowercased() != Self.taiKhoanAdminGoc {
-                        DispatchQueue.main.async {
-                            self.dangXuat()
-                            NotificationCenter.default.post(name: .taiKhoanDMXBiDangXuat, object: nil)
-                        }
-                    }
-                    hoanTat?()
-                }
-                return
-            }
-
-            if self.daDangNhap {
-                let tenHienTai = self.tenDangNhap.lowercased()
-                let conTonTai = dmxUsers.contains {
-                    self.trichTenDangNhap(tu: $0).lowercased() == tenHienTai
-                }
-                if !conTonTai && tenHienTai != Self.taiKhoanAdminGoc {
-                    DispatchQueue.main.async {
-                        self.dangXuat()
-                        NotificationCenter.default.post(name: .taiKhoanDMXBiDangXuat, object: nil)
-                        hoanTat?()
-                    }
-                    return
-                }
-                if let uHienTai = dmxUsers.first(where: { self.trichTenDangNhap(tu: $0).lowercased() == tenHienTai }),
-                   var p = self.phien {
-                    let quyenMoi = self.xacDinhLaAdmin(user: uHienTai, tenDangNhap: tenHienTai)
-                    if p.laAdmin != quyenMoi || p.userId != uHienTai.id {
-                        p.laAdmin = quyenMoi
-                        p.userId = uHienTai.id
-                        self.phien = p
-                        self.luuKeychain(p)
-                    }
-                }
-            }
+        truyVanUserIdTuSupabase { _ in
             hoanTat?()
         }
     }
 
-    private func damBaoMetadataAdminChoDuongnt(userId: String, metadataHienTai: [String: String]?) {
-        var meta = metadataHienTai ?? [:]
-        meta["ung_dung"] = "dmx"
-        meta["ten_dang_nhap"] = Self.taiKhoanAdminGoc
-        meta["la_admin"] = "true"
-        meta["vai_tro"] = "admin"
-        meta["da_don_dep_tai_khoan_v1"] = "true"
-        capNhatUserSupabaseAdmin(userId: userId, matKhauMoi: nil, userMetadata: meta) { _ in }
-    }
-
     func layDanhSachTaiKhoan(hoanTat: @escaping (Result<[ThongTinTaiKhoanDMX], Error>) -> Void) {
-        layDanhSachUsersSupabaseAdmin { [weak self] kq in
-            guard let self else { return }
-            switch kq {
-            case .success(let users):
-                var ds: [ThongTinTaiKhoanDMX] = []
-                for u in users where self.laUserThuocDMX(u) {
-                    let ten = self.trichTenDangNhap(tu: u)
-                    guard !ten.isEmpty else { continue }
-                    let isAdm = self.xacDinhLaAdmin(user: u, tenDangNhap: ten)
-                    if ten.lowercased() == Self.taiKhoanAdminGoc && u.userMetadata?["la_admin"] != "true" {
-                        self.damBaoMetadataAdminChoDuongnt(userId: u.id, metadataHienTai: u.userMetadata)
-                    }
-                    ds.append(ThongTinTaiKhoanDMX(
-                        id: u.id,
-                        tenDangNhap: ten,
-                        email: u.email ?? self.taoEmailDmx(ten),
-                        laAdmin: isAdm,
-                        ngayTao: self.dinhDangNgayISO(u.createdAt),
-                        dangNhapCuoi: self.dinhDangNgayISO(u.lastSignInAt)
-                    ))
+        struct PhanHoiDS: Decodable { var users: [ThongTinTaiKhoanDMX] }
+        guiWorkerDMX(path: "/api/dmx/admin/users", method: "GET") { (kq: Result<PhanHoiDS, Error>) in
+            DispatchQueue.main.async {
+                switch kq {
+                case .success(let res): hoanTat(.success(res.users))
+                case .failure(let loi): hoanTat(.failure(loi))
                 }
-                ds.sort { a, b in
-                    if a.laAdminGoc != b.laAdminGoc { return a.laAdminGoc }
-                    if a.laAdmin != b.laAdmin { return a.laAdmin }
-                    return a.tenDangNhap.localizedCaseInsensitiveCompare(b.tenDangNhap) == .orderedAscending
-                }
-                DispatchQueue.main.async { hoanTat(.success(ds)) }
-            case .failure(let loi):
-                DispatchQueue.main.async { hoanTat(.failure(loi)) }
             }
         }
     }
@@ -627,69 +501,21 @@ final class DichVuDongBo {
             return
         }
 
-        let email = taoEmailDmx(tenChuan)
         let quyenAdmin = (tenChuan == Self.taiKhoanAdminGoc) ? true : laAdmin
-
-        struct GoiAdminTaoUser: Encodable {
-            let email: String
-            let password: String
-            let email_confirm: Bool
-            let user_metadata: [String: String]
-        }
-
-        var meta: [String: String] = [
-            "ung_dung": "dmx",
+        let payload: [String: Any] = [
             "ten_dang_nhap": tenChuan,
-            "la_admin": quyenAdmin ? "true" : "false",
-            "vai_tro": quyenAdmin ? "admin" : "user"
+            "mat_khau": matKhau,
+            "la_admin": quyenAdmin
         ]
-        if tenChuan == Self.taiKhoanAdminGoc {
-            meta["da_don_dep_tai_khoan_v1"] = "true"
+        struct PhanHoiTao: Decodable { var user: ThongTinTaiKhoanDMX }
+        guiWorkerDMX(path: "/api/dmx/admin/users", method: "POST", bodyDict: payload) { (kq: Result<PhanHoiTao, Error>) in
+            DispatchQueue.main.async {
+                switch kq {
+                case .success(let res): hoanTat(.success(res.user))
+                case .failure(let loi): hoanTat(.failure(loi))
+                }
+            }
         }
-
-        let payload = GoiAdminTaoUser(
-            email: email,
-            password: matKhau,
-            email_confirm: true,
-            user_metadata: meta
-        )
-
-        var req = URLRequest(url: diaChiSupabase.appendingPathComponent("/auth/v1/admin/users"))
-        req.httpMethod = "POST"
-        req.timeoutInterval = 20
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(khoaBiMatSupabase, forHTTPHeaderField: "apikey")
-        req.setValue("Bearer \(khoaBiMatSupabase)", forHTTPHeaderField: "Authorization")
-        req.httpBody = try? JSONEncoder().encode(payload)
-
-        phienMang.dataTask(with: req) { [weak self] data, response, error in
-            guard let self else { return }
-            if let error {
-                DispatchQueue.main.async { hoanTat(.failure(error)) }
-                return
-            }
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            let duLieu = data ?? Data()
-            guard (200..<300).contains(status) else {
-                let errObj = try? JSONDecoder().decode(SupabaseAuthError.self, from: duLieu)
-                let msg = errObj?.msg ?? errObj?.message ?? errObj?.errorDescription ?? ""
-                let laTrung = status == 422 || status == 409 || msg.localizedCaseInsensitiveContains("already") || msg.localizedCaseInsensitiveContains("registered")
-                let thongBao = laTrung ? "Tên đăng nhập \"\(tenChuan)\" đã tồn tại." : (msg.isEmpty ? "Chưa tạo được tài khoản mới." : msg)
-                DispatchQueue.main.async { hoanTat(.failure(NSError.dmx(thongBao))) }
-                return
-            }
-
-            let u = try? JSONDecoder().decode(SupabaseAuthUser.self, from: duLieu)
-            let tk = ThongTinTaiKhoanDMX(
-                id: u?.id ?? UUID().uuidString.lowercased(),
-                tenDangNhap: tenChuan,
-                email: email,
-                laAdmin: quyenAdmin,
-                ngayTao: self.dinhDangNgayISO(u?.createdAt),
-                dangNhapCuoi: "--"
-            )
-            DispatchQueue.main.async { hoanTat(.success(tk)) }
-        }.resume()
     }
 
     func adminDoiMatKhau(
@@ -702,7 +528,14 @@ final class DichVuDongBo {
             hoanTat(.failure(NSError.dmx("Mật khẩu mới cần có ít nhất 6 ký tự.")))
             return
         }
-        capNhatUserSupabaseAdmin(userId: userId, matKhauMoi: matKhauMoi, userMetadata: nil, hoanTat: hoanTat)
+        let payload: [String: Any] = [
+            "user_id": userId,
+            "ten_dang_nhap": tenDangNhap,
+            "mat_khau_moi": matKhauMoi
+        ]
+        guiWorkerDMXKhongCanDuLieu(path: "/api/dmx/admin/users", method: "PATCH", bodyDict: payload) { kq in
+            DispatchQueue.main.async { hoanTat(kq) }
+        }
     }
 
     func doiMatKhauCaNhan(matKhauMoi: String, hoanTat: @escaping (Result<Void, Error>) -> Void) {
@@ -710,15 +543,50 @@ final class DichVuDongBo {
             hoanTat(.failure(NSError.dmx("Mật khẩu mới cần có ít nhất 6 ký tự.")))
             return
         }
-        damBaoUserId { [weak self] uid in
-            guard let self, let uid, !uid.isEmpty else {
-                DispatchQueue.main.async {
-                    hoanTat(.failure(NSError.dmx("Không xác định được phiên tài khoản hiện tại.")))
+        guiDoiMatKhauCaNhan(matKhauMoi: matKhauMoi, thuLai: true, hoanTat: hoanTat)
+    }
+
+    private func guiDoiMatKhauCaNhan(matKhauMoi: String, thuLai: Bool, hoanTat: @escaping (Result<Void, Error>) -> Void) {
+        guard let token = phien?.accessToken, !token.isEmpty else {
+            DispatchQueue.main.async {
+                hoanTat(.failure(NSError.dmx("Chưa có phiên đăng nhập DMX.")))
+            }
+            return
+        }
+        var req = URLRequest(url: diaChiSupabase.appendingPathComponent("/auth/v1/user"))
+        req.httpMethod = "PUT"
+        req.timeoutInterval = 20
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(khoaCongKhaiSupabase, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["password": matKhauMoi])
+
+        phienMang.dataTask(with: req) { [weak self] data, response, error in
+            guard let self else { return }
+            if let error {
+                DispatchQueue.main.async { hoanTat(.failure(error)) }
+                return
+            }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 401, thuLai {
+                self.lamMoiPhien { ok in
+                    if ok {
+                        self.guiDoiMatKhauCaNhan(matKhauMoi: matKhauMoi, thuLai: false, hoanTat: hoanTat)
+                    } else {
+                        DispatchQueue.main.async { hoanTat(.failure(NSError.dmx("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."))) }
+                    }
                 }
                 return
             }
-            self.capNhatUserSupabaseAdmin(userId: uid, matKhauMoi: matKhauMoi, userMetadata: nil, hoanTat: hoanTat)
-        }
+            guard (200..<300).contains(status) else {
+                let duLieu = data ?? Data()
+                let errObj = try? JSONDecoder().decode(SupabaseAuthError.self, from: duLieu)
+                let msg = errObj?.msg ?? errObj?.message ?? errObj?.errorDescription ?? "Chưa đổi được mật khẩu cá nhân."
+                DispatchQueue.main.async { hoanTat(.failure(NSError.dmx(msg))) }
+                return
+            }
+            DispatchQueue.main.async { hoanTat(.success(())) }
+        }.resume()
     }
 
     func adminDatQuyenAdmin(
@@ -731,16 +599,11 @@ final class DichVuDongBo {
             return
         }
         let quyenMoi = taiKhoan.laAdminGoc ? true : laAdmin
-        var meta: [String: String] = [
-            "ung_dung": "dmx",
-            "ten_dang_nhap": taiKhoan.tenDangNhap.lowercased(),
-            "la_admin": quyenMoi ? "true" : "false",
-            "vai_tro": quyenMoi ? "admin" : "user"
+        let payload: [String: Any] = [
+            "user_id": taiKhoan.id,
+            "la_admin": quyenMoi
         ]
-        if taiKhoan.laAdminGoc {
-            meta["da_don_dep_tai_khoan_v1"] = "true"
-        }
-        capNhatUserSupabaseAdmin(userId: taiKhoan.id, matKhauMoi: nil, userMetadata: meta) { [weak self] kq in
+        guiWorkerDMXKhongCanDuLieu(path: "/api/dmx/admin/users", method: "PATCH", bodyDict: payload) { [weak self] kq in
             guard let self else { return }
             if case .success = kq,
                var p = self.phien,
@@ -749,7 +612,7 @@ final class DichVuDongBo {
                 self.phien = p
                 self.luuKeychain(p)
             }
-            hoanTat(kq)
+            DispatchQueue.main.async { hoanTat(kq) }
         }
     }
 
@@ -761,196 +624,25 @@ final class DichVuDongBo {
             hoanTat(.failure(NSError.dmx("Không thể xoá tài khoản Admin gốc \"\(Self.taiKhoanAdminGoc)\".")))
             return
         }
-        xoaUserVaDuLieuTrenSupabase(userId: taiKhoan.id) { kq in
+        guiWorkerDMXKhongCanDuLieu(
+            path: "/api/dmx/admin/users",
+            queryItems: [URLQueryItem(name: "user_id", value: taiKhoan.id)],
+            method: "DELETE"
+        ) { kq in
             DispatchQueue.main.async { hoanTat(kq) }
         }
     }
 
     func adminXoaTatCaTaiKhoanKhacGiuDuongnt(hoanTat: @escaping (Result<Int, Error>) -> Void) {
-        layDanhSachUsersSupabaseAdmin { [weak self] kq in
-            guard let self else { return }
-            switch kq {
-            case .success(let tatCaUsers):
-                let dmxUsers = tatCaUsers.filter { self.laUserThuocDMX($0) }
-                if let duongnt = dmxUsers.first(where: { self.trichTenDangNhap(tu: $0).lowercased() == Self.taiKhoanAdminGoc }) {
-                    self.damBaoMetadataAdminChoDuongnt(userId: duongnt.id, metadataHienTai: duongnt.userMetadata)
+        struct PhanHoiDonDep: Decodable { var soDaXoa: Int? }
+        guiWorkerDMX(path: "/api/dmx/admin/cleanup-users", method: "POST") { (kq: Result<PhanHoiDonDep, Error>) in
+            DispatchQueue.main.async {
+                switch kq {
+                case .success(let res): hoanTat(.success(res.soDaXoa ?? 0))
+                case .failure(let loi): hoanTat(.failure(loi))
                 }
-
-                let cacUserCanXoa = dmxUsers.filter {
-                    self.trichTenDangNhap(tu: $0).lowercased() != Self.taiKhoanAdminGoc
-                }
-
-                self.xoaHoSoSQLKhacDuongnt()
-
-                guard !cacUserCanXoa.isEmpty else {
-                    DispatchQueue.main.async { hoanTat(.success(0)) }
-                    return
-                }
-
-                let nhom = DispatchGroup()
-                let khoaDem = NSLock()
-                var soDaXoa = 0
-
-                for u in cacUserCanXoa {
-                    nhom.enter()
-                    self.xoaUserVaDuLieuTrenSupabase(userId: u.id) { kqXoa in
-                        if case .success = kqXoa {
-                            khoaDem.lock()
-                            soDaXoa += 1
-                            khoaDem.unlock()
-                        }
-                        nhom.leave()
-                    }
-                }
-
-                nhom.notify(queue: .main) {
-                    if self.daDangNhap && self.tenDangNhap.lowercased() != Self.taiKhoanAdminGoc {
-                        self.dangXuat()
-                        NotificationCenter.default.post(name: .taiKhoanDMXBiDangXuat, object: nil)
-                    }
-                    hoanTat(.success(soDaXoa))
-                }
-
-            case .failure(let loi):
-                DispatchQueue.main.async { hoanTat(.failure(loi)) }
             }
         }
-    }
-
-    private func layDanhSachUsersSupabaseAdmin(hoanTat: @escaping (Result<[SupabaseAuthUser], Error>) -> Void) {
-        var comps = URLComponents(url: diaChiSupabase.appendingPathComponent("/auth/v1/admin/users"), resolvingAgainstBaseURL: false)!
-        comps.queryItems = [
-            URLQueryItem(name: "page", value: "1"),
-            URLQueryItem(name: "per_page", value: "1000")
-        ]
-        var req = URLRequest(url: comps.url!)
-        req.httpMethod = "GET"
-        req.timeoutInterval = 20
-        req.cachePolicy = .reloadIgnoringLocalCacheData
-        req.setValue(khoaBiMatSupabase, forHTTPHeaderField: "apikey")
-        req.setValue("Bearer \(khoaBiMatSupabase)", forHTTPHeaderField: "Authorization")
-
-        phienMang.dataTask(with: req) { data, response, error in
-            if let error {
-                hoanTat(.failure(error))
-                return
-            }
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            guard (200..<300).contains(status), let data else {
-                hoanTat(.failure(NSError.dmx("Không tải được danh sách tài khoản từ máy chủ.")))
-                return
-            }
-            if let wrapped = try? JSONDecoder().decode(DanhSachAdminUsersResponse.self, from: data),
-               let users = wrapped.users {
-                hoanTat(.success(users))
-            } else if let arr = try? JSONDecoder().decode([SupabaseAuthUser].self, from: data) {
-                hoanTat(.success(arr))
-            } else {
-                hoanTat(.success([]))
-            }
-        }.resume()
-    }
-
-    private func capNhatUserSupabaseAdmin(
-        userId: String,
-        matKhauMoi: String?,
-        userMetadata: [String: String]?,
-        hoanTat: @escaping (Result<Void, Error>) -> Void
-    ) {
-        var bodyDict: [String: Any] = ["email_confirm": true]
-        if let mk = matKhauMoi, !mk.isEmpty {
-            bodyDict["password"] = mk
-        }
-        if let meta = userMetadata {
-            bodyDict["user_metadata"] = meta
-        }
-
-        let url = diaChiSupabase.appendingPathComponent("/auth/v1/admin/users/\(userId)")
-        var req = URLRequest(url: url)
-        req.httpMethod = "PUT"
-        req.timeoutInterval = 20
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(khoaBiMatSupabase, forHTTPHeaderField: "apikey")
-        req.setValue("Bearer \(khoaBiMatSupabase)", forHTTPHeaderField: "Authorization")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: bodyDict)
-
-        phienMang.dataTask(with: req) { data, response, error in
-            if let error {
-                DispatchQueue.main.async { hoanTat(.failure(error)) }
-                return
-            }
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            guard (200..<300).contains(status) else {
-                let duLieu = data ?? Data()
-                let errObj = try? JSONDecoder().decode(SupabaseAuthError.self, from: duLieu)
-                let msg = errObj?.msg ?? errObj?.message ?? errObj?.errorDescription ?? "Không cập nhật được tài khoản."
-                DispatchQueue.main.async { hoanTat(.failure(NSError.dmx(msg))) }
-                return
-            }
-            DispatchQueue.main.async { hoanTat(.success(())) }
-        }.resume()
-    }
-
-    private func xoaUserVaDuLieuTrenSupabase(userId: String, hoanTat: @escaping (Result<Void, Error>) -> Void) {
-        let nhom = DispatchGroup()
-
-        nhom.enter()
-        var compNgay = URLComponents(url: diaChiSupabase.appendingPathComponent("/rest/v1/dmx_du_lieu_ngay"), resolvingAgainstBaseURL: false)!
-        compNgay.queryItems = [URLQueryItem(name: "nguoi_dung_id", value: "eq.\(userId)")]
-        var reqNgay = URLRequest(url: compNgay.url!)
-        reqNgay.httpMethod = "DELETE"
-        reqNgay.setValue(khoaBiMatSupabase, forHTTPHeaderField: "apikey")
-        reqNgay.setValue("Bearer \(khoaBiMatSupabase)", forHTTPHeaderField: "Authorization")
-        phienMang.dataTask(with: reqNgay) { _, _, _ in nhom.leave() }.resume()
-
-        nhom.enter()
-        var compHoSo = URLComponents(url: diaChiSupabase.appendingPathComponent("/rest/v1/dmx_ho_so"), resolvingAgainstBaseURL: false)!
-        compHoSo.queryItems = [URLQueryItem(name: "nguoi_dung_id", value: "eq.\(userId)")]
-        var reqHoSo = URLRequest(url: compHoSo.url!)
-        reqHoSo.httpMethod = "DELETE"
-        reqHoSo.setValue(khoaBiMatSupabase, forHTTPHeaderField: "apikey")
-        reqHoSo.setValue("Bearer \(khoaBiMatSupabase)", forHTTPHeaderField: "Authorization")
-        phienMang.dataTask(with: reqHoSo) { _, _, _ in nhom.leave() }.resume()
-
-        nhom.enter()
-        let urlStorage = diaChiSupabase.appendingPathComponent("/storage/v1/object/\(tenBucket)/\(userId).json")
-        var reqStorage = URLRequest(url: urlStorage)
-        reqStorage.httpMethod = "DELETE"
-        reqStorage.setValue(khoaBiMatSupabase, forHTTPHeaderField: "apikey")
-        reqStorage.setValue("Bearer \(khoaBiMatSupabase)", forHTTPHeaderField: "Authorization")
-        phienMang.dataTask(with: reqStorage) { _, _, _ in nhom.leave() }.resume()
-
-        var xoaAuthThanhCong = false
-        nhom.enter()
-        let urlAuth = diaChiSupabase.appendingPathComponent("/auth/v1/admin/users/\(userId)")
-        var reqAuth = URLRequest(url: urlAuth)
-        reqAuth.httpMethod = "DELETE"
-        reqAuth.timeoutInterval = 20
-        reqAuth.setValue(khoaBiMatSupabase, forHTTPHeaderField: "apikey")
-        reqAuth.setValue("Bearer \(khoaBiMatSupabase)", forHTTPHeaderField: "Authorization")
-        phienMang.dataTask(with: reqAuth) { _, response, _ in
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            xoaAuthThanhCong = (200..<300).contains(status) || status == 404
-            nhom.leave()
-        }.resume()
-
-        nhom.notify(queue: hangDoi) {
-            if xoaAuthThanhCong {
-                hoanTat(.success(()))
-            } else {
-                hoanTat(.failure(NSError.dmx("Chưa xoá được tài khoản trên máy chủ.")))
-            }
-        }
-    }
-
-    private func xoaHoSoSQLKhacDuongnt() {
-        var comp = URLComponents(url: diaChiSupabase.appendingPathComponent("/rest/v1/dmx_ho_so"), resolvingAgainstBaseURL: false)!
-        comp.queryItems = [URLQueryItem(name: "ten_dang_nhap", value: "neq.\(Self.taiKhoanAdminGoc)")]
-        var req = URLRequest(url: comp.url!)
-        req.httpMethod = "DELETE"
-        req.setValue(khoaBiMatSupabase, forHTTPHeaderField: "apikey")
-        req.setValue("Bearer \(khoaBiMatSupabase)", forHTTPHeaderField: "Authorization")
-        phienMang.dataTask(with: req) { _, _, _ in }.resume()
     }
 
     private func dinhDangNgayISO(_ raw: String?) -> String {
@@ -1228,67 +920,6 @@ final class DichVuDongBo {
         }.resume()
     }
 
-    private func docFileStorageSupabase(userId: String, hoanTat: @escaping (DuLieuDamMay?) -> Void) {
-        let url = diaChiSupabase.appendingPathComponent("/storage/v1/object/\(tenBucket)/\(userId).json")
-        var req = URLRequest(url: url)
-        req.httpMethod = "GET"
-        req.timeoutInterval = 18
-        req.cachePolicy = .reloadIgnoringLocalCacheData
-        req.setValue(khoaBiMatSupabase, forHTTPHeaderField: "apikey")
-        req.setValue("Bearer \(khoaBiMatSupabase)", forHTTPHeaderField: "Authorization")
-
-        phienMang.dataTask(with: req) { data, response, _ in
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            guard (200..<300).contains(status), let data else {
-                hoanTat(nil)
-                return
-            }
-            let cloud = try? JSONDecoder().decode(DuLieuDamMay.self, from: data)
-            hoanTat(cloud)
-        }.resume()
-    }
-
-    private func ghiStorageSupabase(userId: String, caiDat: CaiDatDMX, cacNgay: [String: DuLieuNgayDMX]) {
-        let payload = DuLieuDamMay(caiDat: caiDat, cacNgay: cacNgay)
-        guard let body = try? JSONEncoder().encode(payload) else { return }
-
-        let guiFileLenBucket: () -> Void = { [weak self] in
-            guard let self else { return }
-            let url = self.diaChiSupabase.appendingPathComponent("/storage/v1/object/\(self.tenBucket)/\(userId).json")
-            var req = URLRequest(url: url)
-            req.httpMethod = "POST"
-            req.timeoutInterval = 20
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.setValue("true", forHTTPHeaderField: "x-upsert")
-            req.setValue(self.khoaBiMatSupabase, forHTTPHeaderField: "apikey")
-            req.setValue("Bearer \(self.khoaBiMatSupabase)", forHTTPHeaderField: "Authorization")
-            req.httpBody = body
-            self.phienMang.dataTask(with: req) { _, _, _ in }.resume()
-        }
-
-        // Chỉ kiểm tra tạo bucket 1 lần duy nhất trong phiên để giảm một nửa số request mạng
-        khoaTrangThai.lock()
-        let canTaoBucket = !daKiemTraBucket
-        daKiemTraBucket = true
-        khoaTrangThai.unlock()
-
-        guard canTaoBucket else {
-            guiFileLenBucket()
-            return
-        }
-
-        var reqBucket = URLRequest(url: diaChiSupabase.appendingPathComponent("/storage/v1/bucket"))
-        reqBucket.httpMethod = "POST"
-        reqBucket.timeoutInterval = 12
-        reqBucket.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        reqBucket.setValue(khoaBiMatSupabase, forHTTPHeaderField: "apikey")
-        reqBucket.setValue("Bearer \(khoaBiMatSupabase)", forHTTPHeaderField: "Authorization")
-        reqBucket.httpBody = try? JSONSerialization.data(withJSONObject: ["id": tenBucket, "name": tenBucket, "public": false])
-        phienMang.dataTask(with: reqBucket) { _, _, _ in
-            guiFileLenBucket()
-        }.resume()
-    }
-
     private func docBangSQLSupabase(
         userId: String,
         sieuThiId: String,
@@ -1408,104 +1039,26 @@ final class DichVuDongBo {
             hoanTat(.failure(NSError.dmx("Mã liên kết LINE phải gồm đúng 6 chữ số.")))
             return
         }
-        damBaoUserId { [weak self] uid in
-            guard let self, let uid, !uid.isEmpty else {
-                DispatchQueue.main.async {
-                    hoanTat(.failure(NSError.dmx("Hãy đăng nhập tài khoản DMX trước khi liên kết LINE.")))
-                }
-                return
-            }
-            let maHash = self.bamSHA256(maSach)
-            let isoNow = ISO8601DateFormatter().string(from: Date())
-            var compTim = URLComponents(url: self.diaChiSupabase.appendingPathComponent("/rest/v1/dmx_line_ma_lien_ket"), resolvingAgainstBaseURL: false)!
-            compTim.queryItems = [
-                URLQueryItem(name: "select", value: "line_user_id,het_han"),
-                URLQueryItem(name: "ma_hash", value: "eq.\(maHash)"),
-                URLQueryItem(name: "het_han", value: "gt.\(isoNow)"),
-                URLQueryItem(name: "limit", value: "1")
-            ]
-            struct MaLienKetRow: Decodable {
-                var line_user_id: String?
-            }
-            self.guiSupabaseAdminREST(url: compTim.url!, method: "GET") { [weak self] (kqTim: Result<[MaLienKetRow], Error>) in
-                guard let self else { return }
-                switch kqTim {
+        guiWorkerDMX(path: "/api/dmx/line/link", method: "POST", bodyDict: ["ma": maSach]) { (kq: Result<PhanHoiLienKetLine, Error>) in
+            DispatchQueue.main.async {
+                switch kq {
+                case .success(let res):
+                    hoanTat(.success(res.thongBao ?? "Đã liên kết tài khoản LINE thành công."))
                 case .failure(let loi):
-                    DispatchQueue.main.async { hoanTat(.failure(loi)) }
-                case .success(let rows):
-                    guard let lineUserId = rows.first?.line_user_id, !lineUserId.isEmpty else {
-                        DispatchQueue.main.async {
-                            hoanTat(.failure(NSError.dmx("Mã liên kết không đúng hoặc đã hết hạn. Hãy gõ /lienket để lấy mã mới.")))
-                        }
-                        return
-                    }
-                    var compXoaCu = URLComponents(url: self.diaChiSupabase.appendingPathComponent("/rest/v1/dmx_line_lien_ket"), resolvingAgainstBaseURL: false)!
-                    compXoaCu.queryItems = [URLQueryItem(name: "nguoi_dung_id", value: "eq.\(uid)")]
-                    self.guiSupabaseAdminRESTKhongCanDuLieu(url: compXoaCu.url!, method: "DELETE") { [weak self] _ in
-                        guard let self else { return }
-                        var compUpsert = URLComponents(url: self.diaChiSupabase.appendingPathComponent("/rest/v1/dmx_line_lien_ket"), resolvingAgainstBaseURL: false)!
-                        compUpsert.queryItems = [URLQueryItem(name: "on_conflict", value: "line_user_id")]
-                        let payload: [String: String] = [
-                            "line_user_id": lineUserId,
-                            "nguoi_dung_id": uid,
-                            "ngay_cap_nhat": isoNow
-                        ]
-                        self.guiSupabaseAdminRESTKhongCanDuLieu(
-                            url: compUpsert.url!,
-                            method: "POST",
-                            bodyDict: payload,
-                            prefer: "resolution=merge-duplicates"
-                        ) { [weak self] kqLuu in
-                            guard let self else { return }
-                            switch kqLuu {
-                            case .failure(let loi):
-                                DispatchQueue.main.async { hoanTat(.failure(loi)) }
-                            case .success:
-                                var compXoaMa = URLComponents(url: self.diaChiSupabase.appendingPathComponent("/rest/v1/dmx_line_ma_lien_ket"), resolvingAgainstBaseURL: false)!
-                                compXoaMa.queryItems = [URLQueryItem(name: "line_user_id", value: "eq.\(lineUserId)")]
-                                self.guiSupabaseAdminRESTKhongCanDuLieu(url: compXoaMa.url!, method: "DELETE") { _ in }
-                                let ten = self.tenDangNhap.isEmpty ? "Tài khoản DMX" : self.tenDangNhap
-                                DispatchQueue.main.async {
-                                    hoanTat(.success("Đã liên kết LINE với tài khoản \(ten)."))
-                                }
-                            }
-                        }
-                    }
+                    hoanTat(.failure(loi))
                 }
             }
         }
     }
 
     func taoMaGanNhomLine(hoanTat: @escaping (Result<(String, Int), Error>) -> Void) {
-        damBaoUserId { [weak self] uid in
-            guard let self, let uid, !uid.isEmpty else {
-                DispatchQueue.main.async {
-                    hoanTat(.failure(NSError.dmx("Hãy đăng nhập tài khoản DMX.")))
-                }
-                return
-            }
-            let soPhut = 10
-            let ma = String(format: "%06d", Int.random(in: 0..<1_000_000))
-            let maHash = self.bamSHA256(ma)
-            let hetHan = ISO8601DateFormatter().string(from: Date().addingTimeInterval(TimeInterval(soPhut * 60)))
-
-            var compXoa = URLComponents(url: self.diaChiSupabase.appendingPathComponent("/rest/v1/dmx_line_ma_gan_nhom"), resolvingAgainstBaseURL: false)!
-            compXoa.queryItems = [URLQueryItem(name: "nguoi_dung_id", value: "eq.\(uid)")]
-            self.guiSupabaseAdminRESTKhongCanDuLieu(url: compXoa.url!, method: "DELETE") { [weak self] _ in
-                guard let self else { return }
-                let urlInsert = self.diaChiSupabase.appendingPathComponent("/rest/v1/dmx_line_ma_gan_nhom")
-                let payload: [String: String] = [
-                    "ma_hash": maHash,
-                    "nguoi_dung_id": uid,
-                    "het_han": hetHan
-                ]
-                self.guiSupabaseAdminRESTKhongCanDuLieu(url: urlInsert, method: "POST", bodyDict: payload) { kq in
-                    DispatchQueue.main.async {
-                        switch kq {
-                        case .success: hoanTat(.success((ma, soPhut)))
-                        case .failure(let loi): hoanTat(.failure(loi))
-                        }
-                    }
+        guiWorkerDMX(path: "/api/dmx/line/group-code", method: "POST") { (kq: Result<PhanHoiMaGanNhom, Error>) in
+            DispatchQueue.main.async {
+                switch kq {
+                case .success(let res):
+                    hoanTat(.success((res.ma, res.soPhut)))
+                case .failure(let loi):
+                    hoanTat(.failure(loi))
                 }
             }
         }
@@ -1517,82 +1070,21 @@ final class DichVuDongBo {
             switch ketQua {
             case .failure(let loi):
                 DispatchQueue.main.async { hoanTat(.failure(loi)) }
-            case .success(let (uid, sieuThiId)):
-                let group = DispatchGroup()
-                let lock = NSLock()
-                var dsNhomRaw: [NhomLineDMX] = []
-                var dsLich: [LichGuiBaoCaoDMX] = []
-                var mapCauHinh: [String: (Bool, Int)] = [:]
-                var loiNhom: Error?
-
-                group.enter()
-                var compNhom = URLComponents(url: self.diaChiSupabase.appendingPathComponent("/rest/v1/dmx_line_nhom"), resolvingAgainstBaseURL: false)!
-                compNhom.queryItems = [
-                    URLQueryItem(name: "select", value: "line_group_id,ten_nhom,dang_hoat_dong"),
-                    URLQueryItem(name: "nguoi_dung_id", value: "eq.\(uid)"),
-                    URLQueryItem(name: "order", value: "ngay_tao.asc")
-                ]
-                self.guiSupabaseAdminREST(url: compNhom.url!, method: "GET") { (kq: Result<[NhomLineDMX], Error>) in
-                    lock.lock()
-                    switch kq {
-                    case .success(let rows): dsNhomRaw = rows
-                    case .failure(let err): loiNhom = err
-                    }
-                    lock.unlock()
-                    group.leave()
-                }
-
-                group.enter()
-                var compLich = URLComponents(url: self.diaChiSupabase.appendingPathComponent("/rest/v1/dmx_line_lich_gui"), resolvingAgainstBaseURL: false)!
-                compLich.queryItems = [
-                    URLQueryItem(name: "select", value: "id,line_group_id,sieu_thi_id,gio,cac_thu,cac_noi_dung,kieu_gui,dang_hoat_dong"),
-                    URLQueryItem(name: "nguoi_dung_id", value: "eq.\(uid)"),
-                    URLQueryItem(name: "sieu_thi_id", value: "eq.\(sieuThiId)"),
-                    URLQueryItem(name: "order", value: "gio.asc")
-                ]
-                self.guiSupabaseAdminREST(url: compLich.url!, method: "GET") { (kq: Result<[LichGuiBaoCaoDMX], Error>) in
-                    lock.lock()
-                    if case .success(let rows) = kq { dsLich = rows }
-                    lock.unlock()
-                    group.leave()
-                }
-
-                struct CauHinhNhacRow: Decodable {
-                    var line_group_id: String
-                    var bat_nhac_phan_hoi: Bool?
-                    var so_phut_cho: Int?
-                }
-                group.enter()
-                var compNhac = URLComponents(url: self.diaChiSupabase.appendingPathComponent("/rest/v1/dmx_line_cau_hinh_nhac"), resolvingAgainstBaseURL: false)!
-                compNhac.queryItems = [URLQueryItem(name: "select", value: "line_group_id,bat_nhac_phan_hoi,so_phut_cho")]
-                self.guiSupabaseAdminREST(url: compNhac.url!, method: "GET") { (kq: Result<[CauHinhNhacRow], Error>) in
-                    lock.lock()
-                    if case .success(let rows) = kq {
-                        for r in rows {
-                            mapCauHinh[r.line_group_id] = (r.bat_nhac_phan_hoi ?? false, r.so_phut_cho ?? 30)
+            case .success(let (_, sieuThiId)):
+                self.guiWorkerDMX(
+                    path: "/api/dmx/line/config",
+                    queryItems: [URLQueryItem(name: "sid", value: sieuThiId)],
+                    method: "GET",
+                    sieuThiId: sieuThiId
+                ) { (kq: Result<PhanHoiDanhSachNhom, Error>) in
+                    DispatchQueue.main.async {
+                        switch kq {
+                        case .success(let res):
+                            hoanTat(.success((res.nhom, res.lich)))
+                        case .failure(let loi):
+                            hoanTat(.failure(loi))
                         }
                     }
-                    lock.unlock()
-                    group.leave()
-                }
-
-                group.notify(queue: .main) {
-                    if let loiNhom {
-                        hoanTat(.failure(loiNhom))
-                        return
-                    }
-                    let nhomDayDu = dsNhomRaw.map { item -> NhomLineDMX in
-                        var m = item
-                        if let ch = mapCauHinh[item.lineGroupId] {
-                            m.batNhacPhanHoi = ch.0
-                            m.soPhutCho = ch.1
-                        } else {
-                            m.batNhacPhanHoi = false
-                            m.soPhutCho = 30
-                        }
-                        return m
-                    }
-                    hoanTat(.success((nhomDayDu, dsLich)))
                 }
             }
         }
@@ -1642,7 +1134,7 @@ final class DichVuDongBo {
             URLQueryItem(name: "nguoi_dung_id", value: "eq.\(userId)"),
             URLQueryItem(name: "order", value: "ngay_tao.asc")
         ]
-        guiSupabaseAdminREST(url: compStores.url!, method: "GET") { (kq: Result<[SieuThiDMX], Error>) in
+        guiSupabaseUserREST(url: compStores.url!, method: "GET") { (kq: Result<[SieuThiDMX], Error>) in
             lock.lock()
             switch kq {
             case .success(let rows): dsStores = rows
@@ -1662,7 +1154,7 @@ final class DichVuDongBo {
             URLQueryItem(name: "nguoi_dung_id", value: "eq.\(userId)"),
             URLQueryItem(name: "limit", value: "1")
         ]
-        guiSupabaseAdminREST(url: compProfile.url!, method: "GET") { (kq: Result<[HoSoSieuThiRow], Error>) in
+        guiSupabaseUserREST(url: compProfile.url!, method: "GET") { (kq: Result<[HoSoSieuThiRow], Error>) in
             lock.lock()
             if case .success(let rows) = kq {
                 idDangChon = rows.first?.sieu_thi_dang_chon
@@ -1685,7 +1177,7 @@ final class DichVuDongBo {
                     "ma_sieu_thi": "MAC_DINH",
                     "ten_sieu_thi": "Siêu thị mặc định"
                 ]
-                self.guiSupabaseAdminREST(url: urlInsert, method: "POST", bodyDict: payload, prefer: "return=representation") { (kqTao: Result<[SieuThiDMX], Error>) in
+                self.guiSupabaseUserREST(url: urlInsert, method: "POST", bodyDict: payload, prefer: "return=representation") { (kqTao: Result<[SieuThiDMX], Error>) in
                     switch kqTao {
                     case .success(let moi):
                         let chon = moi.first?.id
@@ -1718,7 +1210,7 @@ final class DichVuDongBo {
             "ngay_cap_nhat": ISO8601DateFormatter().string(from: Date())
         ]
         payload["sieu_thi_dang_chon"] = sieuThiId ?? NSNull()
-        guiSupabaseAdminRESTKhongCanDuLieu(
+        guiSupabaseUserRESTKhongCanDuLieu(
             url: comp.url!,
             method: "POST",
             bodyDict: payload,
@@ -1861,7 +1353,7 @@ final class DichVuDongBo {
                     "ma_sieu_thi": ma,
                     "ten_sieu_thi": ten
                 ]
-                self.guiSupabaseAdminREST(url: urlInsert, method: "POST", bodyDict: payload, prefer: "return=representation") { [weak self] (kq: Result<[SieuThiDMX], Error>) in
+                self.guiSupabaseUserREST(url: urlInsert, method: "POST", bodyDict: payload, prefer: "return=representation") { [weak self] (kq: Result<[SieuThiDMX], Error>) in
                     guard let self else { return }
                     switch kq {
                     case .failure(let loi):
@@ -1898,7 +1390,7 @@ final class DichVuDongBo {
                     URLQueryItem(name: "id", value: "eq.\(id)"),
                     URLQueryItem(name: "nguoi_dung_id", value: "eq.\(uid)")
                 ]
-                self.guiSupabaseAdminRESTKhongCanDuLieu(url: compDel.url!, method: "DELETE") { [weak self] kqXoa in
+                self.guiSupabaseUserRESTKhongCanDuLieu(url: compDel.url!, method: "DELETE") { [weak self] kqXoa in
                     guard let self else { return }
                     switch kqXoa {
                     case .failure(let loi):
@@ -1949,45 +1441,29 @@ final class DichVuDongBo {
             switch ketQua {
             case .failure(let loi):
                 DispatchQueue.main.async { hoanTat(.failure(loi)) }
-            case .success(let (uid, sieuThiId)):
-                let isoNow = ISO8601DateFormatter().string(from: Date())
+            case .success(let (_, sieuThiId)):
                 var payload: [String: Any] = [
                     "line_group_id": groupId,
-                    "nguoi_dung_id": uid,
                     "sieu_thi_id": sieuThiId,
-                    "gio": "\(gioSach):00",
+                    "gio": gioSach,
                     "cac_thu": thuHopLe,
                     "cac_noi_dung": noiDungHopLe,
                     "kieu_gui": kieuGui == "text" ? "text" : "anh",
-                    "dang_hoat_dong": dangHoatDong,
-                    "lan_gui_cuoi": NSNull(),
-                    "ngay_cap_nhat": isoNow
+                    "dang_hoat_dong": dangHoatDong
                 ]
-                var comp = URLComponents(url: self.diaChiSupabase.appendingPathComponent("/rest/v1/dmx_line_lich_gui"), resolvingAgainstBaseURL: false)!
-                let method: String
                 if let id, !id.isEmpty {
-                    method = "PATCH"
-                    comp.queryItems = [
-                        URLQueryItem(name: "select", value: "id,line_group_id,sieu_thi_id,gio,cac_thu,cac_noi_dung,kieu_gui,dang_hoat_dong"),
-                        URLQueryItem(name: "id", value: "eq.\(id)"),
-                        URLQueryItem(name: "nguoi_dung_id", value: "eq.\(uid)")
-                    ]
-                } else {
-                    method = "POST"
-                    comp.queryItems = [
-                        URLQueryItem(name: "select", value: "id,line_group_id,sieu_thi_id,gio,cac_thu,cac_noi_dung,kieu_gui,dang_hoat_dong")
-                    ]
+                    payload["id"] = id
                 }
-                self.guiSupabaseAdminREST(
-                    url: comp.url!,
-                    method: method,
+                self.guiWorkerDMX(
+                    path: "/api/dmx/line/schedule",
+                    method: "POST",
                     bodyDict: payload,
-                    prefer: "return=representation"
-                ) { (kq: Result<[LichGuiBaoCaoDMX], Error>) in
+                    sieuThiId: sieuThiId
+                ) { (kq: Result<PhanHoiThaoTacNhom, Error>) in
                     DispatchQueue.main.async {
                         switch kq {
-                        case .success(let rows):
-                            if let lich = rows.first {
+                        case .success(let res):
+                            if let lich = res.lich {
                                 hoanTat(.success(lich))
                             } else {
                                 hoanTat(.failure(NSError.dmx("Máy chủ đã lưu nhưng chưa trả lại lịch.")))
@@ -2002,26 +1478,12 @@ final class DichVuDongBo {
     }
 
     func xoaLichGuiBaoCao(id: String, hoanTat: @escaping (Result<Void, Error>) -> Void) {
-        damBaoUserId { [weak self] uid in
-            guard let self, let uid, !uid.isEmpty else {
-                DispatchQueue.main.async { hoanTat(.failure(NSError.dmx("Hãy đăng nhập tài khoản DMX."))) }
-                return
-            }
-            var compTat = URLComponents(url: self.diaChiSupabase.appendingPathComponent("/rest/v1/dmx_line_lich_gui"), resolvingAgainstBaseURL: false)!
-            compTat.queryItems = [
-                URLQueryItem(name: "id", value: "eq.\(id)"),
-                URLQueryItem(name: "nguoi_dung_id", value: "eq.\(uid)")
-            ]
-            let bodyTat: [String: Any] = [
-                "dang_hoat_dong": false,
-                "ngay_cap_nhat": ISO8601DateFormatter().string(from: Date())
-            ]
-            self.guiSupabaseAdminRESTKhongCanDuLieu(url: compTat.url!, method: "PATCH", bodyDict: bodyTat) { [weak self] _ in
-                guard let self else { return }
-                self.guiSupabaseAdminRESTKhongCanDuLieu(url: compTat.url!, method: "DELETE") { kq in
-                    DispatchQueue.main.async { hoanTat(kq) }
-                }
-            }
+        guiWorkerDMXKhongCanDuLieu(
+            path: "/api/dmx/line/schedule",
+            queryItems: [URLQueryItem(name: "id", value: id)],
+            method: "DELETE"
+        ) { kq in
+            DispatchQueue.main.async { hoanTat(kq) }
         }
     }
 
@@ -2031,27 +1493,13 @@ final class DichVuDongBo {
         soPhutCho: Int,
         hoanTat: @escaping (Result<Void, Error>) -> Void
     ) {
-        damBaoUserId { [weak self] uid in
-            guard let self, let uid, !uid.isEmpty else {
-                DispatchQueue.main.async { hoanTat(.failure(NSError.dmx("Hãy đăng nhập tài khoản DMX."))) }
-                return
-            }
-            var comp = URLComponents(url: self.diaChiSupabase.appendingPathComponent("/rest/v1/dmx_line_cau_hinh_nhac"), resolvingAgainstBaseURL: false)!
-            comp.queryItems = [URLQueryItem(name: "on_conflict", value: "line_group_id")]
-            let payload: [String: Any] = [
-                "line_group_id": groupId,
-                "bat_nhac_phan_hoi": bat,
-                "so_phut_cho": max(1, min(1440, soPhutCho)),
-                "ngay_cap_nhat": ISO8601DateFormatter().string(from: Date())
-            ]
-            self.guiSupabaseAdminRESTKhongCanDuLieu(
-                url: comp.url!,
-                method: "POST",
-                bodyDict: payload,
-                prefer: "resolution=merge-duplicates"
-            ) { kq in
-                DispatchQueue.main.async { hoanTat(kq) }
-            }
+        let payload: [String: Any] = [
+            "line_group_id": groupId,
+            "bat_nhac_phan_hoi": bat,
+            "so_phut_cho": max(1, min(1440, soPhutCho))
+        ]
+        guiWorkerDMXKhongCanDuLieu(path: "/api/dmx/line/reminder", method: "POST", bodyDict: payload) { kq in
+            DispatchQueue.main.async { hoanTat(kq) }
         }
     }
 
@@ -2160,6 +1608,7 @@ final class DichVuDongBo {
         jpeg: Data,
         loai: String,
         ngay: String,
+        thuLai: Bool = true,
         hoanTat: @escaping (Result<Void, Error>) -> Void
     ) {
         damBaoUserIdVaSieuThi { [weak self] ketQua in
@@ -2167,75 +1616,30 @@ final class DichVuDongBo {
             switch ketQua {
             case .failure(let loi):
                 DispatchQueue.main.async { hoanTat(.failure(loi)) }
-            case .success(let (uid, sieuThiId)):
-                let phienBan = "\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(8).lowercased())"
-                let duongDanMoi = "bot-anh/\(uid)/\(sieuThiId)/\(loai)-\(phienBan).jpg"
-                let urlUpload = self.diaChiSupabase.appendingPathComponent("/storage/v1/object/\(self.tenBucket)/\(duongDanMoi)")
-                var req = URLRequest(url: urlUpload)
+            case .success(let (_, sieuThiId)):
+                guard let token = self.phien?.accessToken, !token.isEmpty else {
+                    DispatchQueue.main.async { hoanTat(.failure(NSError.dmx("Chưa có phiên đăng nhập DMX."))) }
+                    return
+                }
+                var comp = URLComponents(url: self.diaChiWorkerR2.appendingPathComponent("/api/dmx/bot/image-upload"), resolvingAgainstBaseURL: false)!
+                comp.queryItems = [
+                    URLQueryItem(name: "loai", value: loai),
+                    URLQueryItem(name: "ngay", value: ngay),
+                    URLQueryItem(name: "sid", value: sieuThiId)
+                ]
+                guard let url = comp.url else {
+                    DispatchQueue.main.async { hoanTat(.failure(NSError.dmx("URL máy chủ ảnh không hợp lệ."))) }
+                    return
+                }
+                var req = URLRequest(url: url)
                 req.httpMethod = "POST"
                 req.httpBody = jpeg
                 req.timeoutInterval = 60
                 req.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
-                req.setValue("31536000", forHTTPHeaderField: "cache-control")
-                req.setValue("true", forHTTPHeaderField: "x-upsert")
-                req.setValue(self.khoaBiMatSupabase, forHTTPHeaderField: "apikey")
-                req.setValue("Bearer \(self.khoaBiMatSupabase)", forHTTPHeaderField: "Authorization")
+                req.setValue("application/json", forHTTPHeaderField: "Accept")
+                req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                req.setValue(sieuThiId, forHTTPHeaderField: "X-DMX-Store-ID")
 
-                self.phienMang.dataTask(with: req) { [weak self] _, response, error in
-                    guard let self else { return }
-                    if let error {
-                        DispatchQueue.main.async { hoanTat(.failure(error)) }
-                        return
-                    }
-                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                    guard (200..<300).contains(status) else {
-                        DispatchQueue.main.async {
-                            hoanTat(.failure(NSError.dmx("Supabase Storage từ chối tải ảnh (HTTP \(status)).")))
-                        }
-                        return
-                    }
-                    self.ghiBanGhiAnhBaoCaoSupabase(
-                        userId: uid,
-                        sieuThiId: sieuThiId,
-                        loai: loai,
-                        ngay: ngay,
-                        nhaCungCap: "supabase",
-                        duongDanLuuTru: duongDanMoi,
-                        urlBenNgoai: nil,
-                        hoanTat: hoanTat
-                    )
-                }.resume()
-            }
-        }
-    }
-
-    func taoPhienTaiAnhBaoCaoTrucTiep(
-        loai: String,
-        ngay: String,
-        hoanTat: @escaping (Result<PhienTaiAnhBaoCaoDMX, Error>) -> Void
-    ) {
-        damBaoUserIdVaSieuThi { [weak self] ketQua in
-            guard let self else { return }
-            switch ketQua {
-            case .failure(let loi):
-                DispatchQueue.main.async { hoanTat(.failure(loi)) }
-            case .success(let (uid, sieuThiId)):
-                let phienBan = "\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(8).lowercased())"
-                let duongDanMoi = "bot-anh/\(uid)/\(sieuThiId)/\(loai)-\(phienBan).jpg"
-                let urlSign = self.diaChiSupabase.appendingPathComponent("/storage/v1/object/upload/sign/\(self.tenBucket)/\(duongDanMoi)")
-                var req = URLRequest(url: urlSign)
-                req.httpMethod = "POST"
-                req.timeoutInterval = 20
-                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                req.setValue(self.khoaBiMatSupabase, forHTTPHeaderField: "apikey")
-                req.setValue("Bearer \(self.khoaBiMatSupabase)", forHTTPHeaderField: "Authorization")
-                req.httpBody = Data("{}".utf8)
-
-                struct SignedUploadRes: Decodable {
-                    var url: String?
-                    var signedURL: String?
-                    var signedUrl: String?
-                }
                 self.phienMang.dataTask(with: req) { [weak self] data, response, error in
                     guard let self else { return }
                     if let error {
@@ -2243,49 +1647,25 @@ final class DichVuDongBo {
                         return
                     }
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                    if (200..<300).contains(status),
-                       let data,
-                       let res = try? JSONDecoder().decode(SignedUploadRes.self, from: data),
-                       let rawPath = res.url ?? res.signedURL ?? res.signedUrl {
-                        let fullStr: String
-                        if rawPath.hasPrefix("http") {
-                            fullStr = rawPath
-                        } else if rawPath.hasPrefix("/storage/v1") {
-                            fullStr = self.diaChiSupabase.absoluteString + rawPath
-                        } else if rawPath.hasPrefix("/") {
-                            fullStr = self.diaChiSupabase.absoluteString + "/storage/v1" + rawPath
-                        } else {
-                            fullStr = self.diaChiSupabase.absoluteString + "/storage/v1/" + rawPath
-                        }
-                        if let signedURL = URL(string: fullStr) {
-                            DispatchQueue.main.async {
-                                hoanTat(.success(PhienTaiAnhBaoCaoDMX(signedURL: signedURL, duongDanLuuTru: duongDanMoi)))
+                    if status == 401, thuLai {
+                        self.lamMoiPhien { ok in
+                            if ok {
+                                self.taiAnhTrucTiepLenStorageSupabase(jpeg: jpeg, loai: loai, ngay: ngay, thuLai: false, hoanTat: hoanTat)
+                            } else {
+                                DispatchQueue.main.async { hoanTat(.failure(NSError.dmx("Phiên đăng nhập đã hết hạn."))) }
                             }
-                            return
                         }
+                        return
                     }
-                    DispatchQueue.main.async {
-                        hoanTat(.failure(NSError.dmx("Không tạo được phiên tải ảnh lên Supabase (HTTP \(status)).")))
+                    guard (200..<300).contains(status) else {
+                        let msg = (data.flatMap { try? JSONDecoder().decode(LoiMayChu.self, from: $0).loi }) ?? "Chưa tải được ảnh dự phòng (HTTP \(status))."
+                        DispatchQueue.main.async { hoanTat(.failure(NSError.dmx(msg))) }
+                        return
                     }
+                    DispatchQueue.main.async { hoanTat(.success(())) }
                 }.resume()
             }
         }
-    }
-
-    func xacNhanTaiAnhBaoCaoTrucTiep(
-        loai: String,
-        ngay: String,
-        duongDanLuuTru: String,
-        hoanTat: @escaping (Result<Void, Error>) -> Void
-    ) {
-        ghiBanGhiAnhBaoCaoSupabase(
-            loai: loai,
-            ngay: ngay,
-            nhaCungCap: "supabase",
-            duongDanLuuTru: duongDanLuuTru,
-            urlBenNgoai: nil,
-            hoanTat: hoanTat
-        )
     }
 
     private func ghiBanGhiAnhBaoCaoSupabase(
@@ -2298,96 +1678,35 @@ final class DichVuDongBo {
         urlBenNgoai: String?,
         hoanTat: @escaping (Result<Void, Error>) -> Void
     ) {
-        let thucThi: (String, String) -> Void = { [weak self] uid, sid in
+        let thucThi: (String) -> Void = { [weak self] sid in
             guard let self else { return }
-            let loaiChuan = loai.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let isoNow = ISO8601DateFormatter().string(from: Date())
-
-            struct BanGhiAnhCu: Decodable {
-                var duong_dan_luu_tru: String?
-            }
-            var compCu = URLComponents(url: self.diaChiSupabase.appendingPathComponent("/rest/v1/dmx_line_anh_bao_cao"), resolvingAgainstBaseURL: false)!
-            compCu.queryItems = [
-                URLQueryItem(name: "select", value: "duong_dan_luu_tru"),
-                URLQueryItem(name: "nguoi_dung_id", value: "eq.\(uid)"),
-                URLQueryItem(name: "sieu_thi_id", value: "eq.\(sid)"),
-                URLQueryItem(name: "loai", value: "eq.\(loaiChuan)"),
-                URLQueryItem(name: "limit", value: "1")
+            var payload: [String: Any] = [
+                "sieu_thi_id": sid,
+                "loai": loai.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+                "ngay": ngay,
+                "nha_cung_cap": nhaCungCap
             ]
-            self.guiSupabaseAdminREST(url: compCu.url!, method: "GET") { [weak self] (kqCu: Result<[BanGhiAnhCu], Error>) in
-                guard let self else { return }
-                let duongDanCu = (try? kqCu.get())?.first?.duong_dan_luu_tru
-
-                if loaiChuan.hasPrefix("sk_") {
-                    let metaDict: [String: Any] = [
-                        "loai": loaiChuan,
-                        "ngay": ngay,
-                        "nhaCungCap": nhaCungCap,
-                        "duongDanLuuTru": duongDanLuuTru ?? NSNull(),
-                        "urlBenNgoai": urlBenNgoai ?? NSNull(),
-                        "ngayCapNhat": isoNow
-                    ]
-                    if let metaData = try? JSONSerialization.data(withJSONObject: metaDict) {
-                        let metaPath = "bot-anh/\(uid)/\(sid)/meta-\(loaiChuan).json"
-                        let urlMeta = self.diaChiSupabase.appendingPathComponent("/storage/v1/object/\(self.tenBucket)/\(metaPath)")
-                        var reqMeta = URLRequest(url: urlMeta)
-                        reqMeta.httpMethod = "POST"
-                        reqMeta.httpBody = metaData
-                        reqMeta.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                        reqMeta.setValue("true", forHTTPHeaderField: "x-upsert")
-                        reqMeta.setValue(self.khoaBiMatSupabase, forHTTPHeaderField: "apikey")
-                        reqMeta.setValue("Bearer \(self.khoaBiMatSupabase)", forHTTPHeaderField: "Authorization")
-                        self.phienMang.dataTask(with: reqMeta) { _, _, _ in }.resume()
-                    }
-                }
-
-                var compUpsert = URLComponents(url: self.diaChiSupabase.appendingPathComponent("/rest/v1/dmx_line_anh_bao_cao"), resolvingAgainstBaseURL: false)!
-                compUpsert.queryItems = [URLQueryItem(name: "on_conflict", value: "nguoi_dung_id,sieu_thi_id,loai")]
-                var payload: [String: Any] = [
-                    "nguoi_dung_id": uid,
-                    "sieu_thi_id": sid,
-                    "loai": loaiChuan,
-                    "ngay": ngay,
-                    "nha_cung_cap": nhaCungCap,
-                    "ngay_cap_nhat": isoNow,
-                    "xoa_sau": NSNull()
-                ]
-                payload["duong_dan_luu_tru"] = duongDanLuuTru ?? NSNull()
-                payload["url_ben_ngoai"] = urlBenNgoai ?? NSNull()
-
-                self.guiSupabaseAdminRESTKhongCanDuLieu(
-                    url: compUpsert.url!,
-                    method: "POST",
-                    bodyDict: payload,
-                    prefer: "resolution=merge-duplicates"
-                ) { [weak self] kqUpsert in
-                    guard let self else { return }
-                    if let duongDanCu, !duongDanCu.isEmpty, duongDanCu != duongDanLuuTru {
-                        let urlDel = self.diaChiSupabase.appendingPathComponent("/storage/v1/object/\(self.tenBucket)/\(duongDanCu)")
-                        var reqDel = URLRequest(url: urlDel)
-                        reqDel.httpMethod = "DELETE"
-                        reqDel.setValue(self.khoaBiMatSupabase, forHTTPHeaderField: "apikey")
-                        reqDel.setValue("Bearer \(self.khoaBiMatSupabase)", forHTTPHeaderField: "Authorization")
-                        self.phienMang.dataTask(with: reqDel) { _, _, _ in }.resume()
-                    }
-                    if loaiChuan.hasPrefix("sk_") {
-                        DispatchQueue.main.async { hoanTat(.success(())) }
-                    } else {
-                        DispatchQueue.main.async { hoanTat(kqUpsert) }
-                    }
-                }
+            if let duongDanLuuTru { payload["duong_dan_luu_tru"] = duongDanLuuTru }
+            if let urlBenNgoai { payload["url_ben_ngoai"] = urlBenNgoai }
+            self.guiWorkerDMXKhongCanDuLieu(
+                path: "/api/dmx/bot/image-meta",
+                method: "POST",
+                bodyDict: payload,
+                sieuThiId: sid
+            ) { kq in
+                DispatchQueue.main.async { hoanTat(kq) }
             }
         }
 
-        if let uid = userId, let sid = sieuThiId, !uid.isEmpty, !sid.isEmpty {
-            thucThi(uid, sid)
+        if let sid = sieuThiId, !sid.isEmpty {
+            thucThi(sid)
         } else {
             damBaoUserIdVaSieuThi { ketQua in
                 switch ketQua {
                 case .failure(let loi):
                     DispatchQueue.main.async { hoanTat(.failure(loi)) }
-                case .success(let (uid, sid)):
-                    thucThi(uid, sid)
+                case .success(let (_, sid)):
+                    thucThi(sid)
                 }
             }
         }
@@ -2399,32 +1718,47 @@ final class DichVuDongBo {
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
-    private func guiSupabaseAdminREST<T: Decodable>(
+    private func guiSupabaseUserREST<T: Decodable>(
         url: URL,
         method: String,
         bodyDict: Any? = nil,
         prefer: String? = nil,
+        thuLai: Bool = true,
         hoanTat: @escaping (Result<T, Error>) -> Void
     ) {
+        guard let token = phien?.accessToken, !token.isEmpty else {
+            hoanTat(.failure(NSError.dmx("Chưa có phiên đăng nhập DMX.")))
+            return
+        }
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = 20
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue(khoaBiMatSupabase, forHTTPHeaderField: "apikey")
-        req.setValue("Bearer \(khoaBiMatSupabase)", forHTTPHeaderField: "Authorization")
+        req.setValue(khoaCongKhaiSupabase, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if let prefer {
             req.setValue(prefer, forHTTPHeaderField: "Prefer")
         }
         if let bodyDict {
             req.httpBody = try? JSONSerialization.data(withJSONObject: bodyDict)
         }
-        phienMang.dataTask(with: req) { data, response, error in
+        phienMang.dataTask(with: req) { [weak self] data, response, error in
             if let error {
                 hoanTat(.failure(error))
                 return
             }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 401, thuLai {
+                self?.lamMoiPhien { ok in
+                    guard ok else {
+                        hoanTat(.failure(NSError.dmx("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.")))
+                        return
+                    }
+                    self?.guiSupabaseUserREST(url: url, method: method, bodyDict: bodyDict, prefer: prefer, thuLai: false, hoanTat: hoanTat)
+                }
+                return
+            }
             let duLieu = data ?? Data()
             guard (200..<300).contains(status) else {
                 let errObj = try? JSONDecoder().decode(SupabaseAuthError.self, from: duLieu)
@@ -2441,35 +1775,167 @@ final class DichVuDongBo {
         }.resume()
     }
 
-    private func guiSupabaseAdminRESTKhongCanDuLieu(
+    private func guiSupabaseUserRESTKhongCanDuLieu(
         url: URL,
         method: String,
         bodyDict: Any? = nil,
         prefer: String? = nil,
+        thuLai: Bool = true,
         hoanTat: @escaping (Result<Void, Error>) -> Void
     ) {
+        guard let token = phien?.accessToken, !token.isEmpty else {
+            hoanTat(.failure(NSError.dmx("Chưa có phiên đăng nhập DMX.")))
+            return
+        }
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = 20
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(khoaBiMatSupabase, forHTTPHeaderField: "apikey")
-        req.setValue("Bearer \(khoaBiMatSupabase)", forHTTPHeaderField: "Authorization")
+        req.setValue(khoaCongKhaiSupabase, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if let prefer {
             req.setValue(prefer, forHTTPHeaderField: "Prefer")
         }
         if let bodyDict {
             req.httpBody = try? JSONSerialization.data(withJSONObject: bodyDict)
         }
-        phienMang.dataTask(with: req) { data, response, error in
+        phienMang.dataTask(with: req) { [weak self] data, response, error in
             if let error {
                 hoanTat(.failure(error))
                 return
             }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 401, thuLai {
+                self?.lamMoiPhien { ok in
+                    guard ok else {
+                        hoanTat(.failure(NSError.dmx("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.")))
+                        return
+                    }
+                    self?.guiSupabaseUserRESTKhongCanDuLieu(url: url, method: method, bodyDict: bodyDict, prefer: prefer, thuLai: false, hoanTat: hoanTat)
+                }
+                return
+            }
             guard (200..<300).contains(status) else {
                 let duLieu = data ?? Data()
                 let errObj = try? JSONDecoder().decode(SupabaseAuthError.self, from: duLieu)
                 let msg = errObj?.message ?? errObj?.msg ?? errObj?.errorDescription ?? "Supabase từ chối yêu cầu (HTTP \(status))."
+                hoanTat(.failure(NSError.dmx(msg)))
+                return
+            }
+            hoanTat(.success(()))
+        }.resume()
+    }
+
+    private func guiWorkerDMX<T: Decodable>(
+        path: String,
+        queryItems: [URLQueryItem] = [],
+        method: String,
+        bodyDict: Any? = nil,
+        sieuThiId: String? = nil,
+        thuLai: Bool = true,
+        hoanTat: @escaping (Result<T, Error>) -> Void
+    ) {
+        guard let token = phien?.accessToken, !token.isEmpty else {
+            hoanTat(.failure(NSError.dmx("Hãy đăng nhập tài khoản DMX.")))
+            return
+        }
+        var comps = URLComponents(url: diaChiWorkerR2.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+        if !queryItems.isEmpty { comps.queryItems = queryItems }
+        guard let url = comps.url else {
+            hoanTat(.failure(NSError.dmx("URL máy chủ DMX không hợp lệ.")))
+            return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.timeoutInterval = 22
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let sid = sieuThiId ?? BoNhoSieuThiDMX.idDangChon
+        if !sid.isEmpty { req.setValue(sid, forHTTPHeaderField: "X-DMX-Store-ID") }
+        if let bodyDict {
+            req.httpBody = try? JSONSerialization.data(withJSONObject: bodyDict)
+        }
+        phienMang.dataTask(with: req) { [weak self] data, response, error in
+            if let error {
+                hoanTat(.failure(error))
+                return
+            }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 401, thuLai {
+                self?.lamMoiPhien { ok in
+                    guard ok else {
+                        hoanTat(.failure(NSError.dmx("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.")))
+                        return
+                    }
+                    self?.guiWorkerDMX(path: path, queryItems: queryItems, method: method, bodyDict: bodyDict, sieuThiId: sieuThiId, thuLai: false, hoanTat: hoanTat)
+                }
+                return
+            }
+            let duLieu = data ?? Data()
+            guard (200..<300).contains(status) else {
+                let msg = (try? JSONDecoder().decode(LoiMayChu.self, from: duLieu).loi) ?? "Máy chủ DMX từ chối yêu cầu (HTTP \(status))."
+                hoanTat(.failure(NSError.dmx(msg)))
+                return
+            }
+            do {
+                let decoded = try JSONDecoder().decode(T.self, from: duLieu)
+                hoanTat(.success(decoded))
+            } catch {
+                hoanTat(.failure(error))
+            }
+        }.resume()
+    }
+
+    private func guiWorkerDMXKhongCanDuLieu(
+        path: String,
+        queryItems: [URLQueryItem] = [],
+        method: String,
+        bodyDict: Any? = nil,
+        sieuThiId: String? = nil,
+        thuLai: Bool = true,
+        hoanTat: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guard let token = phien?.accessToken, !token.isEmpty else {
+            hoanTat(.failure(NSError.dmx("Hãy đăng nhập tài khoản DMX.")))
+            return
+        }
+        var comps = URLComponents(url: diaChiWorkerR2.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+        if !queryItems.isEmpty { comps.queryItems = queryItems }
+        guard let url = comps.url else {
+            hoanTat(.failure(NSError.dmx("URL máy chủ DMX không hợp lệ.")))
+            return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.timeoutInterval = 22
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let sid = sieuThiId ?? BoNhoSieuThiDMX.idDangChon
+        if !sid.isEmpty { req.setValue(sid, forHTTPHeaderField: "X-DMX-Store-ID") }
+        if let bodyDict {
+            req.httpBody = try? JSONSerialization.data(withJSONObject: bodyDict)
+        }
+        phienMang.dataTask(with: req) { [weak self] data, response, error in
+            if let error {
+                hoanTat(.failure(error))
+                return
+            }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 401, thuLai {
+                self?.lamMoiPhien { ok in
+                    guard ok else {
+                        hoanTat(.failure(NSError.dmx("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.")))
+                        return
+                    }
+                    self?.guiWorkerDMXKhongCanDuLieu(path: path, queryItems: queryItems, method: method, bodyDict: bodyDict, sieuThiId: sieuThiId, thuLai: false, hoanTat: hoanTat)
+                }
+                return
+            }
+            guard (200..<300).contains(status) else {
+                let duLieu = data ?? Data()
+                let msg = (try? JSONDecoder().decode(LoiMayChu.self, from: duLieu).loi) ?? "Máy chủ DMX từ chối yêu cầu (HTTP \(status))."
                 hoanTat(.failure(NSError.dmx(msg)))
                 return
             }

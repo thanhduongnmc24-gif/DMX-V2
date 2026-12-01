@@ -6,6 +6,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 WorkingDirectory=/opt/dmx-line-report
+EnvironmentFile=-/etc/dmx-line-report.env
 ExecStart=/usr/bin/node /opt/dmx-line-report/src/scheduler.mjs
 Environment=NODE_ENV=production
 

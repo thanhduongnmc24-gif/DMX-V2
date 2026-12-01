@@ -958,8 +958,8 @@ struct HoSoBaoCaoOfficeAI: Codable {
 final class DichVuGeminiAI {
     static let dungChung = DichVuGeminiAI()
 
-    /// Key mặc định do người dùng cung cấp để kiểm tra và dùng thử ngay
-    static let khoaMacDinh = "AIzaSyBLV7N_qUxSuiJ3B3FETmj2Ta67CKeVKWo"
+    /// Không nhúng sẵn API Key mặc định vào mã nguồn (người dùng tự nhập Key cá nhân trong Cài đặt).
+    static let khoaMacDinh = ""
 
     /// Ưu tiên Gemini 3.5 Flash-Lite; 3.1 Flash-Lite là model dự phòng.
     static let cacModelMienPhi: [(ma: String, ten: String)] = [

@@ -15,7 +15,6 @@ final class ManHinhDangNhap: UIViewController, UITextFieldDelegate {
         view.backgroundColor = .systemGroupedBackground
         taoGiaoDien()
         dangKySuKienBanPhim()
-        DichVuDongBo.dungChung.thucHienKhoiTaoAdminVaXoaTaiKhoanCuNeuCan()
     }
 
     deinit {

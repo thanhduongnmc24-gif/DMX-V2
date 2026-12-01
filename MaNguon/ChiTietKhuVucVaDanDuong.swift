@@ -814,13 +814,15 @@ enum BoLocPopupKhuVuc: Int, CaseIterable {
 }
 
 final class HopChiTietKhuVucQuetViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate {
-    private let tatCaDiaDiem: [DiaDiemQuet]
+    private var tatCaDiaDiem: [DiaDiemQuet]
     private let tenTamQuet: String
     private let banKinhMet: Double
     private let thoiGianQuet: String
     private var boLocHienTai: BoLocPopupKhuVuc
     private let khiChonDiaDiem: (DiaDiemQuet) -> Void
     private let khiMoGoogleMaps: (DiaDiemQuet) -> Void
+    private let khiThayDoiLoaiTruDoiThu: (() -> Void)?
+    private let khiMoQuanLyLocDoiThu: (() -> Void)?
 
     private let cuonTab = UIScrollView()
     private let nganTab = UIStackView()
@@ -838,7 +840,9 @@ final class HopChiTietKhuVucQuetViewController: UIViewController, UITableViewDat
         thoiGianQuet: String,
         boLocMacDinh: BoLocPopupKhuVuc,
         khiChonDiaDiem: @escaping (DiaDiemQuet) -> Void,
-        khiMoGoogleMaps: @escaping (DiaDiemQuet) -> Void
+        khiMoGoogleMaps: @escaping (DiaDiemQuet) -> Void,
+        khiThayDoiLoaiTruDoiThu: (() -> Void)? = nil,
+        khiMoQuanLyLocDoiThu: (() -> Void)? = nil
     ) {
         self.tatCaDiaDiem = tatCaDiaDiem
         self.tenTamQuet = tenTamQuet
@@ -847,6 +851,8 @@ final class HopChiTietKhuVucQuetViewController: UIViewController, UITableViewDat
         self.boLocHienTai = boLocMacDinh
         self.khiChonDiaDiem = khiChonDiaDiem
         self.khiMoGoogleMaps = khiMoGoogleMaps
+        self.khiThayDoiLoaiTruDoiThu = khiThayDoiLoaiTruDoiThu
+        self.khiMoQuanLyLocDoiThu = khiMoQuanLyLocDoiThu
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -856,12 +862,20 @@ final class HopChiTietKhuVucQuetViewController: UIViewController, UITableViewDat
         super.viewDidLoad()
         title = "📍 Chi tiết khu vực (\(tatCaDiaDiem.count))"
         view.backgroundColor = BangMauBCTD.nenTrang
+        navigationItem.leftBarButtonItem = UIBarButtonItem(title: "🚫 Lọc ĐT", style: .plain, target: self, action: #selector(bamMoQuanLyLoc))
+        navigationItem.leftBarButtonItem?.tintColor = LoaiDiaDiemQuet.doiThu.mauChuDao
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Đóng", style: .done, target: self, action: #selector(bamDong))
         dungGiaoDien()
         capNhatDanhSachLoc()
     }
 
     @objc private func bamDong() { dismiss(animated: true) }
+
+    @objc private func bamMoQuanLyLoc() {
+        dismiss(animated: true) { [weak self] in
+            self?.khiMoQuanLyLocDoiThu?()
+        }
+    }
 
     private func dungGiaoDien() {
         let khungTren = UIView()
@@ -1104,9 +1118,88 @@ final class HopChiTietKhuVucQuetViewController: UIViewController, UITableViewDat
         tableView.deselectRow(at: indexPath, animated: true)
         guard indexPath.row < dsHienThi.count else { return }
         let chon = dsHienThi[indexPath.row]
+        if chon.loai == .doiThu {
+            hienMenuChonDoiThu(chon, taiIndexPath: indexPath)
+            return
+        }
         dismiss(animated: true) { [weak self] in
             self?.khiChonDiaDiem(chon)
         }
+    }
+
+    func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        guard indexPath.row < dsHienThi.count else { return nil }
+        let item = dsHienThi[indexPath.row]
+        guard item.loai == .doiThu else { return nil }
+        let hanhDong = UIContextualAction(style: .destructive, title: "Loại trừ") { [weak self] _, _, completion in
+            self?.thucHienLoaiTruDoiThu(item)
+            completion(true)
+        }
+        hanhDong.image = UIImage(systemName: "nosign")
+        return UISwipeActionsConfiguration(actions: [hanhDong])
+    }
+
+    private func hienMenuChonDoiThu(_ chon: DiaDiemQuet, taiIndexPath indexPath: IndexPath) {
+        let kc = BoDanDuongTuyenThucTe.dinhDangKhoangCach(chon.khoangCachMet)
+        let dc = chon.diaChi.isEmpty ? "" : "\n\(chon.diaChi)"
+        let ac = UIAlertController(
+            title: chon.ten,
+            message: "Đối thủ • Cách \(kc)\(dc)",
+            preferredStyle: .actionSheet
+        )
+        ac.addAction(UIAlertAction(title: "🚫 Loại trừ đối thủ này", style: .destructive) { [weak self] _ in
+            self?.thucHienLoaiTruDoiThu(chon)
+        })
+        ac.addAction(UIAlertAction(title: "🏷️ Thêm từ khóa loại trừ (VD: điện cơ)...", style: .default) { [weak self] _ in
+            self?.moHopThemTuKhoaTuTen(chon.ten)
+        })
+        ac.addAction(UIAlertAction(title: "📍 Xem vị trí trên bản đồ", style: .default) { [weak self] _ in
+            self?.dismiss(animated: true) {
+                self?.khiChonDiaDiem(chon)
+            }
+        })
+        ac.addAction(UIAlertAction(title: "🗺️ Dẫn đường Google Maps", style: .default) { [weak self] _ in
+            self?.khiMoGoogleMaps(chon)
+        })
+        ac.addAction(UIAlertAction(title: "Đóng", style: .cancel))
+        if let pop = ac.popoverPresentationController, let cell = bang.cellForRow(at: indexPath) {
+            pop.sourceView = cell
+            pop.sourceRect = cell.bounds
+        }
+        present(ac, animated: true)
+    }
+
+    private func thucHienLoaiTruDoiThu(_ diem: DiaDiemQuet) {
+        KhoLoaiTruDoiThu.dungChung.loaiTruDiaDiem(diem)
+        tatCaDiaDiem.removeAll { KhoLoaiTruDoiThu.dungChung.laDiaDiemBiLoaiTru($0) }
+        title = "📍 Chi tiết khu vực (\(tatCaDiaDiem.count))"
+        capNhatDanhSachLoc()
+        khiThayDoiLoaiTruDoiThu?()
+    }
+
+    private func moHopThemTuKhoaTuTen(_ tenGoiY: String) {
+        let ac = UIAlertController(
+            title: "Thêm từ khóa loại trừ đối thủ",
+            message: "Nhập từ khóa muốn loại bỏ khỏi danh sách Đối thủ (nhiều từ khóa cách nhau bởi dấu phẩy, VD: điện cơ, cầm đồ).",
+            preferredStyle: .alert
+        )
+        ac.addTextField { tf in
+            tf.placeholder = "VD: điện cơ, sửa chữa..."
+            tf.text = tenGoiY
+            tf.clearButtonMode = .whileEditing
+        }
+        ac.addAction(UIAlertAction(title: "Lưu & Lọc ngay", style: .default) { [weak self] _ in
+            guard let self else { return }
+            let raw = ac.textFields?.first?.text ?? ""
+            let daThem = KhoLoaiTruDoiThu.dungChung.themTuKhoa(raw)
+            guard daThem > 0 else { return }
+            self.tatCaDiaDiem.removeAll { KhoLoaiTruDoiThu.dungChung.laDiaDiemBiLoaiTru($0) }
+            self.title = "📍 Chi tiết khu vực (\(self.tatCaDiaDiem.count))"
+            self.capNhatDanhSachLoc()
+            self.khiThayDoiLoaiTruDoiThu?()
+        })
+        ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        present(ac, animated: true)
     }
 }
 

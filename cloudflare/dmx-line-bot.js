@@ -3,7 +3,9 @@ const LINE_PUSH_URL = "https://api.line.me/v2/bot/message/push";
 let lineMonthlyQuotaReached = false;
 
 const DEFAULT_SUPABASE_URL = "https://isxrxeaxytyiydxiwvuc.supabase.co";
-const DEFAULT_SUPABASE_SERVICE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlzeHJ4ZWF4eXR5aXlkeGl3dnVjIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc4NDQ1OTY1OCwiZXhwIjoyMTAwMDM1NjU4fQ.V7zW8iMiwuKCHGY-1tG1ociK-aeUXwX0BnhqDf1rTo4";
+const DEFAULT_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_mafynf1XYupP9W_WeLYSRg_M7cjJXPS";
+const DMX_EMAIL_SUFFIX = "@dmx.internal.duongnt.io.vn";
+const DMX_ROOT_ADMIN = "duongnt";
 const BUCKET_NAME = "dmx-du-lieu";
 const THOI_HAN_MA_PHUT = 10;
 const CUSTOM_TEXT_PREFIX = "dmx_text_v1:";
@@ -39,8 +41,30 @@ function supabaseUrl(env) {
   return String(env.SUPABASE_URL || DEFAULT_SUPABASE_URL).replace(/\/+$/, "");
 }
 
+function supabasePublishableKey(env) {
+  return String(env.SUPABASE_PUBLISHABLE_KEY || DEFAULT_SUPABASE_PUBLISHABLE_KEY).trim();
+}
+
 function supabaseKey(env) {
-  return String(env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY || DEFAULT_SUPABASE_SERVICE_KEY).trim();
+  return String(env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+}
+
+function supabaseAdminHeaders(env, extra = {}) {
+  const key = supabaseKey(env);
+  if (!key) {
+    throw new Error("Worker chưa cấu hình biến bí mật SUPABASE_SECRET_KEY.");
+  }
+  /** @type {Record<string, string>} */
+  const headers = {
+    apikey: key,
+    ...extra,
+  };
+  // Khóa sb_secret_... mới của Supabase chỉ truyền qua header `apikey` (không đặt vào Authorization: Bearer).
+  // Giữ Authorization: Bearer khi dùng khóa legacy JWT (eyJ...) trong giai đoạn chuyển đổi.
+  if (!key.startsWith("sb_secret_")) {
+    headers.Authorization = `Bearer ${key}`;
+  }
+  return headers;
 }
 
 async function sbRest(env, table, { method = "GET", query = {}, body = undefined, prefer = "", single = false } = {}) {
@@ -48,15 +72,12 @@ async function sbRest(env, table, { method = "GET", query = {}, body = undefined
   for (const [k, v] of Object.entries(query)) {
     if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v));
   }
-  const key = supabaseKey(env);
-  /** @type {Record<string, string>} */
-  const headers = {
-    apikey: key,
-    Authorization: `Bearer ${key}`,
+  const extra = {
     "Content-Type": "application/json",
     Accept: single ? "application/vnd.pgrst.object+json" : "application/json",
   };
-  if (prefer) headers.Prefer = prefer;
+  if (prefer) extra.Prefer = prefer;
+  const headers = supabaseAdminHeaders(env, extra);
   const res = await fetch(url.toString(), {
     method,
     headers,
@@ -72,17 +93,35 @@ async function sbRest(env, table, { method = "GET", query = {}, body = undefined
   return text ? JSON.parse(text) : null;
 }
 
+async function sbAuthAdmin(env, path, { method = "GET", query = {}, body = undefined } = {}) {
+  const url = new URL(`${supabaseUrl(env)}/auth/v1/admin/${path.replace(/^\/+/, "")}`);
+  for (const [k, v] of Object.entries(query)) {
+    if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v));
+  }
+  const extra = { Accept: "application/json" };
+  if (body !== undefined) extra["Content-Type"] = "application/json";
+  const headers = supabaseAdminHeaders(env, extra);
+  const res = await fetch(url.toString(), {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text().catch(() => "");
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  return { ok: res.ok, status: res.status, data, text };
+}
+
 async function sbStorageSign(env, objectPath, expiresIn = 1800) {
   const base = supabaseUrl(env);
-  const key = supabaseKey(env);
   const encodedPath = objectPath.split("/").map(encodeURIComponent).join("/");
   const res = await fetch(`${base}/storage/v1/object/sign/${BUCKET_NAME}/${encodedPath}`, {
     method: "POST",
-    headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-    },
+    headers: supabaseAdminHeaders(env, { "Content-Type": "application/json" }),
     body: JSON.stringify({ expiresIn }),
   });
   if (!res.ok) return "";
@@ -95,30 +134,36 @@ async function sbStorageSign(env, objectPath, expiresIn = 1800) {
 
 async function sbStorageDownloadJson(env, objectPath) {
   const base = supabaseUrl(env);
-  const key = supabaseKey(env);
   const encodedPath = objectPath.split("/").map(encodeURIComponent).join("/");
   const res = await fetch(`${base}/storage/v1/object/${BUCKET_NAME}/${encodedPath}`, {
     method: "GET",
-    headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
-    },
+    headers: supabaseAdminHeaders(env),
   });
   if (!res.ok) return null;
   return await res.json().catch(() => null);
 }
 
+async function sbStorageUpload(env, objectPath, body, contentType = "image/jpeg", cacheControl = "31536000") {
+  const base = supabaseUrl(env);
+  const encodedPath = objectPath.split("/").map(encodeURIComponent).join("/");
+  const res = await fetch(`${base}/storage/v1/object/${BUCKET_NAME}/${encodedPath}`, {
+    method: "POST",
+    headers: supabaseAdminHeaders(env, {
+      "Content-Type": contentType,
+      "cache-control": cacheControl,
+      "x-upsert": "true",
+    }),
+    body,
+  });
+  return res.ok;
+}
+
 async function sbStorageRemove(env, paths) {
   if (!Array.isArray(paths) || !paths.length) return;
   const base = supabaseUrl(env);
-  const key = supabaseKey(env);
   await fetch(`${base}/storage/v1/object/${BUCKET_NAME}`, {
     method: "DELETE",
-    headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-    },
+    headers: supabaseAdminHeaders(env, { "Content-Type": "application/json" }),
     body: JSON.stringify({ prefixes: paths }),
   }).catch(() => {});
 }
@@ -178,7 +223,6 @@ export default {
         mode: "direct-supabase-r2",
         lineConfigured: Boolean(env.LINE_CHANNEL_SECRET && env.LINE_CHANNEL_ACCESS_TOKEN),
         r2Configured: Boolean(env.R2_IMAGES),
-        supabaseUrl: supabaseUrl(env),
         dataConfigured: Boolean(supabaseKey(env)),
       });
     }
@@ -193,6 +237,10 @@ export default {
 
     if (request.method === "POST" && url.pathname === "/r2/upload") {
       return handleR2ImageUpload(request, env, url);
+    }
+
+    if (url.pathname.startsWith("/api/dmx/")) {
+      return handleDmxApi(request, env, url);
     }
 
     if (request.method !== "POST" || url.pathname !== "/webhook") {
@@ -1552,7 +1600,7 @@ async function verifySupabaseJwtUser(env, accessToken) {
   const res = await fetch(`${supabaseUrl(env)}/auth/v1/user`, {
     method: "GET",
     headers: {
-      apikey: supabaseKey(env),
+      apikey: supabasePublishableKey(env),
       Authorization: `Bearer ${accessToken}`,
     },
   });
@@ -1561,12 +1609,43 @@ async function verifySupabaseJwtUser(env, accessToken) {
   return user?.id ? user : null;
 }
 
+function isAllowedImageBytes(buf) {
+  const b = new Uint8Array(buf);
+  if (b.length < 4) return false;
+  // JPEG: FF D8 FF
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return true;
+  // PNG: 89 50 4E 47
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return true;
+  // WebP: RIFF....WEBP
+  if (b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 &&
+      b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return true;
+  return false;
+}
+
+async function resolveVerifiedStoreId(env, userId, requestedSid) {
+  const sid = String(requestedSid || "").trim();
+  if (sid) {
+    if (!/^[0-9a-f-]{36}$/i.test(sid)) return null;
+    const owned = await sbRest(env, "dmx_sieu_thi", {
+      query: {
+        select: "id",
+        id: `eq.${sid}`,
+        nguoi_dung_id: `eq.${userId}`,
+        limit: "1",
+      },
+      single: true,
+    });
+    return owned?.id ? String(owned.id) : null;
+  }
+  return await laySieuThiBaoCao(env, userId, "");
+}
+
 async function handleR2ImageGet(_request, env, url) {
   if (!env.R2_IMAGES) {
     return new Response("R2 storage is not bound", { status: 503 });
   }
   const key = decodeURIComponent(url.pathname.slice("/r2/img/".length));
-  if (!key || !key.startsWith("bot-anh/") || key.includes("..")) {
+  if (!key || !key.startsWith("bot-anh/") || key.includes("..") || !/\.(jpg|jpeg|png|webp)$/i.test(key)) {
     return new Response("Invalid key", { status: 400 });
   }
   const object = await env.R2_IMAGES.get(key);
@@ -1576,6 +1655,7 @@ async function handleR2ImageGet(_request, env, url) {
   const headers = new Headers();
   object.writeHttpMetadata(headers);
   if (!headers.has("Content-Type")) headers.set("Content-Type", "image/jpeg");
+  headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Cache-Control", "public, max-age=31536000, immutable");
   headers.set("ETag", object.httpEtag);
   return new Response(object.body, { status: 200, headers });
@@ -1595,17 +1675,21 @@ async function handleR2ImageUpload(request, env, url) {
 
     const loai = String(url.searchParams.get("loai") || "").trim().toLowerCase();
     const ngay = String(url.searchParams.get("ngay") || "").trim();
-    let sieuThiId = String(url.searchParams.get("sid") || request.headers.get("x-dmx-store-id") || "").trim();
+    const requestedSid = String(url.searchParams.get("sid") || request.headers.get("x-dmx-store-id") || "").trim();
     if (!loai || !/^[a-z0-9_-]{2,48}$/.test(loai) || !/^\d{4}-\d{2}-\d{2}$/.test(ngay)) {
       return jsonResponse({ loi: "Loại báo cáo hoặc ngày không hợp lệ." }, 400);
     }
+    const sieuThiId = await resolveVerifiedStoreId(env, user.id, requestedSid);
     if (!sieuThiId) {
-      sieuThiId = await laySieuThiBaoCao(env, user.id, "");
+      return jsonResponse({ loi: "Siêu thị không hợp lệ hoặc không thuộc tài khoản này." }, 403);
     }
 
     const bytes = await request.arrayBuffer();
     if (!bytes || bytes.byteLength === 0 || bytes.byteLength > 10 * 1024 * 1024) {
       return jsonResponse({ loi: "Dung lượng ảnh không hợp lệ (tối đa 10MB)." }, 413);
+    }
+    if (!isAllowedImageBytes(bytes)) {
+      return jsonResponse({ loi: "Định dạng ảnh không hợp lệ (chỉ nhận JPEG/PNG/WebP)." }, 400);
     }
 
     const banGhiCu = await sbRest(env, "dmx_line_anh_bao_cao", {
@@ -1706,4 +1790,578 @@ async function handleR2ImageUpload(request, env, url) {
     console.error("POST /r2/upload error", error);
     return jsonResponse({ loi: error instanceof Error ? error.message : "Chưa tải được ảnh lên Cloudflare R2." }, 500);
   }
+}
+
+// ==========================================
+// SECURE PROXY API CHO APP iOS DMX-V2 (THAY THẾ HOÀN TOÀN service_role Ở CLIENT)
+// ==========================================
+
+function extractDmxUsername(user) {
+  const meta = user?.user_metadata || {};
+  const tenMeta = String(meta.ten_dang_nhap || "").trim().toLowerCase();
+  if (tenMeta) return tenMeta;
+  const email = String(user?.email || "").trim().toLowerCase();
+  if (email.endsWith(DMX_EMAIL_SUFFIX)) {
+    return email.slice(0, -DMX_EMAIL_SUFFIX.length);
+  }
+  return email;
+}
+
+function isDmxUser(user) {
+  if (!user) return false;
+  if (String(user.user_metadata?.ung_dung || "").toLowerCase() === "dmx") return true;
+  return String(user.email || "").toLowerCase().endsWith(DMX_EMAIL_SUFFIX);
+}
+
+function isDmxAdminUser(user) {
+  if (!user || !isDmxUser(user)) return false;
+  const uname = extractDmxUsername(user);
+  if (uname === DMX_ROOT_ADMIN) return true;
+  const meta = user.user_metadata || {};
+  const raw = String(meta.la_admin ?? meta.vai_tro ?? "").trim().toLowerCase();
+  return raw === "true" || raw === "1" || raw === "admin";
+}
+
+function normalizeDmxUsername(raw) {
+  return String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "d")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function formatIsoDateVN(raw) {
+  if (!raw || typeof raw !== "string") return "--";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : raw.slice(0, 10);
+}
+
+async function handleDmxApi(request, env, url) {
+  try {
+    const authHeader = request.headers.get("authorization") || "";
+    const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+    const user = await verifySupabaseJwtUser(env, token);
+    if (!user?.id || !isDmxUser(user)) {
+      return jsonResponse({ loi: "Phiên đăng nhập không hợp lệ hoặc đã hết hạn." }, 401);
+    }
+
+    const path = url.pathname;
+    const method = request.method.toUpperCase();
+
+    // --- 1. LINE & BOT ROUTES (Mọi tài khoản DMX đã đăng nhập, giới hạn theo user.id) ---
+
+    if (method === "POST" && path === "/api/dmx/line/link") {
+      const body = await request.json().catch(() => ({}));
+      const maSach = String(body?.ma || "").replace(/\D/g, "");
+      if (maSach.length !== 6) {
+        return jsonResponse({ loi: "Mã liên kết LINE phải gồm đúng 6 chữ số." }, 400);
+      }
+      const maHash = await sha256Hex(maSach);
+      const isoNow = new Date().toISOString();
+      const row = await sbRest(env, "dmx_line_ma_lien_ket", {
+        query: {
+          select: "line_user_id,het_han",
+          ma_hash: `eq.${maHash}`,
+          het_han: `gt.${isoNow}`,
+          limit: "1",
+        },
+        single: true,
+      });
+      if (!row?.line_user_id) {
+        return jsonResponse({ loi: "Mã liên kết không đúng hoặc đã hết hạn. Hãy gõ /lienket để lấy mã mới." }, 400);
+      }
+      await sbRest(env, "dmx_line_lien_ket", {
+        method: "DELETE",
+        query: { nguoi_dung_id: `eq.${user.id}` },
+      });
+      await sbRest(env, "dmx_line_lien_ket", {
+        method: "POST",
+        query: { on_conflict: "line_user_id" },
+        prefer: "resolution=merge-duplicates",
+        body: {
+          line_user_id: row.line_user_id,
+          nguoi_dung_id: user.id,
+          ngay_cap_nhat: isoNow,
+        },
+      });
+      await sbRest(env, "dmx_line_ma_lien_ket", {
+        method: "DELETE",
+        query: { line_user_id: `eq.${row.line_user_id}` },
+      }).catch(() => {});
+      const ten = extractDmxUsername(user) || "Tài khoản DMX";
+      return jsonResponse({ ok: true, thongBao: `Đã liên kết LINE với tài khoản ${ten}.` });
+    }
+
+    if (method === "POST" && path === "/api/dmx/line/group-code") {
+      const soPhut = THOI_HAN_MA_PHUT;
+      const ma = randomSixDigits();
+      const maHash = await sha256Hex(ma);
+      const hetHan = new Date(Date.now() + soPhut * 60_000).toISOString();
+      await sbRest(env, "dmx_line_ma_gan_nhom", {
+        method: "DELETE",
+        query: { nguoi_dung_id: `eq.${user.id}` },
+      });
+      await sbRest(env, "dmx_line_ma_gan_nhom", {
+        method: "POST",
+        body: {
+          ma_hash: maHash,
+          nguoi_dung_id: user.id,
+          het_han: hetHan,
+        },
+      });
+      return jsonResponse({ ok: true, ma, soPhut });
+    }
+
+    if (method === "GET" && path === "/api/dmx/line/config") {
+      const requestedSid = url.searchParams.get("sid") || request.headers.get("x-dmx-store-id") || "";
+      const sieuThiId = await resolveVerifiedStoreId(env, user.id, requestedSid);
+      if (!sieuThiId) {
+        return jsonResponse({ loi: "Không xác định được siêu thị hợp lệ." }, 403);
+      }
+      const [dsNhomRaw, dsLich] = await Promise.all([
+        sbRest(env, "dmx_line_nhom", {
+          query: {
+            select: "line_group_id,ten_nhom,dang_hoat_dong",
+            nguoi_dung_id: `eq.${user.id}`,
+            order: "ngay_tao.asc",
+          },
+        }),
+        sbRest(env, "dmx_line_lich_gui", {
+          query: {
+            select: "id,line_group_id,sieu_thi_id,gio,cac_thu,cac_noi_dung,kieu_gui,dang_hoat_dong",
+            nguoi_dung_id: `eq.${user.id}`,
+            sieu_thi_id: `eq.${sieuThiId}`,
+            order: "gio.asc",
+          },
+        }),
+      ]);
+      const groupIds = (dsNhomRaw || []).map(x => String(x.line_group_id || "")).filter(Boolean);
+      const mapCauHinh = new Map();
+      if (groupIds.length) {
+        const dsNhac = await sbRest(env, "dmx_line_cau_hinh_nhac", {
+          query: {
+            select: "line_group_id,bat_nhac_phan_hoi,so_phut_cho",
+            line_group_id: `in.(${groupIds.join(",")})`,
+          },
+        }).catch(() => []);
+        for (const r of dsNhac || []) {
+          mapCauHinh.set(String(r.line_group_id), {
+            bat: Boolean(r.bat_nhac_phan_hoi),
+            phut: Number(r.so_phut_cho || 30),
+          });
+        }
+      }
+      const nhom = (dsNhomRaw || []).map(item => {
+        const ch = mapCauHinh.get(String(item.line_group_id));
+        return {
+          ...item,
+          bat_nhac_phan_hoi: ch ? ch.bat : false,
+          so_phut_cho: ch ? ch.phut : 30,
+        };
+      });
+      return jsonResponse({ nhom, lich: dsLich || [] });
+    }
+
+    if (method === "POST" && path === "/api/dmx/line/schedule") {
+      const body = await request.json().catch(() => ({}));
+      const groupId = String(body?.line_group_id || "").trim();
+      const gio = String(body?.gio || "").trim();
+      const cacThu = Array.isArray(body?.cac_thu) ? body.cac_thu.map(Number).filter(n => n >= 1 && n <= 7) : [];
+      const cacNoiDung = Array.isArray(body?.cac_noi_dung) ? body.cac_noi_dung.map(String).filter(Boolean) : [];
+      const kieuGui = body?.kieu_gui === "text" ? "text" : "anh";
+      const dangHoatDong = body?.dang_hoat_dong !== false;
+      const requestedSid = String(body?.sieu_thi_id || request.headers.get("x-dmx-store-id") || "").trim();
+
+      if (!groupId || !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(gio) || !cacThu.length || !cacNoiDung.length) {
+        return jsonResponse({ loi: "Thông tin lịch gửi chưa hợp lệ." }, 400);
+      }
+      const sieuThiId = await resolveVerifiedStoreId(env, user.id, requestedSid);
+      if (!sieuThiId) {
+        return jsonResponse({ loi: "Siêu thị không thuộc tài khoản này." }, 403);
+      }
+      const ownedGroup = await sbRest(env, "dmx_line_nhom", {
+        query: {
+          select: "line_group_id",
+          line_group_id: `eq.${groupId}`,
+          nguoi_dung_id: `eq.${user.id}`,
+          limit: "1",
+        },
+        single: true,
+      });
+      if (!ownedGroup?.line_group_id) {
+        return jsonResponse({ loi: "Nhóm LINE không thuộc tài khoản này." }, 403);
+      }
+
+      const isoNow = new Date().toISOString();
+      const gioFull = gio.length === 5 ? `${gio}:00` : gio;
+      const payload = {
+        line_group_id: groupId,
+        nguoi_dung_id: user.id,
+        sieu_thi_id: sieuThiId,
+        gio: gioFull,
+        cac_thu: cacThu,
+        cac_noi_dung: cacNoiDung,
+        kieu_gui: kieuGui,
+        dang_hoat_dong: dangHoatDong,
+        lan_gui_cuoi: null,
+        ngay_cap_nhat: isoNow,
+      };
+      const editId = String(body?.id || "").trim();
+      const rows = await sbRest(env, "dmx_line_lich_gui", {
+        method: editId ? "PATCH" : "POST",
+        query: editId
+          ? {
+              select: "id,line_group_id,sieu_thi_id,gio,cac_thu,cac_noi_dung,kieu_gui,dang_hoat_dong",
+              id: `eq.${editId}`,
+              nguoi_dung_id: `eq.${user.id}`,
+            }
+          : {
+              select: "id,line_group_id,sieu_thi_id,gio,cac_thu,cac_noi_dung,kieu_gui,dang_hoat_dong",
+            },
+        prefer: "return=representation",
+        body: payload,
+      });
+      const lich = Array.isArray(rows) ? rows[0] : rows;
+      if (!lich?.id) {
+        return jsonResponse({ loi: "Máy chủ đã lưu nhưng chưa trả lại lịch." }, 500);
+      }
+      return jsonResponse({ ok: true, lich });
+    }
+
+    if (method === "DELETE" && path === "/api/dmx/line/schedule") {
+      const id = String(url.searchParams.get("id") || "").trim();
+      if (!/^[0-9a-f-]{36}$/i.test(id)) {
+        return jsonResponse({ loi: "Mã lịch không hợp lệ." }, 400);
+      }
+      const query = { id: `eq.${id}`, nguoi_dung_id: `eq.${user.id}` };
+      await sbRest(env, "dmx_line_lich_gui", {
+        method: "PATCH",
+        query,
+        body: { dang_hoat_dong: false, ngay_cap_nhat: new Date().toISOString() },
+      }).catch(() => {});
+      await sbRest(env, "dmx_line_lich_gui", { method: "DELETE", query });
+      return jsonResponse({ ok: true });
+    }
+
+    if (method === "POST" && path === "/api/dmx/line/reminder") {
+      const body = await request.json().catch(() => ({}));
+      const groupId = String(body?.line_group_id || "").trim();
+      const bat = Boolean(body?.bat_nhac_phan_hoi);
+      const soPhutCho = Math.max(1, Math.min(1440, Math.round(Number(body?.so_phut_cho || 30))));
+      if (!groupId) {
+        return jsonResponse({ loi: "Thiếu mã nhóm LINE." }, 400);
+      }
+      const ownedGroup = await sbRest(env, "dmx_line_nhom", {
+        query: {
+          select: "line_group_id",
+          line_group_id: `eq.${groupId}`,
+          nguoi_dung_id: `eq.${user.id}`,
+          limit: "1",
+        },
+        single: true,
+      });
+      if (!ownedGroup?.line_group_id) {
+        return jsonResponse({ loi: "Nhóm LINE không thuộc tài khoản này." }, 403);
+      }
+      await sbRest(env, "dmx_line_cau_hinh_nhac", {
+        method: "POST",
+        query: { on_conflict: "line_group_id" },
+        prefer: "resolution=merge-duplicates",
+        body: {
+          line_group_id: groupId,
+          bat_nhac_phan_hoi: bat,
+          so_phut_cho: soPhutCho,
+          ngay_cap_nhat: new Date().toISOString(),
+        },
+      });
+      return jsonResponse({ ok: true });
+    }
+
+    if (method === "POST" && path === "/api/dmx/bot/image-meta") {
+      const body = await request.json().catch(() => ({}));
+      const loai = String(body?.loai || "").trim().toLowerCase();
+      const ngay = String(body?.ngay || "").trim();
+      const requestedSid = String(body?.sieu_thi_id || request.headers.get("x-dmx-store-id") || "").trim();
+      const nhaCungCap = body?.nha_cung_cap === "supabase" ? "supabase" : "google_drive";
+      const duongDanLuuTru = body?.duong_dan_luu_tru ? String(body.duong_dan_luu_tru).trim() : null;
+      const urlBenNgoai = body?.url_ben_ngoai ? String(body.url_ben_ngoai).trim() : null;
+
+      if (!/^[a-z0-9_-]{2,48}$/.test(loai) || !/^\d{4}-\d{2}-\d{2}$/.test(ngay)) {
+        return jsonResponse({ loi: "Loại báo cáo hoặc ngày không hợp lệ." }, 400);
+      }
+      if (urlBenNgoai && !isHttpsUrl(urlBenNgoai)) {
+        return jsonResponse({ loi: "URL ảnh bên ngoài phải dùng HTTPS." }, 400);
+      }
+      if (duongDanLuuTru && !duongDanLuuTru.startsWith(`bot-anh/${user.id}/`)) {
+        return jsonResponse({ loi: "Đường dẫn lưu trữ không hợp lệ." }, 403);
+      }
+      const sieuThiId = await resolveVerifiedStoreId(env, user.id, requestedSid);
+      if (!sieuThiId) {
+        return jsonResponse({ loi: "Siêu thị không thuộc tài khoản này." }, 403);
+      }
+      await saveBotImageMetadata(env, { userId: user.id, sieuThiId, loai, ngay, nhaCungCap, duongDanLuuTru, urlBenNgoai });
+      return jsonResponse({ ok: true });
+    }
+
+    if (method === "POST" && path === "/api/dmx/bot/image-upload") {
+      const loai = String(url.searchParams.get("loai") || "").trim().toLowerCase();
+      const ngay = String(url.searchParams.get("ngay") || "").trim();
+      const requestedSid = String(url.searchParams.get("sid") || request.headers.get("x-dmx-store-id") || "").trim();
+      if (!/^[a-z0-9_-]{2,48}$/.test(loai) || !/^\d{4}-\d{2}-\d{2}$/.test(ngay)) {
+        return jsonResponse({ loi: "Loại báo cáo hoặc ngày không hợp lệ." }, 400);
+      }
+      const sieuThiId = await resolveVerifiedStoreId(env, user.id, requestedSid);
+      if (!sieuThiId) {
+        return jsonResponse({ loi: "Siêu thị không thuộc tài khoản này." }, 403);
+      }
+      const bytes = await request.arrayBuffer();
+      if (!bytes || bytes.byteLength === 0 || bytes.byteLength > 10 * 1024 * 1024 || !isAllowedImageBytes(bytes)) {
+        return jsonResponse({ loi: "Ảnh báo cáo không hợp lệ (JPEG/PNG/WebP tối đa 10MB)." }, 400);
+      }
+      const phienBan = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+      const duongDanMoi = `bot-anh/${user.id}/${sieuThiId}/${loai}-${phienBan}.jpg`;
+      const okUpload = await sbStorageUpload(env, duongDanMoi, bytes, "image/jpeg");
+      if (!okUpload) {
+        return jsonResponse({ loi: "Supabase Storage từ chối tải ảnh." }, 502);
+      }
+      await saveBotImageMetadata(env, {
+        userId: user.id,
+        sieuThiId,
+        loai,
+        ngay,
+        nhaCungCap: "supabase",
+        duongDanLuuTru: duongDanMoi,
+        urlBenNgoai: null,
+      });
+      return jsonResponse({ ok: true, duongDanLuuTru: duongDanMoi });
+    }
+
+    // --- 2. ADMIN USER MANAGEMENT ROUTES (CHỈ ADMIN ĐƯỢC XÁC MINH PHÍA SERVER) ---
+
+    if (path.startsWith("/api/dmx/admin/")) {
+      if (!isDmxAdminUser(user)) {
+        return jsonResponse({ loi: "Chỉ tài khoản Admin mới có quyền thực hiện thao tác này." }, 403);
+      }
+
+      if (method === "GET" && path === "/api/dmx/admin/users") {
+        const res = await sbAuthAdmin(env, "users", { query: { page: "1", per_page: "1000" } });
+        if (!res.ok) {
+          return jsonResponse({ loi: "Không tải được danh sách tài khoản từ máy chủ." }, 502);
+        }
+        const rawUsers = Array.isArray(res.data?.users) ? res.data.users : (Array.isArray(res.data) ? res.data : []);
+        const users = rawUsers
+          .filter(isDmxUser)
+          .map(u => {
+            const ten = extractDmxUsername(u);
+            return {
+              id: u.id,
+              tenDangNhap: ten,
+              email: u.email || `${ten}${DMX_EMAIL_SUFFIX}`,
+              laAdmin: isDmxAdminUser(u),
+              ngayTao: formatIsoDateVN(u.created_at),
+              dangNhapCuoi: formatIsoDateVN(u.last_sign_in_at),
+            };
+          })
+          .filter(u => u.tenDangNhap)
+          .sort((a, b) => {
+            const aRoot = a.tenDangNhap === DMX_ROOT_ADMIN;
+            const bRoot = b.tenDangNhap === DMX_ROOT_ADMIN;
+            if (aRoot !== bRoot) return aRoot ? -1 : 1;
+            if (a.laAdmin !== b.laAdmin) return a.laAdmin ? -1 : 1;
+            return a.tenDangNhap.localeCompare(b.tenDangNhap, "vi");
+          });
+        return jsonResponse({ users });
+      }
+
+      if (method === "POST" && path === "/api/dmx/admin/users") {
+        const body = await request.json().catch(() => ({}));
+        const tenChuan = normalizeDmxUsername(body?.ten_dang_nhap);
+        const matKhau = String(body?.mat_khau || "");
+        if (!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(tenChuan)) {
+          return jsonResponse({ loi: "Tên đăng nhập gồm 3–40 ký tự: chữ thường, số, dấu chấm, gạch ngang hoặc gạch dưới." }, 400);
+        }
+        if (matKhau.length < 6) {
+          return jsonResponse({ loi: "Mật khẩu cần có ít nhất 6 ký tự." }, 400);
+        }
+        const email = `${tenChuan}${DMX_EMAIL_SUFFIX}`;
+        const quyenAdmin = tenChuan === DMX_ROOT_ADMIN ? true : Boolean(body?.la_admin);
+        const meta = {
+          ung_dung: "dmx",
+          ten_dang_nhap: tenChuan,
+          la_admin: quyenAdmin ? "true" : "false",
+          vai_tro: quyenAdmin ? "admin" : "user",
+        };
+        const res = await sbAuthAdmin(env, "users", {
+          method: "POST",
+          body: { email, password: matKhau, email_confirm: true, user_metadata: meta },
+        });
+        if (!res.ok) {
+          const msg = res.data?.msg || res.data?.message || res.data?.error_description || "";
+          const trung = res.status === 422 || res.status === 409 || /already|registered/i.test(msg);
+          return jsonResponse({ loi: trung ? `Tên đăng nhập "${tenChuan}" đã tồn tại.` : (msg || "Chưa tạo được tài khoản mới.") }, res.status || 400);
+        }
+        return jsonResponse({
+          user: {
+            id: res.data?.id || "",
+            tenDangNhap: tenChuan,
+            email,
+            laAdmin: quyenAdmin,
+            ngayTao: formatIsoDateVN(res.data?.created_at),
+            dangNhapCuoi: "--",
+          },
+        }, 201);
+      }
+
+      if (method === "PATCH" && path === "/api/dmx/admin/users") {
+        const body = await request.json().catch(() => ({}));
+        const targetId = String(body?.user_id || "").trim();
+        if (!/^[0-9a-f-]{36}$/i.test(targetId)) {
+          return jsonResponse({ loi: "Mã tài khoản không hợp lệ." }, 400);
+        }
+        const existingRes = await sbAuthAdmin(env, `users/${targetId}`);
+        if (!existingRes.ok || !existingRes.data?.id || !isDmxUser(existingRes.data)) {
+          return jsonResponse({ loi: "Không tìm thấy tài khoản DMX." }, 404);
+        }
+        const targetUsername = extractDmxUsername(existingRes.data);
+        const isTargetRoot = targetUsername === DMX_ROOT_ADMIN;
+        const payload = { email_confirm: true };
+
+        if (typeof body?.mat_khau_moi === "string" && body.mat_khau_moi.length > 0) {
+          if (body.mat_khau_moi.length < 6) {
+            return jsonResponse({ loi: "Mật khẩu mới cần có ít nhất 6 ký tự." }, 400);
+          }
+          if (isTargetRoot && extractDmxUsername(user) !== DMX_ROOT_ADMIN) {
+            return jsonResponse({ loi: `Không thể đổi mật khẩu của Admin gốc "${DMX_ROOT_ADMIN}".` }, 403);
+          }
+          payload.password = body.mat_khau_moi;
+        }
+        if (typeof body?.la_admin === "boolean") {
+          if (isTargetRoot && !body.la_admin) {
+            return jsonResponse({ loi: `Tài khoản "${DMX_ROOT_ADMIN}" là Admin gốc, không thể gỡ quyền Admin.` }, 400);
+          }
+          const quyenMoi = isTargetRoot ? true : body.la_admin;
+          payload.user_metadata = {
+            ...(existingRes.data.user_metadata || {}),
+            ung_dung: "dmx",
+            ten_dang_nhap: targetUsername,
+            la_admin: quyenMoi ? "true" : "false",
+            vai_tro: quyenMoi ? "admin" : "user",
+          };
+        }
+        const upd = await sbAuthAdmin(env, `users/${targetId}`, { method: "PUT", body: payload });
+        if (!upd.ok) {
+          const msg = upd.data?.msg || upd.data?.message || "Không cập nhật được tài khoản.";
+          return jsonResponse({ loi: msg }, upd.status || 400);
+        }
+        return jsonResponse({ ok: true });
+      }
+
+      if (method === "DELETE" && path === "/api/dmx/admin/users") {
+        const targetId = String(url.searchParams.get("user_id") || "").trim();
+        if (!/^[0-9a-f-]{36}$/i.test(targetId)) {
+          return jsonResponse({ loi: "Mã tài khoản không hợp lệ." }, 400);
+        }
+        const existingRes = await sbAuthAdmin(env, `users/${targetId}`);
+        if (!existingRes.ok || !existingRes.data?.id || !isDmxUser(existingRes.data)) {
+          return jsonResponse({ loi: "Không tìm thấy tài khoản DMX." }, 404);
+        }
+        if (extractDmxUsername(existingRes.data) === DMX_ROOT_ADMIN) {
+          return jsonResponse({ loi: `Không thể xóa tài khoản Admin gốc "${DMX_ROOT_ADMIN}".` }, 400);
+        }
+        await deleteDmxUserAndData(env, targetId);
+        return jsonResponse({ ok: true });
+      }
+
+      if (method === "POST" && path === "/api/dmx/admin/cleanup-users") {
+        if (extractDmxUsername(user) !== DMX_ROOT_ADMIN) {
+          return jsonResponse({ loi: `Chỉ Admin gốc "${DMX_ROOT_ADMIN}" mới được dọn tài khoản cũ.` }, 403);
+        }
+        const res = await sbAuthAdmin(env, "users", { query: { page: "1", per_page: "1000" } });
+        if (!res.ok) return jsonResponse({ loi: "Không tải được danh sách tài khoản." }, 502);
+        const rawUsers = Array.isArray(res.data?.users) ? res.data.users : [];
+        const targets = rawUsers.filter(u => isDmxUser(u) && extractDmxUsername(u) !== DMX_ROOT_ADMIN);
+        let soDaXoa = 0;
+        for (const u of targets) {
+          const ok = await deleteDmxUserAndData(env, u.id);
+          if (ok) soDaXoa++;
+        }
+        await sbRest(env, "dmx_ho_so", {
+          method: "DELETE",
+          query: { ten_dang_nhap: `neq.${DMX_ROOT_ADMIN}` },
+        }).catch(() => {});
+        return jsonResponse({ ok: true, soDaXoa });
+      }
+    }
+
+    return jsonResponse({ loi: "Không tìm thấy API yêu cầu." }, 404);
+  } catch (error) {
+    console.error("DMX API error", error);
+    return jsonResponse({ loi: error instanceof Error ? error.message : "Lỗi xử lý máy chủ." }, 500);
+  }
+}
+
+async function saveBotImageMetadata(env, { userId, sieuThiId, loai, ngay, nhaCungCap, duongDanLuuTru, urlBenNgoai }) {
+  const isoNow = new Date().toISOString();
+  const banGhiCu = await sbRest(env, "dmx_line_anh_bao_cao", {
+    query: {
+      select: "duong_dan_luu_tru",
+      nguoi_dung_id: `eq.${userId}`,
+      sieu_thi_id: `eq.${sieuThiId}`,
+      loai: `eq.${loai}`,
+      limit: "1",
+    },
+    single: true,
+  }).catch(() => null);
+
+  if (loai.startsWith("sk_")) {
+    const metaPayload = JSON.stringify({
+      loai,
+      ngay,
+      nhaCungCap,
+      duongDanLuuTru: duongDanLuuTru || null,
+      urlBenNgoai: urlBenNgoai || null,
+      ngayCapNhat: isoNow,
+    });
+    const metaPath = `bot-anh/${userId}/${sieuThiId}/meta-${loai}.json`;
+    await sbStorageUpload(env, metaPath, metaPayload, "application/json", "0").catch(() => {});
+  }
+
+  try {
+    await sbRest(env, "dmx_line_anh_bao_cao", {
+      method: "POST",
+      query: { on_conflict: "nguoi_dung_id,sieu_thi_id,loai" },
+      prefer: "resolution=merge-duplicates",
+      body: {
+        nguoi_dung_id: userId,
+        sieu_thi_id: sieuThiId,
+        loai,
+        ngay,
+        nha_cung_cap: nhaCungCap,
+        duong_dan_luu_tru: duongDanLuuTru || null,
+        url_ben_ngoai: urlBenNgoai || null,
+        ngay_cap_nhat: isoNow,
+        xoa_sau: null,
+      },
+    });
+  } catch (err) {
+    if (!loai.startsWith("sk_")) throw err;
+  }
+
+  const duongDanCu = String(banGhiCu?.duong_dan_luu_tru || "");
+  if (duongDanCu && duongDanCu !== duongDanLuuTru && duongDanCu.startsWith(`bot-anh/${userId}/`)) {
+    await sbStorageRemove(env, [duongDanCu]);
+  }
+}
+
+async function deleteDmxUserAndData(env, userId) {
+  await Promise.all([
+    sbRest(env, "dmx_du_lieu_ngay", { method: "DELETE", query: { nguoi_dung_id: `eq.${userId}` } }).catch(() => {}),
+    sbRest(env, "dmx_ho_so", { method: "DELETE", query: { nguoi_dung_id: `eq.${userId}` } }).catch(() => {}),
+    sbStorageRemove(env, [`${userId}.json`]).catch(() => {}),
+  ]);
+  const del = await sbAuthAdmin(env, `users/${userId}`, { method: "DELETE" });
+  return del.ok || del.status === 404;
 }

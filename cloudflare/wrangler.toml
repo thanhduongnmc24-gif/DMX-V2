@@ -12,6 +12,6 @@ bucket_name = "dmx-anh-bao-cao"
 [triggers]
 crons = ["* * * * *"]
 
-# Secrets configured in Cloudflare Dashboard:
-# LINE_CHANNEL_SECRET, LINE_CHANNEL_ACCESS_TOKEN
-# (Optional) SUPABASE_SERVICE_ROLE_KEY, DMX_BOT_USERNAME
+# Secrets configured in Cloudflare Dashboard (or via deploy-worker-with-secret.ps1):
+# Required: LINE_CHANNEL_SECRET, LINE_CHANNEL_ACCESS_TOKEN, SUPABASE_SECRET_KEY (sb_secret_...)
+# Optional: DMX_BOT_USERNAME, SUPABASE_PUBLISHABLE_KEY

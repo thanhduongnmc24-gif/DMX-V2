@@ -1,22 +1,40 @@
-const SUPABASE_URL = process.env.SUPABASE_URL ?? "https://isxrxeaxytyiydxiwvuc.supabase.co";
-const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SECRET_KEY
-  ?? "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlzeHJ4ZWF4eXR5aXlkeGl3dnVjIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc4NDQ1OTY1OCwiZXhwIjoyMTAwMDM1NjU4fQ.V7zW8iMiwuKCHGY-1tG1ociK-aeUXwX0BnhqDf1rTo4";
+const SUPABASE_URL = (process.env.SUPABASE_URL ?? "https://isxrxeaxytyiydxiwvuc.supabase.co").replace(/\/+$/, "");
+
+function getSupabaseSecretKey() {
+  const key = String(process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").trim();
+  if (!key) {
+    throw new Error("Thiếu biến môi trường SUPABASE_SECRET_KEY (đặt trong /etc/dmx-line-report.env).");
+  }
+  return key;
+}
+
+function supabaseHeaders(extra = {}) {
+  const key = getSupabaseSecretKey();
+  const headers = {
+    apikey: key,
+    ...extra,
+  };
+  // Khóa sb_secret_... mới của Supabase KHÔNG được truyền trong Authorization: Bearer (sẽ trả 401).
+  // Chỉ giữ Authorization: Bearer cho khóa legacy JWT trong giai đoạn chuyển đổi.
+  if (!key.startsWith("sb_secret_")) {
+    headers.Authorization = `Bearer ${key}`;
+  }
+  return headers;
+}
 
 export async function sbRest(path, { method = "GET", query = {}, body, prefer, single = false } = {}) {
   const url = new URL(`/rest/v1/${path}`, SUPABASE_URL);
   for (const [k, v] of Object.entries(query)) {
     if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v));
   }
-  const headers = {
-    apikey: SUPABASE_SERVICE_KEY,
-    Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+  const extra = {
     "Content-Type": "application/json",
     Accept: single ? "application/vnd.pgrst.object+json" : "application/json",
   };
-  if (prefer) headers.Prefer = prefer;
+  if (prefer) extra.Prefer = prefer;
   const res = await fetch(url, {
     method,
-    headers,
+    headers: supabaseHeaders(extra),
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (single && res.status === 406) return null;
@@ -30,14 +48,11 @@ export async function sbRest(path, { method = "GET", query = {}, body, prefer, s
 }
 
 export async function sbStorageSign(bucket, objectPath, expiresIn = 1800) {
-  const url = new URL(`/storage/v1/object/sign/${bucket}/${objectPath}`, SUPABASE_URL);
+  const encodedPath = String(objectPath || "").split("/").map(encodeURIComponent).join("/");
+  const url = new URL(`/storage/v1/object/sign/${bucket}/${encodedPath}`, SUPABASE_URL);
   const res = await fetch(url, {
     method: "POST",
-    headers: {
-      apikey: SUPABASE_SERVICE_KEY,
-      Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
-      "Content-Type": "application/json",
-    },
+    headers: supabaseHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ expiresIn }),
   });
   if (!res.ok) return "";
@@ -47,4 +62,3 @@ export async function sbStorageSign(bucket, objectPath, expiresIn = 1800) {
   if (raw.startsWith("http")) return raw;
   return `${SUPABASE_URL}/storage/v1${raw.startsWith("/") ? "" : "/"}${raw}`;
 }
-

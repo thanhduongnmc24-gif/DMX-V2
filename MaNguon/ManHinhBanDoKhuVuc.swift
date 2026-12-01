@@ -1,6 +1,7 @@
 import UIKit
 import MapKit
 import CoreLocation
+import Security
 
 // MARK: - Mô Hình Dữ Liệu Quét Khu Vực, Siêu Thị Đã Lưu & Tuyến Phát Tờ Rơi
 
@@ -129,6 +130,194 @@ struct DiaDiemQuet: Codable, Equatable {
 
     var toaDo: CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: viDo, longitude: kinhDo)
+    }
+}
+
+// MARK: - Kho Lưu Từ Khóa & Danh Sách Đối Thủ Bị Loại Trừ (Bền Vững Qua Các Lần Quét)
+
+struct DoiThuBiLoaiTru: Codable, Equatable {
+    let id: String
+    let ten: String
+    let diaChi: String
+    let viDo: Double
+    let kinhDo: Double
+    let khoangCachMet: Double
+    let nguon: String
+    let ngayLoaiTru: String
+
+    func thanhDiaDiemQuet() -> DiaDiemQuet {
+        DiaDiemQuet(
+            id: id,
+            ten: ten,
+            diaChi: diaChi,
+            loai: .doiThu,
+            viDo: viDo,
+            kinhDo: kinhDo,
+            khoangCachMet: khoangCachMet,
+            nguon: nguon
+        )
+    }
+}
+
+final class KhoLoaiTruDoiThu {
+    static let dungChung = KhoLoaiTruDoiThu()
+    static let tuKhoaMacDinh: [String] = ["điện cơ"]
+
+    private let khoaTuKhoa = "dmx_bando_tukhoa_loaitru_doithu_v1"
+    private let khoaDaKhoiTaoTuKhoa = "dmx_bando_tukhoa_loaitru_da_khoi_tao_v1"
+    private let khoaDiaDiem = "dmx_bando_diadiem_loaitru_doithu_v1"
+    private let khoaDongBo = NSLock()
+
+    private init() {
+        khoiTaoMacDinhNeuCan()
+    }
+
+    static func chuanHoa(_ s: String) -> String {
+        return s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "vi_VN"))
+            .replacingOccurrences(of: "đ", with: "d")
+            .replacingOccurrences(of: "Đ", with: "d")
+            .lowercased()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func khoiTaoMacDinhNeuCan() {
+        let ud = UserDefaults.standard
+        if !ud.bool(forKey: khoaDaKhoiTaoTuKhoa) {
+            ud.set(Self.tuKhoaMacDinh, forKey: khoaTuKhoa)
+            ud.set(true, forKey: khoaDaKhoiTaoTuKhoa)
+        }
+    }
+
+    func layDanhSachTuKhoa() -> [String] {
+        khoaDongBo.lock()
+        defer { khoaDongBo.unlock() }
+        return UserDefaults.standard.stringArray(forKey: khoaTuKhoa) ?? []
+    }
+
+    func luuDanhSachTuKhoa(_ ds: [String]) {
+        khoaDongBo.lock()
+        defer { khoaDongBo.unlock() }
+        var ketQua: [String] = []
+        var daCo = Set<String>()
+        for raw in ds {
+            let sach = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let norm = Self.chuanHoa(sach)
+            guard !norm.isEmpty, !daCo.contains(norm) else { continue }
+            daCo.insert(norm)
+            ketQua.append(sach)
+        }
+        UserDefaults.standard.set(ketQua, forKey: khoaTuKhoa)
+        UserDefaults.standard.set(true, forKey: khoaDaKhoiTaoTuKhoa)
+    }
+
+    @discardableResult
+    func themTuKhoa(_ rawText: String) -> Int {
+        let cacMuc = rawText
+            .components(separatedBy: CharacterSet(charactersIn: ",;\n"))
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !cacMuc.isEmpty else { return 0 }
+        var hienTai = layDanhSachTuKhoa()
+        let soCu = hienTai.count
+        hienTai.append(contentsOf: cacMuc)
+        luuDanhSachTuKhoa(hienTai)
+        return max(0, layDanhSachTuKhoa().count - soCu)
+    }
+
+    func xoaTuKhoa(tai index: Int) {
+        var ds = layDanhSachTuKhoa()
+        guard index >= 0 && index < ds.count else { return }
+        ds.remove(at: index)
+        luuDanhSachTuKhoa(ds)
+    }
+
+    func datLaiTuKhoaMacDinh() {
+        luuDanhSachTuKhoa(Self.tuKhoaMacDinh)
+    }
+
+    func layDanhSachDiaDiemBiLoai() -> [DoiThuBiLoaiTru] {
+        khoaDongBo.lock()
+        defer { khoaDongBo.unlock() }
+        guard let data = UserDefaults.standard.data(forKey: khoaDiaDiem),
+              let ds = try? JSONDecoder().decode([DoiThuBiLoaiTru].self, from: data) else {
+            return []
+        }
+        return ds
+    }
+
+    private func luuDanhSachDiaDiemBiLoai(_ ds: [DoiThuBiLoaiTru]) {
+        khoaDongBo.lock()
+        defer { khoaDongBo.unlock() }
+        if let data = try? JSONEncoder().encode(ds) {
+            UserDefaults.standard.set(data, forKey: khoaDiaDiem)
+        }
+    }
+
+    func loaiTruDiaDiem(_ diem: DiaDiemQuet) {
+        var ds = layDanhSachDiaDiemBiLoai()
+        if ds.contains(where: { khop(muc: $0, voi: diem) }) { return }
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "vi_VN")
+        df.dateFormat = "HH:mm dd/MM/yyyy"
+        let moi = DoiThuBiLoaiTru(
+            id: diem.id,
+            ten: diem.ten,
+            diaChi: diem.diaChi,
+            viDo: diem.viDo,
+            kinhDo: diem.kinhDo,
+            khoangCachMet: diem.khoangCachMet,
+            nguon: diem.nguon,
+            ngayLoaiTru: df.string(from: Date())
+        )
+        ds.insert(moi, at: 0)
+        luuDanhSachDiaDiemBiLoai(ds)
+    }
+
+    func khoiPhucDiaDiem(id: String) -> DoiThuBiLoaiTru? {
+        var ds = layDanhSachDiaDiemBiLoai()
+        guard let idx = ds.firstIndex(where: { $0.id == id }) else { return nil }
+        let muc = ds.remove(at: idx)
+        luuDanhSachDiaDiemBiLoai(ds)
+        return muc
+    }
+
+    func xoaTatCaDiaDiemBiLoai() -> [DoiThuBiLoaiTru] {
+        let cu = layDanhSachDiaDiemBiLoai()
+        luuDanhSachDiaDiemBiLoai([])
+        return cu
+    }
+
+    private func khop(muc: DoiThuBiLoaiTru, voi diem: DiaDiemQuet) -> Bool {
+        if muc.id == diem.id { return true }
+        let tenA = Self.chuanHoa(muc.ten)
+        let tenB = Self.chuanHoa(diem.ten)
+        guard !tenA.isEmpty && tenA == tenB else { return false }
+        let kc = CLLocation(latitude: muc.viDo, longitude: muc.kinhDo)
+            .distance(from: CLLocation(latitude: diem.viDo, longitude: diem.kinhDo))
+        return kc <= 120.0
+    }
+
+    func coBiLoaiTheoTuKhoa(ten: String, diaChi: String = "") -> Bool {
+        let tuKhoas = layDanhSachTuKhoa().map { Self.chuanHoa($0) }.filter { !$0.isEmpty }
+        guard !tuKhoas.isEmpty else { return false }
+        let tenChuan = Self.chuanHoa(ten)
+        let dcChuan = Self.chuanHoa(diaChi)
+        return tuKhoas.contains { tk in
+            tenChuan.contains(tk) || (!dcChuan.isEmpty && dcChuan.contains(tk))
+        }
+    }
+
+    func laDiaDiemBiLoaiTru(_ diem: DiaDiemQuet) -> Bool {
+        guard diem.loai == .doiThu else { return false }
+        if coBiLoaiTheoTuKhoa(ten: diem.ten, diaChi: diem.diaChi) {
+            return true
+        }
+        let ds = layDanhSachDiaDiemBiLoai()
+        return ds.contains { khop(muc: $0, voi: diem) }
+    }
+
+    var tongSoMucDangLoc: Int {
+        layDanhSachTuKhoa().count + layDanhSachDiaDiemBiLoai().count
     }
 }
 
@@ -287,10 +476,55 @@ private final class DichVuQuetKhuVuc {
     private init() {}
 
     static let khoaGoogleApiKey = "dmx_google_maps_api_key_v1"
+    private static let dichVuKeychainGG = "com.thanhduong.v2dmx.google-places-key"
 
     var googleApiKey: String {
-        get { (UserDefaults.standard.string(forKey: Self.khoaGoogleApiKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
-        set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Self.khoaGoogleApiKey) }
+        get {
+            if let keyKC = Self.docGoogleKeyTuKeychain(), !keyKC.isEmpty {
+                return keyKC
+            }
+            // Di chuyển tự động key cũ từ UserDefaults sang Keychain để bảo mật tốt hơn
+            let cu = (UserDefaults.standard.string(forKey: Self.khoaGoogleApiKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cu.isEmpty {
+                Self.luuGoogleKeyVaoKeychain(cu)
+                UserDefaults.standard.removeObject(forKey: Self.khoaGoogleApiKey)
+                return cu
+            }
+            return ""
+        }
+        set {
+            let sach = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            UserDefaults.standard.removeObject(forKey: Self.khoaGoogleApiKey)
+            Self.luuGoogleKeyVaoKeychain(sach)
+        }
+    }
+
+    private static func docGoogleKeyTuKeychain() -> String? {
+        let q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: dichVuKeychainGG,
+            kSecAttrAccount as String: khoaGoogleApiKey,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var ref: AnyObject?
+        guard SecItemCopyMatching(q as CFDictionary, &ref) == errSecSuccess,
+              let data = ref as? Data else { return nil }
+        return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func luuGoogleKeyVaoKeychain(_ key: String) {
+        let xoa: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: dichVuKeychainGG,
+            kSecAttrAccount as String: khoaGoogleApiKey
+        ]
+        SecItemDelete(xoa as CFDictionary)
+        guard !key.isEmpty, let data = key.data(using: .utf8) else { return }
+        var them = xoa
+        them[kSecValueData as String] = data
+        them[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        SecItemAdd(them as CFDictionary, nil)
     }
 
     private let phienMang: URLSession = {
@@ -409,7 +643,6 @@ private final class DichVuQuetKhuVuc {
             ("gia dụng", .doiThu),
             ("điện lạnh", .doiThu),
             ("máy lạnh", .doiThu),
-            ("điện cơ", .doiThu),
             ("điện thoại", .doiThu),
             ("cửa hàng điện tử", .doiThu),
             ("trường học", .truongHoc),
@@ -503,7 +736,7 @@ private final class DichVuQuetKhuVuc {
         (
           nwr(around:\(r),\(lat),\(lon))["amenity"~"^(school|kindergarten|college|university|marketplace|restaurant|cafe|fast_food|pharmacy|veterinary)$"];
           nwr(around:\(r),\(lat),\(lon))["shop"~"^(electronics|appliance|electrical|houseware|hifi|computer|mobile_phone|marketplace|clothes|fashion|pet|convenience|supermarket|bakery|beauty|hairdresser|shoes|cosmetics)$"];
-          nwr(around:\(r),\(lat),\(lon))["name"~"^(Chợ|Trường|Điện [Mm]áy|Điện [Ll]ạnh|Điện [Cc]ơ|Điện [Tt]hoại|Máy [Ll]ạnh|Thế [Gg]iới [Dd]i [Đđ]ộng|TopZone|Gia [Dd]ụng|Siêu [Tt]hị Điện)",i];
+          nwr(around:\(r),\(lat),\(lon))["name"~"^(Chợ|Trường|Điện [Mm]áy|Điện [Ll]ạnh|Điện [Tt]hoại|Máy [Ll]ạnh|Thế [Gg]iới [Dd]i [Đđ]ộng|TopZone|Gia [Dd]ụng|Siêu [Tt]hị Điện)",i];
         );
         out center tags 420;
         """
@@ -795,7 +1028,6 @@ private final class DichVuQuetKhuVuc {
             "fpt shop", "cellphones", "viettel store", "hoang ha mobile", "di dong viet",
             "bach long", "phong vu", "gearvn", "hacom", "minh tuan mobile", "24hstore", "hc center",
             "dien lanh", "may lanh", "dieu hoa", "tu lanh", "may giat", "tu dong", "may nuoc nong",
-            "dien co", "co dien", "may bom", "may khoan", "may han", "dung cu dien", "mo to dien",
             "dien thoai", "di dong", "smartphone", "iphone", "mobile", "laptop", "may tinh",
             "vi tinh", "tin hoc", "phu kien dien thoai", "sua chua dien thoai", "ep kinh",
             "gia dung", "do gia dung", "dien gia dung", "dien tu", "thiet bi dien", "do dien",
@@ -805,6 +1037,9 @@ private final class DichVuQuetKhuVuc {
             "sony", "lg electronics", "bosch"
         ]
         if tuKhoaDoiThuChuan.contains(where: { t.contains($0) }) {
+            if KhoLoaiTruDoiThu.dungChung.coBiLoaiTheoTuKhoa(ten: ten, diaChi: diaChi) {
+                return nil
+            }
             return .doiThu
         }
 
@@ -836,6 +1071,9 @@ private final class DichVuQuetKhuVuc {
 
         // 6. Fallback chuẩn theo tag OSM hoặc truy vấn nhóm Khác
         if tagOSMChacChan && goiY == .doiThu {
+            if KhoLoaiTruDoiThu.dungChung.coBiLoaiTheoTuKhoa(ten: ten, diaChi: diaChi) {
+                return nil
+            }
             return .doiThu
         }
         if goiY == .khac {
@@ -866,6 +1104,9 @@ private final class DichVuQuetKhuVuc {
         }
 
         let chuanHoaKC: [DiaDiemQuet] = danhSach.compactMap { item in
+            if KhoLoaiTruDoiThu.dungChung.laDiaDiemBiLoaiTru(item) {
+                return nil
+            }
             let kcMin = khoangCachNhoNhatDenCacTam(item)
             guard kcMin <= banKinhMet else { return nil }
             return DiaDiemQuet(
@@ -1253,6 +1494,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     private let nutQuetKhuVuc = UIButton(type: .system)
     private let vongQuayQuet = UIActivityIndicatorView(style: .medium)
     private let nhanTrangThaiQuet = UILabel()
+    private let nutLocDoiThu = UIButton(type: .system)
     private let nutCauHinhGoogleKey = UIButton(type: .system)
     private var cacNutBanKinhNhanh: [UIButton] = []
 
@@ -1383,9 +1625,9 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         keHoachMaTran = KhoMaTranPhatToRoi.dungChung.taiKeHoach()
         cauHinhPhanTuyen = KhoMaTranPhatToRoi.dungChung.taiCauHinhPhanTuyen()
 
-        // Khôi phục toàn bộ kết quả quét khu vực lần trước (giữ nguyên cho đến khi quét lại!)
+        // Khôi phục toàn bộ kết quả quét khu vực lần trước (tự áp dụng bộ lọc loại trừ đối thủ mới nhất)
         if let banLuu = KhoKetQuaQuetKhuVuc.dungChung.taiKetQuaDaLuu() {
-            tatCaDiaDiem = banLuu.tatCaDiaDiem
+            tatCaDiaDiem = banLuu.tatCaDiaDiem.filter { !KhoLoaiTruDoiThu.dungChung.laDiaDiemBiLoaiTru($0) }
             if banLuu.banKinhQuetMet >= 100 && banLuu.banKinhQuetMet <= 20000 {
                 banKinhMet = banLuu.banKinhQuetMet
             }
@@ -1494,9 +1736,21 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         let the = taoKhungThe()
 
         let tieuDe = UILabel()
-        tieuDe.text = "QUÉT KHU VỰC & PHÁT TỜ RƠI (GOOGLE MAPS)"
+        tieuDe.text = "QUÉT KHU VỰC & PHÁT TỜ RƠI"
         tieuDe.font = .systemFont(ofSize: 12.5, weight: .heavy)
         tieuDe.textColor = BangMauBCTD.xanhChuDaoDam
+
+        nutLocDoiThu.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
+        nutLocDoiThu.setTitleColor(LoaiDiaDiemQuet.doiThu.mauChuDao, for: .normal)
+        nutLocDoiThu.backgroundColor = LoaiDiaDiemQuet.doiThu.mauNenNhat
+        nutLocDoiThu.layer.cornerRadius = 7
+        nutLocDoiThu.layer.borderWidth = 1
+        nutLocDoiThu.layer.borderColor = LoaiDiaDiemQuet.doiThu.mauChuDao.withAlphaComponent(0.35).cgColor
+        nutLocDoiThu.contentEdgeInsets = UIEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
+        nutLocDoiThu.setContentHuggingPriority(.required, for: .horizontal)
+        nutLocDoiThu.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nutLocDoiThu.addTarget(self, action: #selector(bamQuanLyLocDoiThu), for: .touchUpInside)
+        capNhatNutLocDoiThu()
 
         nutCauHinhGoogleKey.setTitle("🔑 Key GG", for: .normal)
         nutCauHinhGoogleKey.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
@@ -1508,8 +1762,9 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         nutCauHinhGoogleKey.setContentCompressionResistancePriority(.required, for: .horizontal)
         nutCauHinhGoogleKey.addTarget(self, action: #selector(bamCaiDatGoogleKey), for: .touchUpInside)
 
-        let hangTieuDe = UIStackView(arrangedSubviews: [tieuDe, UIView(), nutCauHinhGoogleKey])
+        let hangTieuDe = UIStackView(arrangedSubviews: [tieuDe, UIView(), nutLocDoiThu, nutCauHinhGoogleKey])
         hangTieuDe.axis = .horizontal
+        hangTieuDe.spacing = 6
         hangTieuDe.alignment = .center
 
         // Hàng 1: Tìm địa chỉ / Siêu thị + Nút Tìm (cố định chiều rộng không bị bóp) + GPS
@@ -2943,6 +3198,12 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             },
             khiMoGoogleMaps: { [weak self] diem in
                 self?.moGoogleMapsDanDuong(den: diem.toaDo)
+            },
+            khiThayDoiLoaiTruDoiThu: { [weak self] in
+                self?.apDungLaiBoLocLoaiTruDoiThu(cacDiemKhoiPhuc: [])
+            },
+            khiMoQuanLyLocDoiThu: { [weak self] in
+                self?.bamQuanLyLocDoiThu()
             }
         )
         let nav = UINavigationController(rootViewController: vc)
@@ -3307,9 +3568,21 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             view.canShowCallout = true
 
             let nutChiDuong = UIButton(type: .detailDisclosure)
+            nutChiDuong.tag = 902
             nutChiDuong.setImage(UIImage(systemName: "arrow.triangle.turn.up.right.diamond.fill"), for: .normal)
             nutChiDuong.tintColor = BangMauBCTD.xanhChuDao
             view.rightCalloutAccessoryView = nutChiDuong
+
+            if ddAnn.diaDiem.loai == .doiThu {
+                let nutLoaiTru = UIButton(type: .system)
+                nutLoaiTru.tag = 901
+                nutLoaiTru.setImage(UIImage(systemName: "nosign"), for: .normal)
+                nutLoaiTru.tintColor = .systemRed
+                nutLoaiTru.frame = CGRect(x: 0, y: 0, width: 30, height: 30)
+                view.leftCalloutAccessoryView = nutLoaiTru
+            } else {
+                view.leftCalloutAccessoryView = nil
+            }
             return view
         }
 
@@ -3318,7 +3591,149 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
 
     func mapView(_ mapView: MKMapView, annotationView view: MKAnnotationView, calloutAccessoryControlTapped control: UIControl) {
         if let ddAnn = view.annotation as? GhimDiaDiemAnnotation {
-            moGoogleMapsDanDuong(den: ddAnn.diaDiem.toaDo)
+            if control.tag == 901 && ddAnn.diaDiem.loai == .doiThu {
+                hienMenuThaoTacDoiThu(ddAnn.diaDiem, nguonView: view)
+            } else if ddAnn.diaDiem.loai == .doiThu {
+                hienMenuThaoTacDoiThu(ddAnn.diaDiem, nguonView: view)
+            } else {
+                moGoogleMapsDanDuong(den: ddAnn.diaDiem.toaDo)
+            }
+        }
+    }
+
+    // MARK: - Quản Lý Từ Khóa & Loại Trừ Đối Thủ
+
+    private func capNhatNutLocDoiThu() {
+        let tong = KhoLoaiTruDoiThu.dungChung.tongSoMucDangLoc
+        let nhan = tong > 0 ? "🚫 Lọc ĐT (\(tong))" : "🚫 Lọc ĐT"
+        nutLocDoiThu.setTitle(nhan, for: .normal)
+    }
+
+    @objc private func bamQuanLyLocDoiThu() {
+        let vc = HopQuanLyLoaiTruDoiThuViewController { [weak self] cacDiemKhoiPhuc in
+            self?.apDungLaiBoLocLoaiTruDoiThu(cacDiemKhoiPhuc: cacDiemKhoiPhuc)
+        }
+        let nav = UINavigationController(rootViewController: vc)
+        if let sheet = nav.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+            sheet.prefersGrabberVisible = true
+        }
+        present(nav, animated: true)
+    }
+
+    private func hienMenuThaoTacDoiThu(_ diem: DiaDiemQuet, nguonView: UIView?) {
+        let kc = Int(round(diem.khoangCachMet))
+        let dc = diem.diaChi.isEmpty ? "" : "\n\(diem.diaChi)"
+        let ac = UIAlertController(
+            title: diem.ten,
+            message: "Đối thủ • Cách \(kc) m\(dc)",
+            preferredStyle: .actionSheet
+        )
+        ac.addAction(UIAlertAction(title: "🚫 Loại trừ đối thủ này", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            KhoLoaiTruDoiThu.dungChung.loaiTruDiaDiem(diem)
+            self.apDungLaiBoLocLoaiTruDoiThu(cacDiemKhoiPhuc: [])
+            self.hienThongBao(
+                tieuDe: "Đã loại trừ đối thủ",
+                noiDung: "Đã bỏ \"\(diem.ten)\" khỏi danh sách đối thủ. Bạn có thể xem hoặc khôi phục bất kỳ lúc nào trong nút \"🚫 Lọc ĐT\"."
+            )
+        })
+        ac.addAction(UIAlertAction(title: "🏷️ Thêm từ khóa loại trừ (VD: điện cơ)...", style: .default) { [weak self] _ in
+            self?.moHopThemTuKhoaLoaiTru(goiYTuTen: diem.ten)
+        })
+        ac.addAction(UIAlertAction(title: "🗺️ Dẫn đường Google Maps", style: .default) { [weak self] _ in
+            self?.moGoogleMapsDanDuong(den: diem.toaDo)
+        })
+        ac.addAction(UIAlertAction(title: "Đóng", style: .cancel))
+        if let pop = ac.popoverPresentationController {
+            pop.sourceView = nguonView ?? view
+            pop.sourceRect = nguonView?.bounds ?? CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        }
+        present(ac, animated: true)
+    }
+
+    private func moHopThemTuKhoaLoaiTru(goiYTuTen: String) {
+        let ac = UIAlertController(
+            title: "Thêm từ khóa loại trừ đối thủ",
+            message: "Các cửa hàng có tên chứa từ khóa này sẽ tự động không đưa vào mục Đối thủ (có thể nhập nhiều từ khóa cách nhau bởi dấu phẩy).",
+            preferredStyle: .alert
+        )
+        ac.addTextField { tf in
+            tf.placeholder = "VD: điện cơ, sửa chữa, cầm đồ..."
+            tf.text = goiYTuTen
+            tf.clearButtonMode = .whileEditing
+        }
+        ac.addAction(UIAlertAction(title: "Lưu & Áp dụng ngay", style: .default) { [weak self] _ in
+            guard let self else { return }
+            let raw = ac.textFields?.first?.text ?? ""
+            let daThem = KhoLoaiTruDoiThu.dungChung.themTuKhoa(raw)
+            self.apDungLaiBoLocLoaiTruDoiThu(cacDiemKhoiPhuc: [])
+            if daThem > 0 {
+                self.hienThongBao(
+                    tieuDe: "Đã thêm \(daThem) từ khóa loại trừ",
+                    noiDung: "Đã tự động lọc bỏ các đối thủ trùng từ khóa khỏi bản đồ và thống kê."
+                )
+            }
+        })
+        ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        present(ac, animated: true)
+    }
+
+    private func apDungLaiBoLocLoaiTruDoiThu(cacDiemKhoiPhuc: [DiaDiemQuet]) {
+        // 1. Nạp lại các đối thủ vừa được người dùng khôi phục (nếu chưa có và vẫn trong bán kính)
+        for diem in cacDiemKhoiPhuc {
+            guard !KhoLoaiTruDoiThu.dungChung.laDiaDiemBiLoaiTru(diem) else { continue }
+            guard diem.khoangCachMet <= banKinhMet + 25 else { continue }
+            if !tatCaDiaDiem.contains(where: { $0.id == diem.id }) {
+                tatCaDiaDiem.append(diem)
+            }
+        }
+        // 2. Loại bỏ toàn bộ đối thủ khớp từ khóa hoặc danh sách loại trừ riêng
+        tatCaDiaDiem = tatCaDiaDiem
+            .filter { !KhoLoaiTruDoiThu.dungChung.laDiaDiemBiLoaiTru($0) }
+            .sorted { $0.khoangCachMet < $1.khoangCachMet }
+
+        capNhatNutLocDoiThu()
+        capNhatThongKeKPI()
+
+        let soDT = tatCaDiaDiem.filter { $0.loai == .doiThu }.count
+        let soMWG = tatCaDiaDiem.filter { $0.loai == .heThongMWG }.count
+        let soTH = tatCaDiaDiem.filter { $0.loai == .truongHoc }.count
+        let soCho = tatCaDiaDiem.filter { $0.loai == .cho }.count
+        let soKhac = tatCaDiaDiem.filter { $0.loai == .khac }.count
+        let thongBaoMoi = tatCaDiaDiem.isEmpty
+            ? nhanTrangThaiQuet.text ?? ""
+            : "Đã lọc đối thủ: còn \(soDT) đối thủ, \(soMWG) ĐMX/TGDĐ, \(soTH) trường, \(soCho) chợ, \(soKhac) khác."
+        if !tatCaDiaDiem.isEmpty {
+            nhanTrangThaiQuet.text = thongBaoMoi
+        }
+
+        // Nếu tuyến tối ưu đang chứa đối thủ vừa bị loại, cập nhật lại danh sách điểm dừng tuyến
+        if let tuyenCu = ketQuaTuyen {
+            let coBiLoai = tuyenCu.cacDiemDung.contains { KhoLoaiTruDoiThu.dungChung.laDiaDiemBiLoaiTru($0) }
+            if coBiLoai {
+                let bkPhat = cauHinhPhanTuyen.banKinhPhatHieuLuc(banKinhQuetMet: banKinhMet)
+                let diemXuatPhat = danhSachTamDangChonDeQuet().first?.toaDo ?? tamQuet
+                BoToiUuTuyenPhatToRoi.dungChung.tinhTuyenHieuQuaNhat(
+                    tam: diemXuatPhat,
+                    tenDiemXuatPhat: tenXuatPhatHienTai(),
+                    danhSach: tatCaDiaDiem,
+                    banKinhMet: bkPhat
+                ) { [weak self] tuyenMoi in
+                    guard let self else { return }
+                    self.ketQuaTuyen = tuyenMoi
+                    self.veLaiGhimVaTuyenTrenBanDo()
+                    self.capNhatKhungTuyenPhatToRoi()
+                    self.luuKetQuaQuetVaoBoNho(thongBao: thongBaoMoi)
+                }
+                return
+            }
+        }
+
+        veLaiGhimVaTuyenTrenBanDo()
+        capNhatKhungTuyenPhatToRoi()
+        if !tatCaDiaDiem.isEmpty {
+            luuKetQuaQuetVaoBoNho(thongBao: thongBaoMoi)
         }
     }
 
@@ -5020,5 +5435,230 @@ private final class HopSoXoayTuaThangViewController: UITableViewController {
         cell.detailTextLabel?.font = .systemFont(ofSize: 13, weight: .bold)
         cell.selectionStyle = .none
         return cell
+    }
+}
+
+// MARK: - Hộp Quản Lý Từ Khóa & Đối Thủ Đã Loại Trừ
+
+private final class HopQuanLyLoaiTruDoiThuViewController: UITableViewController {
+    private let khiThayDoi: ([DiaDiemQuet]) -> Void
+    private var dsTuKhoa: [String] = []
+    private var dsDiaDiem: [DoiThuBiLoaiTru] = []
+
+    init(khiThayDoi: @escaping ([DiaDiemQuet]) -> Void) {
+        self.khiThayDoi = khiThayDoi
+        super.init(style: .insetGrouped)
+    }
+
+    required init?(coder: NSCoder) { fatalError("Khong ho tro coder") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "🚫 Lọc & Loại Trừ Đối Thủ"
+        view.backgroundColor = BangMauBCTD.nenTrang
+        navigationItem.leftBarButtonItem = UIBarButtonItem(title: "+ Từ khóa", style: .plain, target: self, action: #selector(bamThemTuKhoa))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Xong", style: .done, target: self, action: #selector(bamDong))
+        taiDuLieu()
+    }
+
+    private func taiDuLieu() {
+        dsTuKhoa = KhoLoaiTruDoiThu.dungChung.layDanhSachTuKhoa()
+        dsDiaDiem = KhoLoaiTruDoiThu.dungChung.layDanhSachDiaDiemBiLoai()
+        tableView.reloadData()
+    }
+
+    @objc private func bamDong() {
+        dismiss(animated: true)
+    }
+
+    @objc private func bamThemTuKhoa() {
+        let ac = UIAlertController(
+            title: "Thêm từ khóa loại trừ đối thủ",
+            message: "Nhập 1 hoặc nhiều từ khóa cách nhau bởi dấu phẩy (VD: điện cơ, sửa chữa, cầm đồ). Mọi cửa hàng chứa từ khóa này sẽ không đưa vào mục Đối thủ.",
+            preferredStyle: .alert
+        )
+        ac.addTextField { tf in
+            tf.placeholder = "VD: điện cơ, sửa chữa, cầm đồ..."
+            tf.clearButtonMode = .whileEditing
+        }
+        ac.addAction(UIAlertAction(title: "Thêm", style: .default) { [weak self] _ in
+            guard let self else { return }
+            let raw = ac.textFields?.first?.text ?? ""
+            let daThem = KhoLoaiTruDoiThu.dungChung.themTuKhoa(raw)
+            if daThem > 0 {
+                self.taiDuLieu()
+                self.khiThayDoi([])
+            }
+        })
+        ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        present(ac, animated: true)
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int {
+        return 3
+    }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        switch section {
+        case 0:
+            return "🏷️ Từ khóa loại trừ tự động (\(dsTuKhoa.count)) — vuốt trái để xóa"
+        case 1:
+            return "🚫 Đối thủ đã loại trừ riêng (\(dsDiaDiem.count)) — bấm hoặc vuốt để khôi phục"
+        default:
+            return "Thao tác nhanh"
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        if section == 0 {
+            return "Mặc định có sẵn từ khóa \"điện cơ\". Bạn có thể thêm nhiều từ khóa bất kỳ (không phân biệt hoa/thường hay dấu tiếng Việt)."
+        }
+        if section == 1 {
+            return "Khi bấm vào 1 đối thủ trên bản đồ hoặc trong bảng chi tiết, bạn có thể chọn \"Loại trừ đối thủ này\" — các lần quét sau vẫn tự động ghi nhớ."
+        }
+        return nil
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        switch section {
+        case 0: return max(1, dsTuKhoa.count)
+        case 1: return max(1, dsDiaDiem.count)
+        default: return 2
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let id = "CellLocDoiThu"
+        let cell = tableView.dequeueReusableCell(withIdentifier: id)
+            ?? UITableViewCell(style: .subtitle, reuseIdentifier: id)
+        cell.accessoryType = .none
+        cell.accessoryView = nil
+
+        if indexPath.section == 0 {
+            if dsTuKhoa.isEmpty {
+                cell.textLabel?.text = "Chưa có từ khóa loại trừ nào (bấm \"+ Từ khóa\" ở góc trên trái)."
+                cell.textLabel?.font = .systemFont(ofSize: 13.5, weight: .medium)
+                cell.textLabel?.textColor = BangMauBCTD.chuMo
+                cell.textLabel?.numberOfLines = 0
+                cell.detailTextLabel?.text = nil
+                cell.selectionStyle = .none
+            } else {
+                cell.textLabel?.text = "🏷️  \(dsTuKhoa[indexPath.row])"
+                cell.textLabel?.font = .systemFont(ofSize: 14.5, weight: .bold)
+                cell.textLabel?.textColor = BangMauBCTD.chuChinh
+                cell.textLabel?.numberOfLines = 0
+                cell.detailTextLabel?.text = "Vuốt sang trái để xóa từ khóa"
+                cell.detailTextLabel?.font = .systemFont(ofSize: 11.5, weight: .regular)
+                cell.detailTextLabel?.textColor = BangMauBCTD.chuMo
+                cell.selectionStyle = .none
+            }
+            return cell
+        }
+
+        if indexPath.section == 1 {
+            if dsDiaDiem.isEmpty {
+                cell.textLabel?.text = "Chưa loại trừ riêng đối thủ nào."
+                cell.textLabel?.font = .systemFont(ofSize: 13.5, weight: .medium)
+                cell.textLabel?.textColor = BangMauBCTD.chuMo
+                cell.textLabel?.numberOfLines = 0
+                cell.detailTextLabel?.text = nil
+                cell.selectionStyle = .none
+            } else {
+                let item = dsDiaDiem[indexPath.row]
+                cell.textLabel?.text = item.ten
+                cell.textLabel?.font = .systemFont(ofSize: 14, weight: .bold)
+                cell.textLabel?.textColor = BangMauBCTD.chuChinh
+                cell.textLabel?.numberOfLines = 0
+                let dc = item.diaChi.isEmpty ? "" : "\(item.diaChi) • "
+                cell.detailTextLabel?.text = "\(dc)Đã loại lúc \(item.ngayLoaiTru) (chạm để khôi phục)"
+                cell.detailTextLabel?.font = .systemFont(ofSize: 11.5, weight: .regular)
+                cell.detailTextLabel?.textColor = BangMauBCTD.chuPhu
+                cell.detailTextLabel?.numberOfLines = 0
+                cell.selectionStyle = .default
+            }
+            return cell
+        }
+
+        cell.detailTextLabel?.text = nil
+        cell.selectionStyle = .default
+        if indexPath.row == 0 {
+            cell.textLabel?.text = "➕ Thêm từ khóa loại trừ mới"
+            cell.textLabel?.font = .systemFont(ofSize: 14.5, weight: .bold)
+            cell.textLabel?.textColor = BangMauBCTD.xanhChuDao
+        } else {
+            cell.textLabel?.text = "♻️ Khôi phục tất cả đối thủ đã loại (\(dsDiaDiem.count))"
+            cell.textLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+            cell.textLabel?.textColor = dsDiaDiem.isEmpty ? BangMauBCTD.chuMo : BangMauBCTD.doYeuChu
+        }
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        if indexPath.section == 1 && !dsDiaDiem.isEmpty {
+            let item = dsDiaDiem[indexPath.row]
+            let ac = UIAlertController(
+                title: "Khôi phục đối thủ?",
+                message: "Đưa \"\(item.ten)\" quay lại danh sách Đối thủ.",
+                preferredStyle: .alert
+            )
+            ac.addAction(UIAlertAction(title: "Khôi phục", style: .default) { [weak self] _ in
+                guard let self else { return }
+                if let kp = KhoLoaiTruDoiThu.dungChung.khoiPhucDiaDiem(id: item.id) {
+                    self.taiDuLieu()
+                    self.khiThayDoi([kp.thanhDiaDiemQuet()])
+                }
+            })
+            ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+            present(ac, animated: true)
+            return
+        }
+
+        if indexPath.section == 2 {
+            if indexPath.row == 0 {
+                bamThemTuKhoa()
+            } else if !dsDiaDiem.isEmpty {
+                let ac = UIAlertController(
+                    title: "Khôi phục tất cả \(dsDiaDiem.count) đối thủ?",
+                    message: "Toàn bộ đối thủ đã loại trừ riêng sẽ được đưa trở lại danh sách (các từ khóa loại trừ vẫn giữ nguyên).",
+                    preferredStyle: .alert
+                )
+                ac.addAction(UIAlertAction(title: "Khôi phục tất cả", style: .destructive) { [weak self] _ in
+                    guard let self else { return }
+                    let tatCa = KhoLoaiTruDoiThu.dungChung.xoaTatCaDiaDiemBiLoai().map { $0.thanhDiaDiemQuet() }
+                    self.taiDuLieu()
+                    self.khiThayDoi(tatCa)
+                })
+                ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+                present(ac, animated: true)
+            }
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        if indexPath.section == 0 && !dsTuKhoa.isEmpty {
+            let xoa = UIContextualAction(style: .destructive, title: "Xóa") { [weak self] _, _, done in
+                guard let self else { done(false); return }
+                KhoLoaiTruDoiThu.dungChung.xoaTuKhoa(tai: indexPath.row)
+                self.taiDuLieu()
+                self.khiThayDoi([])
+                done(true)
+            }
+            return UISwipeActionsConfiguration(actions: [xoa])
+        }
+        if indexPath.section == 1 && !dsDiaDiem.isEmpty {
+            let item = dsDiaDiem[indexPath.row]
+            let kp = UIContextualAction(style: .normal, title: "Khôi phục") { [weak self] _, _, done in
+                guard let self else { done(false); return }
+                if let restored = KhoLoaiTruDoiThu.dungChung.khoiPhucDiaDiem(id: item.id) {
+                    self.taiDuLieu()
+                    self.khiThayDoi([restored.thanhDiaDiemQuet()])
+                }
+                done(true)
+            }
+            kp.backgroundColor = BangMauBCTD.xanhLaDam
+            return UISwipeActionsConfiguration(actions: [kp])
+        }
+        return nil
     }
 }
