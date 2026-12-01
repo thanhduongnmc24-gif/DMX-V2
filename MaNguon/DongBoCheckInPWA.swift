@@ -2,7 +2,7 @@ import UIKit
 import MapKit
 import CoreLocation
 
-// MARK: - 1. Mô Hình Bản Ghi Check-in Đồng Bộ Từ PWA / Google Sheet ("BC-Phát tờ rơi")
+// MARK: - 1. Mô Hình Bản Ghi Check-in & Đồng Bộ 2 Chiều DMX275 (Cloudflare D1 + R2) <-> DMX-V2
 
 struct BanGhiCheckInPWA: Codable, Equatable {
     let stt: String
@@ -149,7 +149,7 @@ struct BanGhiCheckInPWA: Codable, Equatable {
     }
 }
 
-// MARK: - 2. Kho Lưu Đệm & Dịch Vụ Đồng Bộ 2 Chiều DMX-V2 <-> Google Sheet PWA
+// MARK: - 2. Kho Lưu Đệm & Dịch Vụ Đồng Bộ 2 Chiều DMX-V2 <-> Cloudflare (D1 + R2 DMX275)
 
 final class KhoCheckInPWADongBo {
     static let dungChung = KhoCheckInPWADongBo()
@@ -221,70 +221,242 @@ final class KhoCheckInPWADongBo {
     }
 }
 
+struct KetQuaDongBoVanHanhDMX275 {
+    let dsKhoiPG: [KhoiLichTuanExcel]
+    let dsKhoiNV: [KhoiLichTuanExcel]
+    let khoiPGMacDinh: KhoiLichTuanExcel?
+    let khoiNVMacDinh: KhoiLichTuanExcel?
+    let dsCheckIn: [BanGhiCheckInPWA]
+}
+
 final class BoDongBoCheckInPWA {
     static let dungChung = BoDongBoCheckInPWA()
     private init() {}
 
-    static let urlWebAppMacDinh = "https://script.google.com/macros/s/AKfycbyIVu3UNuqG72zJvF0Pt8RaobieaWNnyXQCGifFXPK5c5A0kjzHB9OL49LKkAAzjG4J_w/exec"
-
-    private let phienMang: URLSession = {
-        let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 20
-        cfg.timeoutIntervalForResource = 30
-        return URLSession(configuration: cfg)
-    }()
-
-    private struct PhanHoiDanhSachPWA: Decodable {
+    private struct PhanHoiDongBoVanHanhDMX275: Decodable {
         let ok: Bool?
-        let error: String?
-        let lichSu: [BanGhiCheckInPWA]?
-    }
+        let syncedAt: Double?
+        let pg: DuLieuPGDMX275?
+        let staff: DuLieuNVDMX275?
+        let checkins: [BanGhiCheckInPWA]?
 
-    /// Tải toàn bộ lượt check-in nhân viên đã nộp từ PWA trên tab "BC-Phát tờ rơi"
-    func taiDanhSachCheckIn(limit: Int = 200, hoanTat: @escaping (Result<[BanGhiCheckInPWA], Error>) -> Void) {
-        let ts = Int(Date().timeIntervalSince1970)
-        guard let url = URL(string: "\(Self.urlWebAppMacDinh)?action=list&limit=\(limit)&t=\(ts)") else {
-            DispatchQueue.main.async { hoanTat(.failure(NSError.dmx("URL Apps Script không hợp lệ."))) }
-            return
+        struct DuLieuPGDMX275: Decodable {
+            let updatedAt: Double?
+            let staff: [NhanSuPG]?
+            let weeks: [TuanPG]?
+
+            struct NhanSuPG: Decodable {
+                let ten: String?
+                let boPhan: String?
+            }
+            struct NgayPG: Decodable {
+                let ca: String?
+                let gio: String?
+            }
+            struct DongPG: Decodable {
+                let ten: String?
+                let nganh: String?
+                let days: [NgayPG]?
+            }
+            struct TuanPG: Decodable {
+                let kind: String?
+                let badge: String?
+                let weekKey: String?
+                let label: String?
+                let khoangNgay: String?
+                let rows: [DongPG]?
+            }
         }
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-        req.setValue("DMX-V2-iOS/1.0", forHTTPHeaderField: "User-Agent")
 
-        phienMang.dataTask(with: req) { data, resp, err in
-            if let err {
-                DispatchQueue.main.async { hoanTat(.failure(err)) }
-                return
+        struct DuLieuNVDMX275: Decodable {
+            let updatedAt: Double?
+            let weeks: [TuanNV]?
+
+            struct NgayNV: Decodable {
+                let ca_label: String?
+                let gio: String?
+                let kind: String?
+                let has_sang: Bool?
+                let has_chieu: Bool?
             }
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            guard code == 200, let data else {
-                DispatchQueue.main.async { hoanTat(.failure(NSError.dmx("Không kết nối được Apps Script (HTTP \(code))."))) }
-                return
+            struct DongNV: Decodable {
+                let bo_phan: String?
+                let user_code: String?
+                let ho_ten: String?
+                let days: [NgayNV]?
             }
-            do {
-                let parsed = try JSONDecoder().decode(PhanHoiDanhSachPWA.self, from: data)
-                if parsed.ok == false {
-                    throw NSError.dmx(parsed.error ?? "Apps Script trả về lỗi.")
-                }
-                let ds = parsed.lichSu ?? []
-                KhoCheckInPWADongBo.dungChung.luuDanhSach(ds)
-                DispatchQueue.main.async { hoanTat(.success(ds)) }
-            } catch {
-                DispatchQueue.main.async { hoanTat(.failure(error)) }
+            struct TuanNV: Decodable {
+                let week_key: String?
+                let week_label: String?
+                let has_dates: Bool?
+                let rows: [DongNV]?
             }
-        }.resume()
+        }
     }
 
-    /// Đẩy ma trận phân tuyến & lịch phát tờ rơi tuần hiện tại lên Google Sheet (tab LichPhatToRoi) để PWA hiện tuyến riêng cho từng PG/NV
-    func dongBoLichPhanTuyenLenSheet(
+    private static func soSerialTuWeekKey(_ key: String) -> Int {
+        let sach = key.replacingOccurrences(of: "-", with: "")
+        return Int(sach) ?? 0
+    }
+
+    private static func chuyenTrangThaiCaPG(thu: Int, ca: String, gio: String) -> TrangThaiCaNgay {
+        let caSach = ca.trimmingCharacters(in: .whitespacesAndNewlines)
+        let gioSach = gio.trimmingCharacters(in: .whitespacesAndNewlines)
+        let up = caSach.uppercased()
+        if up.isEmpty || up == "OFF" || up.hasPrefix("ST") {
+            return TrangThaiCaNgay(thuIndex: thu, nhanCaGoc: caSach, gioLamGoc: gioSach, dangLamSang: false, dangLamChieu: false, laNghiOff: true)
+        }
+        if up.contains("GÃY") || up.contains("GAY") || up.contains("FULL") || up == "HC" {
+            return TrangThaiCaNgay(thuIndex: thu, nhanCaGoc: caSach, gioLamGoc: gioSach.isEmpty ? "8h-20h" : gioSach, dangLamSang: true, dangLamChieu: true, laNghiOff: false)
+        }
+        if up == "SÁNG" || up == "SANG" || up.contains("SÁNG") || up.contains("SANG") {
+            return TrangThaiCaNgay(thuIndex: thu, nhanCaGoc: caSach, gioLamGoc: gioSach.isEmpty ? "8h-16h" : gioSach, dangLamSang: true, dangLamChieu: false, laNghiOff: false)
+        }
+        if up == "CHIỀU" || up == "CHIEU" || up.contains("CHIỀU") || up.contains("CHIEU") {
+            return TrangThaiCaNgay(thuIndex: thu, nhanCaGoc: caSach, gioLamGoc: gioSach.isEmpty ? "15h-20h" : gioSach, dangLamSang: false, dangLamChieu: true, laNghiOff: false)
+        }
+        return TrangThaiCaNgay(thuIndex: thu, nhanCaGoc: caSach, gioLamGoc: gioSach, dangLamSang: true, dangLamChieu: false, laNghiOff: false)
+    }
+
+    private static func chuyenKhoiPGTuDMX275(_ pg: PhanHoiDongBoVanHanhDMX275.DuLieuPGDMX275?) -> [KhoiLichTuanExcel] {
+        guard let weeks = pg?.weeks, !weeks.isEmpty else { return [] }
+        return weeks.enumerated().map { idx, wk in
+            let weekKey = (wk.weekKey ?? "tuan_\(idx)").trimmingCharacters(in: .whitespacesAndNewlines)
+            let kind = wk.kind ?? ""
+            let khoang = (wk.khoangNgay ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let tenTuan: String
+            if kind == "current" {
+                tenTuan = khoang.isEmpty ? "📍 Tuần hiện tại" : "📍 Tuần hiện tại (\(khoang))"
+            } else if kind == "next" {
+                tenTuan = khoang.isEmpty ? "⏭️ Tuần tiếp theo" : "⏭️ Tuần tiếp theo (\(khoang))"
+            } else {
+                tenTuan = (wk.label ?? "Tuần \(idx + 1)").trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+
+            var dsNguoi: [LichTuanMotNguoi] = []
+            for row in wk.rows ?? [] {
+                let ten = (row.ten ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !ten.isEmpty else { continue }
+                let nganh = (row.nganh ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let rawDays = row.days ?? []
+                var lich7: [TrangThaiCaNgay] = []
+                var coDuLieu = false
+                for d in 0..<7 {
+                    let item = d < rawDays.count ? rawDays[d] : nil
+                    let ca = (item?.ca ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let gio = (item?.gio ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !ca.isEmpty { coDuLieu = true }
+                    lich7.append(chuyenTrangThaiCaPG(thu: d, ca: ca, gio: gio))
+                }
+                if coDuLieu {
+                    dsNguoi.append(LichTuanMotNguoi(ten: ten, nganhHang: nganh, nhom: .pg, lich7Ngay: lich7))
+                }
+            }
+
+            return KhoiLichTuanExcel(
+                id: "cf_pg_\(weekKey)",
+                tenSheet: "DMX275 • PG",
+                tenTuan: tenTuan,
+                nhom: .pg,
+                danhSachNguoi: dsNguoi,
+                ngaySerialSapXep: soSerialTuWeekKey(weekKey)
+            )
+        }
+    }
+
+    private static func chuyenKhoiNVTuDMX275(_ staff: PhanHoiDongBoVanHanhDMX275.DuLieuNVDMX275?) -> [KhoiLichTuanExcel] {
+        guard let weeks = staff?.weeks, !weeks.isEmpty else { return [] }
+        return weeks.enumerated().compactMap { idx, wk in
+            let weekKey = (wk.week_key ?? "nv_\(idx)").trimmingCharacters(in: .whitespacesAndNewlines)
+            let label = (wk.week_label ?? "Lịch NV").trimmingCharacters(in: .whitespacesAndNewlines)
+            var dsNguoi: [LichTuanMotNguoi] = []
+
+            for row in wk.rows ?? [] {
+                let ten = (row.ho_ten ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !ten.isEmpty else { continue }
+                let boPhan = (row.bo_phan ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let rawDays = row.days ?? []
+                var lich7: [TrangThaiCaNgay] = []
+                var coCa = false
+                for d in 0..<7 {
+                    let item = d < rawDays.count ? rawDays[d] : nil
+                    let caLabel = (item?.ca_label ?? "OFF").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let gio = (item?.gio ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let kind = (item?.kind ?? "off").lowercased()
+                    let lamSang = item?.has_sang ?? false
+                    let lamChieu = item?.has_chieu ?? false
+                    let laOff = (kind == "off") || (!lamSang && !lamChieu)
+                    if !laOff { coCa = true }
+                    lich7.append(TrangThaiCaNgay(
+                        thuIndex: d,
+                        nhanCaGoc: laOff ? "OFF" : caLabel,
+                        gioLamGoc: laOff ? "" : gio,
+                        dangLamSang: lamSang,
+                        dangLamChieu: lamChieu,
+                        laNghiOff: laOff
+                    ))
+                }
+                if coCa {
+                    dsNguoi.append(LichTuanMotNguoi(ten: ten, nganhHang: boPhan, nhom: .nhanVien, lich7Ngay: lich7))
+                }
+            }
+            guard !dsNguoi.isEmpty else { return nil }
+            return KhoiLichTuanExcel(
+                id: "cf_nv_\(weekKey)",
+                tenSheet: "DMX275 • NV",
+                tenTuan: label,
+                nhom: .nhanVien,
+                danhSachNguoi: dsNguoi,
+                ngaySerialSapXep: soSerialTuWeekKey(weekKey)
+            )
+        }
+    }
+
+    /// Đồng bộ trọn gói 1 chạm từ DMX275 (Cloudflare D1 + R2): Lịch PG 2 tuần + Lịch Nhân viên (Ca 1-6) + Lịch sử Check-in (ảnh R2 ký tạm 1h).
+    func dongBoToanBoTuDMX275(hoanTat: @escaping (Result<KetQuaDongBoVanHanhDMX275, Error>) -> Void) {
+        DichVuDongBo.dungChung.taiDuLieuVanHanhDMX275 { (res: Result<PhanHoiDongBoVanHanhDMX275, Error>) in
+            DispatchQueue.main.async {
+                switch res {
+                case .failure(let loi):
+                    hoanTat(.failure(loi))
+                case .success(let data):
+                    let dsPG = Self.chuyenKhoiPGTuDMX275(data.pg)
+                    let dsNV = Self.chuyenKhoiNVTuDMX275(data.staff)
+                    let pgMacDinh = dsPG.first(where: { !$0.danhSachNguoi.isEmpty }) ?? dsPG.first
+                    let pgKey = pgMacDinh?.id.replacingOccurrences(of: "cf_pg_", with: "") ?? ""
+                    let nvMacDinh = dsNV.first(where: { !pgKey.isEmpty && $0.id == "cf_nv_\(pgKey)" }) ?? dsNV.first
+                    let dsCheckIn = data.checkins ?? []
+                    KhoCheckInPWADongBo.dungChung.luuDanhSach(dsCheckIn)
+                    hoanTat(.success(KetQuaDongBoVanHanhDMX275(
+                        dsKhoiPG: dsPG,
+                        dsKhoiNV: dsNV,
+                        khoiPGMacDinh: pgMacDinh,
+                        khoiNVMacDinh: nvMacDinh,
+                        dsCheckIn: dsCheckIn
+                    )))
+                }
+            }
+        }
+    }
+
+    /// Tải toàn bộ lượt check-in nhân viên/PG đã nộp từ cổng DMX275 (Cloudflare D1 + R2)
+    func taiDanhSachCheckIn(limit: Int = 200, hoanTat: @escaping (Result<[BanGhiCheckInPWA], Error>) -> Void) {
+        dongBoToanBoTuDMX275 { res in
+            switch res {
+            case .success(let kq):
+                hoanTat(.success(Array(kq.dsCheckIn.prefix(limit))))
+            case .failure(let loi):
+                hoanTat(.failure(loi))
+            }
+        }
+    }
+
+    /// Đẩy ma trận phân tuyến & lịch phát tờ rơi tuần hiện tại lên Cloudflare D1 của DMX275 để web hiện tuyến riêng cho từng PG/NV
+    func dongBoLichPhanTuyenLenDMX275(
         keHoach: KeHoachMaTranTuan,
         tamToaDo: CLLocationCoordinate2D,
         hoanTat: ((Result<String, Error>) -> Void)? = nil
     ) {
-        guard let url = URL(string: Self.urlWebAppMacDinh) else {
-            DispatchQueue.main.async { hoanTat?(.failure(NSError.dmx("URL Apps Script không hợp lệ."))) }
-            return
-        }
-
         let origin = "\(tamToaDo.latitude),\(tamToaDo.longitude)"
         let cacTuyenJSON: [[String: Any]] = keHoach.cacTuyen.map { t in
             var mapsUrl = ""
@@ -332,43 +504,26 @@ final class BoDongBoCheckInPWA {
         }
 
         let payload: [String: Any] = [
-            "action": "syncSchedule",
             "tuan": keHoach.nhanTuan,
             "cacTuyen": cacTuyenJSON,
             "cacPhanCong": cacPhanCongJSON
         ]
 
-        guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else {
-            DispatchQueue.main.async { hoanTat?(.failure(NSError.dmx("Không đóng gói được dữ liệu lịch phân tuyến."))) }
-            return
-        }
-
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
-        req.httpMethod = "POST"
-        req.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type")
-        req.httpBody = bodyData
-
-        phienMang.dataTask(with: req) { data, resp, err in
-            if let err {
-                DispatchQueue.main.async { hoanTat?(.failure(err)) }
-                return
-            }
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            guard code == 200, let data,
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  (json["ok"] as? Bool) == true else {
-                DispatchQueue.main.async { hoanTat?(.failure(NSError.dmx("Chưa đồng bộ được lịch phân tuyến lên Google Sheet (HTTP \(code))."))) }
-                return
-            }
-            let tg = (json["capNhatLuc"] as? String) ?? ""
+        DichVuDongBo.dungChung.dayKeHoachPhatToRoiDMX275(payload: payload) { res in
             DispatchQueue.main.async {
-                hoanTat?(.success("Đã đồng bộ \(keHoach.cacTuyen.count) tuyến & \(keHoach.cacO.count) buổi lên PWA (\(tg))."))
+                switch res {
+                case .success(let ph):
+                    let tg = ph.capNhatLuc ?? ""
+                    hoanTat?(.success("Đã đồng bộ \(keHoach.cacTuyen.count) tuyến & \(keHoach.cacO.count) buổi lên DMX275 (\(tg))."))
+                case .failure(let loi):
+                    hoanTat?(.failure(loi))
+                }
             }
-        }.resume()
+        }
     }
 }
 
-// MARK: - 3. Bộ Tải Ảnh Minh Chứng Google Drive Có Cache Bộ Nhớ
+// MARK: - 3. Bộ Tải Ảnh Minh Chứng Cloudflare R2 Có Cache Bộ Nhớ
 
 final class BoTaiAnhCheckInPWA {
     static let dungChung = BoTaiAnhCheckInPWA()
@@ -584,7 +739,7 @@ final class HopChiTietCheckInPWAViewController: UIViewController {
         vongQuay.translatesAutoresizingMaskIntoConstraints = false
         khungAnh.addSubview(vongQuay)
 
-        nhanTrangThaiAnh.text = "Đang tải ảnh minh chứng từ Google Drive..."
+        nhanTrangThaiAnh.text = "Đang tải ảnh minh chứng từ Cloudflare R2..."
         nhanTrangThaiAnh.font = .systemFont(ofSize: 12, weight: .semibold)
         nhanTrangThaiAnh.textColor = BangMauBCTD.chuPhu
         nhanTrangThaiAnh.textAlignment = .center
@@ -681,19 +836,19 @@ final class HopChiTietCheckInPWAViewController: UIViewController {
         nutMaps.contentEdgeInsets = UIEdgeInsets(top: 10, left: 8, bottom: 10, right: 8)
         nutMaps.addTarget(self, action: #selector(bamMoGoogleMaps), for: .touchUpInside)
 
-        let nutDrive = UIButton(type: .system)
-        nutDrive.setTitle("🖼️ Mở ảnh gốc Drive", for: .normal)
-        nutDrive.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .bold)
-        nutDrive.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
-        nutDrive.backgroundColor = BangMauBCTD.nenHeaderPhu
-        nutDrive.layer.cornerRadius = 10
-        nutDrive.layer.borderWidth = 1
-        nutDrive.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
-        nutDrive.contentEdgeInsets = UIEdgeInsets(top: 10, left: 8, bottom: 10, right: 8)
-        nutDrive.addTarget(self, action: #selector(bamMoDrive), for: .touchUpInside)
+        let nutAnhGoc = UIButton(type: .system)
+        nutAnhGoc.setTitle("🖼️ Mở ảnh gốc", for: .normal)
+        nutAnhGoc.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .bold)
+        nutAnhGoc.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutAnhGoc.backgroundColor = BangMauBCTD.nenHeaderPhu
+        nutAnhGoc.layer.cornerRadius = 10
+        nutAnhGoc.layer.borderWidth = 1
+        nutAnhGoc.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+        nutAnhGoc.contentEdgeInsets = UIEdgeInsets(top: 10, left: 8, bottom: 10, right: 8)
+        nutAnhGoc.addTarget(self, action: #selector(bamMoDrive), for: .touchUpInside)
 
         hangLink.addArrangedSubview(nutMaps)
-        hangLink.addArrangedSubview(nutDrive)
+        hangLink.addArrangedSubview(nutAnhGoc)
         stack.addArrangedSubview(hangLink)
     }
 
@@ -706,7 +861,7 @@ final class HopChiTietCheckInPWAViewController: UIViewController {
                 self.anhView.image = img
                 self.nhanTrangThaiAnh.isHidden = true
             } else {
-                self.nhanTrangThaiAnh.text = "Không tải trực tiếp được ảnh thu nhỏ. Hãy bấm “🖼️ Mở ảnh gốc Drive” bên dưới."
+                self.nhanTrangThaiAnh.text = "Không tải trực tiếp được ảnh thu nhỏ. Hãy bấm “🖼️ Mở ảnh gốc” bên dưới."
                 self.nhanTrangThaiAnh.isHidden = false
             }
         }
@@ -869,7 +1024,7 @@ final class HopQuanLyCheckInPWAViewController: UIViewController {
                 self.khiCapNhatCheckIn(ds)
                 self.capNhatDanhSach()
             case .failure(let loi):
-                self.nhanTomTat.text = "⚠️ Lỗi đồng bộ từ Google Sheet: \(loi.localizedDescription)"
+                self.nhanTomTat.text = "⚠️ Lỗi đồng bộ DMX275: \(loi.localizedDescription)"
             }
         }
     }
@@ -887,11 +1042,11 @@ final class HopQuanLyCheckInPWAViewController: UIViewController {
         }.count
         let soChua = max(0, cacO.count - soHoanThanh)
         let tgCuoi = KhoCheckInPWADongBo.dungChung.lanDongBoCuoi
-        nhanTomTat.text = "✅ Hoàn thành: \(soHoanThanh)/\(cacO.count) buổi • ⏳ Chưa hoàn thành: \(soChua) buổi\n📸 Tổng ảnh Check-in đồng bộ từ PWA: \(dsCheckIn.count)\(tgCuoi.isEmpty ? "" : " (cập nhật \(tgCuoi))")"
+        nhanTomTat.text = "✅ Hoàn thành: \(soHoanThanh)/\(cacO.count) buổi • ⏳ Chưa hoàn thành: \(soChua) buổi\n📸 Ảnh Check-in DMX275 (R2): \(dsCheckIn.count)\(tgCuoi.isEmpty ? "" : " • \(tgCuoi)")"
 
         if chonTab.selectedSegmentIndex == 3 {
             if dsCheckIn.isEmpty {
-                ngan.addArrangedSubview(taoNhanTrong("Chưa có lượt check-in nào từ PWA trên tab BC-Phát tờ rơi."))
+                ngan.addArrangedSubview(taoNhanTrong("Chưa có lượt check-in nào từ cổng DMX275."))
                 return
             }
             for bc in dsCheckIn {

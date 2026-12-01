@@ -132,3 +132,80 @@ test("no hardcoded legacy service_role JWT remains in Worker source", () => {
   assert.equal(source.includes("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"), false);
   assert.equal(/DEFAULT_SUPABASE_SERVICE_KEY/.test(source), false);
 });
+
+test("/api/dmx/ops/sync and /api/dmx/ops/flyer-plan require auth and proxy DMX275 Cloudflare D1+R2", async () => {
+  // 1. Unauthenticated request is rejected (401)
+  const unauthRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/ops/sync", { method: "GET" }),
+    { SUPABASE_SECRET_KEY: "sb_secret_test_1234567890", DMX_SYNC_SECRET: "dmx-sync-secret-1234567890" },
+    {}
+  );
+  assert.equal(unauthRes.status, 401);
+
+  // 2. Authenticated DMX user proxies straight to DMX275 (Cloudflare D1 + R2) without touching Supabase Storage
+  const proxiedCalls = [];
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (input, options = {}) => {
+    const url = new URL(input);
+    if (url.pathname === "/auth/v1/user") {
+      return Response.json({
+        id: userId,
+        email: "duongnt@dmx.internal.duongnt.io.vn",
+        user_metadata: { ung_dung: "dmx", ten_dang_nhap: "duongnt", la_admin: "true" },
+      });
+    }
+    if (url.origin === "https://dmx275.pages.dev" && url.pathname === "/api/sync/ops" && options.method === "GET") {
+      proxiedCalls.push({ path: url.pathname, auth: options.headers?.Authorization });
+      return Response.json({
+        ok: true,
+        storage: "cloudflare-d1-r2",
+        pg: { staff: [{ ten: "PG 01", boPhan: "LG" }], weeks: [] },
+        staff: { weeks: [{ week_key: "2026-11-30", rows: [] }] },
+        checkins: [{ stt: 1, hoTen: "PG 01", nhom: "PG", tuyen: "Tuyến 1", linkAnh: "https://dmx275.pages.dev/api/images/checkins/2026-12/a.jpg?exp=9999999999&sig=abc" }],
+      });
+    }
+    if (url.origin === "https://dmx275.pages.dev" && url.pathname === "/api/sync/flyer-plan" && options.method === "POST") {
+      proxiedCalls.push({ path: url.pathname, auth: options.headers?.Authorization, body: JSON.parse(options.body) });
+      return Response.json({ ok: true, storage: "cloudflare-d1", capNhatLuc: "2026-12-01T06:00:00.000Z" });
+    }
+    throw new Error(`Unexpected fetch: ${options.method} ${url.toString()}`);
+  };
+
+  try {
+    const env = {
+      SUPABASE_SECRET_KEY: "sb_secret_test_1234567890",
+      DMX_SYNC_SECRET: "dmx-sync-secret-1234567890",
+    };
+
+    const syncRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/ops/sync", {
+        method: "GET",
+        headers: { Authorization: "Bearer valid-jwt" },
+      }),
+      env,
+      {}
+    );
+    assert.equal(syncRes.status, 200);
+    const syncData = await syncRes.json();
+    assert.equal(syncData.storage, "cloudflare-d1-r2");
+    assert.equal(syncData.pg.staff.length, 1);
+    assert.equal(syncData.checkins.length, 1);
+    assert.ok(syncData.checkins[0].linkAnh.includes("dmx275.pages.dev/api/images/checkins/"));
+
+    const planRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/ops/flyer-plan", {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-jwt", "Content-Type": "application/json" },
+        body: JSON.stringify({ tuan: "30/11 - 06/12", cacTuyen: [], cacPhanCong: [{ tuyenId: "1" }] }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(planRes.status, 200);
+    assert.equal(proxiedCalls.length, 2);
+    assert.equal(proxiedCalls[0].auth, "Bearer dmx-sync-secret-1234567890");
+    assert.equal(proxiedCalls[1].body.updatedBy, "duongnt");
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});

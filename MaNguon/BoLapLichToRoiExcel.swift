@@ -1542,19 +1542,16 @@ final class KhoMaTranPhatToRoi {
     static let dungChung = KhoMaTranPhatToRoi()
     private init() {}
 
-    static let linkTrangTinhMacDinh = "https://docs.google.com/spreadsheets/d/1hHbwvf-xCq1zT_qCuasYGcCotnHKCM_s5fJgre3M1Qg/edit?gid=0#gid=0"
-    static let linkSheetBaoCaoCheckIn = "https://docs.google.com/spreadsheets/d/1hHbwvf-xCq1zT_qCuasYGcCotnHKCM_s5fJgre3M1Qg/edit?gid=1263278153#gid=1263278153"
-    static let linkPWACheckInMacDinh = "https://thanhduongnmc24-gif.github.io/DMX-V2/"
+    static let linkCongDMX275MacDinh = "https://dmx275.pages.dev"
 
     private let khoaKeHoach = "dmx_matran_toroi_tuan_v2"
     private let khoaLichPG = "dmx_lich_pg_excel_v2"
     private let khoaDanhSachPG = "dmx_danhsach_lich_pg_sheet_v1"
     private let khoaLichNV = "dmx_lich_nv_excel_v2"
+    private let khoaDanhSachNV = "dmx_danhsach_lich_nv_supabase_v1"
     private let khoaNhacChuNhat = "dmx_nhac_cn_dangky_lich_v1"
     private let khoaCauHinhPhanTuyen = "dmx_cauhinh_phantuyen_toroi_v1"
-    private let khoaLinkSheetChung = "dmx_link_google_sheet_chung_v2"
-    private let khoaLinkSheetPGCu = "dmx_link_google_sheet_pg_v1"
-    private let khoaLinkSheetNVCu = "dmx_link_google_sheet_nv_v1"
+    private let khoaLinkCongDMX275 = "dmx_link_cong_dmx275_v1"
 
     func taiCauHinhPhanTuyen() -> CauHinhPhanTuyenToRoi {
         guard let data = UserDefaults.standard.data(forKey: khoaCauHinhPhanTuyen),
@@ -1570,19 +1567,36 @@ final class KhoMaTranPhatToRoi {
         }
     }
 
-    func layLinkTrangTinhChung() -> String {
-        if let chung = UserDefaults.standard.string(forKey: khoaLinkSheetChung), !chung.isEmpty {
-            return chung
+    func layLinkCongDMX275() -> String {
+        if let custom = UserDefaults.standard.string(forKey: khoaLinkCongDMX275),
+           !custom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return custom.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        return Self.linkTrangTinhMacDinh
+        return Self.linkCongDMX275MacDinh
     }
 
-    func luuLinkTrangTinhChung(_ link: String) {
+    func luuLinkCongDMX275(_ link: String) {
         let sach = link.trimmingCharacters(in: .whitespacesAndNewlines)
         if sach.isEmpty {
-            UserDefaults.standard.removeObject(forKey: khoaLinkSheetChung)
+            UserDefaults.standard.removeObject(forKey: khoaLinkCongDMX275)
         } else {
-            UserDefaults.standard.set(sach, forKey: khoaLinkSheetChung)
+            UserDefaults.standard.set(sach, forKey: khoaLinkCongDMX275)
+        }
+    }
+
+    func taiDanhSachKhoiNV() -> [KhoiLichTuanExcel] {
+        guard let data = UserDefaults.standard.data(forKey: khoaDanhSachNV),
+              let ds = try? JSONDecoder().decode([KhoiLichTuanExcel].self, from: data) else {
+            return []
+        }
+        return ds
+    }
+
+    func luuDanhSachKhoiNV(_ ds: [KhoiLichTuanExcel]) {
+        if ds.isEmpty {
+            UserDefaults.standard.removeObject(forKey: khoaDanhSachNV)
+        } else if let data = try? JSONEncoder().encode(ds) {
+            UserDefaults.standard.set(data, forKey: khoaDanhSachNV)
         }
     }
 
@@ -1663,7 +1677,7 @@ final class KhoMaTranPhatToRoi {
             }
             let content = UNMutableNotificationContent()
             content.title = "📅 Nhắc đồng bộ lịch phát tờ rơi tuần tới"
-            content.body = "Hôm nay là Chủ nhật! Hãy bấm tải lại Google Trang tính lịch PG & Nhân viên tuần tiếp theo để phân ma trận phát tờ rơi xoay vòng."
+            content.body = "Hôm nay là Chủ nhật! Hãy mở App bấm Đồng bộ DMX275 để lấy lịch PG & Nhân viên tuần tiếp theo và phân ma trận phát tờ rơi xoay vòng."
             content.sound = .default
 
             var dc = DateComponents()

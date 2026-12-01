@@ -1811,6 +1811,26 @@ final class DichVuDongBo {
         }.resume()
     }
 
+    // MARK: - Đồng Bộ Vận Hành DMX275 (Cloudflare D1 + R2) <-> Worker <-> App DMX-V2
+
+    struct PhanHoiDayKeHoachToRoi: Decodable {
+        let ok: Bool?
+        let capNhatLuc: String?
+    }
+
+    /// Tải toàn bộ lịch PG 2 tuần, lịch NV (Ca 1-6) và danh sách Check-in + link ảnh ký tạm 1h từ Cloudflare D1 & R2 (DMX275).
+    func taiDuLieuVanHanhDMX275<T: Decodable>(hoanTat: @escaping (Result<T, Error>) -> Void) {
+        guiWorkerDMX(path: "/api/dmx/ops/sync", method: "GET", hoanTat: hoanTat)
+    }
+
+    /// Đẩy ma trận phân tuyến & lịch phát tờ rơi lên Cloudflare D1 của DMX275 để PG/NV xem khi check-in.
+    func dayKeHoachPhatToRoiDMX275(
+        payload: [String: Any],
+        hoanTat: @escaping (Result<PhanHoiDayKeHoachToRoi, Error>) -> Void
+    ) {
+        guiWorkerDMX(path: "/api/dmx/ops/flyer-plan", method: "POST", bodyDict: payload, hoanTat: hoanTat)
+    }
+
     private func guiWorkerDMX<T: Decodable>(
         path: String,
         queryItems: [URLQueryItem] = [],

@@ -4,6 +4,7 @@ let lineMonthlyQuotaReached = false;
 
 const DEFAULT_SUPABASE_URL = "https://isxrxeaxytyiydxiwvuc.supabase.co";
 const DEFAULT_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_mafynf1XYupP9W_WeLYSRg_M7cjJXPS";
+const DEFAULT_DMX275_URL = "https://dmx275.pages.dev";
 const DMX_EMAIL_SUFFIX = "@dmx.internal.duongnt.io.vn";
 const DMX_ROOT_ADMIN = "duongnt";
 const BUCKET_NAME = "dmx-du-lieu";
@@ -2137,6 +2138,69 @@ async function handleDmxApi(request, env, url) {
         urlBenNgoai: null,
       });
       return jsonResponse({ ok: true, duongDanLuuTru: duongDanMoi });
+    }
+
+    // --- 1B. ĐỒNG BỘ VẬN HÀNH DMX275 (CLOUDFLARE D1 + R2) <-> WORKER <-> APP DMX-V2 ---
+
+    if (method === "GET" && path === "/api/dmx/ops/sync") {
+      const syncSecret = String(env.DMX_SYNC_SECRET || "").trim();
+      if (!syncSecret) {
+        return jsonResponse({ loi: "Worker chưa cấu hình khóa DMX_SYNC_SECRET để đồng bộ với cổng DMX275." }, 503);
+      }
+      const baseDmx275 = String(env.DMX275_URL || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
+      const upstream = await fetch(`${baseDmx275}/api/sync/ops`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${syncSecret}`,
+          Accept: "application/json",
+        },
+      });
+      const data = await upstream.json().catch(() => null);
+      if (!upstream.ok || !data) {
+        const msg = data?.error || data?.loi || `Cổng DMX275 từ chối đồng bộ (HTTP ${upstream.status}).`;
+        return jsonResponse({ loi: msg }, upstream.status >= 400 ? upstream.status : 502);
+      }
+      return jsonResponse(data, 200);
+    }
+
+    if (method === "POST" && path === "/api/dmx/ops/flyer-plan") {
+      const syncSecret = String(env.DMX_SYNC_SECRET || "").trim();
+      if (!syncSecret) {
+        return jsonResponse({ loi: "Worker chưa cấu hình khóa DMX_SYNC_SECRET để đồng bộ với cổng DMX275." }, 503);
+      }
+      const rawText = await request.text();
+      if (!rawText || rawText.length > 512 * 1024) {
+        return jsonResponse({ loi: "Dữ liệu kế hoạch phát tờ rơi không hợp lệ hoặc quá lớn." }, 400);
+      }
+      let body;
+      try {
+        body = JSON.parse(rawText);
+      } catch {
+        return jsonResponse({ loi: "JSON kế hoạch phát tờ rơi không hợp lệ." }, 400);
+      }
+      if (!body || typeof body !== "object" || (!Array.isArray(body.cacPhanCong) && !Array.isArray(body.cacTuyen))) {
+        return jsonResponse({ loi: "Thiếu danh sách tuyến hoặc phân công phát tờ rơi." }, 400);
+      }
+      const payload = {
+        ...body,
+        updatedBy: extractDmxUsername(user) || "dmx-ios",
+      };
+      const baseDmx275 = String(env.DMX275_URL || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
+      const upstream = await fetch(`${baseDmx275}/api/sync/flyer-plan`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${syncSecret}`,
+          "Content-Type": "application/json; charset=utf-8",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await upstream.json().catch(() => null);
+      if (!upstream.ok || !data) {
+        const msg = data?.error || data?.loi || `Cổng DMX275 từ chối lưu kế hoạch (HTTP ${upstream.status}).`;
+        return jsonResponse({ loi: msg }, upstream.status >= 400 ? upstream.status : 502);
+      }
+      return jsonResponse(data, 200);
     }
 
     // --- 2. ADMIN USER MANAGEMENT ROUTES (CHỈ ADMIN ĐƯỢC XÁC MINH PHÍA SERVER) ---
