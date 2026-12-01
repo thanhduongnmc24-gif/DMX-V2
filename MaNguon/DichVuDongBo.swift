@@ -925,10 +925,6 @@ final class DichVuDongBo {
         sieuThiId: String,
         hoanTat: @escaping (CaiDatDMX?, [String: DuLieuNgayDMX]) -> Void
     ) {
-        guard let token = phien?.accessToken else {
-            hoanTat(nil, [:])
-            return
-        }
         let nhom = DispatchGroup()
         let khoaKQ = NSLock()
         var cdKetQua: CaiDatDMX?
@@ -942,19 +938,14 @@ final class DichVuDongBo {
             URLQueryItem(name: "id", value: "eq.\(sieuThiId)"),
             URLQueryItem(name: "limit", value: "1")
         ]
-        var reqHoSo = URLRequest(url: compHoSo.url!)
-        reqHoSo.setValue(khoaCongKhaiSupabase, forHTTPHeaderField: "apikey")
-        reqHoSo.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        phienMang.dataTask(with: reqHoSo) { data, response, _ in
-            if let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status),
-               let data, let rows = try? JSONDecoder().decode([DongHoSoSupabase].self, from: data),
-               let cd = rows.first?.cai_dat {
+        guiSupabaseUserREST(url: compHoSo.url!, method: "GET") { (kq: Result<[DongHoSoSupabase], Error>) in
+            if case .success(let rows) = kq, let cd = rows.first?.cai_dat {
                 khoaKQ.lock()
                 cdKetQua = cd
                 khoaKQ.unlock()
             }
             nhom.leave()
-        }.resume()
+        }
 
         nhom.enter()
         var compNgay = URLComponents(url: diaChiSupabase.appendingPathComponent("/rest/v1/dmx_du_lieu_ngay"), resolvingAgainstBaseURL: false)!
@@ -965,12 +956,8 @@ final class DichVuDongBo {
             URLQueryItem(name: "order", value: "ngay.desc"),
             URLQueryItem(name: "limit", value: "62")
         ]
-        var reqNgay = URLRequest(url: compNgay.url!)
-        reqNgay.setValue(khoaCongKhaiSupabase, forHTTPHeaderField: "apikey")
-        reqNgay.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        phienMang.dataTask(with: reqNgay) { data, response, _ in
-            if let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status),
-               let data, let rows = try? JSONDecoder().decode([DongDuLieuNgaySupabase].self, from: data) {
+        guiSupabaseUserREST(url: compNgay.url!, method: "GET") { (kq: Result<[DongDuLieuNgaySupabase], Error>) in
+            if case .success(let rows) = kq {
                 khoaKQ.lock()
                 for r in rows {
                     ngayKetQua[r.ngay] = r.du_lieu
@@ -978,7 +965,7 @@ final class DichVuDongBo {
                 khoaKQ.unlock()
             }
             nhom.leave()
-        }.resume()
+        }
 
         nhom.notify(queue: hangDoi) {
             khoaKQ.lock()
@@ -989,9 +976,8 @@ final class DichVuDongBo {
         }
     }
 
-    /// Ghi dữ liệu lên bảng SQL Supabase theo lô (batch upsert) giúp nhanh và nhẹ máy
+    /// Ghi dữ liệu lên bảng SQL Supabase theo lô (batch upsert) giúp nhanh và nhẹ máy, tự động làm mới JWT nếu 401
     private func ghiBangSQLSupabase(userId: String, sieuThiId: String, caiDat: CaiDatDMX?, cacNgay: [String: DuLieuNgayDMX]) {
-        guard let token = phien?.accessToken else { return }
         let isoNow = ISO8601DateFormatter().string(from: Date())
 
         if let cd = caiDat {
@@ -1000,25 +986,14 @@ final class DichVuDongBo {
                 URLQueryItem(name: "id", value: "eq.\(sieuThiId)"),
                 URLQueryItem(name: "nguoi_dung_id", value: "eq.\(userId)")
             ]
-            var req = URLRequest(url: comp.url!)
-            req.httpMethod = "PATCH"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.setValue(khoaCongKhaiSupabase, forHTTPHeaderField: "apikey")
-            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             let body = DongHoSoSupabase(nguoi_dung_id: nil, ten_dang_nhap: nil, cai_dat: cd, ngay_cap_nhat: isoNow)
-            req.httpBody = try? JSONEncoder().encode(body)
-            phienMang.dataTask(with: req) { _, _, _ in }.resume()
+            let bodyData = try? JSONEncoder().encode(body)
+            guiSupabaseUserRESTKhongCanDuLieu(url: comp.url!, method: "PATCH", bodyData: bodyData) { _ in }
         }
 
         if !cacNgay.isEmpty {
             var comp = URLComponents(url: diaChiSupabase.appendingPathComponent("/rest/v1/dmx_du_lieu_ngay"), resolvingAgainstBaseURL: false)!
             comp.queryItems = [URLQueryItem(name: "on_conflict", value: "nguoi_dung_id,sieu_thi_id,ngay")]
-            var req = URLRequest(url: comp.url!)
-            req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.setValue("resolution=merge-duplicates", forHTTPHeaderField: "Prefer")
-            req.setValue(khoaCongKhaiSupabase, forHTTPHeaderField: "apikey")
-            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             let danhSachDong = cacNgay.map { (khoa, dl) in
                 DongDuLieuNgaySupabase(
                     nguoi_dung_id: userId,
@@ -1028,8 +1003,13 @@ final class DichVuDongBo {
                     ngay_cap_nhat: isoNow
                 )
             }
-            req.httpBody = try? JSONEncoder().encode(danhSachDong)
-            phienMang.dataTask(with: req) { _, _, _ in }.resume()
+            let bodyData = try? JSONEncoder().encode(danhSachDong)
+            guiSupabaseUserRESTKhongCanDuLieu(
+                url: comp.url!,
+                method: "POST",
+                bodyData: bodyData,
+                prefer: "resolution=merge-duplicates"
+            ) { _ in }
         }
     }
 
@@ -1171,13 +1151,14 @@ final class DichVuDongBo {
             }
             if dsStores.isEmpty {
                 // Tự động khởi tạo siêu thị mặc định nếu tài khoản mới chưa có
-                let urlInsert = self.diaChiSupabase.appendingPathComponent("/rest/v1/dmx_sieu_thi?select=id,ma_sieu_thi,ten_sieu_thi")
+                var compInsert = URLComponents(url: self.diaChiSupabase.appendingPathComponent("/rest/v1/dmx_sieu_thi"), resolvingAgainstBaseURL: false)!
+                compInsert.queryItems = [URLQueryItem(name: "select", value: "id,ma_sieu_thi,ten_sieu_thi")]
                 let payload: [String: String] = [
                     "nguoi_dung_id": userId,
                     "ma_sieu_thi": "MAC_DINH",
                     "ten_sieu_thi": "Siêu thị mặc định"
                 ]
-                self.guiSupabaseUserREST(url: urlInsert, method: "POST", bodyDict: payload, prefer: "return=representation") { (kqTao: Result<[SieuThiDMX], Error>) in
+                self.guiSupabaseUserREST(url: compInsert.url!, method: "POST", bodyDict: payload, prefer: "return=representation") { (kqTao: Result<[SieuThiDMX], Error>) in
                     switch kqTao {
                     case .success(let moi):
                         let chon = moi.first?.id
@@ -1347,13 +1328,14 @@ final class DichVuDongBo {
                     }
                     return
                 }
-                let urlInsert = self.diaChiSupabase.appendingPathComponent("/rest/v1/dmx_sieu_thi?select=id,ma_sieu_thi,ten_sieu_thi")
+                var compInsert = URLComponents(url: self.diaChiSupabase.appendingPathComponent("/rest/v1/dmx_sieu_thi"), resolvingAgainstBaseURL: false)!
+                compInsert.queryItems = [URLQueryItem(name: "select", value: "id,ma_sieu_thi,ten_sieu_thi")]
                 let payload: [String: String] = [
                     "nguoi_dung_id": uid,
                     "ma_sieu_thi": ma,
                     "ten_sieu_thi": ten
                 ]
-                self.guiSupabaseUserREST(url: urlInsert, method: "POST", bodyDict: payload, prefer: "return=representation") { [weak self] (kq: Result<[SieuThiDMX], Error>) in
+                self.guiSupabaseUserREST(url: compInsert.url!, method: "POST", bodyDict: payload, prefer: "return=representation") { [weak self] (kq: Result<[SieuThiDMX], Error>) in
                     guard let self else { return }
                     switch kq {
                     case .failure(let loi):
@@ -1779,6 +1761,7 @@ final class DichVuDongBo {
         url: URL,
         method: String,
         bodyDict: Any? = nil,
+        bodyData: Data? = nil,
         prefer: String? = nil,
         thuLai: Bool = true,
         hoanTat: @escaping (Result<Void, Error>) -> Void
@@ -1796,7 +1779,9 @@ final class DichVuDongBo {
         if let prefer {
             req.setValue(prefer, forHTTPHeaderField: "Prefer")
         }
-        if let bodyDict {
+        if let bodyData {
+            req.httpBody = bodyData
+        } else if let bodyDict {
             req.httpBody = try? JSONSerialization.data(withJSONObject: bodyDict)
         }
         phienMang.dataTask(with: req) { [weak self] data, response, error in
@@ -1811,7 +1796,7 @@ final class DichVuDongBo {
                         hoanTat(.failure(NSError.dmx("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.")))
                         return
                     }
-                    self?.guiSupabaseUserRESTKhongCanDuLieu(url: url, method: method, bodyDict: bodyDict, prefer: prefer, thuLai: false, hoanTat: hoanTat)
+                    self?.guiSupabaseUserRESTKhongCanDuLieu(url: url, method: method, bodyDict: bodyDict, bodyData: bodyData, prefer: prefer, thuLai: false, hoanTat: hoanTat)
                 }
                 return
             }
