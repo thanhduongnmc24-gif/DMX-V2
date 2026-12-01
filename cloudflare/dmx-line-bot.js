@@ -52,17 +52,11 @@ function supabaseAdminHeaders(env, extra = {}) {
   if (!key) {
     throw new Error("Worker chưa cấu hình biến bí mật SUPABASE_SECRET_KEY.");
   }
-  /** @type {Record<string, string>} */
-  const headers = {
-    apikey: key,
-    ...extra,
-  };
   // Khóa sb_secret_... mới của Supabase chỉ truyền qua header `apikey` (không đặt vào Authorization: Bearer).
   // Giữ Authorization: Bearer khi dùng khóa legacy JWT (eyJ...) trong giai đoạn chuyển đổi.
-  if (!key.startsWith("sb_secret_")) {
-    headers.Authorization = `Bearer ${key}`;
-  }
-  return headers;
+  return key.startsWith("sb_secret_")
+    ? { apikey: key, ...extra }
+    : { apikey: key, Authorization: `Bearer ${key}`, ...extra };
 }
 
 async function sbRest(env, table, { method = "GET", query = {}, body = undefined, prefer = "", single = false } = {}) {
