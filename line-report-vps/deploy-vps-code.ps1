@@ -62,7 +62,7 @@ systemctl is-active dmx-line-report.service
 journalctl -u dmx-line-report.service -n 8 --no-pager
 '@
 $remoteScript = $remoteScript -replace "`r`n", "`n"
-$remoteScript | & ssh @sshOptions $Server "bash -s"
+$remoteScript | & ssh @sshOptions $Server "tr -d '\r' | bash -s"
 if ($LASTEXITCODE -ne 0) { throw 'Cap nhat VPS that bai.' }
 
 Write-Output '3/3 HOAN TAT! Bot VPS dang chay daemon 10 giay.'
