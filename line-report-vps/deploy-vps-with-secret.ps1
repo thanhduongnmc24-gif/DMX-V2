@@ -50,7 +50,7 @@ $envBody = "SUPABASE_URL=https://isxrxeaxytyiydxiwvuc.supabase.co`nSUPABASE_SECR
 $remoteScript = @'
 set -e
 umask 077
-cat > /etc/dmx-line-report.env
+cat | tr -d '\r' > /etc/dmx-line-report.env
 chmod 600 /etc/dmx-line-report.env
 node --check /tmp/dmx-api.mjs
 node --check /tmp/dmx-scheduler.mjs
