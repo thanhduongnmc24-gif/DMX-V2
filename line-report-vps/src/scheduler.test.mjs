@@ -260,3 +260,83 @@ test("overdue mention reminder is sent ONLY via private DM to the account that b
     if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
   }
 });
+
+test("VPS scheduler ignores legacy OA C... schedules and excludes botMid when resolving same-name @mentions", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "dmx-vps-filter-"));
+  try {
+    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs"]) {
+      const content = await readFile(join(srcDir, file), "utf8");
+      await writeFile(join(folder, file), content);
+    }
+    await writeFile(join(folder, "api.mjs"), `
+      export async function sbRest(path, options = {}) {
+        if (path === "dmx_line_cau_hinh_nhac") return [];
+        if (path === "dmx_line_lich_gui" && options.method === "PATCH") return null;
+        if (path === "dmx_line_lich_gui" && options.single) return { id: "vps-1" };
+        if (path === "dmx_line_lich_gui") return [
+          {
+            id: "oa-legacy", line_group_id: "Cb38e46aef1a5d6ea3022ec2d327fafd2", nguoi_dung_id: "u1", sieu_thi_id: "s1",
+            gio: "00:00", lan_gui_cuoi: null, kieu_gui: "text",
+            cac_noi_dung: ["dmx_text_v1:Should be ignored by VPS"],
+            dmx_line_nhom: { ten_nhom: "Test bot OA" }
+          },
+          {
+            id: "vps-1", line_group_id: "c13c9aba029c5142d0f414b0c22a888d9", nguoi_dung_id: "u1", sieu_thi_id: "s1",
+            gio: "00:00", lan_gui_cuoi: null, kieu_gui: "text",
+            cac_noi_dung: ["dmx_text_v1:Test tag @BOT nhé"],
+            dmx_line_nhom: { ten_nhom: "Test bot" }
+          }
+        ];
+        return [];
+      }
+      export async function sbStorageSign() { return ""; }
+    `);
+    await writeFile(join(folder, "client.mjs"), `
+      import { appendFileSync } from "node:fs";
+      const sent = [];
+      process.on("exit", () => appendFileSync(process.env.DMX_TEST_OUT, JSON.stringify({ sent }) + "\\n"));
+      export async function createLineClient() {
+        const chat = {
+          mid: "c13c9aba029c5142d0f414b0c22a888d9",
+          name: "Test bot",
+          raw: { extra: { groupExtra: { memberMids: { u_self_bot: 1, u_other_bot: 1 } } } },
+          fetchMessages: async () => []
+        };
+        return {
+          base: {
+            profile: { mid: "u_self_bot" },
+            talk: {
+              getAllChatMids: async () => ({ invitedChatMids: [] }),
+              getContacts: async () => [
+                { mid: "u_self_bot", displayName: "BOT" },
+                { mid: "u_other_bot", displayName: "BOT" }
+              ],
+              sendMessage: async input => { sent.push(input); return {}; }
+            }
+          },
+          client: { fetchJoinedChats: async () => [chat] }
+        };
+      }
+    `);
+
+    const output = join(folder, "result.jsonl");
+    const stateFile = join(folder, "state.json");
+    const run = spawnSync(process.execPath, [join(folder, "scheduler.mjs"), "--once"], {
+      encoding: "utf8",
+      env: { ...process.env, DMX_TEST_OUT: output, DMX_STATE_PATH: stateFile },
+      timeout: 10_000,
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stderr, "");
+    assert.match(run.stdout, /SENT_SCHEDULE=vps-1/);
+    assert.doesNotMatch(run.stdout, /oa-legacy/);
+    const events = (await readFile(output, "utf8")).trim().split("\n").map(JSON.parse);
+    const sent = events.find((e) => e.sent)?.sent || [];
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, "c13c9aba029c5142d0f414b0c22a888d9");
+    const meta = JSON.parse(sent[0].contentMetadata.MENTION);
+    assert.deepEqual(meta.MENTIONEES, [{ S: "9", E: "13", M: "u_other_bot" }]);
+  } finally {
+    if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
+  }
+});

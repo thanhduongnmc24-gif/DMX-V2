@@ -42,6 +42,12 @@ function isAllowedImageUrl(rawUrl) {
   }
 }
 
+function isVpsLineGroupId(groupId) {
+  // Bot VPS (@evex-dev/linejs) dùng chat MID bắt đầu bằng chữ thường `c...`,
+  // bỏ qua mọi nhóm Bot OA (`C...` / `R...`) chỉ dùng trả lời lệnh.
+  return /^c[0-9a-z_-]{3,64}$/.test(String(groupId || "").trim());
+}
+
 function reportType(value) {
   return String(value || "").split("~", 1)[0];
 }
@@ -172,6 +178,7 @@ async function layLichDenHan() {
   });
   const phutHienTai = soPhut(gio);
   return (data || []).filter((item) => {
+    if (!isVpsLineGroupId(item.line_group_id)) return false;
     if (soPhut(item.gio) > phutHienTai) return false;
     return !item.lan_gui_cuoi || ngayVietNam(item.lan_gui_cuoi) !== ngay;
   });
@@ -190,9 +197,9 @@ async function layCauHinhNhacMap() {
       },
     });
     for (const r of Array.isArray(rows) ? rows : []) {
-      const gid = String(r?.line_group_id || "").trim().toLowerCase();
-      if (!gid) continue;
-      map.set(gid, {
+      const rawGid = String(r?.line_group_id || "").trim();
+      if (!isVpsLineGroupId(rawGid)) continue;
+      map.set(rawGid.toLowerCase(), {
         bat: Boolean(r.bat_nhac_phan_hoi),
         soPhutCho: Math.max(1, Math.min(1440, Number(r.so_phut_cho || 30))),
       });
@@ -483,12 +490,18 @@ async function sendGroupTextWithMentions(chat, rawText) {
   const text = String(rawText || "").slice(0, 5000);
   if (!text) return;
   let contentMetadata;
+  let mentionCount = 0;
   if (text.includes("@")) {
-    const members = await getGroupMembers(chat);
+    // Loại chính botMid khỏi danh sách ứng viên tag để tránh trường hợp trùng tên hiển thị (VD: "BOT") làm bot tự tag mình.
+    const members = (await getGroupMembers(chat)).filter((m) => !botMid || m.mid !== botMid);
     const built = buildMentionPayload(text, members);
     contentMetadata = built.contentMetadata;
+    mentionCount = built.mentionees.length;
   }
   await sendTextToTarget(chat.mid, text, { contentMetadata });
+  if (mentionCount > 0) {
+    console.log(`SENT_TEXT_MENTIONS=${chat.mid} count=${mentionCount}`);
+  }
 }
 
 async function acceptInvitations() {
@@ -542,11 +555,11 @@ async function scanChatMessages(chat, reminderConfig, stateChangedRef) {
 
   const existingBinder = getBinderForGroup(state, chat.mid);
 
-  // 1. Kiểm tra lệnh /gannhom <6 chữ số> (gắn nhóm + lưu đích danh tài khoản đã gắn nhóm để nhận báo riêng)
+  // 1. Kiểm tra lệnh /gannhom <6 chữ số> (hoặc gannhom / /gannhomvps) — gắn nhóm Bot VPS + lưu tài khoản nhận báo riêng
   for (const message of messages) {
     if (message.isMyMessage) continue;
     const text = String(message.text || "").trim();
-    const match = text.match(/^\/gannhom\s+(\d{6})$/i);
+    const match = text.match(/^\/?gannhom(?:vps)?\s+(\d{6})$/i);
     if (!match) continue;
     const senderMid = String(message.from?.id || message.raw?.from || "").trim();
     try {
@@ -566,7 +579,7 @@ async function scanChatMessages(chat, reminderConfig, stateChangedRef) {
       }
       await sendTextToTarget(
         chat.mid,
-        "✅ Đã gắn nhóm với ứng dụng DMX. Bây giờ có thể chọn nhóm này và lưu lịch gửi trong app."
+        "✅ Đã gắn nhóm với Bot VPS DMX (gửi ảnh/văn bản theo lịch & nhắc @tag chưa trả lời). Bây giờ có thể chọn nhóm này trong app DMX."
       );
       if (senderMid) {
         await sendTextToTarget(
@@ -758,11 +771,9 @@ async function runSingleTick() {
   const reminderConfigs = await layCauHinhNhacMap();
   const chatByMid = new Map(chats.map((chat) => [chat.mid.toLowerCase(), chat]));
 
-  // 1. Quét tin nhắn nhóm: nhóm có bật nhắc phản hồi quét mỗi 10s, nhóm thường quét mỗi 20s để nhẹ tải
+  // 1. Quét tin nhắn mọi nhóm mỗi 10s để nhận /gannhom, /chuatraloi và theo dõi @tag tức thì
   for (const chat of chats) {
     const cfg = reminderConfigs.get(chat.mid.toLowerCase());
-    const shouldScan = Boolean(cfg?.bat) || !DAEMON_MODE || tickCount === 1 || tickCount % 2 === 0;
-    if (!shouldScan) continue;
     try {
       await scanChatMessages(chat, cfg, stateChangedRef);
     } catch (error) {

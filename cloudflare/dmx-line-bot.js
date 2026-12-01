@@ -1,6 +1,5 @@
 const LINE_REPLY_URL = "https://api.line.me/v2/bot/message/reply";
 const LINE_PUSH_URL = "https://api.line.me/v2/bot/message/push";
-let lineMonthlyQuotaReached = false;
 
 const DEFAULT_SUPABASE_URL = "https://isxrxeaxytyiydxiwvuc.supabase.co";
 const DEFAULT_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_mafynf1XYupP9W_WeLYSRg_M7cjJXPS";
@@ -9,12 +8,11 @@ const DMX_EMAIL_SUFFIX = "@dmx.internal.duongnt.io.vn";
 const DMX_ROOT_ADMIN = "duongnt";
 const BUCKET_NAME = "dmx-du-lieu";
 const THOI_HAN_MA_PHUT = 10;
-const CUSTOM_TEXT_PREFIX = "dmx_text_v1:";
 
-function customTextContent(value) {
-  const raw = String(value || "");
-  if (!raw.startsWith(CUSTOM_TEXT_PREFIX)) return null;
-  return raw.slice(CUSTOM_TEXT_PREFIX.length);
+function isVpsLineGroupId(groupId) {
+  // Bot VPS (@evex-dev/linejs) dùng chat MID bắt đầu bằng chữ thường `c...`,
+  // còn Bot OA dùng groupId/roomId bắt đầu bằng chữ hoa `C...` / `R...`.
+  return /^c[0-9a-z_-]{3,64}$/.test(String(groupId || "").trim());
 }
 
 const CAC_LOAI_BAO_CAO_BOT = [
@@ -36,7 +34,6 @@ const CAC_LOAI_BAO_CAO_BOT = [
   "sk",
   "msnv",
 ];
-const CAC_LOAI_LICH = CAC_LOAI_BAO_CAO_BOT.filter(loai => loai !== "msnv");
 
 function supabaseUrl(env) {
   return String(env.SUPABASE_URL || DEFAULT_SUPABASE_URL).replace(/\/+$/, "");
@@ -222,6 +219,7 @@ export default {
         ok: true,
         service: "dmx-line-bot",
         mode: "direct-supabase-r2",
+        oaRole: "commands-only",
         lineConfigured: Boolean(env.LINE_CHANNEL_SECRET && env.LINE_CHANNEL_ACCESS_TOKEN),
         r2Configured: Boolean(env.R2_IMAGES),
         dataConfigured: Boolean(supabaseKey(env)),
@@ -229,7 +227,7 @@ export default {
     }
 
     if (request.method === "GET" && url.pathname === "/") {
-      return new Response("DMX LINE Bot (Direct Supabase + Cloudflare R2) is running", { status: 200 });
+      return new Response("DMX LINE Bot OA (Commands-only + Direct Supabase + Cloudflare R2) is running", { status: 200 });
     }
 
     if (request.method === "GET" && url.pathname.startsWith("/r2/img/")) {
@@ -269,7 +267,8 @@ export default {
   },
 
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(Promise.all([sendScheduledReport(env), sendDueMentionReminders(env)]));
+    // Bot OA chỉ trả lời lệnh tương tác; gửi ảnh theo lịch, văn bản theo lịch và nhắc @tag chưa trả lời do Bot VPS đảm nhiệm.
+    ctx.waitUntil(donAnhSupabaseDaGui(env));
   },
 };
 
@@ -278,26 +277,19 @@ async function handleLineEvent(event, env) {
   const groupId = event.source?.groupId || event.source?.roomId || "";
   const lineUserId = event.source?.userId || "";
 
-  if ((sourceType === "group" || sourceType === "room") && groupId && lineUserId
-    && (event.type === "message" || event.type === "reaction")) {
-    await recordGroupResponse(env, groupId, lineUserId);
-  }
-  if (event.type === "reaction") return;
   if (event.type !== "message" || event.message?.type !== "text" || !event.replyToken) return;
 
   const rawCommand = event.message.text.trim();
   const normalizedRaw = rawCommand.replace(/^\/+/, "").trim();
   const command = normalizedRaw.toLowerCase();
 
-  if ((sourceType === "group" || sourceType === "room") && groupId && lineUserId) {
-    await trackMentionedUsers(env, event, groupId, lineUserId);
-  }
-
   if (sourceType === "group" || sourceType === "room") {
-    const matchGanNhom = /^(?:\/)?gannhom\s+(\d{6})$/i.exec(rawCommand);
-    if (matchGanNhom && groupId) {
+    // Bỏ qua `/gannhom <6 số>` để nhường hoàn toàn cho Bot VPS (gửi lịch + nhắc @tag).
+    // Chỉ gắn nhóm cho Bot OA khi gõ tường minh `/gannhomoa <6 số>` (dùng để tra cứu lệnh trong nhóm).
+    const matchGanNhomOa = /^(?:\/)?gannhomoa\s+(\d{6})$/i.exec(rawCommand);
+    if (matchGanNhomOa && groupId) {
       const tenNhom = await getGroupName(env.LINE_CHANNEL_ACCESS_TOKEN, groupId);
-      const report = await bindGroup(env, groupId, matchGanNhom[1], tenNhom);
+      const report = await bindGroup(env, groupId, matchGanNhomOa[1], tenNhom);
       await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, report);
       return;
     }
@@ -308,7 +300,7 @@ async function handleLineEvent(event, env) {
   if (rawCommand === "/" || ["menu", "help", "trogiup", "lenh"].includes(command)) {
     report = commandMenuReport();
   } else if (command === "ping") {
-    report = { text: "DMX Bot đang hoạt động (Supabase + Cloudflare R2)." };
+    report = { text: "DMX Bot OA đang hoạt động (chế độ trả lời lệnh; gửi lịch & nhắc @tag chạy trên Bot VPS)." };
   } else if (command === "id" || command === "groupid") {
     report = {
       text: groupId ? `LINE_GROUP_ID: ${groupId}` : `LINE_USER_ID: ${lineUserId || "Không đọc được"}`,
@@ -337,16 +329,13 @@ async function handleLineEvent(event, env) {
   }
 
   const laLenhRieng = ["lienket", "taikhoan", "huyketnoi"].includes(command);
-  const baoCaoGoc = report;
   if (groupId && lineUserId && laLenhRieng) {
     const daGuiRieng = await pushReport(env.LINE_CHANNEL_ACCESS_TOKEN, lineUserId, report);
-    if (daGuiRieng) await markCachedImageSent(env, baoCaoGoc, lineUserId);
     report = daGuiRieng
       ? { text: "Bot đã gửi thông tin liên kết tài khoản riêng cho bạn." }
       : { text: "Chưa gửi riêng được. Hãy kết bạn với bot, mở chat riêng rồi gõ lại lệnh." };
   }
-  const daPhanHoi = await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, report);
-  if (daPhanHoi && !laLenhRieng) await markCachedImageSent(env, baoCaoGoc, lineUserId);
+  await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, report);
 }
 
 // ==========================================
@@ -461,7 +450,7 @@ async function layNguoiDungTheoLine(env, lineUserId, lineGroupId = "") {
     });
     if (rows?.[0]?.nguoi_dung_id) return String(rows[0].nguoi_dung_id);
   }
-  throw new Error("Tài khoản hoặc nhóm LINE chưa liên kết DMX. Gõ lienket (chat riêng) hoặc gannhom MÃ (trong nhóm) để bắt đầu.");
+  throw new Error("Tài khoản hoặc nhóm LINE chưa liên kết DMX. Gõ lienket (chat riêng với Bot OA) hoặc gannhomoa MÃ (trong nhóm) để tra cứu lệnh.");
 }
 
 async function laySieuThiBaoCao(env, userId, storeIdYeuCau = "", lineGroupId = "") {
@@ -932,8 +921,8 @@ async function markCachedImageSent(_env, _report, _lineUserId) {
 async function bindGroup(env, groupId, ma, tenNhom) {
   try {
     const maSach = String(ma || "").replace(/\D/g, "");
-    if (maSach.length !== 6 || !/^C[0-9a-f]{20,64}$/i.test(groupId)) {
-      return { text: "Mã gắn nhóm hoặc mã nhóm LINE không hợp lệ." };
+    if (maSach.length !== 6 || !/^[CR][0-9a-f]{20,64}$/.test(groupId)) {
+      return { text: "Mã gắn nhóm hoặc mã nhóm LINE OA không hợp lệ." };
     }
     const maHash = await sha256Hex(maSach);
     const maGan = await sbRest(env, "dmx_line_ma_gan_nhom", {
@@ -963,7 +952,9 @@ async function bindGroup(env, groupId, ma, tenNhom) {
       method: "DELETE",
       query: { ma_hash: `eq.${maHash}` },
     });
-    return { text: `Đã gắn “${tenNhom}” với tài khoản DMX. Lịch gửi sẽ được quản lý trong app DMX.` };
+    return {
+      text: `Đã gắn nhóm “${tenNhom}” cho Bot OA (chỉ tra cứu lệnh menu, doanhthu, realtime...). Gửi lịch & nhắc @tag chạy trên Bot VPS (dùng lệnh /gannhom MÃ).`,
+    };
   } catch (error) {
     console.error("Bind group error", error);
     return { text: "Không kết nối được Supabase khi gắn nhóm. Vui lòng thử lại." };
@@ -1066,389 +1057,6 @@ async function donAnhSupabaseDaGui(env) {
   }
 }
 
-async function layDanhSachLichDenHan(env) {
-  await donAnhSupabaseDaGui(env);
-  const { thu, gio, ngay } = layGioVietNam();
-  const data = await sbRest(env, "dmx_line_lich_gui", {
-    query: {
-      select: "id,line_group_id,nguoi_dung_id,sieu_thi_id,gio,cac_thu,cac_noi_dung,kieu_gui,lan_gui_cuoi,dmx_line_nhom!inner(dang_hoat_dong,ten_nhom)",
-      dang_hoat_dong: "eq.true",
-      "dmx_line_nhom.dang_hoat_dong": "eq.true",
-      cac_thu: `cs.{${thu}}`,
-    },
-  });
-  const phutHienTai = soPhut(gio);
-  return (data || []).filter(item => {
-    if (soPhut(String(item.gio || "00:00")) > phutHienTai) return false;
-    return !item.lan_gui_cuoi || ngayVietNam(String(item.lan_gui_cuoi)) !== ngay;
-  });
-}
-
-async function sendScheduledReport(env) {
-  if (!env.LINE_CHANNEL_ACCESS_TOKEN) return;
-  lineMonthlyQuotaReached = false;
-  try {
-    const danhSachLich = await layDanhSachLichDenHan(env);
-    for (const lich of danhSachLich) {
-      if (lineMonthlyQuotaReached) break;
-      if (!await scheduleStillActive(env, lich.id)) continue;
-      let thanhCong = true;
-      for (const loai of (lich.cac_noi_dung || ["doanhthu"])) {
-        if (!await scheduleStillActive(env, lich.id)) {
-          thanhCong = false;
-          break;
-        }
-        if (lich.kieu_gui === "text") {
-          const customText = customTextContent(loai);
-          if (!customText || !customText.trim()) continue;
-          if (!await pushReport(env.LINE_CHANNEL_ACCESS_TOKEN, lich.line_group_id, { text: customText.slice(0, 5000) })) {
-            thanhCong = false;
-            if (lineMonthlyQuotaReached) break;
-          }
-          continue;
-        }
-        const report = await loadDmxReport(env, loai, "", lich.nguoi_dung_id, "", lich.sieu_thi_id || "");
-        if (!await scheduleStillActive(env, lich.id)) {
-          thanhCong = false;
-          break;
-        }
-        if (report.imageUrl) {
-          const canGui = await canSendLatestImage(env, lich, report);
-          if (canGui === null) {
-            thanhCong = false;
-            break;
-          }
-          if (!canGui) continue;
-        }
-        if (!await pushReport(env.LINE_CHANNEL_ACCESS_TOKEN, lich.line_group_id, report)) {
-          thanhCong = false;
-          if (lineMonthlyQuotaReached) break;
-        } else if (report.imageUrl && !await markLatestImageSent(env, lich, report)) {
-          thanhCong = false;
-        }
-      }
-      if (thanhCong) {
-        await sbRest(env, "dmx_line_lich_gui", {
-          method: "PATCH",
-          query: { id: `eq.${lich.id}` },
-          body: { lan_gui_cuoi: new Date().toISOString() },
-        });
-      }
-    }
-  } catch (error) {
-    console.error("Scheduled report error", error);
-  }
-}
-
-async function canSendLatestImage(env, lich, report) {
-  if (!report?.imageVersion) return true;
-  try {
-    const loai = String(report.reportType || "").split("~", 1)[0].trim().toLowerCase();
-    if (!CAC_LOAI_LICH.includes(loai)) return true;
-    const data = await sbRest(env, "dmx_line_anh_da_gui", {
-      query: {
-        select: "phien_ban_anh,ngay_gui",
-        line_group_id: `eq.${lich.line_group_id}`,
-        nguoi_dung_id: `eq.${lich.nguoi_dung_id}`,
-        sieu_thi_id: `eq.${lich.sieu_thi_id}`,
-        loai: `eq.${loai}`,
-      },
-      single: true,
-    });
-    const ngayHienTai = layGioVietNam().ngay;
-    const daGuiHomNay = Boolean(data?.ngay_gui) && ngayVietNam(String(data.ngay_gui)) === ngayHienTai;
-    const trungAnhDaGuiHomNay = daGuiHomNay && data?.phien_ban_anh === report.imageVersion;
-    return !trungAnhDaGuiHomNay;
-  } catch (error) {
-    console.error("Latest image validation error", error);
-    return null;
-  }
-}
-
-async function markLatestImageSent(env, lich, report) {
-  if (!report?.imageVersion) return true;
-  try {
-    const loai = String(report.reportType || "").split("~", 1)[0].trim().toLowerCase();
-    await sbRest(env, "dmx_line_anh_da_gui", {
-      method: "POST",
-      query: { on_conflict: "line_group_id,nguoi_dung_id,sieu_thi_id,loai" },
-      prefer: "resolution=merge-duplicates",
-      body: {
-        line_group_id: lich.line_group_id,
-        nguoi_dung_id: lich.nguoi_dung_id,
-        sieu_thi_id: lich.sieu_thi_id,
-        loai,
-        phien_ban_anh: String(report.imageVersion).slice(0, 1000),
-        ngay_gui: new Date().toISOString(),
-      },
-    });
-    return true;
-  } catch (error) {
-    console.error("Mark latest image error", error);
-    return false;
-  }
-}
-
-async function recordGroupResponse(env, groupId, lineUserId) {
-  try {
-    if (!groupId || !lineUserId) return;
-    const data = await sbRest(env, "dmx_line_tin_nhac", {
-      query: {
-        select: "id,user_ids_duoc_tag,user_ids_da_phan_hoi",
-        line_group_id: `eq.${groupId}`,
-        da_nhac: "eq.false",
-        user_ids_duoc_tag: `cs.{${lineUserId}}`,
-        limit: "50",
-      },
-    });
-    for (const item of data || []) {
-      const daPhanHoi = Array.from(new Set([...(item.user_ids_da_phan_hoi || []), lineUserId]));
-      const hoanTat = (item.user_ids_duoc_tag || []).every(id => daPhanHoi.includes(id));
-      await sbRest(env, "dmx_line_tin_nhac", {
-        method: "PATCH",
-        query: { id: `eq.${item.id}` },
-        body: {
-          user_ids_da_phan_hoi: daPhanHoi,
-          da_nhac: hoanTat,
-          ngay_cap_nhat: new Date().toISOString(),
-        },
-      });
-    }
-  } catch (error) {
-    console.error("Record group response error", error);
-  }
-}
-
-async function trackMentionedUsers(env, event, groupId, senderId) {
-  const mentionees = Array.isArray(event.message?.mention?.mentionees) ? event.message.mention.mentionees : [];
-  const userIds = [...new Set(mentionees
-    .filter(item => item?.type === "user" && !item?.isSelf && /^U[0-9a-f]{20,64}$/i.test(String(item?.userId || "")))
-    .map(item => String(item.userId))
-    .filter(id => id !== senderId))].slice(0, 20);
-  if (!userIds.length) return;
-
-  try {
-    const cauHinh = await sbRest(env, "dmx_line_cau_hinh_nhac", {
-      query: {
-        select: "bat_nhac_phan_hoi,so_phut_cho",
-        line_group_id: `eq.${groupId}`,
-      },
-      single: true,
-    });
-    if (!cauHinh?.bat_nhac_phan_hoi) return;
-
-    const [tenNguoiGui, ...tenDuocTag] = await Promise.all([
-      getGroupMemberName(env.LINE_CHANNEL_ACCESS_TOKEN, groupId, senderId),
-      ...userIds.map(id => getGroupMemberName(env.LINE_CHANNEL_ACCESS_TOKEN, groupId, id)),
-    ]);
-
-    const soPhutCho = Math.max(1, Number(cauHinh.so_phut_cho || 30));
-    const nowMs = Date.now();
-    const tenDuocTagMap = Object.fromEntries(userIds.map((uid, idx) => [uid, tenDuocTag[idx] || "Người dùng"]));
-
-    await sbRest(env, "dmx_line_tin_nhac", {
-      method: "POST",
-      query: { on_conflict: "line_message_id" },
-      prefer: "resolution=merge-duplicates",
-      body: {
-        line_group_id: groupId,
-        line_message_id: String(event.message.id || ""),
-        quote_token: JSON.stringify({
-          q: event.message.quoteToken || "",
-          text: event.message.text || "",
-          soPhutCho,
-        }),
-        nguoi_gui_id: senderId,
-        ten_nguoi_gui: String(tenNguoiGui || "Người gửi").slice(0, 120),
-        user_ids_duoc_tag: userIds,
-        ten_duoc_tag: tenDuocTagMap,
-        user_ids_da_phan_hoi: [],
-        noi_dung_goc: String(event.message.text || "").slice(0, 2000),
-        ngay_tao: new Date(nowMs).toISOString(),
-        het_han: new Date(nowMs + soPhutCho * 60_000).toISOString(),
-        da_nhac: false,
-        ngay_cap_nhat: new Date(nowMs).toISOString(),
-      },
-    });
-  } catch (error) {
-    console.error("Track mentioned users error", error);
-  }
-}
-
-async function getGroupMemberName(accessToken, groupId, userId) {
-  try {
-    const response = await fetch(`https://api.line.me/v2/bot/group/${encodeURIComponent(groupId)}/member/${encodeURIComponent(userId)}`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    const data = await response.json().catch(() => ({}));
-    return response.ok && data.displayName ? String(data.displayName) : "Người dùng";
-  } catch {
-    return "Người dùng";
-  }
-}
-
-async function layDanhSachNhacDenHan(env) {
-  const data = await sbRest(env, "dmx_line_tin_nhac", {
-    query: {
-      select: "id,line_group_id,quote_token,nguoi_gui_id,ten_nguoi_gui,user_ids_duoc_tag,ten_duoc_tag,user_ids_da_phan_hoi,noi_dung_goc,ngay_tao,het_han",
-      da_nhac: "eq.false",
-      het_han: `lte.${new Date().toISOString()}`,
-      order: "het_han.asc",
-      limit: "50",
-    },
-  });
-  if (!Array.isArray(data) || !data.length) return [];
-
-  const groupIds = Array.from(new Set(data.map(item => String(item.line_group_id || "")).filter(Boolean)));
-  const inGroups = `in.(${groupIds.join(",")})`;
-  const [dsCauHinh, dsNhom] = groupIds.length
-    ? await Promise.all([
-        sbRest(env, "dmx_line_cau_hinh_nhac", {
-          query: { select: "line_group_id,so_phut_cho", line_group_id: inGroups },
-        }),
-        sbRest(env, "dmx_line_nhom", {
-          query: { select: "line_group_id,nguoi_dung_id,ten_nhom,dang_hoat_dong", line_group_id: inGroups, dang_hoat_dong: "eq.true" },
-        }),
-      ])
-    : [[], []];
-
-  const nguoiDungIds = Array.from(new Set((dsNhom || []).map(item => String(item.nguoi_dung_id || "")).filter(Boolean)));
-  const dsLienKet = nguoiDungIds.length
-    ? await sbRest(env, "dmx_line_lien_ket", {
-        query: { select: "nguoi_dung_id,line_user_id", nguoi_dung_id: `in.(${nguoiDungIds.join(",")})` },
-      })
-    : [];
-
-  const soPhutTheoNhom = new Map((dsCauHinh || []).map(item => [String(item.line_group_id), Number(item.so_phut_cho || 30)]));
-  const tenNhomTheoId = new Map();
-  const lineUsersTheoNhom = new Map();
-  const lineUserTheoNguoiDung = new Map();
-
-  for (const lk of dsLienKet || []) {
-    const uid = String(lk.nguoi_dung_id || "");
-    const lid = String(lk.line_user_id || "").trim();
-    if (uid && /^U[0-9a-f]{20,64}$/i.test(lid)) {
-      lineUserTheoNguoiDung.set(uid, [...(lineUserTheoNguoiDung.get(uid) || []), lid]);
-    }
-  }
-  for (const nhom of dsNhom || []) {
-    const gid = String(nhom.line_group_id || "");
-    const ten = String(nhom.ten_nhom || "").trim();
-    if (gid && ten && !tenNhomTheoId.has(gid)) tenNhomTheoId.set(gid, ten);
-    const lids = lineUserTheoNguoiDung.get(String(nhom.nguoi_dung_id || "")) || [];
-    if (gid && lids.length) {
-      lineUsersTheoNhom.set(gid, Array.from(new Set([...(lineUsersTheoNhom.get(gid) || []), ...lids])));
-    }
-  }
-
-  const idsDaDu = data
-    .filter(item => (item.user_ids_duoc_tag || []).every(id => (item.user_ids_da_phan_hoi || []).includes(id)))
-    .map(item => item.id);
-  for (const idDu of idsDaDu) {
-    await sbRest(env, "dmx_line_tin_nhac", {
-      method: "PATCH",
-      query: { id: `eq.${idDu}` },
-      body: { da_nhac: true, ngay_cap_nhat: new Date().toISOString() },
-    });
-  }
-
-  return data.map(item => {
-    const soPhutTuHan = item.het_han && item.ngay_tao
-      ? Math.max(1, Math.round((new Date(String(item.het_han)).getTime() - new Date(String(item.ngay_tao)).getTime()) / 60_000))
-      : 0;
-    const soPhutCho = soPhutTuHan || soPhutTheoNhom.get(item.line_group_id) || 30;
-    const lineUserIdsNhanRieng = Array.from(new Set([
-      ...(/^U[0-9a-f]{20,64}$/i.test(String(item.nguoi_gui_id || "")) ? [String(item.nguoi_gui_id)] : []),
-      ...(lineUsersTheoNhom.get(item.line_group_id) || []),
-    ]));
-    return {
-      ...item,
-      so_phut_cho: soPhutCho,
-      ten_nhom: tenNhomTheoId.get(item.line_group_id) || "Nhóm LINE",
-      line_user_ids_nhan_rieng: lineUserIdsNhanRieng,
-      user_ids_chua_phan_hoi: (item.user_ids_duoc_tag || []).filter(id => !(item.user_ids_da_phan_hoi || []).includes(id)),
-    };
-  }).filter(item => item.user_ids_chua_phan_hoi.length > 0);
-}
-
-async function sendDueMentionReminders(env) {
-  if (!env.LINE_CHANNEL_ACCESS_TOKEN) return;
-  try {
-    const danhSachNhac = await layDanhSachNhacDenHan(env);
-    for (const item of danhSachNhac) {
-      const sent = await pushMentionReminder(env.LINE_CHANNEL_ACCESS_TOKEN, item);
-      if (sent) {
-        await sbRest(env, "dmx_line_tin_nhac", {
-          method: "PATCH",
-          query: { id: `eq.${item.id}` },
-          body: { da_nhac: true, ngay_cap_nhat: new Date().toISOString() },
-        });
-      }
-    }
-  } catch (error) {
-    console.error("Mention reminder error", error);
-  }
-}
-
-async function pushMentionReminder(accessToken, item) {
-  const missing = (item.user_ids_chua_phan_hoi || []).slice(0, 20);
-  if (!missing.length) return true;
-
-  const recipients = [...new Set([
-    item.nguoi_gui_id,
-    ...(Array.isArray(item.line_user_ids_nhan_rieng) ? item.line_user_ids_nhan_rieng : []),
-  ].map(id => String(id || "").trim()).filter(id => /^U[0-9a-f]{20,64}$/i.test(id)))];
-  if (!recipients.length) return false;
-
-  let metaQuote = {};
-  if (typeof item.quote_token === "string" && item.quote_token.trim().startsWith("{")) {
-    try {
-      metaQuote = JSON.parse(item.quote_token);
-    } catch { /* Bỏ qua nếu quote_token là chuỗi thông thường */ }
-  }
-
-  const tenDuocTagMap = (item.ten_duoc_tag && typeof item.ten_duoc_tag === "object") ? item.ten_duoc_tag : {};
-  const [tenNhomRaw, ...tenChuaPhanHoi] = await Promise.all([
-    getGroupName(accessToken, item.line_group_id, String(item.ten_nhom || "").trim() || "Nhóm LINE"),
-    ...missing.map(async userId => {
-      const tenDaLuu = String(tenDuocTagMap[userId] || "").trim();
-      const ten = tenDaLuu || await getGroupMemberName(accessToken, item.line_group_id, userId);
-      return ten.startsWith("@") ? ten : `@${ten}`;
-    }),
-  ]);
-
-  const soPhutTuHan = item.het_han && item.ngay_tao
-    ? Math.max(1, Math.round((new Date(item.het_han).getTime() - new Date(item.ngay_tao).getTime()) / 60000))
-    : 0;
-  const soPhut = Math.max(1, Number(item.so_phut_cho || metaQuote.soPhutCho || soPhutTuHan || 30));
-  const noiDungGoc = String(item.noi_dung_goc || metaQuote.text || "").trim();
-  const nhanNhom = tenNhomRaw.startsWith("@") ? tenNhomRaw : `@${tenNhomRaw}`;
-
-  const message = {
-    type: "text",
-    text: `Sau ${soPhut} phút các bạn không phản hồi tin nhắn: "${noiDungGoc}" trong nhóm ${nhanNhom} là: ${tenChuaPhanHoi.join(", ")}`.slice(0, 5000),
-  };
-
-  let sentAny = false;
-  for (const userId of recipients) {
-    const response = await fetch(LINE_PUSH_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-        "X-Line-Retry-Key": crypto.randomUUID(),
-      },
-      body: JSON.stringify({ to: userId, messages: [message] }),
-    });
-    if (response.ok) {
-      sentAny = true;
-    } else {
-      console.error("LINE private mention reminder failed", userId, response.status, await response.text());
-    }
-  }
-  return sentAny;
-}
-
 function commandMenuReport() {
   const commands = [
     ["Doanh thu", "doanhthu"],
@@ -1467,11 +1075,12 @@ function commandMenuReport() {
   ];
   return {
     text: [
-      "📋 DANH SÁCH LỆNH DMX BOT",
+      "📋 DANH SÁCH LỆNH DMX BOT OA",
       "• Chọn nút gợi ý bên dưới hoặc gõ trực tiếp tên lệnh (không cần dấu /):",
       "• Ảnh sức khỏe 1 NV: sk MÃ_NV (VD: sk 116719)",
       "• Chi tiết chữ + ảnh 1 NV: msnv MÃ_NV (VD: msnv 116719)",
-      "• Gắn nhóm LINE: gannhom MÃ_6_SỐ",
+      "• Gắn nhóm gửi lịch & nhắc @tag (Bot VPS): /gannhom MÃ_6_SỐ",
+      "• Gắn nhóm tra cứu lệnh (Bot OA): /gannhomoa MÃ_6_SỐ",
     ].join("\n"),
     quickReply: {
       items: commands.map(([label, text]) => ({
@@ -1480,25 +1089,6 @@ function commandMenuReport() {
       })),
     },
   };
-}
-
-async function scheduleStillActive(env, id) {
-  if (!id || !/^[0-9a-f-]{36}$/i.test(String(id))) return false;
-  try {
-    const data = await sbRest(env, "dmx_line_lich_gui", {
-      query: {
-        select: "id,dmx_line_nhom!inner(dang_hoat_dong)",
-        id: `eq.${id}`,
-        dang_hoat_dong: "eq.true",
-        "dmx_line_nhom.dang_hoat_dong": "eq.true",
-      },
-      single: true,
-    });
-    return Boolean(data?.id);
-  } catch (error) {
-    console.error("Schedule validation error", error);
-    return false;
-  }
 }
 
 function createMessages(report) {
@@ -1548,12 +1138,7 @@ async function pushReport(accessToken, to, report) {
   });
   if (!response.ok) {
     const responseBody = await response.text();
-    if (response.status === 429 && /monthly limit/i.test(responseBody)) {
-      lineMonthlyQuotaReached = true;
-      console.error("LINE monthly message quota reached; scheduled reports remain pending", responseBody);
-    } else {
-      console.error("LINE push failed", response.status, responseBody);
-    }
+    console.error("LINE push failed", response.status, responseBody);
     return false;
   }
   return true;
@@ -1922,7 +1507,7 @@ async function handleDmxApi(request, env, url) {
       if (!sieuThiId) {
         return jsonResponse({ loi: "Không xác định được siêu thị hợp lệ." }, 403);
       }
-      const [dsNhomRaw, dsLich] = await Promise.all([
+      const [dsNhomRaw, dsLichRaw] = await Promise.all([
         sbRest(env, "dmx_line_nhom", {
           query: {
             select: "line_group_id,ten_nhom,dang_hoat_dong",
@@ -1939,7 +1524,10 @@ async function handleDmxApi(request, env, url) {
           },
         }),
       ]);
-      const groupIds = (dsNhomRaw || []).map(x => String(x.line_group_id || "")).filter(Boolean);
+      // Chỉ trả các nhóm & lịch thuộc Bot VPS (`c...`); ẩn nhóm Bot OA (`C...`) chỉ dùng trả lời lệnh.
+      const dsNhomVps = (dsNhomRaw || []).filter(item => isVpsLineGroupId(item.line_group_id));
+      const dsLichVps = (dsLichRaw || []).filter(item => isVpsLineGroupId(item.line_group_id));
+      const groupIds = dsNhomVps.map(x => String(x.line_group_id || "")).filter(Boolean);
       const mapCauHinh = new Map();
       if (groupIds.length) {
         const dsNhac = await sbRest(env, "dmx_line_cau_hinh_nhac", {
@@ -1955,7 +1543,7 @@ async function handleDmxApi(request, env, url) {
           });
         }
       }
-      const nhom = (dsNhomRaw || []).map(item => {
+      const nhom = dsNhomVps.map(item => {
         const ch = mapCauHinh.get(String(item.line_group_id));
         return {
           ...item,
@@ -1963,7 +1551,7 @@ async function handleDmxApi(request, env, url) {
           so_phut_cho: ch ? ch.phut : 30,
         };
       });
-      return jsonResponse({ nhom, lich: dsLich || [] });
+      return jsonResponse({ nhom, lich: dsLichVps });
     }
 
     if (method === "POST" && path === "/api/dmx/line/schedule") {
@@ -1978,6 +1566,12 @@ async function handleDmxApi(request, env, url) {
 
       if (!groupId || !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(gio) || !cacThu.length || !cacNoiDung.length) {
         return jsonResponse({ loi: "Thông tin lịch gửi chưa hợp lệ." }, 400);
+      }
+      if (!isVpsLineGroupId(groupId)) {
+        return jsonResponse(
+          { loi: "Nhóm này thuộc Bot OA (chỉ trả lời lệnh). Hãy dùng /gannhom MÃ trong nhóm để gắn Bot VPS cho lịch gửi." },
+          400
+        );
       }
       const sieuThiId = await resolveVerifiedStoreId(env, user.id, requestedSid);
       if (!sieuThiId) {
@@ -2054,6 +1648,12 @@ async function handleDmxApi(request, env, url) {
       const soPhutCho = Math.max(1, Math.min(1440, Math.round(Number(body?.so_phut_cho || 30))));
       if (!groupId) {
         return jsonResponse({ loi: "Thiếu mã nhóm LINE." }, 400);
+      }
+      if (!isVpsLineGroupId(groupId)) {
+        return jsonResponse(
+          { loi: "Tính năng theo dõi @tag chưa trả lời chỉ chạy trên Bot VPS. Hãy dùng /gannhom MÃ để gắn Bot VPS." },
+          400
+        );
       }
       const ownedGroup = await sbRest(env, "dmx_line_nhom", {
         query: {

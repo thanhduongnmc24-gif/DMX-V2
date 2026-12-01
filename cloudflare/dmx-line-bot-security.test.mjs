@@ -209,3 +209,216 @@ test("/api/dmx/ops/sync and /api/dmx/ops/flyer-plan require auth and proxy DMX27
     globalThis.fetch = oldFetch;
   }
 });
+
+async function signLineBody(body, secret) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
+  return Buffer.from(sig).toString("base64");
+}
+
+test("OA Bot scheduled() NEVER sends scheduled LINE reports or mention reminders", async () => {
+  const seenUrls = [];
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    seenUrls.push(url.toString());
+    if (url.pathname.endsWith("/dmx_line_anh_bao_cao")) {
+      return Response.json([]);
+    }
+    throw new Error(`OA scheduled() should not call ${url.toString()}`);
+  };
+  try {
+    const waited = [];
+    await worker.scheduled(
+      {},
+      { SUPABASE_SECRET_KEY: "sb_secret_test", LINE_CHANNEL_ACCESS_TOKEN: "line-token" },
+      { waitUntil: (p) => waited.push(p) }
+    );
+    await Promise.all(waited);
+    assert.equal(seenUrls.some((u) => u.includes("api.line.me")), false);
+    assert.equal(seenUrls.some((u) => u.includes("dmx_line_lich_gui")), false);
+    assert.equal(seenUrls.some((u) => u.includes("dmx_line_tin_nhac")), false);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
+
+test("OA Bot webhook ignores /gannhom (reserved for VPS) and mention tracking, but replies to menu/ping", async () => {
+  const secret = "test-line-secret";
+  const lineReplies = [];
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (input, options = {}) => {
+    const url = new URL(input);
+    if (url.toString() === "https://api.line.me/v2/bot/message/reply") {
+      lineReplies.push(JSON.parse(options.body));
+      return Response.json({});
+    }
+    throw new Error(`OA webhook should not touch ${url.toString()} for /gannhom or ping/menu`);
+  };
+  try {
+    const env = {
+      SUPABASE_SECRET_KEY: "sb_secret_test",
+      LINE_CHANNEL_SECRET: secret,
+      LINE_CHANNEL_ACCESS_TOKEN: "line-token",
+    };
+
+    // 1. /gannhom 123456 + mention event -> OA must NOT consume code or reply or track mentions
+    const body1 = JSON.stringify({
+      events: [
+        {
+          type: "message",
+          replyToken: "rt-1",
+          source: { type: "group", groupId: "Cb38e46aef1a5d6ea3022ec2d327fafd2", userId: "U11111111111111111111111111111111" },
+          message: { id: "m1", type: "text", text: "/gannhom 123456" },
+        },
+        {
+          type: "message",
+          replyToken: "rt-2",
+          source: { type: "group", groupId: "Cb38e46aef1a5d6ea3022ec2d327fafd2", userId: "U11111111111111111111111111111111" },
+          message: {
+            id: "m2",
+            type: "text",
+            text: "@An kiểm tra",
+            mention: { mentionees: [{ type: "user", userId: "U22222222222222222222222222222222" }] },
+          },
+        },
+      ],
+    });
+    const waited1 = [];
+    const res1 = await worker.fetch(
+      new Request("https://dmx-line-bot.example/webhook", {
+        method: "POST",
+        headers: { "x-line-signature": await signLineBody(body1, secret) },
+        body: body1,
+      }),
+      env,
+      { waitUntil: (p) => waited1.push(p) }
+    );
+    assert.equal(res1.status, 200);
+    await Promise.all(waited1);
+    assert.equal(lineReplies.length, 0);
+
+    // 2. menu & ping -> OA replies interactively
+    const body2 = JSON.stringify({
+      events: [
+        {
+          type: "message",
+          replyToken: "rt-menu",
+          source: { type: "group", groupId: "Cb38e46aef1a5d6ea3022ec2d327fafd2", userId: "U11111111111111111111111111111111" },
+          message: { id: "m3", type: "text", text: "menu" },
+        },
+        {
+          type: "message",
+          replyToken: "rt-ping",
+          source: { type: "group", groupId: "Cb38e46aef1a5d6ea3022ec2d327fafd2", userId: "U11111111111111111111111111111111" },
+          message: { id: "m4", type: "text", text: "ping" },
+        },
+      ],
+    });
+    const waited2 = [];
+    const res2 = await worker.fetch(
+      new Request("https://dmx-line-bot.example/webhook", {
+        method: "POST",
+        headers: { "x-line-signature": await signLineBody(body2, secret) },
+        body: body2,
+      }),
+      env,
+      { waitUntil: (p) => waited2.push(p) }
+    );
+    assert.equal(res2.status, 200);
+    await Promise.all(waited2);
+    assert.equal(lineReplies.length, 2);
+    assert.match(lineReplies[0].messages[0].text, /DANH SÁCH LỆNH DMX BOT OA/);
+    assert.match(lineReplies[1].messages[0].text, /Bot VPS/);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
+
+test("/api/dmx/line/config hides OA C... groups and schedule/reminder APIs reject OA C... groups", async () => {
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.pathname === "/auth/v1/user") {
+      return Response.json({ id: userId, email: "duongnt@dmx.internal.duongnt.io.vn" });
+    }
+    if (url.pathname.endsWith("/dmx_sieu_thi")) {
+      return Response.json({ id: storeId });
+    }
+    if (url.pathname.endsWith("/dmx_line_nhom")) {
+      return Response.json([
+        { line_group_id: "Cb38e46aef1a5d6ea3022ec2d327fafd2", ten_nhom: "Test bot (OA)", dang_hoat_dong: true },
+        { line_group_id: "c13c9aba029c5142d0f414b0c22a888d9", ten_nhom: "Test bot", dang_hoat_dong: true },
+      ]);
+    }
+    if (url.pathname.endsWith("/dmx_line_lich_gui")) {
+      return Response.json([
+        { id: "1", line_group_id: "Cb38e46aef1a5d6ea3022ec2d327fafd2", gio: "09:00:00", cac_thu: [1], cac_noi_dung: ["dmx_text_v1:OA"], kieu_gui: "text", dang_hoat_dong: true },
+        { id: "2", line_group_id: "c13c9aba029c5142d0f414b0c22a888d9", gio: "09:30:00", cac_thu: [1], cac_noi_dung: ["dmx_text_v1:@all hi"], kieu_gui: "text", dang_hoat_dong: true },
+      ]);
+    }
+    if (url.pathname.endsWith("/dmx_line_cau_hinh_nhac")) {
+      return Response.json([{ line_group_id: "c13c9aba029c5142d0f414b0c22a888d9", bat_nhac_phan_hoi: true, so_phut_cho: 15 }]);
+    }
+    throw new Error(`Unexpected fetch: ${url.toString()}`);
+  };
+  try {
+    const env = { SUPABASE_SECRET_KEY: "sb_secret_test" };
+    const cfgRes = await worker.fetch(
+      new Request(`https://dmx-line-bot.example/api/dmx/line/config?sid=${storeId}`, {
+        method: "GET",
+        headers: { Authorization: "Bearer tok" },
+      }),
+      env,
+      {}
+    );
+    assert.equal(cfgRes.status, 200);
+    const cfg = await cfgRes.json();
+    assert.equal(cfg.nhom.length, 1);
+    assert.equal(cfg.nhom[0].line_group_id, "c13c9aba029c5142d0f414b0c22a888d9");
+    assert.equal(cfg.nhom[0].bat_nhac_phan_hoi, true);
+    assert.equal(cfg.lich.length, 1);
+    assert.equal(cfg.lich[0].line_group_id, "c13c9aba029c5142d0f414b0c22a888d9");
+
+    const schedRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/line/schedule", {
+        method: "POST",
+        headers: { Authorization: "Bearer tok", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          line_group_id: "Cb38e46aef1a5d6ea3022ec2d327fafd2",
+          sieu_thi_id: storeId,
+          gio: "09:00",
+          cac_thu: [1],
+          cac_noi_dung: ["dmx_text_v1:test"],
+          kieu_gui: "text",
+        }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(schedRes.status, 400);
+
+    const remRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/line/reminder", {
+        method: "POST",
+        headers: { Authorization: "Bearer tok", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          line_group_id: "Cb38e46aef1a5d6ea3022ec2d327fafd2",
+          bat_nhac_phan_hoi: true,
+          so_phut_cho: 15,
+        }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(remRes.status, 400);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
