@@ -13,6 +13,7 @@ function emptyState() {
     groupBinders: {},
     groupLastSeen: {},
     trackedMentions: [],
+    selfReportChannel: null,
   };
 }
 
@@ -24,6 +25,10 @@ export async function loadBotState(filePath = getStateFilePath()) {
       groupBinders: parsed?.groupBinders && typeof parsed.groupBinders === "object" ? parsed.groupBinders : {},
       groupLastSeen: parsed?.groupLastSeen && typeof parsed.groupLastSeen === "object" ? parsed.groupLastSeen : {},
       trackedMentions: Array.isArray(parsed?.trackedMentions) ? parsed.trackedMentions : [],
+      selfReportChannel:
+        parsed?.selfReportChannel && typeof parsed.selfReportChannel === "object" && parsed.selfReportChannel.mid
+          ? parsed.selfReportChannel
+          : null,
     };
   } catch {
     return emptyState();
@@ -38,6 +43,8 @@ export async function saveBotState(state, filePath = getStateFilePath()) {
     trackedMentions: (state.trackedMentions || [])
       .filter((item) => item && (!item.notified || Number(item.createdAt || 0) >= cutoff))
       .slice(-200),
+    selfReportChannel:
+      state.selfReportChannel && state.selfReportChannel.mid ? state.selfReportChannel : null,
   };
 
   await mkdir(dirname(filePath), { recursive: true });

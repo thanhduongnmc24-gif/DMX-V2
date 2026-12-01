@@ -546,6 +546,20 @@ function sortMessagesOldestFirst(messages) {
   });
 }
 
+function resolvePrivateReportTarget(binderMid, sourceGroupMid = "") {
+  const mid = String(binderMid || "").trim();
+  if (!mid) return "";
+  if (botMid && mid === botMid) {
+    const channelMid = String(state.selfReportChannel?.mid || "").trim();
+    if (!channelMid) return "";
+    if (sourceGroupMid && channelMid.toLowerCase() === String(sourceGroupMid).toLowerCase()) {
+      return "";
+    }
+    return channelMid;
+  }
+  return mid;
+}
+
 async function scanChatMessages(chat, reminderConfig, stateChangedRef) {
   const isMonitored = Boolean(reminderConfig?.bat);
   const limit = isMonitored ? 20 : 10;
@@ -555,13 +569,35 @@ async function scanChatMessages(chat, reminderConfig, stateChangedRef) {
 
   const existingBinder = getBinderForGroup(state, chat.mid);
 
-  // 1. Kiểm tra lệnh /gannhom <6 chữ số> (hoặc gannhom / /gannhomvps) — gắn nhóm Bot VPS + lưu tài khoản nhận báo riêng
+  // 0. Lệnh /kenhbaorieng (chỉ chính tài khoản Bot VPS gõ trong 1 nhóm riêng) -> đặt nơi nhận báo cáo chưa trả lời khi tự gắn nhóm bằng chính nick VPS
   for (const message of messages) {
-    if (message.isMyMessage) continue;
+    if (!message.isMyMessage) continue;
+    const text = String(message.text || "").trim();
+    if (!/^\/?kenhbaorieng$/i.test(text)) continue;
+    const msgId = String(message?.raw?.id ?? message?.id ?? "");
+    if (msgId && state.selfReportChannel?.messageId === msgId) continue;
+    state.selfReportChannel = {
+      mid: chat.mid,
+      name: chat.name,
+      messageId: msgId,
+      setAt: Date.now(),
+    };
+    warnedMissingBinder.clear();
+    stateChangedRef.dirty = true;
+    await sendTextToTarget(
+      chat.mid,
+      `✅ Đã đặt "${chat.name}" làm kênh nhận báo cáo riêng cho tài khoản Bot VPS.\nKhi có người bị @tag trong các nhóm khác chưa trả lời, Bot sẽ chỉ báo tại đây.`
+    );
+    console.log(`SELF_REPORT_CHANNEL=${chat.mid}`);
+  }
+
+  // 1. Kiểm tra lệnh /gannhom <6 chữ số> (cho phép cả nick cá nhân lẫn chính nick Bot VPS dùng để gắn nhóm/test)
+  for (const message of messages) {
     const text = String(message.text || "").trim();
     const match = text.match(/^\/?gannhom(?:vps)?\s+(\d{6})$/i);
     if (!match) continue;
-    const senderMid = String(message.from?.id || message.raw?.from || "").trim();
+    const senderMid = String(message.from?.id || message.raw?.from || (message.isMyMessage ? botMid : "")).trim();
+    const isSelfBinder = Boolean(message.isMyMessage || (botMid && senderMid === botMid));
     try {
       const { nguoiDungId } = await ganNhom(match[1], chat.mid, chat.name);
       const getName = senderMid ? await resolveContactNames([senderMid]) : () => "";
@@ -577,17 +613,18 @@ async function scanChatMessages(chat, reminderConfig, stateChangedRef) {
         warnedMissingBinder.delete(chat.mid.toLowerCase());
         stateChangedRef.dirty = true;
       }
-      await sendTextToTarget(
-        chat.mid,
-        "✅ Đã gắn nhóm với Bot VPS DMX (gửi ảnh/văn bản theo lịch & nhắc @tag chưa trả lời). Bây giờ có thể chọn nhóm này trong app DMX."
-      );
-      if (senderMid) {
+      const confirmText = isSelfBinder && !state.selfReportChannel?.mid
+        ? "✅ Đã gắn nhóm với Bot VPS DMX (gửi ảnh/văn bản theo lịch & nhắc @tag).\nℹ️ Bạn đang gắn bằng chính nick Bot VPS: để nhận báo cáo người chưa trả lời riêng tư, hãy tạo 1 nhóm riêng chỉ có mình bạn rồi gõ /kenhbaorieng (hoặc dùng nick LINE khác gõ /gannhom)."
+        : "✅ Đã gắn nhóm với Bot VPS DMX (gửi ảnh/văn bản theo lịch & nhắc @tag chưa trả lời). Bây giờ có thể chọn nhóm này trong app DMX.";
+      await sendTextToTarget(chat.mid, confirmText);
+      const dmTarget = resolvePrivateReportTarget(senderMid, chat.mid);
+      if (dmTarget) {
         await sendTextToTarget(
-          senderMid,
-          `✅ Bạn đã gắn nhóm "${chat.name}" thành công.\nKhi bật nhắc phản hồi trên app DMX, báo cáo người bị @tag chưa trả lời sẽ chỉ gửi riêng tại khung chat này cho bạn (gõ /chuatraloi trong nhóm để xem ngay bất cứ lúc nào).`
+          dmTarget,
+          `✅ Bạn đã gắn nhóm "${chat.name}" thành công.\nKhi bật nhắc phản hồi trên app DMX, báo cáo người bị @tag chưa trả lời sẽ chỉ gửi riêng tại đây cho bạn (gõ /chuatraloi trong nhóm để xem ngay bất cứ lúc nào).`
         ).catch(() => {});
       }
-      console.log(`LINKED_GROUP=${chat.mid} BINDER=${senderMid}`);
+      console.log(`LINKED_GROUP=${chat.mid} BINDER=${senderMid} SELF=${isSelfBinder}`);
     } catch {
       // Nếu nhóm đã gắn từ trước và chưa có binderMid, nhưng tin /gannhom cũ vẫn còn trong lịch sử gần đây -> tự phục hồi binderMid!
       if (!existingBinder && senderMid && !getBinderForGroup(state, chat.mid)) {
@@ -634,7 +671,7 @@ async function scanChatMessages(chat, reminderConfig, stateChangedRef) {
     newestTime = msgTime;
     newestId = msgId;
 
-    const senderMid = String(message.from?.id || message.raw?.from || "").trim();
+    const senderMid = String(message.from?.id || message.raw?.from || (message.isMyMessage ? botMid : "")).trim();
     const text = String(message.text || "").trim();
 
     // A. Bất kỳ tin nhắn mới nào của thành viên trong nhóm -> tự gạch tên người đó khỏi các tin đang chờ phản hồi
@@ -653,20 +690,23 @@ async function scanChatMessages(chat, reminderConfig, stateChangedRef) {
       }
     }
 
-    // B. Lệnh /chuatraloi -> CHỈ trả tin nhắn riêng cho tài khoản đã gắn nhóm (không nhắn vào nhóm!)
-    if (!message.isMyMessage && /^\/chuatraloi$/i.test(text)) {
+    // B. Lệnh /chuatraloi -> CHỈ trả tin nhắn riêng cho tài khoản đã gắn nhóm (hoặc kênh /kenhbaorieng nếu gắn bằng nick VPS)
+    if (/^\/chuatraloi$/i.test(text)) {
       const binder = getBinderForGroup(state, groupKey);
       if (binder?.binderMid && senderMid === binder.binderMid) {
-        const activeRecs = state.trackedMentions.filter((r) => !r.notified && r.groupMid === groupKey);
-        const allMids = activeRecs.flatMap((r) => r.targetMids || []);
-        const resolveName = await resolveContactNames(allMids);
-        const dm = formatPendingSummaryDM(activeRecs, {
-          groupName: chat.name,
-          resolveName,
-        });
-        await sendTextToTarget(binder.binderMid, dm).catch((err) =>
-          console.error(`PENDING_DM_FAILED=${binder.binderMid}`, err)
-        );
+        const dmTarget = resolvePrivateReportTarget(binder.binderMid, groupKey);
+        if (dmTarget) {
+          const activeRecs = state.trackedMentions.filter((r) => !r.notified && r.groupMid === groupKey);
+          const allMids = activeRecs.flatMap((r) => r.targetMids || []);
+          const resolveName = await resolveContactNames(allMids);
+          const dm = formatPendingSummaryDM(activeRecs, {
+            groupName: chat.name,
+            resolveName,
+          });
+          await sendTextToTarget(dmTarget, dm).catch((err) =>
+            console.error(`PENDING_DM_FAILED=${dmTarget}`, err)
+          );
+        }
       }
       continue;
     }
@@ -732,13 +772,15 @@ async function processDueMentionReports(chatByMid, stateChangedRef) {
     }
 
     const binder = getBinderForGroup(state, rec.groupMid);
-    if (!binder?.binderMid) {
+    const dmTarget = resolvePrivateReportTarget(binder?.binderMid, rec.groupMid);
+    if (!dmTarget) {
       const warnKey = String(rec.groupMid || "").toLowerCase();
       if (!warnedMissingBinder.has(warnKey)) {
         warnedMissingBinder.add(warnKey);
-        console.warn(
-          `MENTION_NO_BINDER=${rec.groupMid} (Gửi lại /gannhom <mã> trong nhóm để xác định tài khoản nhận báo riêng)`
-        );
+        const hint = binder?.binderMid === botMid
+          ? "Tạo 1 nhóm riêng chỉ có mình bạn rồi gõ /kenhbaorieng để nhận báo cáo riêng cho nick Bot VPS"
+          : "Gửi lại /gannhom <mã> trong nhóm để xác định tài khoản nhận báo riêng";
+        console.warn(`MENTION_NO_BINDER=${rec.groupMid} (${hint})`);
       }
       continue;
     }
@@ -753,12 +795,12 @@ async function processDueMentionReports(chatByMid, stateChangedRef) {
     });
 
     try {
-      await sendTextToTarget(binder.binderMid, dmText);
+      await sendTextToTarget(dmTarget, dmText);
       rec.notified = true;
       stateChangedRef.dirty = true;
-      console.log(`MENTION_DM_SENT=${rec.id} to=${binder.binderMid} missing=${missingNames.length}`);
+      console.log(`MENTION_DM_SENT=${rec.id} to=${dmTarget} missing=${missingNames.length}`);
     } catch (error) {
-      console.error(`MENTION_DM_FAILED=${rec.id} to=${binder.binderMid}`, error);
+      console.error(`MENTION_DM_FAILED=${rec.id} to=${dmTarget}`, error);
     }
   }
 }

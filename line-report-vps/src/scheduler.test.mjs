@@ -340,3 +340,117 @@ test("VPS scheduler ignores legacy OA C... schedules and excludes botMid when re
     if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
   }
 });
+
+test("VPS LINE account itself can bind a group with /gannhom and receive overdue mention reports in /kenhbaorieng", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "dmx-self-bind-"));
+  try {
+    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs"]) {
+      const content = await readFile(join(srcDir, file), "utf8");
+      await writeFile(join(folder, file), content);
+    }
+
+    const stateFile = join(folder, "state.json");
+    const past = Date.now() - 35 * 60_000;
+    await writeFile(
+      stateFile,
+      JSON.stringify({
+        groupBinders: {},
+        groupLastSeen: {
+          "c-work": { createdTime: past - 5000, messageId: "m0" },
+        },
+        trackedMentions: [],
+        selfReportChannel: null,
+      })
+    );
+
+    await writeFile(join(folder, "api.mjs"), `
+      import { createHash } from "node:crypto";
+      const validHash = createHash("sha256").update("654321").digest("hex");
+      let codeUsed = false;
+      export async function sbRest(path, options = {}) {
+        if (path === "dmx_line_ma_gan_nhom" && options.method === "DELETE") { codeUsed = true; return null; }
+        if (path === "dmx_line_ma_gan_nhom" && options.single) {
+          if (!codeUsed && options.query?.ma_hash === "eq." + validHash) return { nguoi_dung_id: "user-1" };
+          return null;
+        }
+        if (path === "dmx_line_nhom" && options.method === "POST") return null;
+        if (path === "dmx_line_cau_hinh_nhac") {
+          return [{ line_group_id: "c-work", bat_nhac_phan_hoi: true, so_phut_cho: 10 }];
+        }
+        if (path === "dmx_line_lich_gui") return [];
+        return [];
+      }
+      export async function sbStorageSign() { return ""; }
+    `);
+
+    await writeFile(join(folder, "client.mjs"), `
+      import { appendFileSync } from "node:fs";
+      const sent = [];
+      process.on("exit", () => appendFileSync(process.env.DMX_TEST_OUT, JSON.stringify({ sent }) + "\\n"));
+      export async function createLineClient() {
+        const tTag = Number(process.env.DMX_TAG_TIME);
+        const privateChat = {
+          mid: "c-private-memo",
+          name: "Báo cáo riêng DMX",
+          raw: { extra: { groupExtra: { memberMids: { u_bot: 1 } } } },
+          fetchMessages: async () => [
+            { isMyMessage: true, from: { id: "u_bot" }, text: "/kenhbaorieng", raw: { id: "pm1", from: "u_bot", createdTime: tTag - 10_000 } }
+          ]
+        };
+        const workChat = {
+          mid: "c-work",
+          name: "Test bot",
+          raw: { extra: { groupExtra: { memberMids: { u_bot: 1, u_nv1: 1 } } } },
+          fetchMessages: async () => [
+            { isMyMessage: true, from: { id: "u_bot" }, text: "/gannhom 654321", raw: { id: "w0", from: "u_bot", createdTime: tTag - 6000 } },
+            {
+              isMyMessage: true,
+              from: { id: "u_bot" },
+              text: "@NV Một phản hồi giúp nhé",
+              raw: {
+                id: "w1",
+                from: "u_bot",
+                createdTime: tTag,
+                contentMetadata: { MENTION: JSON.stringify({ MENTIONEES: [{ S: "0", E: "7", M: "u_nv1" }] }) }
+              }
+            }
+          ]
+        };
+        return {
+          base: {
+            profile: { mid: "u_bot" },
+            talk: {
+              getAllChatMids: async () => ({ invitedChatMids: [] }),
+              getContacts: async () => [{ mid: "u_bot", displayName: "BOT" }, { mid: "u_nv1", displayName: "NV Một" }],
+              sendMessage: async input => { sent.push(input); return {}; }
+            }
+          },
+          client: { fetchJoinedChats: async () => [privateChat, workChat] }
+        };
+      }
+    `);
+
+    const output = join(folder, "result.jsonl");
+    const run = spawnSync(process.execPath, [join(folder, "scheduler.mjs"), "--once"], {
+      encoding: "utf8",
+      env: { ...process.env, DMX_TEST_OUT: output, DMX_STATE_PATH: stateFile, DMX_TAG_TIME: String(past) },
+      timeout: 10_000,
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const events = (await readFile(output, "utf8")).trim().split("\n").map(JSON.parse);
+    const sent = events.find((e) => e.sent)?.sent || [];
+
+    // 1. Kênh báo riêng nhận xác nhận + báo cáo gắn nhóm + báo cáo chưa trả lời
+    const reportMsg = sent.find((m) => m.to === "c-private-memo" && /BÁO CÁO CHƯA TRẢ LỜI/.test(m.text));
+    assert.ok(reportMsg, "Expected overdue mention report in private channel c-private-memo");
+    assert.match(reportMsg.text, /• NV Một/);
+
+    // 2. Nhóm công việc c-work CHỈ nhận xác nhận gắn nhóm, TUYỆT ĐỐI không nhận báo cáo chưa trả lời!
+    assert.equal(
+      sent.some((m) => m.to === "c-work" && /BÁO CÁO CHƯA TRẢ LỜI/.test(m.text)),
+      false
+    );
+  } finally {
+    if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
+  }
+});
