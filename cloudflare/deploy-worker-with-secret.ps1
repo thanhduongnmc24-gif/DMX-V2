@@ -9,14 +9,18 @@ if (-not (Test-Path -LiteralPath $npxCmd)) { $npxCmd = 'npx.cmd' }
 if ($LASTEXITCODE -ne 0) { throw 'dmx-line-bot.js syntax check failed.' }
 
 Write-Output '1/3 Kiem tra dang nhap Cloudflare Wrangler...'
-& $npxCmd wrangler whoami 2>$null | Out-Null
-if ($LASTEXITCODE -ne 0) {
-    Write-Output 'Chua dang nhap Cloudflare CLI -> mo trinh duyet dang nhap Cloudflare...'
-    & $npxCmd wrangler login
+$whoamiOut = (& $npxCmd --yes wrangler whoami 2>&1) | Out-String
+if ($LASTEXITCODE -ne 0 -or $whoamiOut -match 'not authenticated|Please run') {
+    Write-Output 'Chua dang nhap Cloudflare CLI -> dang mo trinh duyet dang nhap Cloudflare (hay bam Allow)...'
+    & $npxCmd --yes wrangler login
     if ($LASTEXITCODE -ne 0) { throw 'Dang nhap Cloudflare that bai.' }
+    $whoamiAfter = (& $npxCmd --yes wrangler whoami 2>&1) | Out-String
+    if ($whoamiAfter -match 'not authenticated') {
+        throw 'Van chua xac thuc duoc Cloudflare Wrangler. Hay thu chay lai: npx.cmd wrangler login'
+    }
 }
 
-$secureKey = Read-Host 'Dan khoa Supabase Secret moi (sb_secret_...) cho Cloudflare Worker (an ky tu)' -AsSecureString
+$secureKey = Read-Host 'Dan khoa Supabase Secret moi (dmxworkervps: sb_secret_...) cho Cloudflare Worker (an ky tu)' -AsSecureString
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureKey)
 try {
     $plainKey = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr).Trim()
@@ -31,11 +35,11 @@ if (-not $plainKey -or $plainKey.Length -lt 20) {
 Push-Location $workerDir
 try {
     Write-Output '2/3 Dang nap secret SUPABASE_SECRET_KEY len Cloudflare Worker dmx-line-bot...'
-    $plainKey | & $npxCmd wrangler secret put SUPABASE_SECRET_KEY
+    $plainKey | & $npxCmd --yes wrangler secret put SUPABASE_SECRET_KEY
     if ($LASTEXITCODE -ne 0) { throw 'Nap secret SUPABASE_SECRET_KEY that bai.' }
 
     Write-Output '3/3 Dang deploy dmx-line-bot.js len Cloudflare Workers...'
-    & $npxCmd wrangler deploy
+    & $npxCmd --yes wrangler deploy
     if ($LASTEXITCODE -ne 0) { throw 'Deploy Cloudflare Worker that bai.' }
 } finally {
     Pop-Location
