@@ -613,10 +613,7 @@ async function scanChatMessages(chat, reminderConfig, stateChangedRef) {
         warnedMissingBinder.delete(chat.mid.toLowerCase());
         stateChangedRef.dirty = true;
       }
-      const confirmText = isSelfBinder && !state.selfReportChannel?.mid
-        ? "✅ Đã gắn nhóm với Bot VPS DMX (gửi ảnh/văn bản theo lịch & nhắc @tag).\nℹ️ Bạn đang gắn bằng chính nick Bot VPS: để nhận báo cáo người chưa trả lời riêng tư, hãy tạo 1 nhóm riêng chỉ có mình bạn rồi gõ /kenhbaorieng (hoặc dùng nick LINE khác gõ /gannhom)."
-        : "✅ Đã gắn nhóm với Bot VPS DMX (gửi ảnh/văn bản theo lịch & nhắc @tag chưa trả lời). Bây giờ có thể chọn nhóm này trong app DMX.";
-      await sendTextToTarget(chat.mid, confirmText);
+      await sendTextToTarget(chat.mid, "Gắn nhóm thành công");
       const dmTarget = resolvePrivateReportTarget(senderMid, chat.mid);
       if (dmTarget) {
         await sendTextToTarget(

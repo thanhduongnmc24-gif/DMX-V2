@@ -445,7 +445,11 @@ test("VPS LINE account itself can bind a group with /gannhom and receive overdue
     assert.ok(reportMsg, "Expected overdue mention report in private channel c-private-memo");
     assert.match(reportMsg.text, /• NV Một/);
 
-    // 2. Nhóm công việc c-work CHỈ nhận xác nhận gắn nhóm, TUYỆT ĐỐI không nhận báo cáo chưa trả lời!
+    // 2. Nhóm công việc c-work CHỈ nhận thông báo ngắn gọn "Gắn nhóm thành công", TUYỆT ĐỐI không nhận báo cáo chưa trả lời!
+    assert.equal(
+      sent.some((m) => m.to === "c-work" && m.text === "Gắn nhóm thành công"),
+      true
+    );
     assert.equal(
       sent.some((m) => m.to === "c-work" && /BÁO CÁO CHƯA TRẢ LỜI/.test(m.text)),
       false
