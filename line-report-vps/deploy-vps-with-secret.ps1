@@ -69,6 +69,7 @@ set -a
 set +a
 node -e "import('/opt/dmx-line-report/src/api.mjs').then(m => m.sbRest('dmx_line_nhom', { query: { select: 'line_group_id', limit: '1' } })).then(r => console.log('SUPABASE_SMOKE_OK rows=' + (Array.isArray(r) ? r.length : 0)))"
 '@
+$remoteScript = $remoteScript -replace "`r`n", "`n"
 $envBody | & ssh @sshOptions $Server $remoteScript
 if ($LASTEXITCODE -ne 0) { throw 'Cap nhat VPS hoac smoke-test Supabase that bai.' }
 
