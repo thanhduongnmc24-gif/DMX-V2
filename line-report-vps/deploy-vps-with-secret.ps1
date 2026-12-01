@@ -22,7 +22,7 @@ if ($LASTEXITCODE -ne 0) { throw 'api.mjs syntax check failed.' }
 & node --check $schedulerFile
 if ($LASTEXITCODE -ne 0) { throw 'scheduler.mjs syntax check failed.' }
 
-$secureKey = Read-Host 'Dan khoa Supabase Secret moi (sb_secret_...) cho VPS (an ky tu)' -AsSecureString
+$secureKey = Read-Host 'Dan khoa Supabase SECRET key (bat dau bang sb_secret_...) cho VPS (an ky tu)' -AsSecureString
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureKey)
 try {
     $plainKey = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr).Trim()
@@ -31,7 +31,13 @@ try {
 }
 
 if (-not $plainKey -or $plainKey.Length -lt 20) {
-    throw 'Khoa SUPABASE_SECRET_KEY khong hop le.'
+    throw 'Khoa SUPABASE_SECRET_KEY khong hop le (qua ngan hoac trong).'
+}
+if ($plainKey.StartsWith('sb_publishable_')) {
+    throw 'NHAM LOAI KHOA! Ban vua dan khoa cong khai (sb_publishable_...). Hay keo xuong muc "Secret keys" tren Supabase va copy khoa bat dau bang "sb_secret_..."!'
+}
+if (-not ($plainKey.StartsWith('sb_secret_') -or $plainKey.StartsWith('eyJ'))) {
+    throw 'Khoa khong dung dinh dang Supabase Secret (phai bat dau bang sb_secret_...).'
 }
 
 $sshOptions = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=yes', '-i', $SshKey, '-p', $Port)
@@ -67,7 +73,11 @@ systemctl is-active dmx-line-report.timer
 set -a
 . /etc/dmx-line-report.env
 set +a
-node -e "import('/opt/dmx-line-report/src/api.mjs').then(m => m.sbRest('dmx_line_nhom', { query: { select: 'line_group_id', limit: '1' } })).then(r => console.log('SUPABASE_SMOKE_OK rows=' + (Array.isArray(r) ? r.length : 0)))"
+node --input-type=module <<'NODE_EOF'
+import { sbRest } from '/opt/dmx-line-report/src/api.mjs';
+const rows = await sbRest('dmx_line_nhom', { query: { select: 'line_group_id', limit: '1' } });
+console.log('SUPABASE_SMOKE_OK rows=' + (Array.isArray(rows) ? rows.length : 0));
+NODE_EOF
 '@
 $remoteScript = $remoteScript -replace "`r`n", "`n"
 $envBody | & ssh @sshOptions $Server $remoteScript

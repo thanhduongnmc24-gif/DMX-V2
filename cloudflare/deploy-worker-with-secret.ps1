@@ -20,7 +20,7 @@ if ($LASTEXITCODE -ne 0 -or $whoamiOut -match 'not authenticated|Please run') {
     }
 }
 
-$secureKey = Read-Host 'Dan khoa Supabase Secret moi (dmxworkervps: sb_secret_...) cho Cloudflare Worker (an ky tu)' -AsSecureString
+$secureKey = Read-Host 'Dan khoa Supabase SECRET key (bat dau bang sb_secret_...) cho Cloudflare Worker (an ky tu)' -AsSecureString
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureKey)
 try {
     $plainKey = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr).Trim()
@@ -29,7 +29,13 @@ try {
 }
 
 if (-not $plainKey -or $plainKey.Length -lt 20) {
-    throw 'Khoa SUPABASE_SECRET_KEY khong hop le.'
+    throw 'Khoa SUPABASE_SECRET_KEY khong hop le (qua ngan hoac trong).'
+}
+if ($plainKey.StartsWith('sb_publishable_')) {
+    throw 'NHAM LOAI KHOA! Ban vua dan khoa cong khai (sb_publishable_...). Hay keo xuong muc "Secret keys" tren Supabase va copy khoa bat dau bang "sb_secret_..."!'
+}
+if (-not ($plainKey.StartsWith('sb_secret_') -or $plainKey.StartsWith('eyJ'))) {
+    throw 'Khoa khong dung dinh dang Supabase Secret (phai bat dau bang sb_secret_...).'
 }
 
 Push-Location $workerDir
