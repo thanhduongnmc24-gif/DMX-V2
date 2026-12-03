@@ -3709,17 +3709,19 @@ final class KhoDuLieu {
 
         khoaTruyCap.lock()
         let tienTo = String(dl.khoaNgay.prefix(7))
-        for kNgay in cacNgay.keys where kNgay.hasPrefix(tienTo) && kNgay != dl.khoaNgay {
-            cacNgay[kNgay]?.thiDuaNhanVien = cacNgay[kNgay]?.thiDuaNhanVien.filter { khopMonHopLe($0.key) } ?? [:]
-            if var bangSK = cacNgay[kNgay]?.sucKhoeBoSungNhanVien, !bangSK.isEmpty {
-                for ma in Array(bangSK.keys) {
-                    if var mapPT = bangSK[ma]?.phanTramThiDuaCaNhan {
+        let cacKhoaKhac = cacNgay.keys.filter { $0.hasPrefix(tienTo) && $0 != dl.khoaNgay }
+        for kNgay in cacKhoaKhac {
+            guard var dlCu = cacNgay[kNgay] else { continue }
+            dlCu.thiDuaNhanVien = dlCu.thiDuaNhanVien.filter { khopMonHopLe($0.key) }
+            if !dlCu.sucKhoeBoSungNhanVien.isEmpty {
+                for ma in Array(dlCu.sucKhoeBoSungNhanVien.keys) {
+                    if var mapPT = dlCu.sucKhoeBoSungNhanVien[ma]?.phanTramThiDuaCaNhan {
                         mapPT = mapPT.filter { khopMonHopLe($0.key) }
-                        bangSK[ma]?.phanTramThiDuaCaNhan = mapPT.isEmpty ? nil : mapPT
+                        dlCu.sucKhoeBoSungNhanVien[ma]?.phanTramThiDuaCaNhan = mapPT.isEmpty ? nil : mapPT
                     }
                 }
-                cacNgay[kNgay]?.sucKhoeBoSungNhanVien = bangSK
             }
+            cacNgay[kNgay] = dlCu
         }
         khoaTruyCap.unlock()
     }
