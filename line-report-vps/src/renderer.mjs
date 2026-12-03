@@ -1168,7 +1168,7 @@ export function renderReportSvg(rawType, dataset) {
 /**
  * Dựng trực tiếp ảnh JPEG sắc nét từ dữ liệu Supabase bằng Resvg + Sharp ngay trên VPS.
  */
-export async function renderReportJpeg(rawType, dataset, { scale = 1.5, quality = 88 } = {}) {
+export async function renderReportJpeg(rawType, dataset, { scale = 1.25, quality = 86 } = {}) {
   const built = renderReportSvg(rawType, dataset);
   if (!built?.svg) return null;
 
@@ -1183,7 +1183,7 @@ export async function renderReportJpeg(rawType, dataset, { scale = 1.5, quality 
   });
   const rendered = resvg.render();
   const pngBuffer = rendered.asPng();
-  const jpegBuffer = await sharp(pngBuffer).jpeg({ quality, mozjpeg: true }).toBuffer();
+  const jpegBuffer = await sharp(pngBuffer).jpeg({ quality }).toBuffer();
 
   return {
     buffer: jpegBuffer,
