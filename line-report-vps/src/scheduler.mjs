@@ -274,7 +274,11 @@ async function loadStoreDataset(userId, sieuThiId) {
       },
     }),
   ]);
-  const dataset = mergeMonthDataset(dayRows, storeRow || {});
+  const todayVN = layGioVietNam().ngay;
+  const dataset = mergeMonthDataset(dayRows, storeRow || {}, {
+    targetMonth: todayVN.slice(0, 7),
+    fallbackDate: todayVN,
+  });
   dataset.storeUpdatedAt = String(storeRow?.ngay_cap_nhat || "");
   return dataset;
 }

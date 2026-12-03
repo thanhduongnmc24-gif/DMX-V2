@@ -954,7 +954,7 @@ final class DichVuDongBo {
             URLQueryItem(name: "nguoi_dung_id", value: "eq.\(userId)"),
             URLQueryItem(name: "sieu_thi_id", value: "eq.\(sieuThiId)"),
             URLQueryItem(name: "order", value: "ngay.desc"),
-            URLQueryItem(name: "limit", value: "62")
+            URLQueryItem(name: "limit", value: "366")
         ]
         guiSupabaseUserREST(url: compNgay.url!, method: "GET") { (kq: Result<[DongDuLieuNgaySupabase], Error>) in
             if case .success(let rows) = kq {

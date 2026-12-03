@@ -267,17 +267,22 @@ final class CumChiSoChinhView: UIControl {
     private let nutBieuDo = UIButton(type: .custom)
     private var luoiThe: UIStackView!
 
-    private let theDTThuc = TheDoanhThuView(
-        tieuDe: "💵 DT THỰC",
-        mauBatDau: BangMauBCTD.indigoChuDao,
-        mauKetThuc: UIColor(red: 0.03, green: 0.62, blue: 0.92, alpha: 1.0),
-        nenNoiBat: true
-    )
     private let theDTQD = TheDoanhThuView(
         tieuDe: "🎯 DT QUY ĐỔI",
         mauBatDau: BangMauBCTD.xanhDatVach,
         mauKetThuc: UIColor(red: 0.02, green: 0.43, blue: 0.28, alpha: 1.0),
         nenNoiBat: true
+    )
+    private let theHTQDDuKien = TheDoanhThuView(
+        tieuDe: "📈 % HT QĐ DỰ KIẾN",
+        mauBatDau: BangMauBCTD.indigoChuDao,
+        mauKetThuc: BangMauBCTD.indigoDam,
+        nenNoiBat: true
+    )
+    private let theThiDuaHT = TheDoanhThuView(
+        tieuDe: "🏆 THI ĐUA HOÀN THÀNH",
+        mauBatDau: BangMauBCTD.xanhDatVach,
+        mauKetThuc: BangMauBCTD.xanhDatChu
     )
     private let theTraGop = TheDoanhThuView(
         tieuDe: "💳 % TRẢ GÓP",
@@ -289,20 +294,10 @@ final class CumChiSoChinhView: UIControl {
         mauBatDau: BangMauBCTD.xanhBienChuDao,
         mauKetThuc: BangMauBCTD.chuChinh
     )
-    private let theHTQDDuKien = TheDoanhThuView(
-        tieuDe: "📈 % HT QĐ DỰ KIẾN",
-        mauBatDau: BangMauBCTD.indigoDam,
-        mauKetThuc: BangMauBCTD.indigoDam
-    )
     private let thePhanTramQD = TheDoanhThuView(
         tieuDe: "🔄 % QUY ĐỔI",
         mauBatDau: BangMauBCTD.vangChuDao,
         mauKetThuc: BangMauBCTD.vangKhaChu
-    )
-    private let theThiDuaHT = TheDoanhThuView(
-        tieuDe: "🏆 THI ĐUA HOÀN THÀNH",
-        mauBatDau: BangMauBCTD.xanhDatVach,
-        mauKetThuc: BangMauBCTD.xanhDatChu
     )
     private let theTangGiam = TheDoanhThuView(
         tieuDe: "📈 TĂNG/GIẢM CÙNG KỲ",
@@ -356,17 +351,17 @@ final class CumChiSoChinhView: UIControl {
         hangBaNut.spacing = 6
         hangBaNut.distribution = .fillEqually
 
-        let tatCaThe = [theDTThuc, theDTQD, theTraGop, theLuotKhach, theHTQDDuKien, thePhanTramQD, theThiDuaHT, theTangGiam]
+        let tatCaThe = [theDTQD, theHTQDDuKien, theThiDuaHT, theTraGop, theLuotKhach, thePhanTramQD, theTangGiam]
         tatCaThe.forEach { $0.isUserInteractionEnabled = false }
 
         let khoangCach: CGFloat = coLon ? 10 : 5
-        let hang1 = UIStackView(arrangedSubviews: [theDTThuc, theDTQD, theTraGop, theLuotKhach])
+        let hang1 = UIStackView(arrangedSubviews: [theDTQD, theHTQDDuKien, theThiDuaHT])
         hang1.axis = .horizontal
         hang1.spacing = khoangCach
         hang1.distribution = .fillEqually
         hang1.isUserInteractionEnabled = false
 
-        let hang2 = UIStackView(arrangedSubviews: [theHTQDDuKien, thePhanTramQD, theThiDuaHT, theTangGiam])
+        let hang2 = UIStackView(arrangedSubviews: [theTraGop, theLuotKhach, thePhanTramQD, theTangGiam])
         hang2.axis = .horizontal
         hang2.spacing = khoangCach
         hang2.distribution = .fillEqually
@@ -463,21 +458,8 @@ final class CumChiSoChinhView: UIControl {
         capNhatMauNutCheDo()
 
         if !dt.coDuLieu {
-            theDTThuc.capNhatNoiDung(chinh: "-", phu: "TARGET: --", coLon: coLon)
             theDTQD.capNhatNoiDung(chinh: coLon ? "0,00" : "Chạm quét", phu: "TARGET: --", coLon: coLon)
         } else {
-            let phuThuc: String
-            if dt.phanTramHTThuc > 0 && dt.targetThuc > 0 {
-                phuThuc = "TARGET: \(dt.targetThuc.chuoiSoGonVN) (\(dt.phanTramHTThuc.chuoiPhanTram))"
-            } else {
-                phuThuc = "TARGET: \(dt.targetThuc.chuoiSoGonVN)"
-            }
-            theDTThuc.capNhatNoiDung(
-                chinh: "-",
-                phu: phuThuc,
-                coLon: coLon
-            )
-
             let phuQD: String
             if dt.phanTramHTQuyDoi > 0 && dt.targetQuyDoi > 0 {
                 phuQD = "TARGET: \(dt.targetQuyDoi.chuoiSoGonVN) (\(dt.phanTramHTQuyDoi.chuoiPhanTram))"
@@ -1961,7 +1943,6 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
 
         if doanhThu.coDuLieu {
             cacDong.append("CHỈ SỐ CHÍNH,GIÁ TRỊ CHÍNH,CHI TIẾT / MỤC TIÊU")
-            cacDong.append("Doanh thu thực,\(doanhThu.doanhThuThuc),Target: \(doanhThu.targetThuc)")
             cacDong.append("Doanh thu quy đổi,\(doanhThu.doanhThuQuyDoi),Target: \(doanhThu.targetQuyDoi)")
             cacDong.append("% Trả góp,\(String(format: "%.2f%%", doanhThu.phanTramTraGop)),DT trả góp: \(doanhThu.doanhThuTraGop)")
             cacDong.append("Lượt khách,\(Int(doanhThu.luotKhach)),Bill: \(Int(doanhThu.soBill)) | PVTC: \(String(format: "%.1f%%", doanhThu.phanTramPVTC))")
@@ -2040,7 +2021,7 @@ private final class VeBieuDoCotRealtimeView: UIView {
         let rongVe = max(60, rect.width - leTrai - lePhai)
 
         let maxValRaw = danhSachNgay.reduce(0.0) { acc, item in
-            max(acc, max(item.doanhThuThuc, item.doanhThuQuyDoi))
+            max(acc, item.doanhThuQuyDoi)
         }
         let maxVal = maxValRaw > 0 ? maxValRaw * 1.15 : 100.0
 
@@ -2095,13 +2076,11 @@ private final class VeBieuDoCotRealtimeView: UIView {
             return
         }
 
-        let mauThuc = BangMauBCTD.indigoChuDao
         let mauQuyDoi = BangMauBCTD.xanhDatVach
-        let fontSo = UIFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .bold)
+        let fontSo = UIFont.monospacedDigitSystemFont(ofSize: 9.0, weight: .bold)
         let fontNgay = UIFont.systemFont(ofSize: 10, weight: .bold)
 
-        let rongCot: CGFloat = 18
-        let khoangCach2Cot: CGFloat = 3
+        let rongCot: CGFloat = 24
 
         for (i, item) in danhSachNgay.enumerated() {
             let xTam = leTrai + CGFloat(i) * chieuRongMoiNgay + chieuRongMoiNgay / 2
@@ -2119,35 +2098,14 @@ private final class VeBieuDoCotRealtimeView: UIView {
                 pathNen.fill()
             }
 
-            let caoThuc = item.doanhThuThuc > 0 ? max(4, CGFloat(item.doanhThuThuc / maxVal) * caoVe) : 0
-            let xThuc = xTam - khoangCach2Cot / 2 - rongCot
-            if caoThuc > 0 {
-                let rectThuc = CGRect(x: xThuc, y: yDay - caoThuc, width: rongCot, height: caoThuc)
-                let pathThuc = UIBezierPath(
-                    roundedRect: rectThuc,
-                    byRoundingCorners: [.topLeft, .topRight],
-                    cornerRadii: CGSize(width: 4, height: 4)
-                )
-                mauThuc.setFill()
-                pathThuc.fill()
-
-                let chuSo = item.doanhThuThuc.chuoiSoGonVN
-                let attrSo: [NSAttributedString.Key: Any] = [.font: fontSo, .foregroundColor: mauThuc]
-                let szSo = (chuSo as NSString).size(withAttributes: attrSo)
-                (chuSo as NSString).draw(
-                    at: CGPoint(x: xThuc + (rongCot - szSo.width) / 2, y: max(2, yDay - caoThuc - szSo.height - 2)),
-                    withAttributes: attrSo
-                )
-            }
-
             let caoQD = item.doanhThuQuyDoi > 0 ? max(4, CGFloat(item.doanhThuQuyDoi / maxVal) * caoVe) : 0
-            let xQD = xTam + khoangCach2Cot / 2
+            let xQD = xTam - rongCot / 2
             if caoQD > 0 {
                 let rectQD = CGRect(x: xQD, y: yDay - caoQD, width: rongCot, height: caoQD)
                 let pathQD = UIBezierPath(
                     roundedRect: rectQD,
                     byRoundingCorners: [.topLeft, .topRight],
-                    cornerRadii: CGSize(width: 4, height: 4)
+                    cornerRadii: CGSize(width: 5, height: 5)
                 )
                 mauQuyDoi.setFill()
                 pathQD.fill()
@@ -2155,7 +2113,7 @@ private final class VeBieuDoCotRealtimeView: UIView {
                 let chuQD = item.doanhThuQuyDoi.chuoiSoGonVN
                 let attrQD: [NSAttributedString.Key: Any] = [.font: fontSo, .foregroundColor: mauQuyDoi]
                 let szQD = (chuQD as NSString).size(withAttributes: attrQD)
-                let yNhanQD = max(2, yDay - caoQD - szQD.height - (abs(caoQD - caoThuc) < 10 && caoThuc > 0 ? 11 : 2))
+                let yNhanQD = max(2, yDay - caoQD - szQD.height - 2)
                 (chuQD as NSString).draw(
                     at: CGPoint(x: xQD + (rongCot - szQD.width) / 2, y: yNhanQD),
                     withAttributes: attrQD
@@ -2534,11 +2492,6 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
     private var dsMaTranDangHienThi: [HoSoSucKhoeNhanVien] = []
 
     private let nhanTieuDeLuyKe = UILabel()
-    private let theLuyKeThuc = TheDoanhThuView(
-        tieuDe: "💵 DT LŨY KẾ THỰC (THÁNG)",
-        mauBatDau: UIColor(red: 0.14, green: 0.39, blue: 0.92, alpha: 1),
-        mauKetThuc: UIColor(red: 0.23, green: 0.25, blue: 0.89, alpha: 1)
-    )
     private let theLuyKeQD = TheDoanhThuView(
         tieuDe: "🎯 DT LŨY KẾ QUY ĐỔI (THÁNG)",
         mauBatDau: UIColor(red: 0.09, green: 0.61, blue: 0.27, alpha: 1),
@@ -2646,7 +2599,7 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         hangDauLK.spacing = 6
         hangDauLK.alignment = .center
 
-        let hangTheLK = UIStackView(arrangedSubviews: [theLuyKeThuc, theLuyKeQD])
+        let hangTheLK = UIStackView(arrangedSubviews: [theLuyKeQD])
         hangTheLK.axis = .horizontal
         hangTheLK.spacing = 8
         hangTheLK.distribution = .fillEqually
@@ -2677,7 +2630,7 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         khungBieuDo.layer.borderColor = BangMauBCTD.vienThe.cgColor
 
         let lbTieuDeBD = UILabel()
-        lbTieuDeBD.text = "📊 BIỂU ĐỒ DOANH THU THỰC & QUY ĐỔI THEO NGÀY"
+        lbTieuDeBD.text = "📊 BIỂU ĐỒ DOANH THU QUY ĐỔI THEO NGÀY"
         lbTieuDeBD.font = .systemFont(ofSize: 12, weight: .bold)
         lbTieuDeBD.textColor = BangMauBCTD.chuChinh
         lbTieuDeBD.numberOfLines = 0
@@ -3717,9 +3670,8 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         dsCoSo: [DuLieuRealtimeNgayTrongThang],
         duBao: DuBaoQuyDoiThang
     ) -> (dong1: String, dong2: String, trangThaiDK: String) {
-        let tongRTThuc = dsCoSo.reduce(0.0) { $0 + $1.doanhThuThuc }
         let tongRTQD = dsCoSo.reduce(0.0) { $0 + $1.doanhThuQuyDoi }
-        let d1 = "🟦 DT Thực (\(dsCoSo.count) ngày): \(tongRTThuc.chuoiSoVN) (TB: \(duBao.trungBinhThucMoiNgay.chuoiSoVN)/ngày)  •  🟩 DT QĐ: \(tongRTQD.chuoiSoVN) (TB: \(duBao.trungBinhQDMoiNgay.chuoiSoVN)/ngày)"
+        let d1 = "🟩 DT QĐ (\(dsCoSo.count) ngày): \(tongRTQD.chuoiSoVN)  •  TB: \(duBao.trungBinhQDMoiNgay.chuoiSoVN)/ngày"
 
         if duBao.phanTramHTQDDuKien > 0 || duBao.mucTieuThang > 0 {
             let kq = duBao.daHoanThanhDuKien ? "✅ ĐẠT MỤC TIÊU" : "⚠️ CHƯA ĐẠT"
@@ -3729,11 +3681,11 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
                 let d2 = "🎯 Target QĐ tháng: \(duBao.mucTieuThang.chuoiSoVN)  •  DK cuối tháng: \(duBao.duKienQDCuoiThang.chuoiSoVN) (\(duBao.phanTramHTQDDuKien.chuoiPhanTramVN) - \(kq) • \(chuoiChenh))"
                 return (d1, d2, kq)
             } else {
-                let d2 = "📈 DK cuối tháng: DT Thực DK: \(duBao.duKienThucCuoiThang.chuoiSoVN)  •  DT QĐ DK: \(duBao.duKienQDCuoiThang.chuoiSoVN) (\(duBao.phanTramHTQDDuKien.chuoiPhanTramVN) - \(kq))"
+                let d2 = "📈 DK cuối tháng: DT QĐ DK: \(duBao.duKienQDCuoiThang.chuoiSoVN) (\(duBao.phanTramHTQDDuKien.chuoiPhanTramVN) - \(kq))"
                 return (d1, d2, kq)
             }
         } else {
-            let d2 = "📈 DK cuối tháng (\(duBao.soNgayTrongThang) ngày): DT Thực DK: \(duBao.duKienThucCuoiThang.chuoiSoVN)  •  DT QĐ DK: \(duBao.duKienQDCuoiThang.chuoiSoVN)"
+            let d2 = "📈 DK cuối tháng (\(duBao.soNgayTrongThang) ngày): DT QĐ DK: \(duBao.duKienQDCuoiThang.chuoiSoVN)"
             return (d1, d2, "CHƯA CÓ TARGET")
         }
     }
@@ -3760,16 +3712,11 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         nhanTieuDeLuyKe.text = "📌 DOANH THU LŨY KẾ THÁNG \(String(format: "%02d/%04d", thang, nam)) (CỐ ĐỊNH — NHẬP MỚI THAY THẾ NGÀY TRƯỚC)"
 
         if doanhThuLuyKe.coDuLieu {
-            theLuyKeThuc.capNhatNoiDung(
-                chinh: doanhThuLuyKe.doanhThuThuc.chuoiSoGonVN,
-                phu: "TARGET: \(doanhThuLuyKe.targetThuc.chuoiSoGonVN) | HT: \(doanhThuLuyKe.phanTramHTThucHienThi.chuoiPhanTram)"
-            )
             theLuyKeQD.capNhatNoiDung(
                 chinh: doanhThuLuyKe.doanhThuQuyDoi.chuoiSoGonVN,
                 phu: "TARGET: \(doanhThuLuyKe.targetQuyDoi.chuoiSoGonVN) | HT: \(doanhThuLuyKe.phanTramHTQDDuKienHienThi.chuoiPhanTram)"
             )
         } else {
-            theLuyKeThuc.capNhatNoiDung(chinh: "Chạm nhập", phu: "TARGET: --")
             theLuyKeQD.capNhatNoiDung(chinh: "Chạm nhập", phu: "TARGET: --")
         }
 
@@ -3802,8 +3749,8 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
         let header = UIView(frame: CGRect(x: 0, y: 0, width: tableView.bounds.width, height: 42))
         header.backgroundColor = BangMauBCTD.nenHeaderBang
-        let tieuDe = ["NGÀY / MỤC", "DT THỰC (RT)", "DT QUY ĐỔI (RT)", "% QUY ĐỔI", "KHÁCH / BILL", "DK / ĐÁNH GIÁ"]
-        let tyLe: [CGFloat] = [0.16, 0.17, 0.18, 0.13, 0.16, 0.20]
+        let tieuDe = ["NGÀY / MỤC", "DT QUY ĐỔI (RT)", "% QUY ĐỔI", "KHÁCH / BILL", "DK / ĐÁNH GIÁ"]
+        let tyLe: [CGFloat] = [0.20, 0.22, 0.16, 0.18, 0.24]
         let stack = UIStackView()
         stack.axis = .horizontal
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -3826,7 +3773,7 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
             let lb = UILabel()
             lb.text = chu
             lb.font = .systemFont(ofSize: 10.5, weight: .bold)
-            lb.textColor = (i == 2 || i == 5) ? BangMauBCTD.vangChuDao : .white
+            lb.textColor = (i == 1 || i == 4) ? BangMauBCTD.vangChuDao : .white
             lb.numberOfLines = 0
             lb.lineBreakMode = .byWordWrapping
             lb.adjustsFontSizeToFitWidth = false
@@ -3846,7 +3793,7 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         let cell = tableView.dequeueReusableCell(withIdentifier: ma) ?? UITableViewCell(style: .default, reuseIdentifier: ma)
         cell.contentView.subviews.forEach { $0.removeFromSuperview() }
 
-        let tyLe: [CGFloat] = [0.16, 0.17, 0.18, 0.13, 0.16, 0.20]
+        let tyLe: [CGFloat] = [0.20, 0.22, 0.16, 0.18, 0.24]
         let stack = UIStackView()
         stack.axis = .horizontal
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -3869,7 +3816,7 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
             let tongRTQD = dsCoSo.reduce(0.0) { $0 + $1.doanhThuQuyDoi }
             let tongKhach = dsCoSo.reduce(0.0) { $0 + $1.luotKhach }
             let tongBill = dsCoSo.reduce(0.0) { $0 + $1.soBill }
-            let ptQDTong = tongRTThuc > 0 ? ((tongRTQD - tongRTThuc) / tongRTThuc * 100.0) : 0
+            let ptQDTong = tongRTThuc > 0 ? ((tongRTQD - tongRTThuc) / tongRTThuc * 100.0) : (dsCoSo.isEmpty ? 0 : dsCoSo.reduce(0.0) { $0 + $1.phanTramQuyDoi } / Double(dsCoSo.count))
 
             let giaTri: [String]
             let mauChuCuoi: UIColor
@@ -3883,7 +3830,6 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
                 mauChuCuoi = (mtDenNay > 0) ? BangMauBCTD.mauTrangThai(phanTram: ptDenNay).chu : BangMauBCTD.chuChinh
                 giaTri = [
                     "TỔNG (\(dsCoSo.count)N)",
-                    tongRTThuc.chuoiSoVN,
                     tongRTQD.chuoiSoVN,
                     ptQDTong.chuoiPhanTram,
                     "\(tongKhach.chuoiSoNguyenVN)/\(tongBill.chuoiSoNguyenVN)",
@@ -3898,7 +3844,6 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
                 mauChuCuoi = .secondaryLabel
                 giaTri = [
                     "TB / NGÀY",
-                    duBao.trungBinhThucMoiNgay.chuoiSoVN,
                     duBao.trungBinhQDMoiNgay.chuoiSoVN,
                     ptQDTong.chuoiPhanTram,
                     "\(tbKhach.chuoiSoNguyenVN)/\(tbBill.chuoiSoNguyenVN)",
@@ -3925,7 +3870,6 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
                     : .secondaryLabel
                 giaTri = [
                     "DK CUỐI THÁNG",
-                    duBao.duKienThucCuoiThang.chuoiSoVN,
                     duBao.duKienQDCuoiThang.chuoiSoVN,
                     duBao.phanTramQuyDoiDuKien.chuoiPhanTram,
                     "\(dkKhach.chuoiSoNguyenVN)/\(dkBill.chuoiSoNguyenVN)",
@@ -3944,10 +3888,8 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
                 if i == 0 {
                     lb.textColor = .label
                 } else if i == 1 {
-                    lb.textColor = UIColor(red: 0.15, green: 0.39, blue: 0.92, alpha: 1)
-                } else if i == 2 {
                     lb.textColor = UIColor(red: 0.08, green: 0.60, blue: 0.28, alpha: 1)
-                } else if i == 5 {
+                } else if i == 4 {
                     lb.textColor = mauChuCuoi
                 } else {
                     lb.textColor = .label
@@ -3988,7 +3930,6 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
 
         let giaTri: [String] = [
             String(format: "%02d/%02d", item.ngayTrongThang, thang),
-            item.coDuLieu ? item.doanhThuThuc.chuoiSoVN : "--",
             item.coDuLieu ? item.doanhThuQuyDoi.chuoiSoVN : "--",
             item.coDuLieu ? item.phanTramQuyDoi.chuoiPhanTram : "--",
             item.luotKhach > 0 || item.soBill > 0 ? "\(item.luotKhach.chuoiSoNguyenVN)/\(item.soBill.chuoiSoNguyenVN)" : "--",
@@ -4006,10 +3947,8 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
             if i == 0 {
                 lb.textColor = laChon ? .systemBlue : .label
             } else if i == 1 {
-                lb.textColor = item.coDuLieu ? UIColor(red: 0.15, green: 0.39, blue: 0.92, alpha: 1) : .secondaryLabel
-            } else if i == 2 {
                 lb.textColor = item.coDuLieu ? UIColor(red: 0.08, green: 0.60, blue: 0.28, alpha: 1) : .secondaryLabel
-            } else if i == 5 {
+            } else if i == 4 {
                 if !item.coDuLieu || ptHTNgay <= 0 {
                     lb.textColor = .secondaryLabel
                 } else {
@@ -4109,21 +4048,6 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
 
         y += caoTieuDeLuyKe + 6
 
-        let the1 = TheDoanhThuView(
-            tieuDe: "💵 DOANH THU LŨY KẾ THỰC (THÁNG)",
-            mauBatDau: UIColor(red: 0.14, green: 0.39, blue: 0.92, alpha: 1),
-            mauKetThuc: UIColor(red: 0.23, green: 0.25, blue: 0.89, alpha: 1)
-        )
-        let kqLKThuc = doanhThuLuyKe.phanTramHTThucHienThi >= 99.995 ? "ĐẠT" : "CHƯA ĐẠT"
-        the1.capNhatNoiDung(
-            chinh: doanhThuLuyKe.doanhThuThuc.chuoiSoGonVN,
-            phu: "TARGET: \(doanhThuLuyKe.targetThuc.chuoiSoGonVN) | HT: \(doanhThuLuyKe.phanTramHTThucHienThi.chuoiPhanTram) (\(kqLKThuc))",
-            coLon: true
-        )
-        the1.frame = CGRect(x: le, y: y, width: (rongBieuDo - 12) / 2, height: caoLuyKe)
-        the1.layoutIfNeeded()
-        khung.addSubview(the1)
-
         let the2 = TheDoanhThuView(
             tieuDe: "🎯 DOANH THU LŨY KẾ QUY ĐỔI (THÁNG)",
             mauBatDau: UIColor(red: 0.09, green: 0.61, blue: 0.27, alpha: 1),
@@ -4137,7 +4061,7 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
             phu: "TARGET: \(doanhThuLuyKe.targetQuyDoi.chuoiSoGonVN) | HT: \(doanhThuLuyKe.phanTramHTQDDuKienHienThi.chuoiPhanTram) (DK: \(dkLK.chuoiSoGonVN) - \(kqLKQD))",
             coLon: true
         )
-        the2.frame = CGRect(x: le + (rongBieuDo - 12) / 2 + 12, y: y, width: (rongBieuDo - 12) / 2, height: caoLuyKe)
+        the2.frame = CGRect(x: le, y: y, width: rongBieuDo, height: caoLuyKe)
         the2.layoutIfNeeded()
         khung.addSubview(the2)
 
@@ -4184,7 +4108,7 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         hopBD.layer.borderColor = UIColor.systemGray4.cgColor
 
         let lbLegend = UILabel(frame: CGRect(x: 12, y: 8, width: rongBieuDo - 24, height: 18))
-        lbLegend.text = "BIỂU ĐỒ CỘT REALTIME THEO NGÀY (\(dsCoSo.count)/\(dsVe.count) NGÀY CÓ SỐ):   🟦 Doanh thu Thực     🟩 Doanh thu Quy đổi"
+        lbLegend.text = "BIỂU ĐỒ CỘT REALTIME THEO NGÀY (\(dsCoSo.count)/\(dsVe.count) NGÀY CÓ SỐ):   🟩 Doanh thu Quy đổi"
         lbLegend.font = .systemFont(ofSize: 12, weight: .bold)
         lbLegend.textColor = .black
         lbLegend.numberOfLines = 0
@@ -4254,9 +4178,7 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         cacDong.append("\"BIỂU ĐỒ & TỔNG HỢP REALTIME THÁNG \(String(format: "%02d/%04d", thang, nam))\",\"\(donVi)\",\"Cập nhật: \(capNhatLuc)\"")
         cacDong.append("")
         cacDong.append("PHẦN 1: DOANH THU LŨY KẾ THÁNG,GIÁ TRỊ,TARGET,TỶ LỆ HT,ĐÁNH GIÁ")
-        let kqLKThuc = doanhThuLuyKe.phanTramHTThucHienThi >= 99.995 ? "ĐẠT" : "CHƯA ĐẠT"
         let kqLKQD = doanhThuLuyKe.phanTramHTQDDuKienHienThi >= 99.995 ? "ĐẠT" : "CHƯA ĐẠT"
-        cacDong.append("\"DT Lũy kế Thực (Tháng)\",\(doanhThuLuyKe.doanhThuThuc),\(doanhThuLuyKe.targetThuc),\(String(format: "%.2f%%", doanhThuLuyKe.phanTramHTThucHienThi)),\"\(kqLKThuc)\"")
         cacDong.append("\"DT Lũy kế Quy đổi (Tháng)\",\(doanhThuLuyKe.doanhThuQuyDoi),\(doanhThuLuyKe.targetQuyDoi),\(String(format: "%.2f%%", doanhThuLuyKe.phanTramHTQDDuKienHienThi)),\"\(kqLKQD)\"")
         cacDong.append("")
         cacDong.append("PHẦN 2: TÓM TẮT & DỰ BÁO CUỐI THÁNG TỪ REALTIME")
@@ -4265,7 +4187,7 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         cacDong.append("\"Trạng thái DK cuối tháng\",\"\(tomTat.trangThaiDK)\",\"DK QĐ cuối tháng: \(duBao.duKienQDCuoiThang.chuoiSoVN)\",\"Target QĐ tháng: \(duBao.mucTieuThang.chuoiSoVN)\",\"% HT QĐ DK: \(duBao.phanTramHTQDDuKien.chuoiPhanTramVN)\"")
         cacDong.append("")
         cacDong.append("PHẦN 3: BẢNG CHI TIẾT REALTIME THEO NGÀY")
-        cacDong.append("Ngày,DT Thực (RT),DT Quy đổi (RT),Target Ngày QĐ,% HT Ngày,% Quy đổi,Lượt khách,Số Bill,Đánh giá ngày")
+        cacDong.append("Ngày,DT Quy đổi (RT),Target Ngày QĐ,% HT Ngày,% Quy đổi,Lượt khách,Số Bill,Đánh giá ngày")
 
         for item in tatCaNgayTrongThang {
             let ngayStr = String(format: "%02d/%02d/%04d", item.ngayTrongThang, thang, nam)
@@ -4286,24 +4208,24 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
             } else {
                 danhGia = "Đã nhập"
             }
-            cacDong.append("\(ngayStr),\(item.doanhThuThuc),\(item.doanhThuQuyDoi),\(String(format: "%.2f", mtNgay)),\(String(format: "%.2f%%", ptHTNgay)),\(String(format: "%.2f%%", item.phanTramQuyDoi)),\(Int(item.luotKhach)),\(Int(item.soBill)),\"\(danhGia)\"")
+            cacDong.append("\(ngayStr),\(item.doanhThuQuyDoi),\(String(format: "%.2f", mtNgay)),\(String(format: "%.2f%%", ptHTNgay)),\(String(format: "%.2f%%", item.phanTramQuyDoi)),\(Int(item.luotKhach)),\(Int(item.soBill)),\"\(danhGia)\"")
         }
 
         let tongRTThuc = dsCoSo.reduce(0.0) { $0 + $1.doanhThuThuc }
         let tongRTQD = dsCoSo.reduce(0.0) { $0 + $1.doanhThuQuyDoi }
         let tongKhach = dsCoSo.reduce(0.0) { $0 + $1.luotKhach }
         let tongBill = dsCoSo.reduce(0.0) { $0 + $1.soBill }
-        let ptQDTong = tongRTThuc > 0 ? ((tongRTQD - tongRTThuc) / tongRTThuc * 100.0) : 0
+        let ptQDTong = tongRTThuc > 0 ? ((tongRTQD - tongRTThuc) / tongRTThuc * 100.0) : (dsCoSo.isEmpty ? 0 : dsCoSo.reduce(0.0) { $0 + $1.phanTramQuyDoi } / Double(dsCoSo.count))
         let mtDenNay = duBao.mucTieuMoiNgay * Double(max(1, dsCoSo.count))
         let ptDenNay = mtDenNay > 0 ? (tongRTQD / mtDenNay * 100.0) : 0
         let danhGiaTong = mtDenNay > 0 ? (ptDenNay >= 99.995 ? "ĐẠT TIẾN ĐỘ" : "CHƯA ĐẠT TIẾN ĐỘ") : "\(dsCoSo.count) ngày"
         let soN = Double(max(1, dsCoSo.count))
 
-        cacDong.append("\"TỔNG CỘNG (\(dsCoSo.count) ngày)\",\(String(format: "%.2f", tongRTThuc)),\(String(format: "%.2f", tongRTQD)),\(String(format: "%.2f", mtDenNay)),\(String(format: "%.2f%%", ptDenNay)),\(String(format: "%.2f%%", ptQDTong)),\(Int(tongKhach)),\(Int(tongBill)),\"\(danhGiaTong)\"")
-        cacDong.append("\"TRUNG BÌNH / NGÀY\",\(String(format: "%.2f", duBao.trungBinhThucMoiNgay)),\(String(format: "%.2f", duBao.trungBinhQDMoiNgay)),\(String(format: "%.2f", duBao.mucTieuMoiNgay)),\(String(format: "%.2f%%", ptDenNay)),\(String(format: "%.2f%%", ptQDTong)),\(Int(round(tongKhach / soN))),\(Int(round(tongBill / soN))),\"TB \(dsCoSo.count) ngày\"")
+        cacDong.append("\"TỔNG CỘNG (\(dsCoSo.count) ngày)\",\(String(format: "%.2f", tongRTQD)),\(String(format: "%.2f", mtDenNay)),\(String(format: "%.2f%%", ptDenNay)),\(String(format: "%.2f%%", ptQDTong)),\(Int(tongKhach)),\(Int(tongBill)),\"\(danhGiaTong)\"")
+        cacDong.append("\"TRUNG BÌNH / NGÀY\",\(String(format: "%.2f", duBao.trungBinhQDMoiNgay)),\(String(format: "%.2f", duBao.mucTieuMoiNgay)),\(String(format: "%.2f%%", ptDenNay)),\(String(format: "%.2f%%", ptQDTong)),\(Int(round(tongKhach / soN))),\(Int(round(tongBill / soN))),\"TB \(dsCoSo.count) ngày\"")
         let coPT = duBao.phanTramHTQDDuKien > 0 || duBao.mucTieuThang > 0
         let kqCuoiThang = coPT ? (duBao.daHoanThanhDuKien ? "ĐẠT MỤC TIÊU (\(duBao.phanTramHTQDDuKien.chuoiPhanTramVN))" : "CHƯA ĐẠT (\(duBao.phanTramHTQDDuKien.chuoiPhanTramVN))") : "--"
-        cacDong.append("\"DK CUỐI THÁNG (\(duBao.soNgayTrongThang) ngày)\",\(String(format: "%.2f", duBao.duKienThucCuoiThang)),\(String(format: "%.2f", duBao.duKienQDCuoiThang)),\(String(format: "%.2f", duBao.mucTieuThang)),\(String(format: "%.2f%%", duBao.phanTramHTQDDuKien)),\(String(format: "%.2f%%", duBao.phanTramQuyDoiDuKien)),\(Int(round(tongKhach / soN * Double(duBao.soNgayTrongThang)))),\(Int(round(tongBill / soN * Double(duBao.soNgayTrongThang)))),\"\(kqCuoiThang)\"")
+        cacDong.append("\"DK CUỐI THÁNG (\(duBao.soNgayTrongThang) ngày)\",\(String(format: "%.2f", duBao.duKienQDCuoiThang)),\(String(format: "%.2f", duBao.mucTieuThang)),\(String(format: "%.2f%%", duBao.phanTramHTQDDuKien)),\(String(format: "%.2f%%", duBao.phanTramQuyDoiDuKien)),\(Int(round(tongKhach / soN * Double(duBao.soNgayTrongThang)))),\(Int(round(tongBill / soN * Double(duBao.soNgayTrongThang)))),\"\(kqCuoiThang)\"")
 
         return "\u{FEFF}" + cacDong.joined(separator: "\n")
     }

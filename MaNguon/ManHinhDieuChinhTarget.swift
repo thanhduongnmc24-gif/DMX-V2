@@ -32,7 +32,7 @@ final class ManHinhDieuChinhTarget: UIViewController {
         nhanHuongDan.numberOfLines = 0
 
         let nhanGoc = UILabel()
-        nhanGoc.text = "Target quét: DT thực \(targetGoc.targetThuc.chuoiSoGonVN)  •  QĐ \(targetGoc.targetQuyDoi.chuoiSoGonVN)"
+        nhanGoc.text = "Target quét gốc (QĐ): \(targetGoc.targetQuyDoi.chuoiSoGonVN)"
         nhanGoc.font = .systemFont(ofSize: 14, weight: .semibold)
         nhanGoc.textColor = BangMauBCTD.chuChinh
         nhanGoc.numberOfLines = 0

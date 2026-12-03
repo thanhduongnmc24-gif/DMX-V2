@@ -343,6 +343,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     }
 
     private var ngayHienTai = TienIchNgay.lich.startOfDay(for: Date())
+    private var ngayHomNayKhiMoApp = TienIchNgay.lich.startOfDay(for: Date())
     private var mucMenuChinh: MucMenuChinh = .doSoXemSo
     private var mucConDoSo: MucConDoSo = .xemSo
     private var tabXemSo: TabXemSo = .luyKe
@@ -505,6 +506,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         NotificationCenter.default.addObserver(self, selector: #selector(taiKhoanBiDangXuat), name: .taiKhoanDMXBiDangXuat, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(duLieuDaDongBo), name: .sieuThiDMXDaThayDoi, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(ungDungTroLai), name: UIApplication.willEnterForegroundNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(ngayHeThongThayDoi), name: .NSCalendarDayChanged, object: nil)
         DichVuDongBo.dungChung.taiDanhSachSieuThi { _ in
             DichVuDongBo.dungChung.taiDuLieu()
         }
@@ -513,6 +515,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(true, animated: animated)
+        capNhatNgayMoiNeuQuaNgay()
         napDuLieu()
     }
 
@@ -553,7 +556,31 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         (UIApplication.shared.delegate as? UyQuyenUngDung)?.hienThiDangNhap()
     }
 
-    @objc private func ungDungTroLai() { DichVuDongBo.dungChung.taiDuLieu() }
+    private func capNhatNgayMoiNeuQuaNgay() {
+        let homNayMoi = TienIchNgay.lich.startOfDay(for: Date())
+        guard homNayMoi != ngayHomNayKhiMoApp else { return }
+        let dangXemHomNayCu = TienIchNgay.lich.isDate(ngayHienTai, inSameDayAs: ngayHomNayKhiMoApp)
+        ngayHomNayKhiMoApp = homNayMoi
+        if dangXemHomNayCu {
+            ngayHienTai = homNayMoi
+            dsThiDuaDaNapUI = nil
+            khoaCumChiSoDaNapUI = ""
+        }
+    }
+
+    @objc private func ngayHeThongThayDoi() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.capNhatNgayMoiNeuQuaNgay()
+            self.napDuLieu()
+        }
+    }
+
+    @objc private func ungDungTroLai() {
+        capNhatNgayMoiNeuQuaNgay()
+        napDuLieu()
+        DichVuDongBo.dungChung.taiDuLieu()
+    }
 
     // MARK: - Thanh điều hướng trên cùng (Nút mở Menu + Chọn ngày + Nhập số / Xuất ảnh / Cài đặt)
 
@@ -1105,6 +1132,13 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         bangNhanVien.khiBamChiaSeAnhNV = { [weak self] in
             self?.moMenuChiaSeAnhNhanVien()
         }
+        bangNhanVien.khiChonThang = { [weak self] ngayMoi in
+            guard let self = self else { return }
+            self.ngayHienTai = ngayMoi
+            self.dsThiDuaDaNapUI = nil
+            self.khoaCumChiSoDaNapUI = ""
+            self.napDuLieu()
+        }
 
         bangRealtimeThang.khiBamSuaDoanhThuLuyKe = { [weak self] in
             guard let self = self else { return }
@@ -1367,7 +1401,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         let theLK = taoKhungNhapTungPhan(
             tieuDe: "📊 NHẬP / SỬA TỪNG PHẦN — LŨY KẾ THÁNG",
             cacNut: [
-                ("📷 Quét 2 ảnh Doanh thu Lũy kế (Thực + QĐ)", #selector(bamQuetDoanhThuLK)),
+                ("📷 Quét ảnh Doanh thu Lũy kế (Quy đổi)", #selector(bamQuetDoanhThuLK)),
                 ("✏️ Nhập / Sửa tay số liệu Doanh thu Lũy kế", #selector(bamSuaTayDoanhThuLK)),
                 ("📋 Quét ảnh Bảng Thi đua Ngành hàng Lũy kế", #selector(bamQuetThiDuaLK)),
                 ("📁 Nhập ảnh Thi đua Lũy kế từ Tệp (Files)", #selector(bamNhapTepThiDuaLK)),
@@ -1383,7 +1417,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         let theRT = taoKhungNhapTungPhan(
             tieuDe: "⚡ NHẬP / SỬA TỪNG PHẦN — REALTIME HÔM NAY",
             cacNut: [
-                ("📷 Quét 2 ảnh Doanh thu Realtime (Thực + QĐ)", #selector(bamQuetDoanhThuRT)),
+                ("📷 Quét ảnh Doanh thu Realtime (Quy đổi)", #selector(bamQuetDoanhThuRT)),
                 ("✏️ Nhập / Sửa tay số liệu Doanh thu Realtime", #selector(bamSuaTayDoanhThuRT)),
                 ("📋 Quét ảnh Bảng Thi đua Ngành hàng Realtime", #selector(bamQuetThiDuaRT)),
                 ("👥 Quét ảnh Bảng Doanh thu Nhân viên Realtime", #selector(bamQuetDoanhThuNVRT))
@@ -3140,10 +3174,20 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             }
         }
 
-        let chuoiNgay = "📅 \(TienIchNgay.hienThiNgay.string(from: ngayHienTai)) ▾"
+        let laThangHienTai = KhoDuLieu.laThangHienTai(ngayHienTai)
+        let chuoiNgay = "\(laThangHienTai ? "📅" : "📂") \(TienIchNgay.hienThiNgay.string(from: ngayHienTai)) ▾"
         if nutNgay.title(for: .normal) != chuoiNgay {
             nutNgay.setTitle(chuoiNgay, for: .normal)
             nutNgay.sizeToFit()
+        }
+        if laThangHienTai {
+            nutNgay.backgroundColor = BangMauBCTD.nenThe
+            nutNgay.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
+            nutNgay.layer.borderColor = BangMauBCTD.vienDam.cgColor
+        } else {
+            nutNgay.backgroundColor = UIColor(red: 1.0, green: 0.95, blue: 0.82, alpha: 1.0)
+            nutNgay.setTitleColor(UIColor(red: 0.57, green: 0.31, blue: 0.03, alpha: 1.0), for: .normal)
+            nutNgay.layer.borderColor = BangMauBCTD.vangKhaVach.cgColor
         }
 
         let kho = KhoDuLieu.dungChung
@@ -3552,7 +3596,6 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
                     "1. 💰 TÌNH HÌNH DOANH THU",
                     "",
                     "🔹 A. LŨY KẾ",
-                    "• DT thực tế: \(duLieu.doanhThu.doanhThuThuc.chuoiSoGonVN) / Target: \(duLieu.doanhThu.targetThuc.chuoiSoGonVN)",
                     "• DT quy đổi: \(duLieu.doanhThu.doanhThuQuyDoi.chuoiSoGonVN) / Target: \(duLieu.doanhThu.targetQuyDoi.chuoiSoGonVN)",
                     "• Dự kiến cuối tháng: \(duLieu.doanhThu.duKienQuyDoi.chuoiSoGonVN) (\(duLieu.doanhThu.phanTramHTQDDuKienHienThi.chuoiPhanTram) Target)",
                     "",
@@ -3611,7 +3654,6 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
                     "1. 💰 TÌNH HÌNH DOANH THU",
                     "",
                     "🔹  REALTIME",
-                    "• DT thực tế: \(duLieu.doanhThuRealtime.doanhThuThuc.chuoiSoGonVN)",
                     "• DT quy đổi: \(duLieu.doanhThuRealtime.doanhThuQuyDoi.chuoiSoGonVN)",
                     "• Trả góp: \(traGopRT)",
                     "• Khách hàng: \(duLieu.doanhThuRealtime.luotKhach.chuoiSoGonVN)",
@@ -4402,7 +4444,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             MucChonDMX(tieuDe: "📥 Nhập tất cả ảnh \(tenCheDo)") { [weak self] in
                 self?.moChonAnh(cheDo: .tatCaAnhTheoTab(cheDo), gioiHan: 0)
             },
-            MucChonDMX(tieuDe: "📷 Ảnh doanh thu (Thực / Quy đổi)") { [weak self] in
+            MucChonDMX(tieuDe: "📷 Ảnh doanh thu (Quy đổi)") { [weak self] in
                 self?.moChonAnh(cheDo: .doanhThu(cheDo), gioiHan: 2)
             },
             MucChonDMX(tieuDe: "📋 Ảnh thi đua ngành hàng") { [weak self] in
@@ -4508,19 +4550,9 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
         let hop = UIAlertController(
             title: "Số liệu Doanh thu (\(tenCheDo))",
-            message: "Nhập Doanh thu thực, Target thực, Doanh thu QĐ, Target QĐ và Lượt khách:",
+            message: "Nhập Doanh thu quy đổi, Target quy đổi và Lượt khách:",
             preferredStyle: .alert
         )
-        hop.addTextField { tf in
-            tf.placeholder = "Doanh thu thực (VD: 11143)"
-            tf.keyboardType = .decimalPad
-            if dt.doanhThuThuc > 0 { tf.text = String(dt.doanhThuThuc) }
-        }
-        hop.addTextField { tf in
-            tf.placeholder = "Target thực (VD: 11128)"
-            tf.keyboardType = .decimalPad
-            if dt.targetThuc > 0 { tf.text = String(dt.targetThuc) }
-        }
         hop.addTextField { tf in
             tf.placeholder = "Doanh thu quy đổi (VD: 15199)"
             tf.keyboardType = .decimalPad
@@ -4538,14 +4570,12 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         }
 
         hop.addAction(UIAlertAction(title: "Lưu", style: .default) { [weak self] _ in
-            guard let self = self, let tfs = hop.textFields, tfs.count >= 5 else { return }
+            guard let self = self, let tfs = hop.textFields, tfs.count >= 3 else { return }
             var moi = KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai)
             let nhap = ThongTinDoanhThu(
-                doanhThuThuc: self.docSoTuO(tfs[0].text),
-                targetThuc: self.docSoTuO(tfs[1].text),
-                doanhThuQuyDoi: self.docSoTuO(tfs[2].text),
-                targetQuyDoi: self.docSoTuO(tfs[3].text),
-                luotKhach: self.docSoTuO(tfs[4].text)
+                doanhThuQuyDoi: self.docSoTuO(tfs[0].text),
+                targetQuyDoi: self.docSoTuO(tfs[1].text),
+                luotKhach: self.docSoTuO(tfs[2].text)
             )
             if self.cheDoDoanhThu == .luyKe {
                 moi.doanhThu = moi.doanhThu.gop(voi: nhap, laRealtime: false)
@@ -4562,7 +4592,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     private func moMenuRealtimeChoNgay(_ item: DuLieuRealtimeNgayTrongThang) {
         let ngayStr = TienIchNgay.hienThiNgay.string(from: item.ngay)
         var cacMuc: [MucChonDMX] = [
-            MucChonDMX(tieuDe: "📷 Chọn 2 ảnh Realtime ngày \(ngayStr)") { [weak self] in
+            MucChonDMX(tieuDe: "📷 Chọn ảnh Realtime ngày \(ngayStr)") { [weak self] in
                 guard let self = self else { return }
                 self.ngayHienTai = item.ngay
                 self.napDuLieu()
@@ -4590,7 +4620,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         hienMenuChon(
             tieuDe: ngayStr,
             thongDiep: item.coDuLieu
-                ? "DT Thực: \(item.doanhThuThuc.chuoiSoVN)  •  DT Quy đổi: \(item.doanhThuQuyDoi.chuoiSoVN)"
+                ? "DT Quy đổi: \(item.doanhThuQuyDoi.chuoiSoVN)"
                 : nil,
             cacMuc: cacMuc
         )
@@ -4784,10 +4814,10 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
                 if let dt = kq.doanhThu, dt.coDuLieu {
                     if laRT {
                         dl.doanhThuRealtime = dl.doanhThuRealtime.gop(voi: dt, laRealtime: true)
-                        cacMucDaDien.append("• Doanh thu Realtime (\(kq.soAnhDoanhThu) ảnh): Thực \(dl.doanhThuRealtime.doanhThuThuc.chuoiSoGonVN) | QĐ \(dl.doanhThuRealtime.doanhThuQuyDoi.chuoiSoGonVN) | HT \(dl.doanhThuRealtime.phanTramHTQDDuKienHienThi.chuoiPhanTram)")
+                        cacMucDaDien.append("• Doanh thu Realtime (\(kq.soAnhDoanhThu) ảnh): QĐ \(dl.doanhThuRealtime.doanhThuQuyDoi.chuoiSoGonVN) | HT \(dl.doanhThuRealtime.phanTramHTQDDuKienHienThi.chuoiPhanTram)")
                     } else {
                         dl.doanhThu = dl.doanhThu.gop(voi: dt, laRealtime: false)
-                        cacMucDaDien.append("• Doanh thu Lũy kế (\(kq.soAnhDoanhThu) ảnh): Thực \(dl.doanhThu.doanhThuThuc.chuoiSoGonVN) | QĐ \(dl.doanhThu.doanhThuQuyDoi.chuoiSoGonVN) | HT \(dl.doanhThu.phanTramHTQDDuKienHienThi.chuoiPhanTram)")
+                        cacMucDaDien.append("• Doanh thu Lũy kế (\(kq.soAnhDoanhThu) ảnh): QĐ \(dl.doanhThu.doanhThuQuyDoi.chuoiSoGonVN) | HT \(dl.doanhThu.phanTramHTQDDuKienHienThi.chuoiPhanTram)")
                     }
                 }
 
@@ -5245,7 +5275,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
                     let loi = DichVuDocAnh.dungChung.loiGeminiGanNhat
                     let tb = UIAlertController(
                         title: loi != nil ? "Quét Gemini thất bại" : "Chưa đọc được số liệu Doanh thu",
-                        message: loi ?? "Vui lòng chọn ảnh chụp màn hình Doanh thu thực và Doanh thu quy đổi của phần \(tenCheDo).",
+                        message: loi ?? "Vui lòng chọn ảnh chụp màn hình Doanh thu quy đổi của phần \(tenCheDo).",
                         preferredStyle: .alert
                     )
                     tb.addAction(UIAlertAction(title: "Chọn lại ảnh", style: .default) { [weak self] _ in
@@ -5399,29 +5429,83 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         let lich = TienIchNgay.lich
         let homNay = lich.startOfDay(for: Date())
         let khoaHienTai = TienIchNgay.khoa.string(from: ngayHienTai)
+        let tienToDangXem = KhoDuLieu.tienToThang(cua: ngayHienTai)
+
+        var cacMuc: [MucChonDMX] = [
+            MucChonDMX(tieuDe: "📂 Chọn tháng xem lại Lũy kế (Tháng trước...)") { [weak self] in
+                self?.moMenuChonThangLuuTru()
+            }
+        ]
+        if !KhoDuLieu.laThangHienTai(ngayHienTai) {
+            cacMuc.append(MucChonDMX(tieuDe: "📅 Quay về hôm nay (\(TienIchNgay.hienThiNgay.string(from: homNay)))") { [weak self] in
+                guard let self else { return }
+                self.ngayHienTai = homNay
+                self.dsThiDuaDaNapUI = nil
+                self.khoaCumChiSoDaNapUI = ""
+                self.napDuLieu()
+            })
+        }
 
         var tapKhoaNgay = Set<String>()
-        for i in 0..<15 {
-            if let d = lich.date(byAdding: .day, value: -i, to: homNay) {
-                tapKhoaNgay.insert(TienIchNgay.khoa.string(from: d))
+        if KhoDuLieu.laThangHienTai(ngayHienTai) {
+            for i in 0..<15 {
+                if let d = lich.date(byAdding: .day, value: -i, to: homNay) {
+                    let k = TienIchNgay.khoa.string(from: d)
+                    if k.hasPrefix(tienToDangXem) { tapKhoaNgay.insert(k) }
+                }
             }
         }
-        for khoa in KhoDuLieu.dungChung.cacNgay.keys {
+        for khoa in KhoDuLieu.dungChung.cacNgay.keys where khoa.hasPrefix(tienToDangXem) {
             tapKhoaNgay.insert(khoa)
         }
+        tapKhoaNgay.insert(khoaHienTai)
 
-        var cacMuc: [MucChonDMX] = []
-        for khoa in tapKhoaNgay.sorted(by: >).prefix(20) {
+        for khoa in tapKhoaNgay.sorted(by: >).prefix(31) {
             guard let d = TienIchNgay.khoa.date(from: khoa) else { continue }
             let tieuDeNgay = TienIchNgay.hienThiNgay.string(from: d)
             cacMuc.append(MucChonDMX(tieuDe: tieuDeNgay, dangChon: khoa == khoaHienTai) { [weak self] in
-                self?.ngayHienTai = d
-                self?.napDuLieu()
+                guard let self else { return }
+                self.ngayHienTai = d
+                self.dsThiDuaDaNapUI = nil
+                self.khoaCumChiSoDaNapUI = ""
+                self.napDuLieu()
             })
         }
         cacMuc.append(MucChonDMX(tieuDe: "Đóng", kieu: .huy))
 
-        hienMenuChon(tieuDe: "Chọn ngày xem báo cáo", cacMuc: cacMuc, canGiuaText: true)
+        hienMenuChon(tieuDe: "Chọn ngày / tháng xem báo cáo", cacMuc: cacMuc, canGiuaText: true)
+    }
+
+    private func moMenuChonThangLuuTru() {
+        let tienToDangXem = KhoDuLieu.tienToThang(cua: ngayHienTai)
+        let dsThang = KhoDuLieu.dungChung.danhSachThangLuuTru()
+
+        var cacMuc: [MucChonDMX] = dsThang.map { item in
+            var phanPhu: [String] = []
+            if item.laThangHienTai { phanPhu.append("Hiện tại") }
+            if item.dtQuyDoiLuyKe > 0 { phanPhu.append("QĐ: \(item.dtQuyDoiLuyKe.chuoiSoGonVN)") }
+            if item.soNVCoDuLieu > 0 { phanPhu.append("\(item.soNVCoDuLieu) NV") }
+            if item.soMonThiDua > 0 { phanPhu.append("\(item.soMonThiDua) môn") }
+            if phanPhu.isEmpty || (phanPhu.count == 1 && item.laThangHienTai) {
+                phanPhu.append("Chưa có số")
+            }
+            let icon = item.laThangHienTai ? "📅" : "📂"
+            let tieuDe = "\(icon) \(item.nhanDayDu)  •  \(phanPhu.joined(separator: " • "))"
+            return MucChonDMX(tieuDe: tieuDe, dangChon: item.tienToThang == tienToDangXem) { [weak self] in
+                guard let self else { return }
+                self.ngayHienTai = item.ngayDaiDien
+                self.dsThiDuaDaNapUI = nil
+                self.khoaCumChiSoDaNapUI = ""
+                self.napDuLieu()
+            }
+        }
+        cacMuc.append(MucChonDMX(tieuDe: "Đóng", kieu: .huy))
+
+        hienMenuChon(
+            tieuDe: "Chọn tháng xem lại Lũy kế",
+            thongDiep: "Dữ liệu lũy kế của siêu thị & nhân viên được tách riêng từng tháng. Qua ngày 01 tháng mới sẽ tự động reset về 0.",
+            cacMuc: cacMuc
+        )
     }
 
     @objc private func moMenuXuatBaoCao() {

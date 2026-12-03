@@ -206,32 +206,54 @@ export function normalizeReportType(rawType) {
 }
 
 /**
- * Gộp dữ liệu các ngày trong tháng gần nhất (từ bảng dmx_du_lieu_ngay + dmx_sieu_thi)
- * để đảm bảo mọi biểu đồ (lũy kế, realtime tháng, sức khỏe NV) đều đầy đủ như app iOS.
+ * Gộp dữ liệu các ngày trong đúng 1 tháng (`targetMonth`, mặc định là tháng của bản ghi mới nhất).
+ * Qua ngày 01 tháng mới, toàn bộ dữ liệu lũy kế tự động reset về 0, không gộp hay kéo số từ tháng trước.
  */
-export function mergeMonthDataset(dayRows = [], storeRow = {}) {
+export function mergeMonthDataset(dayRows = [], storeRow = {}, { targetMonth = "", fallbackDate = "" } = {}) {
   const rows = [...(Array.isArray(dayRows) ? dayRows : [])]
     .filter((r) => r && r.ngay && r.du_lieu && typeof r.du_lieu === "object")
     .sort((a, b) => String(b.ngay).localeCompare(String(a.ngay)));
 
   const caiDat = obj(storeRow?.cai_dat);
-  const latest = rows[0];
-  if (!latest) {
+  const storeDonViFallback =
+    [str(storeRow?.ma_sieu_thi).trim(), str(storeRow?.ten_sieu_thi).trim()].filter(Boolean).join(" — ") ||
+    "ĐIỆN MÁY XANH";
+
+  if (!rows.length) {
     return {
       empty: true,
       ngay: "",
       updatedAt: "",
-      donVi: str(storeRow?.ten_sieu_thi || "ĐIỆN MÁY XANH").toUpperCase(),
+      donVi: storeDonViFallback.toUpperCase(),
       caiDat,
       duLieu: {},
       monthDays: [],
     };
   }
 
-  const ngay = String(latest.ngay);
-  const monthPrefix = ngay.slice(0, 7);
-  const sameMonth = rows.filter((r) => String(r.ngay).startsWith(monthPrefix));
+  const desiredMonth = /^\d{4}-\d{2}$/.test(String(targetMonth || ""))
+    ? String(targetMonth)
+    : String(rows[0].ngay).slice(0, 7);
+  const sameMonth = rows.filter((r) => String(r.ngay).startsWith(desiredMonth));
 
+  if (!sameMonth.length) {
+    const resetNgay = /^\d{4}-\d{2}-\d{2}$/.test(String(fallbackDate || ""))
+      ? String(fallbackDate)
+      : `${desiredMonth}-01`;
+    return {
+      empty: false,
+      ngay: resetNgay,
+      updatedAt: "",
+      capNhatLuc: "",
+      donVi: storeDonViFallback.toUpperCase(),
+      caiDat,
+      duLieu: {},
+      monthDays: [],
+    };
+  }
+
+  const latest = sameMonth[0];
+  const ngay = String(latest.ngay);
   const latestDl = obj(latest.du_lieu);
   const pickLatestArray = (field) => {
     for (const r of sameMonth) {
@@ -250,7 +272,7 @@ export function mergeMonthDataset(dayRows = [], storeRow = {}) {
   const pickLatestRevenue = (field) => {
     for (const r of sameMonth) {
       const rev = obj(r.du_lieu?.[field]);
-      if (num(rev.doanhThuThuc) > 0 || num(rev.doanhThuQuyDoi) > 0 || num(rev.targetQuyDoi) > 0) {
+      if (num(rev.doanhThuQuyDoi) > 0 || num(rev.targetQuyDoi) > 0 || num(rev.doanhThuThuc) > 0) {
         return rev;
       }
     }
@@ -269,10 +291,7 @@ export function mergeMonthDataset(dayRows = [], storeRow = {}) {
     sucKhoeBoSungNhanVien: pickLatestObj("sucKhoeBoSungNhanVien"),
   };
 
-  const donViRaw =
-    str(mergedDl.thongTinDonVi).trim() ||
-    [str(storeRow?.ma_sieu_thi).trim(), str(storeRow?.ten_sieu_thi).trim()].filter(Boolean).join(" — ") ||
-    "ĐIỆN MÁY XANH";
+  const donViRaw = str(mergedDl.thongTinDonVi).trim() || storeDonViFallback;
 
   const monthDays = [...sameMonth]
     .sort((a, b) => String(a.ngay).localeCompare(String(b.ngay)))
@@ -311,11 +330,26 @@ export function computeEmployeeHealth(duLieu, caiDat) {
   const chiaTarget = obj(caiDat.chiaTargetNganhHang);
   const cacMon = arr(duLieu.danhSachThiDua);
 
+  // `thiDuaNhanVien` lưu theo dạng { khoaNganh: { maNV: soThucHien, __target_ca_nhan__: ... } }
+  const bangThiDuaTheoKhoa = new Map();
+  const maNVTuThiDua = new Set();
+  for (const [kNganh, inner] of Object.entries(bangThiDua)) {
+    const m = obj(inner);
+    const kNorm = khoaMonThiDua(kNganh);
+    if (kNorm) bangThiDuaTheoKhoa.set(kNorm, m);
+    bangThiDuaTheoKhoa.set(kNganh, m);
+    for (const kNV of Object.keys(m)) {
+      if (kNV && !kNV.startsWith("__") && /^\d+$/.test(kNV.trim())) {
+        maNVTuThiDua.add(kNV.trim());
+      }
+    }
+  }
+
   const maNVs = new Set([
     ...dsQuanLy.map((item) => str(item.maNV).trim()).filter(Boolean),
     ...luyKe.map((item) => str(item.maNV).trim()).filter(Boolean),
     ...realtime.map((item) => str(item.maNV).trim()).filter(Boolean),
-    ...Object.keys(bangThiDua).map((k) => k.trim()).filter(Boolean),
+    ...maNVTuThiDua,
     ...Object.keys(sucKhoeBoSung).map((k) => k.trim()).filter(Boolean),
   ]);
 
@@ -328,27 +362,29 @@ export function computeEmployeeHealth(duLieu, caiDat) {
       const nvRT = realtime.find((item) => str(item.maNV).trim() === maNV) || {};
       const nv = Object.keys(nvLK).length ? nvLK : Object.keys(nvRT).length ? nvRT : nvQL;
       const sk = obj(sucKhoeBoSung[maNV]);
-      const soBanTheoMon = obj(bangThiDua[maNV]);
 
       const mon = [];
       const monMap = new Map();
       for (const item of cacMon) {
         const ten = str(item.tenNganhHang) || str(item.tenNganhHangGoc);
         const tenGoc = str(item.tenNganhHangGoc) || ten;
+        const kNorm = khoaMonThiDua(tenGoc) || khoaMonThiDua(ten);
         const nguoiDuocGiao = Array.isArray(chiaTarget[tenGoc]) ? chiaTarget[tenGoc].map(String) : [];
         if (nguoiDuocGiao.length && !nguoiDuocGiao.includes(maNV)) continue;
-        const soNguoi = Math.max(1, nguoiDuocGiao.length);
-        const targetCaNhan = num(item.target) / soNguoi;
-        const thucHien = num(soBanTheoMon[tenGoc] ?? soBanTheoMon[ten]);
-        const pt = targetCaNhan > 0 ? (thucHien / targetCaNhan) * 100 : 0;
-        const rec = { ten, thucHien, target: targetCaNhan, phanTram: pt };
+        const soNguoi = Math.max(1, nguoiDuocGiao.length || dsQuanLy.length || 1);
+        const mapMon = bangThiDuaTheoKhoa.get(kNorm) || bangThiDuaTheoKhoa.get(ten) || bangThiDuaTheoKhoa.get(tenGoc) || {};
+        const targetNV = num(mapMon[`__target_${maNV}__`]) || num(mapMon.__target_ca_nhan__) || (num(item.target) / soNguoi);
+        const thucHien = num(mapMon[maNV]);
+        const pt = targetNV > 0 ? (thucHien / targetNV) * 100 : 0;
+        const rec = { ten, thucHien, target: targetNV, phanTram: pt };
         mon.push(rec);
         monMap.set(ten, rec);
+        if (kNorm) monMap.set(kNorm, rec);
       }
 
       const ptThiDuaSK = obj(sk.phanTramThiDuaCaNhan);
       for (const [tenMon, ptVal] of Object.entries(ptThiDuaSK)) {
-        const existing = monMap.get(tenMon);
+        const existing = monMap.get(tenMon) || monMap.get(khoaMonThiDua(tenMon));
         if (!existing) {
           const rec = { ten: tenMon, thucHien: 0, target: 0, phanTram: num(ptVal) };
           mon.push(rec);
@@ -568,20 +604,9 @@ function renderThiDuaReport(dataset, { realtime = false, duKien = false }, fontF
   const kh = 104;
   let body = hdr.svg;
 
-  // 4 KPI Cards
+  // 4 KPI Cards (không hiển thị Doanh thu thực)
   body += drawKpiCard({
     x: PAD,
-    y,
-    w: kw,
-    h: kh,
-    gradId: "kpiBlue",
-    label: realtime ? "DOANH THU THỰC (RT)" : "DOANH THU THỰC LŨY KẾ",
-    mainVal: fmtNum(dtThuc),
-    sub1: `Target: ${fmtNum(tgThuc)}`,
-    sub2: `Hoàn thành: ${fmtPct(ptThuc)}`,
-  });
-  body += drawKpiCard({
-    x: PAD + kw + gap,
     y,
     w: kw,
     h: kh,
@@ -589,18 +614,29 @@ function renderThiDuaReport(dataset, { realtime = false, duKien = false }, fontF
     label: realtime ? "DOANH THU QUY ĐỔI (RT)" : "DOANH THU QUY ĐỔI LŨY KẾ",
     mainVal: fmtNum(dtQD),
     sub1: `Target QĐ: ${fmtNum(tgQD)}`,
-    sub2: `HT QĐ: ${fmtPct(ptQD)} (${ptQDRatio >= 0 ? "+" : ""}${fmtPct(ptQDRatio)})`,
+    sub2: `HT QĐ: ${fmtPct(ptQD)}`,
+  });
+  body += drawKpiCard({
+    x: PAD + kw + gap,
+    y,
+    w: kw,
+    h: kh,
+    gradId: realtime ? "kpiAmber" : ptDK >= 100 ? "kpiGreen" : "kpiAmber",
+    label: realtime ? "% HT TARGET NGÀY" : "DỰ KIẾN CUỐI THÁNG",
+    mainVal: realtime ? fmtPct(ptQD) : fmtNum(dkQD),
+    sub1: realtime ? `DT QĐ / Target: ${fmtNum(dtQD)} / ${fmtNum(tgQD)}` : `Dự kiến đạt: ${fmtPct(ptDK)}`,
+    sub2: realtime ? `% Quy đổi: ${fmtPct(num(rev.phanTramQuyDoi) || ptQDRatio)}` : `Tiến độ tháng: ${soNgayQua}/${tongNgay} ngày (${fmtPct(ptTienDo, 0)})`,
   });
   body += drawKpiCard({
     x: PAD + (kw + gap) * 2,
     y,
     w: kw,
     h: kh,
-    gradId: realtime ? "kpiAmber" : ptDK >= 100 ? "kpiGreen" : "kpiAmber",
-    label: realtime ? "KHÁCH & ĐƠN HÀNG (RT)" : "DỰ KIẾN CUỐI THÁNG",
-    mainVal: realtime ? `${fmtInt(rev.soBill)} bill` : fmtNum(dkQD),
-    sub1: realtime ? `Lượt khách: ${fmtInt(rev.luotKhach)}` : `Dự kiến đạt: ${fmtPct(ptDK)}`,
-    sub2: realtime ? `Tỷ lệ trả góp: ${fmtPct(ptTG)}` : `Tiến độ tháng: ${soNgayQua}/${tongNgay} ngày (${fmtPct(ptTienDo, 0)})`,
+    gradId: "kpiBlue",
+    label: realtime ? "KHÁCH & ĐƠN HÀNG (RT)" : "KHÁCH HÀNG & TRẢ GÓP",
+    mainVal: `${fmtInt(rev.luotKhach)} khách`,
+    sub1: `Số Bill: ${fmtInt(rev.soBill)}  •  PVTC: ${fmtPct(num(rev.phanTramPVTC))}`,
+    sub2: `Tỷ lệ trả góp: ${fmtPct(ptTG)}`,
   });
   body += drawKpiCard({
     x: PAD + (kw + gap) * 3,
@@ -611,7 +647,7 @@ function renderThiDuaReport(dataset, { realtime = false, duKien = false }, fontF
     label: duKien ? "NGÀNH HÀNG ĐẠT DỰ KIẾN" : "NGÀNH HÀNG ĐẠT TARGET",
     mainVal: `${achieved}/${items.length}`,
     sub1: `Chưa đạt: ${Math.max(0, items.length - achieved)} ngành`,
-    sub2: `Trả góp: ${fmtPct(ptTG)}`,
+    sub2: `% Quy đổi: ${fmtPct(num(rev.phanTramQuyDoi) || ptQDRatio)}`,
   });
 
   y += kh + 16;
@@ -734,8 +770,8 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
       ? `BẢNG DOANH THU NHÂN VIÊN — REALTIME (${list.length} NV)`
       : `BẢNG XẾP HẠNG NHÂN VIÊN — LŨY KẾ (${list.length} NV)`,
     subtitle: realtime
-      ? `Tổng DT QĐ: ${fmtNum(tongDTQD)}  •  DT Thực: ${fmtNum(tongDTThuc)}  •  Tổng SL: ${fmtInt(tongSL)}  •  DT Khoản vay: ${fmtNum(tongVay)}`
-      : `Tổng DT QĐ: ${fmtNum(tongDTQD)}  •  DT Thực: ${fmtNum(tongDTThuc)}  •  Tổng đơn: ${fmtInt(tongSL)}  •  Tổng giờ công: ${fmtNum(tongGio, 1)}h`,
+      ? `Tổng DT QĐ: ${fmtNum(tongDTQD)}  •  Tổng SL: ${fmtInt(tongSL)}  •  DT Khoản vay: ${fmtNum(tongVay)}`
+      : `Tổng DT QĐ: ${fmtNum(tongDTQD)}  •  Tổng đơn: ${fmtInt(tongSL)}  •  Tổng giờ công: ${fmtNum(tongGio, 1)}h`,
     pillText: realtime ? "NV REALTIME" : "NV LŨY KẾ",
     pillColor: realtime ? "#F59E0B" : "#FACC15",
   });
@@ -759,10 +795,9 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
     const headers = [
       { label: "HẠNG", x: PAD + 34, anchor: "middle" },
       { label: "NHÂN VIÊN", x: PAD + 76, anchor: "start" },
-      { label: "DT THỰC", x: PAD + 490, anchor: "end" },
-      { label: "DT QUY ĐỔI", x: PAD + 620, anchor: "end" },
-      { label: "TỈ TRỌNG", x: PAD + 810, anchor: "end" },
-      { label: "SL ĐƠN", x: PAD + 910, anchor: "end" },
+      { label: "DT QUY ĐỔI", x: PAD + 560, anchor: "end" },
+      { label: "TỈ TRỌNG", x: PAD + 790, anchor: "end" },
+      { label: "SL ĐƠN", x: PAD + 900, anchor: "end" },
       { label: realtime ? "TRẢ GÓP" : "% HT / GIỜ", x: PAD + CW - 16, anchor: "end" },
     ];
     for (const h of headers) {
@@ -796,13 +831,12 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
       body += `<rect x="${PAD + 1}" y="${ry}" width="${CW - 2}" height="${rowH - 1}" fill="${bg}"/>`;
       body += `<line x1="${PAD}" y1="${ry + rowH}" x2="${PAD + CW}" y2="${ry + rowH}" stroke="#E2E8F0" stroke-width="1"/>`;
       body += rankBadge;
-      body += `<text x="${PAD + 76}" y="${ry + 22}" font-size="14" font-weight="700" fill="#0F172A">${esc(trunc(nv.hoTen, 28))}</text>`;
+      body += `<text x="${PAD + 76}" y="${ry + 22}" font-size="14" font-weight="700" fill="#0F172A">${esc(trunc(nv.hoTen, 34))}</text>`;
       body += `<text x="${PAD + 76}" y="${ry + 39}" font-size="11.5" font-weight="600" fill="#64748B">MSNV: ${esc(nv.maNV || "—")}</text>`;
-      body += `<text x="${PAD + 490}" y="${ry + 29}" text-anchor="end" font-size="13.5" font-weight="600" fill="#334155">${esc(fmtNum(nv.dtThuc))}</text>`;
-      body += `<text x="${PAD + 620}" y="${ry + 29}" text-anchor="end" font-size="14.5" font-weight="700" fill="#1D4ED8">${esc(fmtNum(nv.dtQD))}</text>`;
-      body += drawProgressBar(PAD + 642, ry + 19, 100, 9, barPct, idx < 3 ? "#2563EB" : "#60A5FA");
-      body += `<text x="${PAD + 810}" y="${ry + 29}" text-anchor="end" font-size="12.5" font-weight="700" fill="#334155">${esc(fmtPct(share))}</text>`;
-      body += `<text x="${PAD + 910}" y="${ry + 29}" text-anchor="end" font-size="13.5" font-weight="700" fill="#0F172A">${esc(fmtInt(nv.soLuong))}</text>`;
+      body += `<text x="${PAD + 560}" y="${ry + 29}" text-anchor="end" font-size="14.5" font-weight="700" fill="#1D4ED8">${esc(fmtNum(nv.dtQD))}</text>`;
+      body += drawProgressBar(PAD + 586, ry + 19, 130, 9, barPct, idx < 3 ? "#2563EB" : "#60A5FA");
+      body += `<text x="${PAD + 790}" y="${ry + 29}" text-anchor="end" font-size="12.5" font-weight="700" fill="#334155">${esc(fmtPct(share))}</text>`;
+      body += `<text x="${PAD + 900}" y="${ry + 29}" text-anchor="end" font-size="13.5" font-weight="700" fill="#0F172A">${esc(fmtInt(nv.soLuong))}</text>`;
       body += `<text x="${PAD + CW - 16}" y="${ry + 29}" text-anchor="end" font-size="13" font-weight="700" fill="${nv.ptHT >= 100 ? "#15803D" : "#334155"}">${esc(lastColText)}</text>`;
     });
     y += tableH + 16;
@@ -827,10 +861,12 @@ function renderMonthlyRealtimeChart(dataset, fontFamily) {
   const { year, month, totalDays } = daysInMonth(dataset.ngay);
   const monthLabel = `${String(month).padStart(2, "0")}/${year}`;
 
-  const days = dataset.monthDays.filter((d) => d.dtQD > 0 || d.dtThuc > 0 || d.soBill > 0);
+  const days = dataset.monthDays.filter((d) => d.dtQD > 0 || d.soBill > 0);
   const tongRTQD = days.reduce((s, d) => s + d.dtQD, 0);
   const tbNgay = days.length > 0 ? tongRTQD / days.length : 0;
   const duBaoThang = tbNgay * totalDays;
+  const tgQDThang = num(revLK.targetQuyDoi);
+  const ptDKThang = tgQDThang > 0 ? (duBaoThang / tgQDThang) * 100 : 0;
 
   const hdr = drawHeader({
     width: W,
@@ -844,30 +880,20 @@ function renderMonthlyRealtimeChart(dataset, fontFamily) {
   let body = hdr.svg;
 
   const gap = 12;
-  const kw = (CW - gap * 3) / 4;
+  const kw = (CW - gap * 2) / 3;
   const kh = 98;
   body += drawKpiCard({
     x: PAD,
     y,
     w: kw,
     h: kh,
-    gradId: "kpiBlue",
-    label: "DT THỰC LŨY KẾ THÁNG",
-    mainVal: fmtNum(revLK.doanhThuThuc),
-    sub1: `Target: ${fmtNum(revLK.targetThuc)}`,
-  });
-  body += drawKpiCard({
-    x: PAD + kw + gap,
-    y,
-    w: kw,
-    h: kh,
     gradId: "kpiIndigo",
     label: "DT QUY ĐỔI LŨY KẾ THÁNG",
     mainVal: fmtNum(revLK.doanhThuQuyDoi),
-    sub1: `Target QĐ: ${fmtNum(revLK.targetQuyDoi)}`,
+    sub1: `Target QĐ: ${fmtNum(tgQDThang)}`,
   });
   body += drawKpiCard({
-    x: PAD + (kw + gap) * 2,
+    x: PAD + kw + gap,
     y,
     w: kw,
     h: kh,
@@ -877,14 +903,14 @@ function renderMonthlyRealtimeChart(dataset, fontFamily) {
     sub1: `Tổng ${days.length} ngày: ${fmtNum(tongRTQD)}`,
   });
   body += drawKpiCard({
-    x: PAD + (kw + gap) * 3,
+    x: PAD + (kw + gap) * 2,
     y,
     w: kw,
     h: kh,
-    gradId: "kpiGreen",
+    gradId: ptDKThang >= 100 ? "kpiGreen" : "kpiAmber",
     label: "DỰ BÁO CUỐI THÁNG (RT)",
     mainVal: fmtNum(duBaoThang),
-    sub1: `Theo tốc độ ${days.length} ngày`,
+    sub1: tgQDThang > 0 ? `Dự kiến đạt: ${fmtPct(ptDKThang)}` : `Theo tốc độ ${days.length} ngày`,
   });
 
   y += kh + 16;
@@ -942,10 +968,9 @@ function renderMonthlyRealtimeChart(dataset, fontFamily) {
     body += `<path d="M ${PAD + 12} ${y} H ${PAD + CW - 12} Q ${PAD + CW} ${y} ${PAD + CW} ${y + 12} V ${y + headerH} H ${PAD} V ${y + 12} Q ${PAD} ${y} ${PAD + 12} ${y} Z" fill="#1E293B"/>`;
     const cols = [
       { label: "NGÀY", x: PAD + 24, anchor: "start" },
-      { label: "DT THỰC (RT)", x: PAD + 360, anchor: "end" },
-      { label: "DT QUY ĐỔI (RT)", x: PAD + 560, anchor: "end" },
-      { label: "SO VỚI TB", x: PAD + 740, anchor: "end" },
-      { label: "SỐ BILL", x: PAD + 890, anchor: "end" },
+      { label: "DT QUY ĐỔI (RT)", x: PAD + 440, anchor: "end" },
+      { label: "SO VỚI TB", x: PAD + 660, anchor: "end" },
+      { label: "SỐ BILL", x: PAD + 850, anchor: "end" },
       { label: "LƯỢT KHÁCH", x: PAD + CW - 20, anchor: "end" },
     ];
     for (const c of cols) {
@@ -957,10 +982,9 @@ function renderMonthlyRealtimeChart(dataset, fontFamily) {
       body += `<rect x="${PAD + 1}" y="${ry}" width="${CW - 2}" height="${rowH - 1}" fill="${idx % 2 === 1 ? "#F8FAFC" : "#FFFFFF"}"/>`;
       body += `<line x1="${PAD}" y1="${ry + rowH}" x2="${PAD + CW}" y2="${ry + rowH}" stroke="#E2E8F0"/>`;
       body += `<text x="${PAD + 24}" y="${ry + 23}" font-size="13" font-weight="700" fill="#0F172A">${esc(fmtDateVN(d.ngay))}</text>`;
-      body += `<text x="${PAD + 360}" y="${ry + 23}" text-anchor="end" font-size="13" font-weight="600" fill="#334155">${esc(fmtNum(d.dtThuc))}</text>`;
-      body += `<text x="${PAD + 560}" y="${ry + 23}" text-anchor="end" font-size="13.5" font-weight="700" fill="#1D4ED8">${esc(fmtNum(d.dtQD))}</text>`;
-      body += `<text x="${PAD + 740}" y="${ry + 23}" text-anchor="end" font-size="12.5" font-weight="700" fill="${diffPct >= 0 ? "#15803D" : "#B91C1C"}">${diffPct >= 0 ? "+" : ""}${esc(fmtPct(diffPct, 0))}</text>`;
-      body += `<text x="${PAD + 890}" y="${ry + 23}" text-anchor="end" font-size="13" font-weight="600" fill="#334155">${esc(fmtInt(d.soBill))}</text>`;
+      body += `<text x="${PAD + 440}" y="${ry + 23}" text-anchor="end" font-size="13.5" font-weight="700" fill="#1D4ED8">${esc(fmtNum(d.dtQD))}</text>`;
+      body += `<text x="${PAD + 660}" y="${ry + 23}" text-anchor="end" font-size="12.5" font-weight="700" fill="${diffPct >= 0 ? "#15803D" : "#B91C1C"}">${diffPct >= 0 ? "+" : ""}${esc(fmtPct(diffPct, 0))}</text>`;
+      body += `<text x="${PAD + 850}" y="${ry + 23}" text-anchor="end" font-size="13" font-weight="600" fill="#334155">${esc(fmtInt(d.soBill))}</text>`;
       body += `<text x="${PAD + CW - 20}" y="${ry + 23}" text-anchor="end" font-size="13" font-weight="600" fill="#334155">${esc(fmtInt(d.luotKhach))}</text>`;
     });
     y += th + 16;

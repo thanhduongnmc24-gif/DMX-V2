@@ -2456,6 +2456,122 @@ final class KhoDuLieu {
         return ketQua
     }
 
+    /// Thông tin tóm tắt 1 tháng lưu trữ dữ liệu lũy kế (tháng nào ra tháng ấy)
+    struct TomTatThangLuuTru {
+        let tienToThang: String      // "yyyy-MM"
+        let thang: Int
+        let nam: Int
+        let ngayDaiDien: Date
+        let soNgayCoDuLieu: Int
+        let dtQuyDoiLuyKe: Double
+        let soNVCoDuLieu: Int
+        let soMonThiDua: Int
+        let laThangHienTai: Bool
+
+        var nhanNgan: String { String(format: "T%02d/%04d", thang, nam) }
+        var nhanDayDu: String { String(format: "Tháng %02d/%04d", thang, nam) }
+    }
+
+    static func tienToThang(cua ngay: Date) -> String {
+        String(TienIchNgay.khoa.string(from: ngay).prefix(7))
+    }
+
+    static func laThangHienTai(_ ngay: Date) -> Bool {
+        tienToThang(cua: ngay) == tienToThang(cua: Date())
+    }
+
+    /// Trả về ngày đại diện khi người dùng chọn xem lại 1 tháng (`yyyy-MM`):
+    /// - Nếu là tháng hiện tại: trả về hôm nay.
+    /// - Nếu là tháng trước: trả về ngày mới nhất có dữ liệu lũy kế trong tháng đó (hoặc ngày cuối tháng đó).
+    func ngayDaiDienChoThang(_ tienToThang: String) -> Date {
+        khoaTruyCap.lock()
+        defer { khoaTruyCap.unlock() }
+        return ngayDaiDienChoThangKhongKhoa(tienToThang)
+    }
+
+    private func ngayDaiDienChoThangKhongKhoa(_ tienToThang: String) -> Date {
+        let lich = TienIchNgay.lich
+        let homNay = lich.startOfDay(for: Date())
+        if Self.tienToThang(cua: homNay) == tienToThang {
+            return homNay
+        }
+
+        let cacKhoaThang = cacNgay.keys.filter { $0.hasPrefix(tienToThang) }.sorted(by: >)
+        if let khoaUuTien = cacKhoaThang.first(where: { k in
+            guard let dl = cacNgay[k] else { return false }
+            return !dl.doanhThuNhanVien.isEmpty || !dl.thiDuaNhanVien.isEmpty || !dl.danhSachThiDua.isEmpty || dl.doanhThu.coDuLieu
+        }), let d = TienIchNgay.khoa.date(from: khoaUuTien) {
+            return d
+        }
+        if let khoaMoiNhat = cacKhoaThang.first, let d = TienIchNgay.khoa.date(from: khoaMoiNhat) {
+            return d
+        }
+
+        let parts = tienToThang.split(separator: "-")
+        if parts.count == 2, let nam = Int(parts[0]), let thang = Int(parts[1]),
+           let dauThang = lich.date(from: DateComponents(year: nam, month: thang, day: 1)),
+           let soNgay = lich.range(of: .day, in: .month, for: dauThang)?.count,
+           let cuoiThang = lich.date(from: DateComponents(year: nam, month: thang, day: soNgay)) {
+            return cuoiThang
+        }
+        return homNay
+    }
+
+    /// Danh sách tất cả các tháng có dữ liệu lưu trữ (luôn gồm tháng hiện tại và tháng liền trước) để xem lại lịch sử từng tháng.
+    func danhSachThangLuuTru() -> [TomTatThangLuuTru] {
+        khoaTruyCap.lock()
+        defer { khoaTruyCap.unlock() }
+
+        let lich = TienIchNgay.lich
+        let homNay = lich.startOfDay(for: Date())
+        let tienToHienTai = Self.tienToThang(cua: homNay)
+        var tapThang = Set<String>([tienToHienTai])
+        if let thangTruocDate = lich.date(byAdding: .month, value: -1, to: homNay) {
+            tapThang.insert(Self.tienToThang(cua: thangTruocDate))
+        }
+        for khoa in cacNgay.keys where khoa.count >= 7 {
+            tapThang.insert(String(khoa.prefix(7)))
+        }
+
+        return tapThang.sorted(by: >).compactMap { tienTo -> TomTatThangLuuTru? in
+            let parts = tienTo.split(separator: "-")
+            guard parts.count == 2, let nam = Int(parts[0]), let thang = Int(parts[1]) else { return nil }
+            let cacKhoa = cacNgay.keys.filter { $0.hasPrefix(tienTo) }.sorted(by: >)
+            var dtQD: Double = 0
+            var soNV: Int = 0
+            var soMon: Int = 0
+            var soNgayCoSo: Int = 0
+            for k in cacKhoa {
+                guard let dl = cacNgay[k] else { continue }
+                let coSo = dl.doanhThu.coDuLieu || dl.doanhThuRealtime.coDuLieu || !dl.danhSachThiDua.isEmpty || !dl.doanhThuNhanVien.isEmpty || !dl.thiDuaNhanVien.isEmpty
+                if coSo { soNgayCoSo += 1 }
+                if dtQD <= 0, dl.doanhThu.doanhThuQuyDoi > 0 { dtQD = dl.doanhThu.doanhThuQuyDoi }
+                if soNV == 0 {
+                    let nvSach = Self.locSachDanhSachDTNV(dl.doanhThuNhanVien)
+                    if !nvSach.isEmpty {
+                        soNV = nvSach.count
+                    } else if !dl.sucKhoeBoSungNhanVien.isEmpty {
+                        soNV = dl.sucKhoeBoSungNhanVien.count
+                    }
+                }
+                if soMon == 0, !dl.danhSachThiDua.isEmpty {
+                    soMon = dl.danhSachThiDua.count
+                }
+            }
+            return TomTatThangLuuTru(
+                tienToThang: tienTo,
+                thang: thang,
+                nam: nam,
+                ngayDaiDien: ngayDaiDienChoThangKhongKhoa(tienTo),
+                soNgayCoDuLieu: soNgayCoSo,
+                dtQuyDoiLuyKe: dtQD,
+                soNVCoDuLieu: soNV,
+                soMonThiDua: soMon,
+                laThangHienTai: tienTo == tienToHienTai
+            )
+        }
+    }
+
     func duLieu(cho ngay: Date) -> DuLieuNgayDMX {
         khoaTruyCap.lock()
         defer { khoaTruyCap.unlock() }
@@ -2802,10 +2918,6 @@ final class KhoDuLieu {
                     return kq
                 }
             }
-            if !dlNgay.danhSachThiDuaRealtime.isEmpty {
-                boNhoDemMatHangThang[khoaDem] = dlNgay.danhSachThiDuaRealtime
-                return dlNgay.danhSachThiDuaRealtime
-            }
         }
         boNhoDemMatHangThang[khoaDem] = []
         return []
@@ -3027,11 +3139,13 @@ final class KhoDuLieu {
             ? sucKhoeBoSungNhanVienThang(cho: ngay)
             : dlHienTai.sucKhoeBoSungNhanVien
 
-        // Bổ sung đầy đủ các môn thi đua chuẩn ĐMX vào bảng chi tiết nhân viên (môn nào chưa có mặc định để 0)
+        // Bổ sung đầy đủ các môn thi đua chuẩn ĐMX vào bảng chi tiết nhân viên khi tháng đã có dữ liệu thi đua/sức khỏe
+        // (nếu tháng mới chưa có số liệu nào thì giữ trống để toàn bộ chỉ số lũy kế reset sạch về 0)
         var tapKhoaDaCo = Set(matHang.map { Self.chuanHoaKhoaLienMachThiDua($0.tenNganhHangGoc) })
         let danhSachKhoaTheoDoi = Set(caiDat.khoaMonTheoDoi(cho: cheDo))
         let khongChonMonNao = danhSachKhoaTheoDoi.contains(CaiDatDMX.khoaKhongChonMonThiDua)
-        if !khongChonMonNao {
+        let coDuLieuThiDuaThang = !matHang.isEmpty || !thucHienTheoNganh.isEmpty || (cheDo == .luyKe && bangSucKhoeThang.values.contains { !($0.phanTramThiDuaCaNhan ?? [:]).isEmpty })
+        if !khongChonMonNao && coDuLieuThiDuaThang {
             for tenChuan in Self.danhSachTenMonThiDuaChuanDMX {
                 let kLM = Self.chuanHoaKhoaLienMachThiDua(tenChuan)
                 guard !kLM.isEmpty, !tapKhoaDaCo.contains(kLM) else { continue }
@@ -3499,9 +3613,11 @@ final class KhoDuLieu {
         guard !mangKhoiNV.isEmpty else { return }
         var dsHienTai = dl.danhSachThiDua(theo: cheDo)
         var dsBoiSung: [DongThiDua] = []
+        let thangSo = Int(dl.khoaNgay.dropFirst(5).prefix(2)) ?? TienIchNgay.lich.component(.month, from: Date())
+        let tienToThangMacDinh = "T\(thangSo)"
         for khoi in mangKhoiNV {
             guard khoi.targetNganhGoiY > 0 || abs(khoi.thucHienNganhGoiY) > 0.0001 else { continue }
-            let tenChuan = Self.chuanHoaTenMonThiDuaChuan(khoi.tenNganhHang, tienToThangMacDinh: "T11")
+            let tenChuan = Self.chuanHoaTenMonThiDuaChuan(khoi.tenNganhHang, tienToThangMacDinh: tienToThangMacDinh)
             guard !tenChuan.isEmpty, tenChuan != "Ngành hàng" else { continue }
             let kSoSanh = Self.chuanHoaKhoaSoSanh(tenChuan)
             let kLM = Self.chuanHoaKhoaLienMachThiDua(tenChuan)
@@ -5105,12 +5221,8 @@ final class KhoDuLieu {
 
         let tienToThang = String(khoaDen.prefix(7))
 
-        // Lấy các ngày trong tháng hiện tại (và tối đa 10 ngày cuối tháng trước nếu đầu tháng) có dữ liệu nhân viên
+        // Chỉ lấy các ngày thuộc đúng tháng đang xem (tháng nào ra tháng ấy, không kéo dữ liệu tháng trước sang tháng mới)
         var cacKhoaUngVien = cacNgay.keys.filter { $0 <= khoaDen && $0.hasPrefix(tienToThang) }.sorted()
-        if cacKhoaUngVien.count < 7 {
-            let cacKhoaTruoc = cacNgay.keys.filter { $0 < khoaDen && !$0.hasPrefix(tienToThang) }.sorted().suffix(10)
-            cacKhoaUngVien = Array(cacKhoaTruoc) + cacKhoaUngVien
-        }
         if !cacKhoaUngVien.contains(khoaDen) {
             cacKhoaUngVien.append(khoaDen)
         }

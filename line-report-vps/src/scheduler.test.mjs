@@ -11,6 +11,11 @@ import {
   extractIncomingMentions,
   formatUnrepliedPrivateReport,
 } from "./mentions.mjs";
+import {
+  computeEmployeeHealth,
+  mergeMonthDataset,
+  renderReportSvg,
+} from "./renderer.mjs";
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const rendererReExport = `export * from ${JSON.stringify(pathToFileURL(join(srcDir, "renderer.mjs")).href)};\n`;
@@ -566,5 +571,61 @@ test("VPS scheduler renders JPEG report images natively on VPS (without any pre-
     assert.match(ev.sent[0].text, /03\/12\/2026/);
   } finally {
     if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("mergeMonthDataset isolates months strictly on day 1 rollover and computeEmployeeHealth parses category->maNV matrix without DT Thực", () => {
+  const storeRow = {
+    ma_sieu_thi: "DMX275",
+    ten_sieu_thi: "ĐMX 275",
+    cai_dat: {
+      danhSachNhanVien: [
+        { maNV: "285688", hoTen: "Lê Tuấn" },
+        { maNV: "280417", hoTen: "Huỳnh Thành Đạt" },
+      ],
+    },
+  };
+  const dayRows = [
+    {
+      ngay: "2026-11-30",
+      ngay_cap_nhat: "2026-11-30T14:00:00Z",
+      du_lieu: {
+        doanhThu: { doanhThuThuc: 11000, doanhThuQuyDoi: 14930, targetQuyDoi: 14000 },
+        danhSachThiDua: [{ tenNganhHang: "Tivi", tenNganhHangGoc: "T11 - Tivi", thucHien: 120, target: 100 }],
+        doanhThuNhanVien: [{ maNV: "285688", hoTen: "Lê Tuấn", doanhThuQD: 1850, soLuong: 42 }],
+        thiDuaNhanVien: { tivi: { "285688": 60, "280417": 60, __target_ca_nhan__: 50 } },
+      },
+    },
+  ];
+
+  // 1. On Dec 1 (no Dec rows yet), targetMonth "2026-12" resets cumulative data cleanly to 0 (no Nov bleed)
+  const decReset = mergeMonthDataset(dayRows, storeRow, { targetMonth: "2026-12", fallbackDate: "2026-12-01" });
+  assert.equal(decReset.empty, false);
+  assert.equal(decReset.ngay, "2026-12-01");
+  assert.deepEqual(decReset.duLieu, {});
+  assert.deepEqual(decReset.monthDays, []);
+
+  // 2. Previous month "2026-11" stays preserved intact
+  const novSaved = mergeMonthDataset(dayRows, storeRow, { targetMonth: "2026-11" });
+  assert.equal(novSaved.ngay, "2026-11-30");
+  assert.equal(novSaved.duLieu.doanhThu.doanhThuQuyDoi, 14930);
+  assert.equal(novSaved.duLieu.doanhThuNhanVien.length, 1);
+
+  // 3. computeEmployeeHealth must NOT treat category key "tivi" as an employee ID
+  const health = computeEmployeeHealth(novSaved.duLieu, novSaved.caiDat);
+  assert.deepEqual(
+    health.map((h) => h.maNV).sort(),
+    ["280417", "285688"]
+  );
+  const tuan = health.find((h) => h.maNV === "285688");
+  assert.equal(tuan.mon.length, 1);
+  assert.equal(tuan.mon[0].thucHien, 60);
+  assert.equal(tuan.mon[0].target, 50);
+
+  // 4. Rendered SVGs for Đổ số/Xem số & rankings must omit DOANH THU THỰC / DT THỰC
+  for (const type of ["luyke_du_kien", "doanhthu_thidua_luyke", "doanhthu_thidua_realtime", "xep_hang_nv_luyke", "bieu_do_realtime_thang"]) {
+    const built = renderReportSvg(type, novSaved);
+    assert.ok(built?.svg, `Expected SVG for ${type}`);
+    assert.doesNotMatch(built.svg, /DOANH THU THỰC|DT THỰC/i, `${type} should not render DT Thực`);
   }
 });

@@ -913,6 +913,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
     var khiBamQuetDoanhThuNV: (() -> Void)?
     var khiBamMoCaiDatNV: (() -> Void)?
     var khiBamChiaSeAnhNV: (() -> Void)?
+    var khiChonThang: ((Date) -> Void)?
 
     private static let khoaKieuSapXepNhanVien = "dmx.nhanVien.kieuSapXep"
     private var ngayHienTai = Date()
@@ -943,7 +944,11 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
 
     private let nhanTieuDe = UILabel()
     private let nutChiaSeAnh = UIButton(type: .system)
+    private let nutChonThang = UIButton(type: .system)
     private let nutSapXep = UIButton(type: .system)
+    private let khungThongBaoThangTruoc = UIView()
+    private let nhanThongBaoThangTruoc = UILabel()
+    private let nutVeThangHienTai = UIButton(type: .system)
     private let cuonNgang = UIScrollView()
     private let bang = UITableView(frame: .zero, style: .plain)
     private let khungTrong = UIControl()
@@ -967,6 +972,15 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         nhanTieuDe.lineBreakMode = .byWordWrapping
         nhanTieuDe.adjustsFontSizeToFitWidth = false
 
+        nutChonThang.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
+        nutChonThang.titleLabel?.numberOfLines = 1
+        nutChonThang.layer.cornerRadius = 8
+        nutChonThang.layer.borderWidth = 1
+        nutChonThang.contentEdgeInsets = UIEdgeInsets(top: 6, left: 9, bottom: 6, right: 9)
+        nutChonThang.setContentHuggingPriority(.required, for: .horizontal)
+        nutChonThang.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nutChonThang.addTarget(self, action: #selector(bamMoMenuChonThang), for: .touchUpInside)
+
         nutSapXep.setTitle(" ⇅ \(kieuSapXep.nhanNgan)", for: .normal)
         nutSapXep.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
         nutSapXep.titleLabel?.numberOfLines = 0
@@ -989,10 +1003,49 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
 
         nutChiaSeAnh.isHidden = true
 
-        let thanhDieuKhien = UIStackView(arrangedSubviews: [nhanTieuDe, nutSapXep])
+        let thanhDieuKhien = UIStackView(arrangedSubviews: [nhanTieuDe, nutChonThang, nutSapXep])
         thanhDieuKhien.axis = .horizontal
-        thanhDieuKhien.spacing = 8
+        thanhDieuKhien.spacing = 6
         thanhDieuKhien.alignment = .center
+
+        // Banner nhỏ gọn khi đang xem dữ liệu lưu trữ của tháng trước
+        khungThongBaoThangTruoc.backgroundColor = UIColor(red: 1.0, green: 0.96, blue: 0.86, alpha: 1.0)
+        khungThongBaoThangTruoc.layer.cornerRadius = 8
+        khungThongBaoThangTruoc.layer.borderWidth = 1
+        khungThongBaoThangTruoc.layer.borderColor = BangMauBCTD.vangKhaVach.withAlphaComponent(0.6).cgColor
+        khungThongBaoThangTruoc.isHidden = true
+
+        nhanThongBaoThangTruoc.font = .systemFont(ofSize: 11.5, weight: .semibold)
+        nhanThongBaoThangTruoc.textColor = UIColor(red: 0.57, green: 0.31, blue: 0.03, alpha: 1.0)
+        nhanThongBaoThangTruoc.numberOfLines = 0
+        nhanThongBaoThangTruoc.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        nutVeThangHienTai.setTitle("Về tháng này", for: .normal)
+        nutVeThangHienTai.titleLabel?.font = .systemFont(ofSize: 11.0, weight: .bold)
+        nutVeThangHienTai.setTitleColor(.white, for: .normal)
+        nutVeThangHienTai.backgroundColor = BangMauBCTD.xanhChuDao
+        nutVeThangHienTai.layer.cornerRadius = 6
+        nutVeThangHienTai.contentEdgeInsets = UIEdgeInsets(top: 5, left: 8, bottom: 5, right: 8)
+        nutVeThangHienTai.setContentHuggingPriority(.required, for: .horizontal)
+        nutVeThangHienTai.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nutVeThangHienTai.addTarget(self, action: #selector(bamVeThangHienTai), for: .touchUpInside)
+
+        let hangBannerThang = UIStackView(arrangedSubviews: [nhanThongBaoThangTruoc, nutVeThangHienTai])
+        hangBannerThang.axis = .horizontal
+        hangBannerThang.spacing = 8
+        hangBannerThang.alignment = .center
+        hangBannerThang.translatesAutoresizingMaskIntoConstraints = false
+        khungThongBaoThangTruoc.addSubview(hangBannerThang)
+        NSLayoutConstraint.activate([
+            hangBannerThang.topAnchor.constraint(equalTo: khungThongBaoThangTruoc.topAnchor, constant: 6),
+            hangBannerThang.leadingAnchor.constraint(equalTo: khungThongBaoThangTruoc.leadingAnchor, constant: 10),
+            hangBannerThang.trailingAnchor.constraint(equalTo: khungThongBaoThangTruoc.trailingAnchor, constant: -8),
+            hangBannerThang.bottomAnchor.constraint(equalTo: khungThongBaoThangTruoc.bottomAnchor, constant: -6)
+        ])
+
+        let nganDauTrang = UIStackView(arrangedSubviews: [thanhDieuKhien, khungThongBaoThangTruoc])
+        nganDauTrang.axis = .vertical
+        nganDauTrang.spacing = 6
 
         cuonNgang.showsHorizontalScrollIndicator = true
         cuonNgang.showsVerticalScrollIndicator = false
@@ -1030,18 +1083,18 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         nhanTrong.translatesAutoresizingMaskIntoConstraints = false
         khungTrong.addSubview(nhanTrong)
 
-        [thanhDieuKhien, cuonNgang, khungTrong].forEach {
+        [nganDauTrang, cuonNgang, khungTrong].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             addSubview($0)
         }
 
         NSLayoutConstraint.activate([
-            thanhDieuKhien.topAnchor.constraint(equalTo: topAnchor),
-            thanhDieuKhien.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            thanhDieuKhien.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            nganDauTrang.topAnchor.constraint(equalTo: topAnchor),
+            nganDauTrang.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            nganDauTrang.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             thanhDieuKhien.heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
 
-            cuonNgang.topAnchor.constraint(equalTo: thanhDieuKhien.bottomAnchor, constant: 6),
+            cuonNgang.topAnchor.constraint(equalTo: nganDauTrang.bottomAnchor, constant: 6),
             cuonNgang.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             cuonNgang.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             cuonNgang.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -1052,7 +1105,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
             bang.trailingAnchor.constraint(equalTo: cuonNgang.contentLayoutGuide.trailingAnchor),
             bang.heightAnchor.constraint(equalTo: cuonNgang.frameLayoutGuide.heightAnchor),
 
-            khungTrong.topAnchor.constraint(equalTo: thanhDieuKhien.bottomAnchor, constant: 6),
+            khungTrong.topAnchor.constraint(equalTo: nganDauTrang.bottomAnchor, constant: 6),
             khungTrong.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             khungTrong.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             khungTrong.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -1065,6 +1118,78 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         let rgRong = bang.widthAnchor.constraint(equalToConstant: tongChieuRongBang)
         rgRong.isActive = true
         rangBuocRongBang = rgRong
+        capNhatHienThiNutThang(cho: ngayHienTai)
+    }
+
+    private func capNhatHienThiNutThang(cho ngay: Date) {
+        let lich = TienIchNgay.lich
+        let thang = lich.component(.month, from: ngay)
+        let nam = lich.component(.year, from: ngay)
+        let laHienTai = KhoDuLieu.laThangHienTai(ngay)
+        let nhanNgan = String(format: "T%02d/%04d", thang, nam)
+        let nhanDayDu = String(format: "Tháng %02d/%04d", thang, nam)
+
+        if laHienTai {
+            nutChonThang.setTitle("📅 \(nhanNgan) ▾", for: .normal)
+            nutChonThang.backgroundColor = BangMauBCTD.nenThe
+            nutChonThang.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
+            nutChonThang.layer.borderColor = BangMauBCTD.vienDam.cgColor
+            khungThongBaoThangTruoc.isHidden = true
+        } else {
+            nutChonThang.setTitle("📂 \(nhanNgan) ▾", for: .normal)
+            nutChonThang.backgroundColor = UIColor(red: 1.0, green: 0.95, blue: 0.82, alpha: 1.0)
+            nutChonThang.setTitleColor(UIColor(red: 0.57, green: 0.31, blue: 0.03, alpha: 1.0), for: .normal)
+            nutChonThang.layer.borderColor = BangMauBCTD.vangKhaVach.cgColor
+            nhanThongBaoThangTruoc.text = "📂 Đang xem lưu trữ \(nhanDayDu) (chốt theo tháng)"
+            let homNay = Date()
+            let tHT = lich.component(.month, from: homNay)
+            let nHT = lich.component(.year, from: homNay)
+            nutVeThangHienTai.setTitle(String(format: "Về T%02d/%04d", tHT, nHT), for: .normal)
+            khungThongBaoThangTruoc.isHidden = false
+        }
+    }
+
+    @objc private func bamVeThangHienTai() {
+        let homNay = TienIchNgay.lich.startOfDay(for: Date())
+        if let khiChonThang {
+            khiChonThang(homNay)
+        } else {
+            capNhat(cho: homNay, cheDo: cheDoDoanhThu)
+        }
+    }
+
+    @objc private func bamMoMenuChonThang() {
+        guard let vc = timViewControllerCha() else { return }
+        let tienToDangXem = KhoDuLieu.tienToThang(cua: ngayHienTai)
+        let dsThang = KhoDuLieu.dungChung.danhSachThangLuuTru()
+
+        var cacMuc: [MucChonDMX] = dsThang.map { item in
+            var phanPhu: [String] = []
+            if item.laThangHienTai { phanPhu.append("Hiện tại") }
+            if item.dtQuyDoiLuyKe > 0 { phanPhu.append("QĐ: \(item.dtQuyDoiLuyKe.chuoiSoGonVN)") }
+            if item.soNVCoDuLieu > 0 { phanPhu.append("\(item.soNVCoDuLieu) NV") }
+            if item.soMonThiDua > 0 { phanPhu.append("\(item.soMonThiDua) môn") }
+            if phanPhu.isEmpty || (phanPhu.count == 1 && item.laThangHienTai) {
+                phanPhu.append("Chưa có số")
+            }
+            let icon = item.laThangHienTai ? "📅" : "📂"
+            let tieuDe = "\(icon) \(item.nhanDayDu)  •  \(phanPhu.joined(separator: " • "))"
+            return MucChonDMX(tieuDe: tieuDe, dangChon: item.tienToThang == tienToDangXem) { [weak self] in
+                guard let self else { return }
+                if let khiChonThang = self.khiChonThang {
+                    khiChonThang(item.ngayDaiDien)
+                } else {
+                    self.danhSachDaNapUI = nil
+                    self.capNhat(cho: item.ngayDaiDien, cheDo: self.cheDoDoanhThu)
+                }
+            }
+        }
+        cacMuc.append(MucChonDMX(tieuDe: "Đóng", kieu: .huy))
+        vc.hienMenuChon(
+            tieuDe: "Chọn tháng xem dữ liệu Lũy kế",
+            thongDiep: "Dữ liệu lũy kế của nhân viên và siêu thị được lưu riêng từng tháng. Qua ngày 01 tháng mới sẽ tự động reset về 0.",
+            cacMuc: cacMuc
+        )
     }
 
     @objc private func bamMoMenuSapXep() {
@@ -1094,6 +1219,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
     func capNhat(cho ngay: Date, cheDo: LoaiCheDoDoanhThu = .luyKe) {
         ngayHienTai = ngay
         cheDoDoanhThu = cheDo
+        capNhatHienThiNutThang(cho: ngay)
         let kho = KhoDuLieu.dungChung
         let khoaNgay = TienIchNgay.khoa.string(from: ngay)
         if phienBanDaNapUI == kho.phienBanDuLieu,
@@ -1109,11 +1235,14 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         sapXepDaNapUI = kieuSapXep
 
         let moi = kho.tongHopNhanVien(den: ngay, sapXep: kieuSapXep, cheDo: cheDo)
+        let thang = TienIchNgay.lich.component(.month, from: ngay)
+        let nam = TienIchNgay.lich.component(.year, from: ngay)
+        let nhanThang = String(format: "T%02d/%04d", thang, nam)
         if cheDo == .realtime {
-            nhanTieuDe.text = "⚡ Doanh Thu Nhân Viên Realtime (\(moi.count) NV)"
+            nhanTieuDe.text = "⚡ Doanh Thu NV Realtime (\(moi.count) NV)"
         } else {
             let soMonThang = kho.danhSachMatHangThang(den: ngay, cheDo: cheDo).count
-            nhanTieuDe.text = "🏆 Xếp Hạng \(cheDo.tieuDe) (\(moi.count) NV • \(soMonThang) môn)"
+            nhanTieuDe.text = "🏆 Xếp Hạng \(cheDo.tieuDe) \(nhanThang) (\(moi.count) NV • \(soMonThang) môn)"
         }
         rangBuocRongBang?.constant = tongChieuRongBang
 
