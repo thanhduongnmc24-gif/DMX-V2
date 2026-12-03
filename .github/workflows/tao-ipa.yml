@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   tao-ipa-va-release:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 15
     permissions:
       contents: write
