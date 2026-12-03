@@ -328,7 +328,7 @@ export function computeEmployeeHealth(duLieu, caiDat) {
   const sucKhoeBoSung = obj(duLieu.sucKhoeBoSungNhanVien);
   const dsQuanLy = arr(caiDat.danhSachNhanVien);
   const chiaTarget = obj(caiDat.chiaTargetNganhHang);
-  const cacMon = arr(duLieu.danhSachThiDua);
+  const cacMon = locMonTheoDoi(arr(duLieu.danhSachThiDua), caiDat, false);
 
   // `thiDuaNhanVien` lưu theo dạng { khoaNganh: { maNV: soThucHien, __target_ca_nhan__: ... } }
   const bangThiDuaTheoKhoa = new Map();
@@ -385,11 +385,7 @@ export function computeEmployeeHealth(duLieu, caiDat) {
       const ptThiDuaSK = obj(sk.phanTramThiDuaCaNhan);
       for (const [tenMon, ptVal] of Object.entries(ptThiDuaSK)) {
         const existing = monMap.get(tenMon) || monMap.get(khoaMonThiDua(tenMon));
-        if (!existing) {
-          const rec = { ten: tenMon, thucHien: 0, target: 0, phanTram: num(ptVal) };
-          mon.push(rec);
-          monMap.set(tenMon, rec);
-        } else if (existing.phanTram === 0 && num(ptVal) > 0) {
+        if (existing && existing.phanTram === 0 && num(ptVal) > 0) {
           existing.phanTram = num(ptVal);
         }
       }

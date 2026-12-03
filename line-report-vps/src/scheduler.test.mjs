@@ -628,4 +628,32 @@ test("mergeMonthDataset isolates months strictly on day 1 rollover and computeEm
     assert.ok(built?.svg, `Expected SVG for ${type}`);
     assert.doesNotMatch(built.svg, /DOANH THU THỰC|DT THỰC/i, `${type} should not render DT Thực`);
   }
+
+  // 5. Employee competition items MUST strictly match Lũy kế danhSachThiDua (0 when deleted, no extra items from phanTramThiDuaCaNhan)
+  const deletedLuyKeHealth = computeEmployeeHealth(
+    {
+      danhSachThiDua: [],
+      thiDuaNhanVien: { tivi: { "285688": 60, __target_ca_nhan__: 50 } },
+      sucKhoeBoSungNhanVien: { "285688": { phanTramThiDuaCaNhan: { TIVI: 120, TULANH: 80 } } },
+    },
+    storeRow.cai_dat
+  );
+  for (const nv of deletedLuyKeHealth) {
+    assert.equal(nv.tongMon, 0, "Employee competition count must drop to 0 when Lũy kế list is empty");
+    assert.equal(nv.soMonDat, 0);
+  }
+
+  const twoItemHealth = computeEmployeeHealth(
+    {
+      danhSachThiDua: [
+        { tenNganhHang: "Tivi", tenNganhHangGoc: "T12 - Tivi", thucHien: 60, target: 100 },
+        { tenNganhHang: "Máy lạnh", tenNganhHangGoc: "T12 - Máy lạnh", thucHien: 20, target: 40 },
+      ],
+      sucKhoeBoSungNhanVien: { "285688": { phanTramThiDuaCaNhan: { TIVI: 120, EXTRA_OLD_ITEM: 99 } } },
+    },
+    storeRow.cai_dat
+  );
+  const tuan2 = twoItemHealth.find((h) => h.maNV === "285688");
+  assert.equal(tuan2.tongMon, 2, "Employee must only have the exact 2 items present in Lũy kế");
+  assert.deepEqual(tuan2.mon.map((m) => m.ten).sort(), ["Máy lạnh", "Tivi"]);
 });

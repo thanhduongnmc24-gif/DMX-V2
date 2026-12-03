@@ -1241,7 +1241,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         if cheDo == .realtime {
             nhanTieuDe.text = "⚡ Doanh Thu NV Realtime (\(moi.count) NV)"
         } else {
-            let soMonThang = kho.danhSachMatHangThang(den: ngay, cheDo: cheDo).count
+            let soMonThang = moi.map(\.tongMonGiao).max() ?? 0
             nhanTieuDe.text = "🏆 Xếp Hạng \(cheDo.tieuDe) \(nhanThang) (\(moi.count) NV • \(soMonThang) môn)"
         }
         rangBuocRongBang?.constant = tongChieuRongBang

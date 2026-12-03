@@ -1220,6 +1220,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             cd.ganKhoaMonTheoDoi(giaTriLuu, cho: self.cheDoDoanhThu)
             KhoDuLieu.dungChung.luuCaiDat(cd)
             NotificationCenter.default.post(name: .yeuCauTaoLaiAnhBaoCaoBot, object: nil)
+            NotificationCenter.default.post(name: .duLieuDMXDaDongBo, object: nil)
             self.capNhatMenuMonTheoDoi()
             self.capNhatDanhSach()
         }

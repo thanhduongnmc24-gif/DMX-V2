@@ -2215,12 +2215,15 @@ final class KhoDuLieu {
         }
     }
 
-    /// Xoá danh sách Thi đua ngành hàng theo chế độ (Lũy kế xoá toàn tháng, Realtime xoá ngày đang chọn)
+    /// Xoá danh sách Thi đua ngành hàng theo chế độ (Lũy kế xoá toàn tháng + xoá luôn thi đua NV để số môn NV về 0; Realtime xoá ngày đang chọn)
     func xoaThiDuaTheoCheDo(cho ngay: Date, cheDo: LoaiCheDoDoanhThu) {
         khoaTruyCap.lock()
         let khoa = TienIchNgay.khoa.string(from: ngay)
         let tienTo = String(khoa.prefix(7))
         cacKhoaMucDaXoa.insert("td_\(cheDo.rawValue)|\(cheDo == .luyKe ? tienTo : khoa)")
+        if cheDo == .luyKe {
+            cacKhoaMucDaXoa.insert("nv_td|\(tienTo)")
+        }
         luuTapKhoaMucDaXoa()
         var khoaCanDongBo = Set<String>([khoa])
         if cheDo == .luyKe {
@@ -2240,13 +2243,31 @@ final class KhoDuLieu {
             }
             if cheDo == .luyKe {
                 cacNgay[k]?.danhSachThiDua = []
+                cacNgay[k]?.thiDuaNhanVien = [:]
+                if var bangSK = cacNgay[k]?.sucKhoeBoSungNhanVien, !bangSK.isEmpty {
+                    for ma in Array(bangSK.keys) {
+                        bangSK[ma]?.phanTramThiDuaCaNhan = nil
+                    }
+                    cacNgay[k]?.sucKhoeBoSungNhanVien = bangSK
+                }
             } else {
                 cacNgay[k]?.danhSachThiDuaRealtime = []
+                cacNgay[k]?.thiDuaNhanVienRealtime = [:]
             }
+        }
+        var banSaoCaiDatCanLuu: CaiDatDMX?
+        if cheDo == .luyKe && !caiDat.monThiDuaTheoDoiLuyKe.isEmpty {
+            caiDat.monThiDuaTheoDoiLuyKe = []
+            banSaoCaiDatCanLuu = caiDat
         }
         xoaBoNhoDem()
         let banSaoNgay = cacNgay
         khoaTruyCap.unlock()
+
+        if let cdMoi = banSaoCaiDatCanLuu {
+            ThuMucDuLieu.dungChung.ghiCaiDatBatDongBo(cdMoi)
+            DichVuDongBo.dungChung.dayCaiDat(cdMoi)
+        }
 
         ThuMucDuLieu.dungChung.ghiNgayBatDongBo(banSaoNgay)
         for k in khoaCanDongBo {
@@ -2697,6 +2718,17 @@ final class KhoDuLieu {
         }
         banLuu.danhSachThiDua = Self.gopDanhSachThiDua(cu: [], moi: banLuu.danhSachThiDua)
 
+        // Danh sách môn Thi đua Lũy kế là danh sách chung của tháng: đồng bộ sang các ngày cùng tháng để xoá/thay đổi môn có hiệu lực ngay
+        if !banLuu.danhSachThiDua.isEmpty {
+            for k in cacNgay.keys where k.hasPrefix(tienTo) && k != banLuu.khoaNgay {
+                cacNgay[k]?.danhSachThiDua = banLuu.danhSachThiDua
+            }
+        } else if cacKhoaMucDaXoa.contains("td_0|\(tienTo)") {
+            for k in cacNgay.keys where k.hasPrefix(tienTo) && k != banLuu.khoaNgay {
+                cacNgay[k]?.danhSachThiDua = []
+            }
+        }
+
         for i in banLuu.danhSachThiDuaRealtime.indices {
             let goc = banLuu.danhSachThiDuaRealtime[i].tenNganhHangGoc
             banLuu.danhSachThiDuaRealtime[i].tenNganhHang = Self.apDungLocTuCaiDat(goc)
@@ -3132,37 +3164,30 @@ final class KhoDuLieu {
             return sapXepLai
         }
 
-        var matHang = danhSachMatHangThang(den: ngay, cheDo: cheDo)
+        // Danh sách môn thi đua của nhân viên phải trùng khớp 100% với danh sách môn thi đua Lũy kế (không tự độn thêm 39 môn mặc định).
+        // Nếu đã xoá hết môn thi đua Lũy kế thì số môn của nhân viên về 0.
+        let matHangLuyKeRaw = danhSachMatHangThang(den: ngay, cheDo: .luyKe)
+        let danhSachKhoaTheoDoi = Set(caiDat.khoaMonTheoDoi(cho: .luyKe))
+        let khongChonMonNao = danhSachKhoaTheoDoi.contains(CaiDatDMX.khoaKhongChonMonThiDua)
+        let matHangLuyKe: [DongThiDua]
+        if khongChonMonNao {
+            matHangLuyKe = []
+        } else if !danhSachKhoaTheoDoi.isEmpty {
+            matHangLuyKe = matHangLuyKeRaw.filter { mh in
+                let k1 = Self.chuanHoaKhoaSoSanh(mh.tenNganhHang)
+                let k2 = Self.chuanHoaKhoaSoSanh(mh.tenNganhHangGoc)
+                let kLM = Self.chuanHoaKhoaLienMachThiDua(mh.tenNganhHangGoc)
+                return danhSachKhoaTheoDoi.contains(k1) || danhSachKhoaTheoDoi.contains(k2) || danhSachKhoaTheoDoi.contains(kLM)
+            }
+        } else {
+            matHangLuyKe = matHangLuyKeRaw
+        }
+        let matHang: [DongThiDua] = (cheDo == .luyKe) ? matHangLuyKe : danhSachMatHangThang(den: ngay, cheDo: cheDo)
         let thucHienTheoNganh = thucHienNhanVienTheoMatHangThang(den: ngay, cheDo: cheDo)
         let dlHienTai = duLieu(cho: ngay)
         let bangSucKhoeThang = dlHienTai.sucKhoeBoSungNhanVien.isEmpty
             ? sucKhoeBoSungNhanVienThang(cho: ngay)
             : dlHienTai.sucKhoeBoSungNhanVien
-
-        // Bổ sung đầy đủ các môn thi đua chuẩn ĐMX vào bảng chi tiết nhân viên khi tháng đã có dữ liệu thi đua/sức khỏe
-        // (nếu tháng mới chưa có số liệu nào thì giữ trống để toàn bộ chỉ số lũy kế reset sạch về 0)
-        var tapKhoaDaCo = Set(matHang.map { Self.chuanHoaKhoaLienMachThiDua($0.tenNganhHangGoc) })
-        let danhSachKhoaTheoDoi = Set(caiDat.khoaMonTheoDoi(cho: cheDo))
-        let khongChonMonNao = danhSachKhoaTheoDoi.contains(CaiDatDMX.khoaKhongChonMonThiDua)
-        let coDuLieuThiDuaThang = !matHang.isEmpty || !thucHienTheoNganh.isEmpty || (cheDo == .luyKe && bangSucKhoeThang.values.contains { !($0.phanTramThiDuaCaNhan ?? [:]).isEmpty })
-        if !khongChonMonNao && coDuLieuThiDuaThang {
-            for tenChuan in Self.danhSachTenMonThiDuaChuanDMX {
-                let kLM = Self.chuanHoaKhoaLienMachThiDua(tenChuan)
-                guard !kLM.isEmpty, !tapKhoaDaCo.contains(kLM) else { continue }
-                let kSoSanh = Self.chuanHoaKhoaSoSanh(tenChuan)
-                if !danhSachKhoaTheoDoi.isEmpty && !danhSachKhoaTheoDoi.contains(kSoSanh) && !danhSachKhoaTheoDoi.contains(kLM) {
-                    continue
-                }
-                tapKhoaDaCo.insert(kLM)
-                matHang.append(DongThiDua(
-                    tenNganhHangGoc: tenChuan,
-                    tenNganhHang: Self.apDungLocTuCaiDat(tenChuan),
-                    loaiChiTieu: Self.loaiChiTieuMacDinhChoMon(tenChuan),
-                    thucHien: 0,
-                    target: 0
-                ))
-            }
-        }
 
         let dtNVList: [DoanhThuNhanVienItem]
         if cheDo == .luyKe {
@@ -3176,7 +3201,7 @@ final class KhoDuLieu {
 
         let tatCaMaSet = Set(dsNV.map(\.maNV))
 
-        // Nếu ở chế độ Realtime mà chưa có thi đua nhân viên Realtime thì kế thừa bảng thi đua nhân viên Lũy kế để hiển thị đầy đủ trên Bảng sức khỏe
+        // Nếu ở chế độ Realtime mà chưa có thi đua nhân viên Realtime thì kế thừa bảng thi đua nhân viên Lũy kế (theo đúng các môn Lũy kế hiện có)
         let thucHienNganhSuDung: [String: [String: Double]] = {
             if cheDo == .realtime && thucHienTheoNganh.isEmpty {
                 return thucHienNhanVienTheoMatHangThang(den: ngay, cheDo: .luyKe)
@@ -3185,8 +3210,7 @@ final class KhoDuLieu {
         }()
         let matHangSuDung: [DongThiDua] = {
             if cheDo == .realtime && matHang.allSatisfy({ $0.target <= 0.0001 && abs($0.thucHien) <= 0.0001 }) {
-                let mhLK = danhSachMatHangThang(den: ngay, cheDo: .luyKe)
-                if !mhLK.isEmpty { return mhLK }
+                return matHangLuyKe
             }
             return matHang
         }()
@@ -3604,7 +3628,8 @@ final class KhoDuLieu {
         return ketQua
     }
 
-    /// Bổ sung hoặc cập nhật số Thực hiện / Target siêu thị của các môn thi đua từ cột TỔNG của ảnh Ma trận Thi đua Nhân viên (nếu bảng Thi đua siêu thị chưa có hoặc đang thiếu Target)
+    /// Cập nhật số Thực hiện / Target siêu thị cho các môn ĐÃ CÓ trong bảng Thi đua từ cột TỔNG của ảnh Ma trận Thi đua Nhân viên.
+    /// Không tự động thêm môn mới ngoài danh sách Thi đua Lũy kế để danh sách môn của nhân viên luôn trùng khớp với Lũy kế.
     func boSungDanhSachThiDuaTuKhoiNhanVien(
         mangKhoiNV: [KetQuaThiDuaNhanVienKhoi],
         vao dl: inout DuLieuNgayDMX,
@@ -3612,9 +3637,10 @@ final class KhoDuLieu {
     ) {
         guard !mangKhoiNV.isEmpty else { return }
         var dsHienTai = dl.danhSachThiDua(theo: cheDo)
-        var dsBoiSung: [DongThiDua] = []
+        guard !dsHienTai.isEmpty else { return }
         let thangSo = Int(dl.khoaNgay.dropFirst(5).prefix(2)) ?? TienIchNgay.lich.component(.month, from: Date())
         let tienToThangMacDinh = "T\(thangSo)"
+        var coCapNhat = false
         for khoi in mangKhoiNV {
             guard khoi.targetNganhGoiY > 0 || abs(khoi.thucHienNganhGoiY) > 0.0001 else { continue }
             let tenChuan = Self.chuanHoaTenMonThiDuaChuan(khoi.tenNganhHang, tienToThangMacDinh: tienToThangMacDinh)
@@ -3628,30 +3654,74 @@ final class KhoDuLieu {
             }) {
                 if khoi.targetNganhGoiY > 0 {
                     dsHienTai[idx].target = khoi.targetNganhGoiY
+                    coCapNhat = true
                 }
                 if abs(khoi.thucHienNganhGoiY) > 0.0001 || khoi.danhSach.count >= 5 {
                     dsHienTai[idx].thucHien = khoi.thucHienNganhGoiY
                     if dsHienTai[idx].target > 0 {
                         dsHienTai[idx].phanTramHTGoc = ((dsHienTai[idx].thucHien / dsHienTai[idx].target) * 1000.0).rounded() / 10.0
                     }
+                    coCapNhat = true
                 }
-            } else {
-                let loai = Self.loaiChiTieuMacDinhChoMon(tenChuan)
-                let ht = khoi.targetNganhGoiY > 0 ? ((khoi.thucHienNganhGoiY / khoi.targetNganhGoiY) * 1000.0).rounded() / 10.0 : nil
-                dsBoiSung.append(DongThiDua(
-                    tenNganhHangGoc: tenChuan,
-                    tenNganhHang: Self.apDungLocTuCaiDat(tenChuan),
-                    loaiChiTieu: loai,
-                    thucHien: khoi.thucHienNganhGoiY,
-                    target: khoi.targetNganhGoiY,
-                    phanTramHTGoc: ht
-                ))
             }
         }
-        if !dsBoiSung.isEmpty {
-            dsHienTai = Self.gopDanhSachThiDua(cu: dsHienTai, moi: dsBoiSung)
+        if coCapNhat {
+            dl.ganDanhSachThiDua(dsHienTai, theo: cheDo)
         }
-        dl.ganDanhSachThiDua(dsHienTai, theo: cheDo)
+    }
+
+    /// Lọc bỏ các môn thi đua cũ trong `thiDuaNhanVien` & `sucKhoeBoSungNhanVien` không còn nằm trong danh sách môn Thi đua hiện tại
+    func dongBoThiDuaNhanVienTheoDanhSachMon(
+        vao dl: inout DuLieuNgayDMX,
+        cheDo: LoaiCheDoDoanhThu = .luyKe
+    ) {
+        let dsMon = dl.danhSachThiDua(theo: cheDo)
+        var tapKhoaHopLe = Set<String>()
+        for mh in dsMon {
+            let k1 = Self.chuanHoaKhoaSoSanh(mh.tenNganhHang)
+            let k2 = Self.chuanHoaKhoaSoSanh(mh.tenNganhHangGoc)
+            let kLM1 = Self.chuanHoaKhoaLienMachThiDua(mh.tenNganhHang)
+            let kLM2 = Self.chuanHoaKhoaLienMachThiDua(mh.tenNganhHangGoc)
+            for k in [k1, k2, kLM1, kLM2] where !k.isEmpty {
+                tapKhoaHopLe.insert(k)
+            }
+        }
+
+        func khopMonHopLe(_ khoa: String) -> Bool {
+            guard !tapKhoaHopLe.isEmpty else { return false }
+            let kS = Self.chuanHoaKhoaSoSanh(khoa)
+            let kLM = Self.chuanHoaKhoaLienMachThiDua(khoa)
+            return tapKhoaHopLe.contains(khoa) || tapKhoaHopLe.contains(kS) || (!kLM.isEmpty && tapKhoaHopLe.contains(kLM))
+        }
+
+        if cheDo == .realtime {
+            dl.thiDuaNhanVienRealtime = dl.thiDuaNhanVienRealtime.filter { khopMonHopLe($0.key) }
+            return
+        }
+
+        dl.thiDuaNhanVien = dl.thiDuaNhanVien.filter { khopMonHopLe($0.key) }
+        for ma in Array(dl.sucKhoeBoSungNhanVien.keys) {
+            if var mapPT = dl.sucKhoeBoSungNhanVien[ma]?.phanTramThiDuaCaNhan {
+                mapPT = mapPT.filter { khopMonHopLe($0.key) }
+                dl.sucKhoeBoSungNhanVien[ma]?.phanTramThiDuaCaNhan = mapPT.isEmpty ? nil : mapPT
+            }
+        }
+
+        khoaTruyCap.lock()
+        let tienTo = String(dl.khoaNgay.prefix(7))
+        for kNgay in cacNgay.keys where kNgay.hasPrefix(tienTo) && kNgay != dl.khoaNgay {
+            cacNgay[kNgay]?.thiDuaNhanVien = cacNgay[kNgay]?.thiDuaNhanVien.filter { khopMonHopLe($0.key) } ?? [:]
+            if var bangSK = cacNgay[kNgay]?.sucKhoeBoSungNhanVien, !bangSK.isEmpty {
+                for ma in Array(bangSK.keys) {
+                    if var mapPT = bangSK[ma]?.phanTramThiDuaCaNhan {
+                        mapPT = mapPT.filter { khopMonHopLe($0.key) }
+                        bangSK[ma]?.phanTramThiDuaCaNhan = mapPT.isEmpty ? nil : mapPT
+                    }
+                }
+                cacNgay[kNgay]?.sucKhoeBoSungNhanVien = bangSK
+            }
+        }
+        khoaTruyCap.unlock()
     }
 
     /// Lưu kết quả quét ảnh Phiếu Sức Khỏe & Thi Đua Cá Nhân 27 điểm của nhân viên vào dữ liệu ngày (cập nhật cả Sức khỏe 6 mục Doanh thu + 3 mục Năng suất, Doanh thu NV và Thi đua NV)
@@ -3856,7 +3926,9 @@ final class KhoDuLieu {
         khoaTruyCap.lock()
         let k1 = Self.chuanHoaKhoaSoSanh(dong.tenNganhHang)
         let k2 = Self.chuanHoaKhoaSoSanh(dong.tenNganhHangGoc)
-        let cacKhoaMon = Set([k1, k2].filter { !$0.isEmpty })
+        let kLM1 = Self.chuanHoaKhoaLienMachThiDua(dong.tenNganhHang)
+        let kLM2 = Self.chuanHoaKhoaLienMachThiDua(dong.tenNganhHangGoc)
+        let cacKhoaMon = Set([k1, k2, kLM1, kLM2].filter { !$0.isEmpty })
         var dl = duLieu(cho: ngay)
 
         if cheDo == .realtime {
@@ -3868,17 +3940,36 @@ final class KhoDuLieu {
             return
         }
 
-        for k in cacKhoaMon {
-            dl.thiDuaNhanVien.removeValue(forKey: k)
+        func laKhoaBiXoa(_ khoa: String) -> Bool {
+            let kS = Self.chuanHoaKhoaSoSanh(khoa)
+            let kLM = Self.chuanHoaKhoaLienMachThiDua(khoa)
+            return cacKhoaMon.contains(khoa) || cacKhoaMon.contains(kS) || (!kLM.isEmpty && cacKhoaMon.contains(kLM))
         }
+
+        dl.thiDuaNhanVien = dl.thiDuaNhanVien.filter { !laKhoaBiXoa($0.key) }
+        for ma in Array(dl.sucKhoeBoSungNhanVien.keys) {
+            if var mapPT = dl.sucKhoeBoSungNhanVien[ma]?.phanTramThiDuaCaNhan {
+                mapPT = mapPT.filter { !laKhoaBiXoa($0.key) }
+                dl.sucKhoeBoSungNhanVien[ma]?.phanTramThiDuaCaNhan = mapPT.isEmpty ? nil : mapPT
+            }
+        }
+
         let tienTo = String(dl.khoaNgay.prefix(7))
         var cacNgayCanDay: [DuLieuNgayDMX] = []
         for kNgay in cacNgay.keys where kNgay.hasPrefix(tienTo) && kNgay != dl.khoaNgay {
             guard var dlCu = cacNgay[kNgay] else { continue }
             var coXoa = false
-            for k in cacKhoaMon {
-                if dlCu.thiDuaNhanVien.removeValue(forKey: k) != nil {
-                    coXoa = true
+            let truocCount = dlCu.thiDuaNhanVien.count
+            dlCu.thiDuaNhanVien = dlCu.thiDuaNhanVien.filter { !laKhoaBiXoa($0.key) }
+            if dlCu.thiDuaNhanVien.count != truocCount { coXoa = true }
+            for ma in Array(dlCu.sucKhoeBoSungNhanVien.keys) {
+                if var mapPT = dlCu.sucKhoeBoSungNhanVien[ma]?.phanTramThiDuaCaNhan {
+                    let cTruoc = mapPT.count
+                    mapPT = mapPT.filter { !laKhoaBiXoa($0.key) }
+                    if mapPT.count != cTruoc {
+                        dlCu.sucKhoeBoSungNhanVien[ma]?.phanTramThiDuaCaNhan = mapPT.isEmpty ? nil : mapPT
+                        coXoa = true
+                    }
                 }
             }
             if coXoa {

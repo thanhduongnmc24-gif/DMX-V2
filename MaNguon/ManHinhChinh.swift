@@ -349,7 +349,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     private var tabXemSo: TabXemSo = .luyKe
     private var cheDoDoanhThu: LoaiCheDoDoanhThu = .luyKe
     private var cheDoQuet: CheDoQuetAnh = .thiDua(.luyKe)
-    private var thayTheBangThiDuaKhiQuet: Bool = false
+    private var thayTheBangThiDuaKhiQuet: Bool = true
 
     // Bộ nhớ đệm trạng thái bảng để bấm chuyển qua lại giữa các mục mượt tức thì (0ms)
     private var dsThiDuaDaNapUI: [DongThiDua]?
@@ -1105,12 +1105,16 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             guard let self = self else { return }
             var dl = KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai)
             var ds = dl.danhSachThiDua(theo: self.cheDoDoanhThu)
+            let dongBiXoa = ds.first { $0.id == id }
             ds.removeAll { $0.id == id }
             if ds.isEmpty {
                 KhoDuLieu.dungChung.xoaThiDuaTheoCheDo(cho: self.ngayHienTai, cheDo: self.cheDoDoanhThu)
             } else {
                 dl.ganDanhSachThiDua(ds, theo: self.cheDoDoanhThu)
                 KhoDuLieu.dungChung.luu(dl)
+                if let dongBiXoa {
+                    KhoDuLieu.dungChung.xoaThiDuaNhanVienTheoMon(dong: dongBiXoa, ngay: self.ngayHienTai, cheDo: self.cheDoDoanhThu)
+                }
             }
             self.dsThiDuaDaNapUI = nil
             self.khoaCumChiSoDaNapUI = ""
@@ -1549,7 +1553,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
     @objc private func bamNhapTepThiDuaLK() {
         cheDoDoanhThu = .luyKe
-        thayTheBangThiDuaKhiQuet = false
+        thayTheBangThiDuaKhiQuet = true
         moChonTepAnh(cheDo: .thiDua(.luyKe), gioiHan: 0)
     }
 
@@ -4225,7 +4229,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         let bieuTuongKhac = (cheDoKhac == .luyKe) ? "📊" : "⚡"
 
         if dsHienTai.isEmpty {
-            thayTheBangThiDuaKhiQuet = false
+            thayTheBangThiDuaKhiQuet = true
             moChonAnh(cheDo: .thiDua(cheDoMucTieu), gioiHan: 0)
             return
         }
@@ -4233,16 +4237,16 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         hienMenuChon(
             tieuDe: "Nhập ảnh Thi đua (\(tenCheDo))",
             cacMuc: [
-                MucChonDMX(tieuDe: "🖼️ Chọn ảnh từ Thư viện Ảnh") { [weak self] in
-                    self?.thayTheBangThiDuaKhiQuet = false
+                MucChonDMX(tieuDe: "🖼️ Quét mới từ Thư viện Ảnh (lấy danh sách mới)") { [weak self] in
+                    self?.thayTheBangThiDuaKhiQuet = true
                     self?.moThuVienAnh(cheDo: .thiDua(cheDoMucTieu), gioiHan: 0)
                 },
-                MucChonDMX(tieuDe: "📁 Nhập ảnh từ Tệp (Files)") { [weak self] in
-                    self?.thayTheBangThiDuaKhiQuet = false
+                MucChonDMX(tieuDe: "📁 Quét mới từ Tệp / Files (lấy danh sách mới)") { [weak self] in
+                    self?.thayTheBangThiDuaKhiQuet = true
                     self?.moChonTepAnh(cheDo: .thiDua(cheDoMucTieu), gioiHan: 0)
                 },
-                MucChonDMX(tieuDe: "🔄 Quét mới & thay thế bảng \(tenCheDo)", kieu: .nguyHiem) { [weak self] in
-                    self?.thayTheBangThiDuaKhiQuet = true
+                MucChonDMX(tieuDe: "➕ Quét bổ sung thêm môn (cộng dồn vào bảng hiện tại)") { [weak self] in
+                    self?.thayTheBangThiDuaKhiQuet = false
                     self?.moChonAnh(cheDo: .thiDua(cheDoMucTieu), gioiHan: 0)
                 },
                 MucChonDMX(tieuDe: "\(bieuTuongKhac) Chuyển sang nhập Thi đua \(cheDoKhac.tieuDe)") { [weak self] in
@@ -4822,16 +4826,16 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
                 }
 
                 if !kq.danhSachThiDua.isEmpty {
-                    let cu = (kq.danhSachThiDua.count >= 25) ? [] : dl.danhSachThiDua(theo: cheDoTab)
-                    let gop = KhoDuLieu.gopDanhSachThiDua(cu: cu, moi: kq.danhSachThiDua)
+                    let gop = KhoDuLieu.gopDanhSachThiDua(cu: [], moi: kq.danhSachThiDua)
                     dl.ganDanhSachThiDua(gop, theo: cheDoTab)
+                    KhoDuLieu.dungChung.dongBoThiDuaNhanVienTheoDanhSachMon(vao: &dl, cheDo: cheDoTab)
                     var cd = KhoDuLieu.dungChung.caiDat
                     let dangTheoDoi = cd.khoaMonTheoDoi(cho: cheDoTab)
                     if !dangTheoDoi.isEmpty && dangTheoDoi != [CaiDatDMX.khoaKhongChonMonThiDua] {
                         cd.ganKhoaMonTheoDoi([], cho: cheDoTab)
                         KhoDuLieu.dungChung.luuCaiDat(cd)
                     }
-                    cacMucDaDien.append("• Thi đua \(tenCheDo) (\(kq.soAnhThiDua) ảnh): \(gop.count) ngành hàng (đã lọc trùng)")
+                    cacMucDaDien.append("• Thi đua \(tenCheDo) (\(kq.soAnhThiDua) ảnh): \(gop.count) ngành hàng (danh sách mới)")
                 }
 
                 if !kq.doanhThuNhanVien.isEmpty {
@@ -5007,7 +5011,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
                 self.anTienTrinh()
                 let coDuLieuThiDua = !kq.danhSach.isEmpty || !kq.thiDuaNhanVien.isEmpty || (kq.doanhThuQuetDuoc?.coDuLieu ?? false) || !kq.sucKhoeNhanVien.isEmpty
                 guard coDuLieuThiDua else {
-                    self.thayTheBangThiDuaKhiQuet = false
+                    self.thayTheBangThiDuaKhiQuet = true
                     let loi = DichVuDocAnh.dungChung.loiGeminiGanNhat
                     let tb = UIAlertController(
                         title: loi != nil ? "Quét Gemini thất bại" : "Chưa đọc được bảng Thi đua",
@@ -5026,10 +5030,14 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
                         dl.doanhThu = dl.doanhThu.gop(voi: dtMoi, laRealtime: false)
                     }
                 }
+                let dangThayThe = self.thayTheBangThiDuaKhiQuet
                 if !kq.danhSach.isEmpty {
-                    let cu = (self.thayTheBangThiDuaKhiQuet || kq.danhSach.count >= 25) ? [] : dl.danhSachThiDua(theo: loai)
+                    let cu = dangThayThe ? [] : dl.danhSachThiDua(theo: loai)
                     let gop = KhoDuLieu.gopDanhSachThiDua(cu: cu, moi: kq.danhSach)
                     dl.ganDanhSachThiDua(gop, theo: loai)
+                    if dangThayThe {
+                        KhoDuLieu.dungChung.dongBoThiDuaNhanVienTheoDanhSachMon(vao: &dl, cheDo: loai)
+                    }
                     var cd = KhoDuLieu.dungChung.caiDat
                     let dangTheoDoi = cd.khoaMonTheoDoi(cho: loai)
                     if !dangTheoDoi.isEmpty && dangTheoDoi != [CaiDatDMX.khoaKhongChonMonThiDua] {
@@ -5037,7 +5045,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
                         KhoDuLieu.dungChung.luuCaiDat(cd)
                     }
                 }
-                self.thayTheBangThiDuaKhiQuet = false
+                self.thayTheBangThiDuaKhiQuet = true
                 if !kq.thiDuaNhanVien.isEmpty {
                     KhoDuLieu.dungChung.boSungDanhSachThiDuaTuKhoiNhanVien(
                         mangKhoiNV: kq.thiDuaNhanVien,
