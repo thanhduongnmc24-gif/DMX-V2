@@ -13,10 +13,12 @@ if (-not (Test-Path -LiteralPath $SshKey -PathType Leaf)) {
 $apiFile = Join-Path $PSScriptRoot 'src\api.mjs'
 $mentionsFile = Join-Path $PSScriptRoot 'src\mentions.mjs'
 $stateFile = Join-Path $PSScriptRoot 'src\state-store.mjs'
+$rendererFile = Join-Path $PSScriptRoot 'src\renderer.mjs'
 $schedulerFile = Join-Path $PSScriptRoot 'src\scheduler.mjs'
+$packageFile = Join-Path $PSScriptRoot 'package.json'
 $serviceFile = Join-Path $PSScriptRoot 'systemd\dmx-line-report.service'
 
-foreach ($f in @($apiFile, $mentionsFile, $stateFile, $schedulerFile)) {
+foreach ($f in @($apiFile, $mentionsFile, $stateFile, $rendererFile, $schedulerFile)) {
     & node --check $f
     if ($LASTEXITCODE -ne 0) { throw "Syntax check failed: $f" }
 }
@@ -31,17 +33,22 @@ if ($LASTEXITCODE -ne 0) { throw 'Upload api.mjs that bai.' }
 if ($LASTEXITCODE -ne 0) { throw 'Upload mentions.mjs that bai.' }
 & scp @scpOptions $stateFile "$($Server):/tmp/dmx-state-store.mjs"
 if ($LASTEXITCODE -ne 0) { throw 'Upload state-store.mjs that bai.' }
+& scp @scpOptions $rendererFile "$($Server):/tmp/dmx-renderer.mjs"
+if ($LASTEXITCODE -ne 0) { throw 'Upload renderer.mjs that bai.' }
 & scp @scpOptions $schedulerFile "$($Server):/tmp/dmx-scheduler.mjs"
 if ($LASTEXITCODE -ne 0) { throw 'Upload scheduler.mjs that bai.' }
+& scp @scpOptions $packageFile "$($Server):/tmp/dmx-package.json"
+if ($LASTEXITCODE -ne 0) { throw 'Upload package.json that bai.' }
 & scp @scpOptions $serviceFile "$($Server):/tmp/dmx-line-report.service"
 if ($LASTEXITCODE -ne 0) { throw 'Upload service file that bai.' }
 
-Write-Output '2/3 Dang cai dat code moi, tat timer 1 phut va khoi chay daemon 10 giay (giu nguyen /etc/dmx-line-report.env)...'
+Write-Output '2/3 Dang cai dat code moi, cai goi render anh (neu thieu) va khoi chay daemon 10 giay...'
 $remoteScript = @'
 set -e
 node --check /tmp/dmx-api.mjs
 node --check /tmp/dmx-mentions.mjs
 node --check /tmp/dmx-state-store.mjs
+node --check /tmp/dmx-renderer.mjs
 node --check /tmp/dmx-scheduler.mjs
 mkdir -p /opt/dmx-line-report/backup-security /var/lib/dmx-line-report
 chmod 700 /var/lib/dmx-line-report
@@ -50,9 +57,14 @@ cp -p /opt/dmx-line-report/src/scheduler.mjs /opt/dmx-line-report/backup-securit
 install -m 600 /tmp/dmx-api.mjs /opt/dmx-line-report/src/api.mjs
 install -m 644 /tmp/dmx-mentions.mjs /opt/dmx-line-report/src/mentions.mjs
 install -m 644 /tmp/dmx-state-store.mjs /opt/dmx-line-report/src/state-store.mjs
+install -m 644 /tmp/dmx-renderer.mjs /opt/dmx-line-report/src/renderer.mjs
 install -m 644 /tmp/dmx-scheduler.mjs /opt/dmx-line-report/src/scheduler.mjs
+install -m 644 /tmp/dmx-package.json /opt/dmx-line-report/package.json
 install -m 644 /tmp/dmx-line-report.service /etc/systemd/system/dmx-line-report.service
-rm -f /tmp/dmx-api.mjs /tmp/dmx-mentions.mjs /tmp/dmx-state-store.mjs /tmp/dmx-scheduler.mjs /tmp/dmx-line-report.service
+rm -f /tmp/dmx-api.mjs /tmp/dmx-mentions.mjs /tmp/dmx-state-store.mjs /tmp/dmx-renderer.mjs /tmp/dmx-scheduler.mjs /tmp/dmx-package.json /tmp/dmx-line-report.service
+if [ ! -d /opt/dmx-line-report/node_modules/@resvg/resvg-js ] || [ ! -d /opt/dmx-line-report/node_modules/sharp ]; then
+  cd /opt/dmx-line-report && npm install --omit=dev --no-audit --no-fund
+fi
 systemctl daemon-reload
 systemctl disable --now dmx-line-report.timer 2>/dev/null || true
 systemctl enable dmx-line-report.service

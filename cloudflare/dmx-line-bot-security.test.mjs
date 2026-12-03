@@ -422,3 +422,63 @@ test("/api/dmx/line/config hides OA C... groups and schedule/reminder APIs rejec
     globalThis.fetch = oldFetch;
   }
 });
+
+test("/api/vps/r2-upload enforces VPS_R2_UPLOAD_SECRET, validates JPEG bytes and stores in R2", async () => {
+  const puts = [];
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (input, options = {}) => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/dmx_sieu_thi")) {
+      return Response.json({ id: storeId });
+    }
+    if (url.pathname.endsWith("/dmx_line_anh_bao_cao") && (!options.method || options.method === "GET")) {
+      return Response.json(null, { status: 406 });
+    }
+    if (url.pathname.endsWith("/dmx_line_anh_bao_cao") && options.method === "POST") {
+      return Response.json({});
+    }
+    throw new Error(`Unexpected fetch: ${options.method || "GET"} ${url.toString()}`);
+  };
+  try {
+    const env = {
+      SUPABASE_SECRET_KEY: "sb_secret_test",
+      VPS_R2_UPLOAD_SECRET: "vps-super-secret-token-123456",
+      R2_IMAGES: {
+        put: async (key, bytes) => puts.push({ key, len: bytes.byteLength }),
+        delete: async () => {},
+        get: async () => null,
+      },
+    };
+    const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+
+    // 1. Missing/wrong secret -> 401
+    const unauth = await worker.fetch(
+      new Request(`https://dmx-line-bot.example/api/vps/r2-upload?uid=${userId}&sid=${storeId}&loai=luyke_du_kien&ngay=2026-12-03`, {
+        method: "POST",
+        headers: { Authorization: "Bearer wrong-secret" },
+        body: jpegBytes,
+      }),
+      env,
+      {}
+    );
+    assert.equal(unauth.status, 401);
+
+    // 2. Valid secret + valid JPEG -> 200 & uploaded to R2
+    const okRes = await worker.fetch(
+      new Request(`https://dmx-line-bot.example/api/vps/r2-upload?uid=${userId}&sid=${storeId}&loai=luyke_du_kien&ngay=2026-12-03`, {
+        method: "POST",
+        headers: { Authorization: "Bearer vps-super-secret-token-123456" },
+        body: jpegBytes,
+      }),
+      env,
+      {}
+    );
+    assert.equal(okRes.status, 200);
+    const body = await okRes.json();
+    assert.equal(body.ok, true);
+    assert.equal(puts.length, 1);
+    assert.match(puts[0].key, /^bot-anh\/.*\/luyke_du_kien-.*\.jpg$/);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});

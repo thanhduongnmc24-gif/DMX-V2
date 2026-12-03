@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import { sbRest, sbStorageSign } from "./api.mjs";
+import {
+  isVpsR2UploadConfigured,
+  sbRest,
+  uploadRenderedImageToR2,
+} from "./api.mjs";
 import { createLineClient } from "./client.mjs";
 import {
   buildMentionPayload,
@@ -7,6 +11,13 @@ import {
   formatPendingSummaryDM,
   formatUnrepliedPrivateReport,
 } from "./mentions.mjs";
+import {
+  CORE_REPORT_TYPES,
+  listEmployeeHealthTypes,
+  mergeMonthDataset,
+  normalizeReportType,
+  renderReportJpeg,
+} from "./renderer.mjs";
 import {
   getBinderForGroup,
   loadBotState,
@@ -242,95 +253,127 @@ async function danhDauAnhDaGui(lineGroupId, nguoiDungId, sieuThiId, loai, phienB
   });
 }
 
-async function taiBaoCaoTuSupabase(loai, userId, sieuThiId) {
-  const banGhiNgay = await sbRest("dmx_du_lieu_ngay", {
-    query: {
-      select: "ngay,du_lieu,ngay_cap_nhat",
-      nguoi_dung_id: `eq.${userId}`,
-      sieu_thi_id: `eq.${sieuThiId}`,
-      order: "ngay_cap_nhat.desc",
-      limit: "1",
-    },
-    single: true,
-  });
-  const ngay = String(banGhiNgay?.ngay || layGioVietNam().ngay);
-  const ngayHienThi = hienThiNgay(ngay);
-  const duLieu = banGhiNgay?.du_lieu || {};
-  const luyKe = duLieu.doanhThu || {};
-  const realtime = duLieu.doanhThuRealtime || {};
-  const donVi = String(duLieu.thongTinDonVi || "ĐIỆN MÁY XANH").trim();
-
-  const loaiAnhMap = {
-    tongquan: "luyke_du_kien",
-    doanhthu: "luyke_du_kien",
-    luyke: "doanhthu_thidua_luyke",
-    thidua: "doanhthu_thidua_luyke",
-    realtime: "doanhthu_thidua_realtime",
-    nhanvien: "xep_hang_nv_luyke",
-    suckhoe: "bieu_do_suc_khoe_nv",
-  };
-  const loaiAnh = loaiAnhMap[loai] || loai;
-  let anhRow = await sbRest("dmx_line_anh_bao_cao", {
-    query: {
-      select: "ngay,nha_cung_cap,duong_dan_luu_tru,url_ben_ngoai,ngay_cap_nhat",
-      nguoi_dung_id: `eq.${userId}`,
-      sieu_thi_id: `eq.${sieuThiId}`,
-      loai: `eq.${loaiAnh}`,
-      ngay: `eq.${ngay}`,
-    },
-    single: true,
-  });
-  if (!anhRow) {
-    anhRow = await sbRest("dmx_line_anh_bao_cao", {
+async function loadStoreDataset(userId, sieuThiId) {
+  const [storeRow, dayRows] = await Promise.all([
+    sbRest("dmx_sieu_thi", {
       query: {
-        select: "ngay,nha_cung_cap,duong_dan_luu_tru,url_ben_ngoai,ngay_cap_nhat",
+        select: "id,nguoi_dung_id,ma_sieu_thi,ten_sieu_thi,cai_dat,ngay_cap_nhat",
+        id: `eq.${sieuThiId}`,
         nguoi_dung_id: `eq.${userId}`,
-        sieu_thi_id: `eq.${sieuThiId}`,
-        loai: `eq.${loaiAnh}`,
-        order: "ngay_cap_nhat.desc",
         limit: "1",
       },
       single: true,
+    }).catch(() => null),
+    sbRest("dmx_du_lieu_ngay", {
+      query: {
+        select: "ngay,du_lieu,ngay_cap_nhat",
+        nguoi_dung_id: `eq.${userId}`,
+        sieu_thi_id: `eq.${sieuThiId}`,
+        order: "ngay.desc",
+        limit: "31",
+      },
+    }),
+  ]);
+  const dataset = mergeMonthDataset(dayRows, storeRow || {});
+  dataset.storeUpdatedAt = String(storeRow?.ngay_cap_nhat || "");
+  return dataset;
+}
+
+function buildDatasetFingerprint(dataset) {
+  if (!dataset || dataset.empty) return "";
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        ngay: dataset.ngay,
+        updatedAt: dataset.updatedAt,
+        storeUpdatedAt: dataset.storeUpdatedAt || "",
+        daysCount: dataset.monthDays?.length || 0,
+        lk: dataset.duLieu?.doanhThu?.doanhThuQuyDoi || 0,
+        rt: dataset.duLieu?.doanhThuRealtime?.doanhThuQuyDoi || 0,
+        tdLK: Array.isArray(dataset.duLieu?.danhSachThiDua) ? dataset.duLieu.danhSachThiDua.length : 0,
+        tdRT: Array.isArray(dataset.duLieu?.danhSachThiDuaRealtime) ? dataset.duLieu.danhSachThiDuaRealtime.length : 0,
+        nvLK: Array.isArray(dataset.duLieu?.doanhThuNhanVien) ? dataset.duLieu.doanhThuNhanVien.length : 0,
+        nvRT: Array.isArray(dataset.duLieu?.doanhThuNhanVienRealtime) ? dataset.duLieu.doanhThuNhanVienRealtime.length : 0,
+      })
+    )
+    .digest("hex")
+    .slice(0, 16);
+}
+
+/**
+ * Tự động phát hiện siêu thị vừa có dữ liệu mới trên Supabase -> dựng toàn bộ 7 ảnh báo cáo + ảnh từng NV
+ * ngay trên VPS và đẩy lên Cloudflare R2 để Bot OA trả lời lệnh luôn có ảnh mới nhất (không cần app upload).
+ */
+async function syncUpdatedStoresToR2(stateChangedRef) {
+  if (!isVpsR2UploadConfigured()) return;
+  let stores;
+  try {
+    stores = await sbRest("dmx_sieu_thi", {
+      query: {
+        select: "id,nguoi_dung_id,ma_sieu_thi,ten_sieu_thi,ngay_cap_nhat",
+        order: "ngay_cap_nhat.desc",
+        limit: "20",
+      },
     });
+  } catch (error) {
+    console.error("R2_SYNC_STORES_FAILED", error);
+    return;
   }
+  if (!Array.isArray(stores) || stores.length === 0) return;
 
-  let imageUrl = "";
-  if (anhRow?.nha_cung_cap === "google_drive" && anhRow?.url_ben_ngoai) {
-    imageUrl = String(anhRow.url_ben_ngoai);
-  } else if (anhRow?.duong_dan_luu_tru) {
-    imageUrl = await sbStorageSign("dmx-du-lieu", anhRow.duong_dan_luu_tru, 1800);
+  for (const store of stores) {
+    const userId = String(store?.nguoi_dung_id || "").trim();
+    const sieuThiId = String(store?.id || "").trim();
+    if (!userId || !sieuThiId) continue;
+
+    try {
+      const latestDay = await sbRest("dmx_du_lieu_ngay", {
+        query: {
+          select: "ngay,ngay_cap_nhat",
+          nguoi_dung_id: `eq.${userId}`,
+          sieu_thi_id: `eq.${sieuThiId}`,
+          order: "ngay_cap_nhat.desc",
+          limit: "1",
+        },
+        single: true,
+      });
+      if (!latestDay?.ngay) continue;
+
+      const storeKey = `${userId}:${sieuThiId}`;
+      const quickStamp = `${latestDay.ngay}|${latestDay.ngay_cap_nhat || ""}|${store.ngay_cap_nhat || ""}`;
+      if (state.renderedVersions?.[storeKey] === quickStamp) continue;
+
+      const dataset = await loadStoreDataset(userId, sieuThiId);
+      if (dataset.empty) continue;
+
+      const reportTypes = [...CORE_REPORT_TYPES, ...listEmployeeHealthTypes(dataset)];
+      let uploaded = 0;
+      for (const loai of reportTypes) {
+        try {
+          const rendered = await renderReportJpeg(loai, dataset);
+          if (!rendered?.buffer) continue;
+          await uploadRenderedImageToR2({
+            userId,
+            sieuThiId,
+            loai: rendered.reportType,
+            ngay: rendered.date,
+            jpegBuffer: rendered.buffer,
+          });
+          uploaded += 1;
+        } catch (err) {
+          console.error(`R2_RENDER_UPLOAD_FAILED=${storeKey}:${loai}`, err);
+        }
+      }
+      if (uploaded > 0) {
+        if (!state.renderedVersions) state.renderedVersions = {};
+        state.renderedVersions[storeKey] = quickStamp;
+        stateChangedRef.dirty = true;
+        console.log(`VPS_RENDER_SYNCED_R2=${storeKey} count=${uploaded}/${reportTypes.length} ngay=${dataset.ngay}`);
+      }
+    } catch (error) {
+      console.error(`R2_SYNC_STORE_ERROR=${userId}:${sieuThiId}`, error);
+    }
   }
-
-  const tieuDeMap = {
-    luyke_du_kien: "DOANH THU LŨY KẾ",
-    doanhthu_thidua_luyke: "DOANH THU & THI ĐUA LŨY KẾ",
-    doanhthu_thidua_realtime: "DOANH THU & THI ĐUA REALTIME",
-    xep_hang_nv_luyke: "XẾP HẠNG NHÂN VIÊN LŨY KẾ",
-    xep_hang_nv_realtime: "XẾP HẠNG NHÂN VIÊN REALTIME",
-    bieu_do_realtime_thang: "BIỂU ĐỒ REALTIME THÁNG",
-    bieu_do_suc_khoe_nv: "SỨC KHỎE ĐỘI NGŨ",
-  };
-  const tieuDe = tieuDeMap[loaiAnh] || "BÁO CÁO DMX";
-  const dtLK = so(luyKe.doanhThuThuc);
-  const qdLK = so(luyKe.doanhThuQuyDoi);
-  const dtRT = so(realtime.doanhThuThuc);
-  const qdRT = so(realtime.doanhThuQuyDoi);
-  const fullText = [
-    `${tieuDe} ${ngayHienThi}`,
-    donVi,
-    `• Lũy kế: DT ${dinhDangSo(dtLK)} | QĐ ${dinhDangSo(qdLK)}`,
-    `• Realtime: DT ${dinhDangSo(dtRT)} | QĐ ${dinhDangSo(qdRT)}`,
-    `• Trả góp: ${dinhDangPhanTram(so(luyKe.phanTramTraGop))} | Quy đổi: ${dinhDangPhanTram(so(luyKe.phanTramQuyDoi))}`,
-  ].join("\n");
-
-  return {
-    text: `${tieuDe} ngày ${ngayHienThi}`,
-    fullText,
-    imageUrl,
-    reportType: loaiAnh,
-    date: String(anhRow?.ngay || ngay),
-    updatedAt: String(anhRow?.ngay_cap_nhat || banGhiNgay?.ngay_cap_nhat || ""),
-  };
 }
 
 // ============================================================================
@@ -823,11 +866,12 @@ async function runSingleTick() {
   // 2. Gửi báo cáo riêng (DM) cho tài khoản gắn nhóm đối với các tin @tag đã quá hạn chưa có người trả lời
   await processDueMentionReports(chatByMid, stateChangedRef);
 
-  // 3. Kiểm tra & gửi các lịch hẹn báo cáo / tin nhắn văn bản (hỗ trợ @all & @Tên)
+  // 3. Kiểm tra & gửi các lịch hẹn báo cáo ảnh (dựng trực tiếp trên VPS!) hoặc văn bản (hỗ trợ @all & @Tên)
   const dueList = await layLichDenHan();
   if (!Array.isArray(dueList) || dueList.length === 0) {
     if (!DAEMON_MODE) console.log("NO_DUE_REPORTS");
   } else {
+    const datasetCache = new Map();
     for (const schedule of dueList) {
       try {
         if (!await stillActive(schedule.id)) continue;
@@ -855,49 +899,64 @@ async function runSingleTick() {
             continue;
           }
 
-          const type = reportType(rawType);
-          const report = await taiBaoCaoTuSupabase(type, schedule.nguoi_dung_id, schedule.sieu_thi_id);
-
-          const imageUrl = String(report.imageUrl || "");
-          if (imageUrl) {
-            if (!isAllowedImageUrl(imageUrl)) {
-              throw new Error(`Từ chối URL ảnh không thuộc miền tin cậy: ${imageUrl.slice(0, 120)}`);
-            }
-            const version = [report.reportType || type, report.date || "", report.updatedAt || "", report.updatedAt ? "" : imageUrl].join("|");
-            const canGui = await kiemTraAnhMoi(
-              schedule.line_group_id,
-              schedule.nguoi_dung_id,
-              schedule.sieu_thi_id,
-              type,
-              version
-            );
-            if (!canGui) continue;
-            const imageResponse = await fetch(imageUrl);
-            if (!imageResponse.ok) {
-              const fallback = String(report.fullText || report.text || "").trim();
-              if (!fallback) throw new Error(`Không tải được ảnh ${type}: HTTP ${imageResponse.status}`);
-              await sendGroupTextWithMentions(chat, `⚠️ Ảnh báo cáo không còn trên kho, gửi nội dung thay thế:\n\n${fallback}`);
-              continue;
-            }
-            const imageBlob = await imageResponse.blob();
-            try {
-              await base.obs.uploadMediaByE2EE({
-                data: imageBlob, oType: "image", to: chat.mid, filename: `${type}.jpg`,
-              });
-            } catch (error) {
-              if (error?.data?.code !== "E2EE_RETRY_PLAIN") throw error;
-              await base.obs.uploadObjTalk(chat.mid, "image", imageBlob, undefined, `${type}.jpg`);
-            }
-            await danhDauAnhDaGui(
-              schedule.line_group_id,
-              schedule.nguoi_dung_id,
-              schedule.sieu_thi_id,
-              type,
-              version
-            );
+          const type = normalizeReportType(reportType(rawType));
+          const storeCacheKey = `${schedule.nguoi_dung_id}:${schedule.sieu_thi_id}`;
+          let dataset = datasetCache.get(storeCacheKey);
+          if (!dataset) {
+            dataset = await loadStoreDataset(schedule.nguoi_dung_id, schedule.sieu_thi_id);
+            datasetCache.set(storeCacheKey, dataset);
           }
-          const title = String(report.text || "").trim();
+          if (dataset.empty) {
+            throw new Error("Chưa có dữ liệu DMX trên Supabase để dựng ảnh báo cáo trên VPS.");
+          }
+
+          const version = [type, dataset.ngay, buildDatasetFingerprint(dataset)].join("|");
+          const canGui = await kiemTraAnhMoi(
+            schedule.line_group_id,
+            schedule.nguoi_dung_id,
+            schedule.sieu_thi_id,
+            type,
+            version
+          );
+          if (!canGui) continue;
+
+          const rendered = await renderReportJpeg(type, dataset);
+          if (!rendered?.buffer) {
+            throw new Error(`Không dựng được ảnh báo cáo loại "${type}" trên VPS.`);
+          }
+
+          const imageBlob = new Blob([rendered.buffer], { type: "image/jpeg" });
+          try {
+            await base.obs.uploadMediaByE2EE({
+              data: imageBlob, oType: "image", to: chat.mid, filename: `${type}.jpg`,
+            });
+          } catch (error) {
+            if (error?.data?.code !== "E2EE_RETRY_PLAIN") throw error;
+            await base.obs.uploadObjTalk(chat.mid, "image", imageBlob, undefined, `${type}.jpg`);
+          }
+
+          await danhDauAnhDaGui(
+            schedule.line_group_id,
+            schedule.nguoi_dung_id,
+            schedule.sieu_thi_id,
+            type,
+            version
+          );
+
+          // Đồng bộ luôn bản ảnh mới nhất lên R2 cho Bot OA (không làm chậm luồng gửi nếu lỗi mạng tạm)
+          if (isVpsR2UploadConfigured()) {
+            uploadRenderedImageToR2({
+              userId: schedule.nguoi_dung_id,
+              sieuThiId: schedule.sieu_thi_id,
+              loai: rendered.reportType,
+              ngay: rendered.date,
+              jpegBuffer: rendered.buffer,
+            }).catch((err) => console.error(`R2_MIRROR_FAILED=${type}`, err));
+          }
+
+          const title = String(rendered.text || "").trim();
           if (title) await sendGroupTextWithMentions(chat, title);
+          console.log(`VPS_RENDERED_AND_SENT=${schedule.id} type=${type} bytes=${rendered.buffer.length}`);
         }
         if (success) await mark(schedule.id);
         console.log(`SENT_SCHEDULE=${schedule.id}`);
@@ -905,6 +964,11 @@ async function runSingleTick() {
         console.error(`SCHEDULE_FAILED=${schedule.id}`, error);
       }
     }
+  }
+
+  // 4. Tự động dựng & cập nhật ảnh mới nhất lên Cloudflare R2 cho Bot OA mỗi 60s khi dữ liệu thay đổi
+  if (DAEMON_MODE && (tickCount === 1 || tickCount % 6 === 0)) {
+    await syncUpdatedStoresToR2(stateChangedRef);
   }
 
   if (stateChangedRef.dirty) {

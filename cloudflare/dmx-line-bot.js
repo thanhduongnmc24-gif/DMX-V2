@@ -232,6 +232,10 @@ export default {
       return handleR2ImageUpload(request, env, url);
     }
 
+    if (request.method === "POST" && url.pathname === "/api/vps/r2-upload") {
+      return handleVpsR2ImageUpload(request, env, url);
+    }
+
     if (url.pathname.startsWith("/api/dmx/")) {
       return handleDmxApi(request, env, url);
     }
@@ -1241,6 +1245,108 @@ async function handleR2ImageGet(_request, env, url) {
   return new Response(object.body, { status: 200, headers });
 }
 
+async function timingSafeEqualSecret(a, b) {
+  if (!a || !b) return false;
+  const ha = await sha256Hex(a);
+  const hb = await sha256Hex(b);
+  if (ha.length !== hb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ha.length; i++) {
+    diff |= ha.charCodeAt(i) ^ hb.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function storeReportImageInR2(env, url, { userId, sieuThiId, loai, ngay, bytes }) {
+  const banGhiCu = await sbRest(env, "dmx_line_anh_bao_cao", {
+    query: {
+      select: "duong_dan_luu_tru,url_ben_ngoai",
+      nguoi_dung_id: `eq.${userId}`,
+      sieu_thi_id: `eq.${sieuThiId}`,
+      loai: `eq.${loai}`,
+    },
+    single: true,
+  });
+
+  const laAnhSK = loai.startsWith("sk_");
+  let oldUrl = String(banGhiCu?.url_ben_ngoai || "");
+  let oldSbPath = String(banGhiCu?.duong_dan_luu_tru || "");
+  const r2MetaKey = `bot-anh/${userId}/${sieuThiId}/meta-${loai}.json`;
+  if (laAnhSK && !oldUrl) {
+    const oldMetaObj = await env.R2_IMAGES.get(r2MetaKey);
+    if (oldMetaObj) {
+      try {
+        const oldMeta = await oldMetaObj.json();
+        if (typeof oldMeta?.urlBenNgoai === "string") oldUrl = oldMeta.urlBenNgoai;
+        if (typeof oldMeta?.duongDanLuuTru === "string") oldSbPath = oldMeta.duongDanLuuTru;
+      } catch { /* Bỏ qua nếu metadata cũ lỗi */ }
+    }
+  }
+
+  const phienBan = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+  const r2Key = `bot-anh/${userId}/${sieuThiId}/${loai}-${phienBan}.jpg`;
+  await env.R2_IMAGES.put(r2Key, bytes, {
+    httpMetadata: {
+      contentType: "image/jpeg",
+      cacheControl: "public, max-age=31536000, immutable",
+    },
+  });
+
+  const publicUrl = `${url.origin}/r2/img/${r2Key}`;
+  const isoNow = new Date().toISOString();
+
+  if (laAnhSK) {
+    await env.R2_IMAGES.put(
+      r2MetaKey,
+      JSON.stringify({
+        loai,
+        ngay,
+        nhaCungCap: "google_drive",
+        duongDanLuuTru: null,
+        urlBenNgoai: publicUrl,
+        ngayCapNhat: isoNow,
+      }),
+      { httpMetadata: { contentType: "application/json", cacheControl: "no-store" } }
+    );
+  }
+
+  try {
+    await sbRest(env, "dmx_line_anh_bao_cao", {
+      method: "POST",
+      query: { on_conflict: "nguoi_dung_id,sieu_thi_id,loai" },
+      prefer: "resolution=merge-duplicates",
+      body: {
+        nguoi_dung_id: userId,
+        sieu_thi_id: sieuThiId,
+        loai,
+        ngay,
+        nha_cung_cap: "google_drive",
+        duong_dan_luu_tru: null,
+        url_ben_ngoai: publicUrl,
+        ngay_cap_nhat: isoNow,
+        xoa_sau: null,
+      },
+    });
+  } catch (dbErr) {
+    // Nếu bảng SQL chưa chạy migration cho phép loại `sk_*`, vẫn giữ bản lưu trên R2 metadata.
+    if (!laAnhSK) throw dbErr;
+  }
+
+  // Dọn ảnh cũ trên R2 hoặc Supabase Storage để không phình dung lượng
+  const idxR2 = oldUrl.indexOf("/r2/img/");
+  if (idxR2 >= 0) {
+    const oldR2Key = decodeURIComponent(oldUrl.slice(idxR2 + "/r2/img/".length));
+    if (oldR2Key && oldR2Key !== r2Key && oldR2Key.startsWith(`bot-anh/${userId}/`)) {
+      await env.R2_IMAGES.delete(oldR2Key).catch(() => {});
+    }
+  }
+  if (oldSbPath && oldSbPath.startsWith(`bot-anh/${userId}/`)) {
+    await sbStorageRemove(env, [oldSbPath]);
+  }
+
+  return { ok: true, url: publicUrl, key: r2Key, ngay, loai, ngayCapNhat: isoNow };
+}
+
 async function handleR2ImageUpload(request, env, url) {
   if (!env.R2_IMAGES) {
     return jsonResponse({ loi: "Worker chưa gắn R2 bucket (R2_IMAGES)." }, 503);
@@ -1272,103 +1378,54 @@ async function handleR2ImageUpload(request, env, url) {
       return jsonResponse({ loi: "Định dạng ảnh không hợp lệ (chỉ nhận JPEG/PNG/WebP)." }, 400);
     }
 
-    const banGhiCu = await sbRest(env, "dmx_line_anh_bao_cao", {
-      query: {
-        select: "duong_dan_luu_tru,url_ben_ngoai",
-        nguoi_dung_id: `eq.${user.id}`,
-        sieu_thi_id: `eq.${sieuThiId}`,
-        loai: `eq.${loai}`,
-      },
-      single: true,
-    });
-
-    const laAnhSK = loai.startsWith("sk_");
-    let oldUrl = String(banGhiCu?.url_ben_ngoai || "");
-    let oldSbPath = String(banGhiCu?.duong_dan_luu_tru || "");
-    const r2MetaKey = `bot-anh/${user.id}/${sieuThiId}/meta-${loai}.json`;
-    if (laAnhSK && !oldUrl) {
-      const oldMetaObj = await env.R2_IMAGES.get(r2MetaKey);
-      if (oldMetaObj) {
-        try {
-          const oldMeta = await oldMetaObj.json();
-          if (typeof oldMeta?.urlBenNgoai === "string") oldUrl = oldMeta.urlBenNgoai;
-          if (typeof oldMeta?.duongDanLuuTru === "string") oldSbPath = oldMeta.duongDanLuuTru;
-        } catch { /* Bỏ qua nếu metadata cũ lỗi */ }
-      }
-    }
-
-    const phienBan = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
-    const r2Key = `bot-anh/${user.id}/${sieuThiId}/${loai}-${phienBan}.jpg`;
-    await env.R2_IMAGES.put(r2Key, bytes, {
-      httpMetadata: {
-        contentType: "image/jpeg",
-        cacheControl: "public, max-age=31536000, immutable",
-      },
-    });
-
-    const publicUrl = `${url.origin}/r2/img/${r2Key}`;
-    const isoNow = new Date().toISOString();
-
-    if (laAnhSK) {
-      await env.R2_IMAGES.put(
-        r2MetaKey,
-        JSON.stringify({
-          loai,
-          ngay,
-          nhaCungCap: "google_drive",
-          duongDanLuuTru: null,
-          urlBenNgoai: publicUrl,
-          ngayCapNhat: isoNow,
-        }),
-        { httpMetadata: { contentType: "application/json", cacheControl: "no-store" } }
-      );
-    }
-
-    try {
-      await sbRest(env, "dmx_line_anh_bao_cao", {
-        method: "POST",
-        query: { on_conflict: "nguoi_dung_id,sieu_thi_id,loai" },
-        prefer: "resolution=merge-duplicates",
-        body: {
-          nguoi_dung_id: user.id,
-          sieu_thi_id: sieuThiId,
-          loai,
-          ngay,
-          nha_cung_cap: "google_drive",
-          duong_dan_luu_tru: null,
-          url_ben_ngoai: publicUrl,
-          ngay_cap_nhat: isoNow,
-          xoa_sau: null,
-        },
-      });
-    } catch (dbErr) {
-      // Nếu bảng SQL chưa chạy migration cho phép loại `sk_*`, vẫn giữ bản lưu trên R2 metadata.
-      if (!laAnhSK) throw dbErr;
-    }
-
-    // Dọn ảnh cũ trên R2 hoặc Supabase Storage để không phình dung lượng
-    const idxR2 = oldUrl.indexOf("/r2/img/");
-    if (idxR2 >= 0) {
-      const oldR2Key = decodeURIComponent(oldUrl.slice(idxR2 + "/r2/img/".length));
-      if (oldR2Key && oldR2Key !== r2Key && oldR2Key.startsWith(`bot-anh/${user.id}/`)) {
-        await env.R2_IMAGES.delete(oldR2Key).catch(() => {});
-      }
-    }
-    if (oldSbPath && oldSbPath.startsWith(`bot-anh/${user.id}/`)) {
-      await sbStorageRemove(env, [oldSbPath]);
-    }
-
-    return jsonResponse({
-      ok: true,
-      url: publicUrl,
-      key: r2Key,
-      ngay,
-      loai,
-      ngayCapNhat: isoNow,
-    });
+    const result = await storeReportImageInR2(env, url, { userId: user.id, sieuThiId, loai, ngay, bytes });
+    return jsonResponse(result);
   } catch (error) {
     console.error("POST /r2/upload error", error);
     return jsonResponse({ loi: error instanceof Error ? error.message : "Chưa tải được ảnh lên Cloudflare R2." }, 500);
+  }
+}
+
+async function handleVpsR2ImageUpload(request, env, url) {
+  if (!env.R2_IMAGES) {
+    return jsonResponse({ loi: "Worker chưa gắn R2 bucket (R2_IMAGES)." }, 503);
+  }
+  const expectedSecret = String(env.VPS_R2_UPLOAD_SECRET || "").trim();
+  if (!expectedSecret) {
+    return jsonResponse({ loi: "Worker chưa cấu hình VPS_R2_UPLOAD_SECRET." }, 503);
+  }
+  const authHeader = request.headers.get("authorization") || "";
+  const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+  if (!await timingSafeEqualSecret(token, expectedSecret)) {
+    return jsonResponse({ loi: "Khóa xác thực VPS không hợp lệ." }, 401);
+  }
+  try {
+    const userId = String(url.searchParams.get("uid") || "").trim();
+    const requestedSid = String(url.searchParams.get("sid") || "").trim();
+    const loai = String(url.searchParams.get("loai") || "").trim().toLowerCase();
+    const ngay = String(url.searchParams.get("ngay") || "").trim();
+    if (!/^[0-9a-f-]{36}$/i.test(userId) || !/^[0-9a-f-]{36}$/i.test(requestedSid)) {
+      return jsonResponse({ loi: "Mã tài khoản hoặc siêu thị không hợp lệ." }, 400);
+    }
+    if (!loai || !/^[a-z0-9_-]{2,48}$/.test(loai) || !/^\d{4}-\d{2}-\d{2}$/.test(ngay)) {
+      return jsonResponse({ loi: "Loại báo cáo hoặc ngày không hợp lệ." }, 400);
+    }
+    const sieuThiId = await resolveVerifiedStoreId(env, userId, requestedSid);
+    if (!sieuThiId) {
+      return jsonResponse({ loi: "Siêu thị không thuộc tài khoản này." }, 403);
+    }
+    const bytes = await request.arrayBuffer();
+    if (!bytes || bytes.byteLength === 0 || bytes.byteLength > 10 * 1024 * 1024) {
+      return jsonResponse({ loi: "Dung lượng ảnh không hợp lệ (tối đa 10MB)." }, 413);
+    }
+    if (!isAllowedImageBytes(bytes)) {
+      return jsonResponse({ loi: "Định dạng ảnh không hợp lệ (chỉ nhận JPEG/PNG/WebP)." }, 400);
+    }
+    const result = await storeReportImageInR2(env, url, { userId, sieuThiId, loai, ngay, bytes });
+    return jsonResponse(result);
+  } catch (error) {
+    console.error("POST /api/vps/r2-upload error", error);
+    return jsonResponse({ loi: error instanceof Error ? error.message : "Chưa tải được ảnh từ VPS lên Cloudflare R2." }, 500);
   }
 }
 

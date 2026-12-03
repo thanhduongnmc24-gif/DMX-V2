@@ -14,6 +14,7 @@ function emptyState() {
     groupLastSeen: {},
     trackedMentions: [],
     selfReportChannel: null,
+    renderedVersions: {},
   };
 }
 
@@ -29,6 +30,8 @@ export async function loadBotState(filePath = getStateFilePath()) {
         parsed?.selfReportChannel && typeof parsed.selfReportChannel === "object" && parsed.selfReportChannel.mid
           ? parsed.selfReportChannel
           : null,
+      renderedVersions:
+        parsed?.renderedVersions && typeof parsed.renderedVersions === "object" ? parsed.renderedVersions : {},
     };
   } catch {
     return emptyState();
@@ -45,6 +48,8 @@ export async function saveBotState(state, filePath = getStateFilePath()) {
       .slice(-200),
     selfReportChannel:
       state.selfReportChannel && state.selfReportChannel.mid ? state.selfReportChannel : null,
+    renderedVersions:
+      state.renderedVersions && typeof state.renderedVersions === "object" ? state.renderedVersions : {},
   };
 
   await mkdir(dirname(filePath), { recursive: true });

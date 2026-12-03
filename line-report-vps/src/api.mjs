@@ -1,4 +1,5 @@
 const SUPABASE_URL = (process.env.SUPABASE_URL ?? "https://isxrxeaxytyiydxiwvuc.supabase.co").replace(/\/+$/, "");
+const WORKER_URL = (process.env.DMX_WORKER_URL ?? "https://dmx-line-bot.thanhduongnmc24.workers.dev").replace(/\/+$/, "");
 
 function getSupabaseSecretKey() {
   const key = String(process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").trim();
@@ -61,4 +62,36 @@ export async function sbStorageSign(bucket, objectPath, expiresIn = 1800) {
   if (!raw) return "";
   if (raw.startsWith("http")) return raw;
   return `${SUPABASE_URL}/storage/v1${raw.startsWith("/") ? "" : "/"}${raw}`;
+}
+
+export function isVpsR2UploadConfigured() {
+  return Boolean(String(process.env.VPS_R2_UPLOAD_SECRET || "").trim());
+}
+
+/**
+ * Tải ảnh JPEG vừa dựng trên VPS lên Cloudflare R2 (thông qua Worker /api/vps/r2-upload)
+ * để Bot OA trả lời lệnh (`doanhthu`, `realtime`, `suckhoe`, `sk <msnv>`...) luôn có ảnh mới nhất.
+ */
+export async function uploadRenderedImageToR2({ userId, sieuThiId, loai, ngay, jpegBuffer }) {
+  const secret = String(process.env.VPS_R2_UPLOAD_SECRET || "").trim();
+  if (!secret || !jpegBuffer?.length) return { ok: false, skipped: true };
+  const url = new URL("/api/vps/r2-upload", WORKER_URL);
+  url.searchParams.set("uid", String(userId));
+  url.searchParams.set("sid", String(sieuThiId));
+  url.searchParams.set("loai", String(loai));
+  url.searchParams.set("ngay", String(ngay));
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${secret}`,
+      "Content-Type": "image/jpeg",
+    },
+    body: jpegBuffer,
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`VPS R2 upload ${loai} failed (${res.status}): ${errText.slice(0, 180)}`);
+  }
+  return await res.json().catch(() => ({ ok: true }));
 }

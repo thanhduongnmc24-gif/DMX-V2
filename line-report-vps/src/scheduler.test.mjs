@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   buildMentionPayload,
@@ -13,6 +13,7 @@ import {
 } from "./mentions.mjs";
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
+const rendererReExport = `export * from ${JSON.stringify(pathToFileURL(join(srcDir, "renderer.mjs")).href)};\n`;
 
 test("buildMentionPayload builds LINE MENTION metadata for @all and individual members (including diacritic-insensitive & longest-first)", () => {
   const members = [
@@ -80,10 +81,13 @@ test("scheduled custom text with @all and @member sends MENTION metadata without
       const content = await readFile(join(srcDir, file), "utf8");
       await writeFile(join(folder, file), content);
     }
+    await writeFile(join(folder, "renderer.mjs"), rendererReExport);
     await writeFile(join(folder, "api.mjs"), `
       import { appendFileSync } from "node:fs";
       let marked = 0;
       process.on("exit", () => appendFileSync(process.env.DMX_TEST_OUT, JSON.stringify({ marked }) + "\\n"));
+      export function isVpsR2UploadConfigured() { return false; }
+      export async function uploadRenderedImageToR2() { return { ok: false, skipped: true }; }
       export async function sbRest(path, options = {}) {
         if (path === "dmx_line_cau_hinh_nhac") return [];
         if (path === "dmx_line_lich_gui" && options.method === "PATCH") { marked++; return null; }
@@ -156,6 +160,7 @@ test("overdue mention reminder is sent ONLY via private DM to the account that b
       const content = await readFile(join(srcDir, file), "utf8");
       await writeFile(join(folder, file), content);
     }
+    await writeFile(join(folder, "renderer.mjs"), rendererReExport);
 
     const stateFile = join(folder, "state.json");
     const past = Date.now() - 40 * 60_000;
@@ -173,6 +178,8 @@ test("overdue mention reminder is sent ONLY via private DM to the account that b
     );
 
     await writeFile(join(folder, "api.mjs"), `
+      export function isVpsR2UploadConfigured() { return false; }
+      export async function uploadRenderedImageToR2() { return { ok: false, skipped: true }; }
       export async function sbRest(path) {
         if (path === "dmx_line_cau_hinh_nhac") {
           return [{ line_group_id: "c-grp", bat_nhac_phan_hoi: true, so_phut_cho: 10 }];
@@ -268,7 +275,10 @@ test("VPS scheduler ignores legacy OA C... schedules and excludes botMid when re
       const content = await readFile(join(srcDir, file), "utf8");
       await writeFile(join(folder, file), content);
     }
+    await writeFile(join(folder, "renderer.mjs"), rendererReExport);
     await writeFile(join(folder, "api.mjs"), `
+      export function isVpsR2UploadConfigured() { return false; }
+      export async function uploadRenderedImageToR2() { return { ok: false, skipped: true }; }
       export async function sbRest(path, options = {}) {
         if (path === "dmx_line_cau_hinh_nhac") return [];
         if (path === "dmx_line_lich_gui" && options.method === "PATCH") return null;
@@ -348,6 +358,7 @@ test("VPS LINE account itself can bind a group with /gannhom and receive overdue
       const content = await readFile(join(srcDir, file), "utf8");
       await writeFile(join(folder, file), content);
     }
+    await writeFile(join(folder, "renderer.mjs"), rendererReExport);
 
     const stateFile = join(folder, "state.json");
     const past = Date.now() - 35 * 60_000;
@@ -367,6 +378,8 @@ test("VPS LINE account itself can bind a group with /gannhom and receive overdue
       import { createHash } from "node:crypto";
       const validHash = createHash("sha256").update("654321").digest("hex");
       let codeUsed = false;
+      export function isVpsR2UploadConfigured() { return false; }
+      export async function uploadRenderedImageToR2() { return { ok: false, skipped: true }; }
       export async function sbRest(path, options = {}) {
         if (path === "dmx_line_ma_gan_nhom" && options.method === "DELETE") { codeUsed = true; return null; }
         if (path === "dmx_line_ma_gan_nhom" && options.single) {
@@ -454,6 +467,103 @@ test("VPS LINE account itself can bind a group with /gannhom and receive overdue
       sent.some((m) => m.to === "c-work" && /BÁO CÁO CHƯA TRẢ LỜI/.test(m.text)),
       false
     );
+  } finally {
+    if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("VPS scheduler renders JPEG report images natively on VPS (without any pre-uploaded image URL from iOS app)", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "dmx-vps-render-"));
+  try {
+    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs"]) {
+      const content = await readFile(join(srcDir, file), "utf8");
+      await writeFile(join(folder, file), content);
+    }
+    await writeFile(join(folder, "renderer.mjs"), rendererReExport);
+    await writeFile(join(folder, "api.mjs"), `
+      export function isVpsR2UploadConfigured() { return false; }
+      export async function uploadRenderedImageToR2() { return { ok: false, skipped: true }; }
+      export async function sbRest(path, options = {}) {
+        if (path === "dmx_line_cau_hinh_nhac") return [];
+        if (path === "dmx_line_lich_gui" && options.method === "PATCH") return null;
+        if (path === "dmx_line_lich_gui" && options.single) return { id: "img-sched-1" };
+        if (path === "dmx_line_lich_gui") return [{
+          id: "img-sched-1", line_group_id: "c-render", nguoi_dung_id: "u1", sieu_thi_id: "s1",
+          gio: "00:00", lan_gui_cuoi: null, kieu_gui: "anh",
+          cac_noi_dung: ["luyke_du_kien"],
+          dmx_line_nhom: { ten_nhom: "Test Render" }
+        }];
+        if (path === "dmx_line_anh_da_gui" && options.single) return null;
+        if (path === "dmx_line_anh_da_gui" && options.method === "POST") return null;
+        if (path === "dmx_sieu_thi") return { id: "s1", nguoi_dung_id: "u1", ma_sieu_thi: "275", ten_sieu_thi: "275 Quang Trung", cai_dat: { soCotXuatAnh: 3 } };
+        if (path === "dmx_du_lieu_ngay") return [{
+          ngay: "2026-12-03",
+          ngay_cap_nhat: "2026-12-03T00:10:00Z",
+          du_lieu: {
+            thongTinDonVi: "ĐMX 275 QUANG TRUNG",
+            doanhThu: { doanhThuThuc: 420, doanhThuQuyDoi: 510, targetThuc: 400, targetQuyDoi: 500, duKienQuyDoi: 5200, phanTramTraGop: 35 },
+            danhSachThiDua: [{ tenNganhHang: "Tivi", thucHien: 10, target: 8, phanTramDuBaoGoc: 125, duKienGoc: 10 }]
+          }
+        }];
+        if (path === "dmx_line_anh_bao_cao") throw new Error("VPS must render directly without needing app-uploaded dmx_line_anh_bao_cao!");
+        return [];
+      }
+      export async function sbStorageSign() { throw new Error("Should not sign Supabase Storage URL"); }
+    `);
+    await writeFile(join(folder, "client.mjs"), `
+      import { appendFileSync } from "node:fs";
+      const uploaded = [];
+      const sent = [];
+      process.on("exit", () => appendFileSync(process.env.DMX_TEST_OUT, JSON.stringify({ uploaded, sent }) + "\\n"));
+      export async function createLineClient() {
+        const chat = {
+          mid: "c-render",
+          name: "Test Render",
+          raw: { extra: { groupExtra: { memberMids: { u_bot: 1 } } } },
+          fetchMessages: async () => []
+        };
+        return {
+          base: {
+            profile: { mid: "u_bot" },
+            obs: {
+              uploadMediaByE2EE: async ({ data, oType, to, filename }) => {
+                const buf = Buffer.from(await data.arrayBuffer());
+                uploaded.push({ to, oType, filename, bytes: buf.length, isJpeg: buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff });
+              }
+            },
+            talk: {
+              getAllChatMids: async () => ({ invitedChatMids: [] }),
+              getContacts: async () => [],
+              sendMessage: async input => { sent.push(input); return {}; }
+            }
+          },
+          client: { fetchJoinedChats: async () => [chat] }
+        };
+      }
+    `);
+
+    const output = join(folder, "result.jsonl");
+    const stateFile = join(folder, "state.json");
+    const run = spawnSync(process.execPath, [join(folder, "scheduler.mjs"), "--once"], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        NODE_PATH: join(srcDir, "..", "node_modules"),
+        DMX_TEST_OUT: output,
+        DMX_STATE_PATH: stateFile,
+      },
+      timeout: 15_000,
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /VPS_RENDERED_AND_SENT=img-sched-1/);
+    const events = (await readFile(output, "utf8")).trim().split("\n").map(JSON.parse);
+    const ev = events.find((e) => e.uploaded);
+    assert.equal(ev.uploaded.length, 1);
+    assert.equal(ev.uploaded[0].to, "c-render");
+    assert.equal(ev.uploaded[0].isJpeg, true);
+    assert.ok(ev.uploaded[0].bytes > 10_000, "Rendered JPEG should be >10KB");
+    assert.equal(ev.sent.length, 1);
+    assert.match(ev.sent[0].text, /03\/12\/2026/);
   } finally {
     if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
   }

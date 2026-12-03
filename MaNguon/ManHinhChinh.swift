@@ -1775,32 +1775,29 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         nutCopyJSONXuatAnh.contentEdgeInsets = UIEdgeInsets(top: 12, left: 10, bottom: 12, right: 10)
         nutCopyJSONXuatAnh.addTarget(self, action: #selector(bamCopyJSONTuMucXuatAnh), for: .touchUpInside)
 
-        let nutXuatTatCaLenServer = UIButton(type: .system)
-        nutXuatTatCaLenServer.setTitle("☁️ TẢI ẢNH BÁO CÁO CHUNG LÊN KHO ĐÃ CHỌN", for: .normal)
-        nutXuatTatCaLenServer.titleLabel?.font = .systemFont(ofSize: 14.0, weight: .heavy)
-        nutXuatTatCaLenServer.titleLabel?.numberOfLines = 0
-        nutXuatTatCaLenServer.titleLabel?.lineBreakMode = .byWordWrapping
-        nutXuatTatCaLenServer.titleLabel?.textAlignment = .center
-        nutXuatTatCaLenServer.titleLabel?.adjustsFontSizeToFitWidth = false
-        nutXuatTatCaLenServer.backgroundColor = BangMauBCTD.xanhChuDao
-        nutXuatTatCaLenServer.setTitleColor(.white, for: .normal)
-        nutXuatTatCaLenServer.layer.cornerRadius = 12
-        nutXuatTatCaLenServer.contentEdgeInsets = UIEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
-        nutXuatTatCaLenServer.addTarget(self, action: #selector(bamXuatTatCaAnhLenServerSupabase), for: .touchUpInside)
+        let nhanTuDongVPS = UILabel()
+        nhanTuDongVPS.text = "🖥️ Ảnh báo cáo Bot LINE được dựng tự động trực tiếp trên VPS ngay sau khi đồng bộ dữ liệu — không cần tải ảnh từ ứng dụng."
+        nhanTuDongVPS.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        nhanTuDongVPS.textColor = BangMauBCTD.xanhLaDam
+        nhanTuDongVPS.numberOfLines = 0
+        nhanTuDongVPS.lineBreakMode = .byWordWrapping
+        nhanTuDongVPS.textAlignment = .center
 
-        let nutXuatTatCaSucKhoeNV = UIButton(type: .system)
-        nutXuatTatCaSucKhoeNV.setTitle("❤️‍🩹 TẢI RIÊNG ẢNH TỪNG NHÂN VIÊN LÊN KHO", for: .normal)
-        nutXuatTatCaSucKhoeNV.titleLabel?.font = .systemFont(ofSize: 13.5, weight: .heavy)
-        nutXuatTatCaSucKhoeNV.titleLabel?.numberOfLines = 0
-        nutXuatTatCaSucKhoeNV.titleLabel?.lineBreakMode = .byWordWrapping
-        nutXuatTatCaSucKhoeNV.titleLabel?.textAlignment = .center
-        nutXuatTatCaSucKhoeNV.backgroundColor = UIColor(red: 0.05, green: 0.52, blue: 0.36, alpha: 1)
-        nutXuatTatCaSucKhoeNV.setTitleColor(.white, for: .normal)
-        nutXuatTatCaSucKhoeNV.layer.cornerRadius = 12
-        nutXuatTatCaSucKhoeNV.contentEdgeInsets = UIEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
-        nutXuatTatCaSucKhoeNV.addTarget(self, action: #selector(bamTaiRiengAnhNhanVienLenServer), for: .touchUpInside)
+        let hopTuDongVPS = UIView()
+        hopTuDongVPS.backgroundColor = BangMauBCTD.xanhLaDam.withAlphaComponent(0.08)
+        hopTuDongVPS.layer.cornerRadius = 10
+        hopTuDongVPS.layer.borderWidth = 1
+        hopTuDongVPS.layer.borderColor = BangMauBCTD.xanhLaDam.withAlphaComponent(0.28).cgColor
+        nhanTuDongVPS.translatesAutoresizingMaskIntoConstraints = false
+        hopTuDongVPS.addSubview(nhanTuDongVPS)
+        NSLayoutConstraint.activate([
+            nhanTuDongVPS.topAnchor.constraint(equalTo: hopTuDongVPS.topAnchor, constant: 10),
+            nhanTuDongVPS.leadingAnchor.constraint(equalTo: hopTuDongVPS.leadingAnchor, constant: 12),
+            nhanTuDongVPS.trailingAnchor.constraint(equalTo: hopTuDongVPS.trailingAnchor, constant: -12),
+            nhanTuDongVPS.bottomAnchor.constraint(equalTo: hopTuDongVPS.bottomAnchor, constant: -10)
+        ])
 
-        let nganVB = UIStackView(arrangedSubviews: [nutXuatAnhThat, nutXuatTatCaLenServer, nutXuatTatCaSucKhoeNV])
+        let nganVB = UIStackView(arrangedSubviews: [nutXuatAnhThat, hopTuDongVPS])
         nganVB.axis = .vertical
         nganVB.spacing = 10
         nganVB.translatesAutoresizingMaskIntoConstraints = false
@@ -3178,62 +3175,12 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         capNhatNoiDungTheoMucDangChon(dl: dl, dsThiDuaDangChon: dsThiDuaDangChon)
     }
 
-    /// Sau lần nhập/quét gần nhất, vẽ sẵn đúng ảnh của app và tải lên kho.
-    /// Đến giờ gửi, Worker chỉ lấy URL ảnh nên không còn phải chờ máy chủ dựng ảnh.
+    /// Ảnh báo cáo cho Bot LINE hiện được dựng tự động trực tiếp trên VPS từ dữ liệu đã đồng bộ trên Supabase,
+    /// không còn dựng và tải hàng loạt ảnh từ điện thoại nữa để tiết kiệm RAM, pin và tốc độ đồng bộ.
     private func lenLichCapNhatAnhBaoCaoBot(dl: DuLieuNgayDMX, ngay: Date) {
-        guard DichVuDongBo.dungChung.daDangNhap else { return }
-        let cd = KhoDuLieu.dungChung.caiDat
-        let khoaTaiKhoan = DichVuDongBo.dungChung.phien?.userId ?? ""
-        let khoaSieuThi = DichVuDongBo.dungChung.sieuThiDangChonId
-        let khoaDoanhThu = [
-            String(dl.doanhThu.doanhThuQuyDoi),
-            String(dl.doanhThuRealtime.doanhThuQuyDoi)
-        ]
-        let khoaDanhSach = [
-            String(dl.danhSachThiDua.count),
-            String(dl.danhSachThiDuaRealtime.count),
-            String(dl.doanhThuNhanVien.count),
-            String(dl.doanhThuNhanVienRealtime.count)
-        ]
-        let khoaCaiDat = [
-            String(cd.phanTramTargetLuyKe),
-            String(cd.phanTramTargetRealtime),
-            cd.monThiDuaTheoDoiLuyKe.joined(separator: ","),
-            cd.monThiDuaTheoDoiRealtime.joined(separator: ",")
-        ]
-        var thanhPhanKhoa = [khoaTaiKhoan, khoaSieuThi, dl.khoaNgay, dl.capNhatLuc]
-        thanhPhanKhoa.append(contentsOf: khoaDoanhThu)
-        thanhPhanKhoa.append(contentsOf: khoaDanhSach)
-        thanhPhanKhoa.append(contentsOf: khoaCaiDat)
-        let khoa = thanhPhanKhoa.joined(separator: "|")
-        guard khoa != khoaAnhBotDaTai else { return }
         congViecTaoAnhBot?.cancel()
-        maLanTaoAnhBot = UUID()
-        let maLanTao = maLanTaoAnhBot
-        let congViec = DispatchWorkItem { [weak self] in
-            guard let self, self.maLanTaoAnhBot == maLanTao else { return }
-            // Luôn tạo đủ 7 mẫu ảnh tổng hợp/biểu đồ mà app hỗ trợ (đã bỏ ảnh gộp chi tiết nhân viên theo yêu cầu để tăng tốc tải lên server).
-            var cacLoai: Set<String> = [
-                "luyke_du_kien",
-                "doanhthu_thidua_luyke",
-                "doanhthu_thidua_realtime",
-                "xep_hang_nv_luyke",
-                "xep_hang_nv_realtime",
-                "bieu_do_realtime_thang",
-                "bieu_do_suc_khoe_nv"
-            ]
-            let dsNVSK = KhoDuLieu.dungChung.tongHopNhanVien(den: ngay, sapXep: .tenAZ, cheDo: .luyKe).prefix(43)
-            for itemNV in dsNVSK {
-                let maSach = itemNV.nhanVien.maNV.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                if !maSach.isEmpty { cacLoai.insert("sk_\(maSach)") }
-            }
-            self.taoVaTaiAnhBaoCaoBot(cacLoai: cacLoai, dl: dl, ngayBaoCao: ngay, maLanTao: maLanTao) { [weak self] thanhCong in
-                guard let self, self.maLanTaoAnhBot == maLanTao else { return }
-                if thanhCong { self.khoaAnhBotDaTai = khoa }
-            }
-        }
-        congViecTaoAnhBot = congViec
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: congViec)
+        congViecTaoAnhBot = nil
+        return
     }
 
     private func taoVaTaiAnhBaoCaoBot(
