@@ -495,22 +495,22 @@ final class DichVuQuetAnhGemini {
 
         Quy tắc bắt buộc khi đọc Bảng Thi Đua (mảng "nganhHang"):
         1. Hỗ trợ đầy đủ 3 định dạng ảnh Thi Đua Lũy kế (Bảng ngang, Bảng dọc, Lưới thẻ) và Bảng Realtime:
-           - ĐỊNH DẠNG A — BẢNG NGANG LŨY KẾ (Dữ liệu theo Siêu thị · 39 chương trình xếp ngang):
-             + Hai cột đầu bên trái là [ĐƠN VỊ | SỐ CT ĐẠT], tiếp theo là 39 cột chương trình ngang (nếu ảnh rộng được cắt thành 4 dải xếp dọc thì đọc lần lượt hết các cột từ dải trên xuống dải dưới, bỏ qua cột bị lặp ở mép nối).
+           - ĐỊNH DẠNG A — BẢNG NGANG LŨY KẾ (Dữ liệu theo Siêu thị · các chương trình xếp ngang):
+             + Hai cột đầu bên trái là [ĐƠN VỊ | SỐ CT ĐẠT], tiếp theo là toàn bộ các cột chương trình ngang (nếu ảnh rộng được cắt thành nhiều dải xếp dọc thì đọc lần lượt hết các cột từ dải trên xuống dải dưới, bỏ qua cột bị lặp ở mép nối).
              + Hàng tiêu đề trên của mỗi chương trình có dạng "<Tên môn> (DT)" hoặc "<Tên môn> (SL)" -> tách "DT"/"SL" vào "loai", tên môn vào "ten".
              + Hàng tiêu đề con bên dưới chia làm 2 cột: [THỰC HIỆN | TARGET]. Đọc con số ở dòng siêu thị (hoặc dòng TỔNG) đưa vào "thucHien" và "target", tính "phanTramHT" = (thucHien / target) * 100.
            - ĐỊNH DẠNG B — BẢNG DỌC LŨY KẾ (5 CỘT CÓ THANH TIẾN ĐỘ hoặc 6 CỘT):
              + Gồm [CHƯƠNG TRÌNH | THỰC HIỆN | TARGET | % DỰ KIẾN HOÀN THÀNH | HẠNG VÙNG].
-             + Cột 1 (CHƯƠNG TRÌNH): Tách huy hiệu "DT"/"SL" vào "loai", tên môn sạch (bỏ dấu "+", ngôi sao ⭐) vào "ten".
+             + Cột 1 (CHƯƠNG TRÌNH): Tách huy hiệu "DT"/"SL" vào "loai", giữ NGUYÊN VĂN tên chương trình sạch (bỏ dấu "+", ngôi sao ⭐) vào "ten".
              + Cột 2 (THỰC HIỆN): Đưa vào "thucHien".
              + Cột 3 (TARGET): Đưa vào "target" (lưu ý dấu phẩy hàng nghìn như 1,089.00 = 1089.00, 2,769.61 = 2769.61).
              + Cột 4 (% DỰ KIẾN HOÀN THÀNH): Con số % nhỏ nằm bên trái phía trên thanh tiến độ là "phanTramHT" (ví dụ 7.9%, 31.2%); con số % lớn in đậm màu đỏ/cam/xanh nằm bên phải thanh tiến độ là "phanTramDuKien" (ví dụ 22.6%, 88.7%, 300%).
              + Cột cuối (HẠNG VÙNG): Bỏ qua.
-           - ĐỊNH DẠNG C — LƯỚI THẺ LŨY KẾ (Lưới 6 cột × 7 hàng = 39 thẻ hoặc Lưới 2 cột thẻ):
-             + Đọc lần lượt tất cả 39 thẻ từ trái sang phải, từ trên xuống dưới.
-             + Trong mỗi thẻ: góc trên trái là tên môn ("T11 - ..."), góc trên phải là huy hiệu "DT" hoặc "SL", con số % lớn ở giữa bên trái là "phanTramDuKien" (DỰ KIẾN HOÀN THÀNH), và 4 ô số ở nửa dưới thẻ gồm: "THỰC HIỆN" -> "thucHien", "TARGET" -> "target", "% HT THÁNG" -> "phanTramHT", "DT DỰ KIẾN" / "SL DỰ KIẾN" -> "duKien".
+           - ĐỊNH DẠNG C — LƯỚI THẺ LŨY KẾ (Lưới nhiều cột thẻ):
+             + Đọc lần lượt tất cả các thẻ có trên ảnh từ trái sang phải, từ trên xuống dưới.
+             + Trong mỗi thẻ: góc trên trái là tên môn (ví dụ "T12 - ..."), góc trên phải là huy hiệu "DT" hoặc "SL", con số % lớn ở giữa bên trái là "phanTramDuKien" (DỰ KIẾN HOÀN THÀNH), và 4 ô số ở nửa dưới thẻ gồm: "THỰC HIỆN" -> "thucHien", "TARGET" -> "target", "% HT THÁNG" -> "phanTramHT", "DT DỰ KIẾN" / "SL DỰ KIẾN" -> "duKien".
            - ĐỊNH DẠNG D — BẢNG THI ĐUA THEO NGÀY / REALTIME (5 CỘT): [CHƯƠNG TRÌNH | THỰC HIỆN | TARGET NGÀY | % HT NGÀY | HẠNG VÙNG] -> đọc chính xác cột THỰC HIỆN vào "thucHien", TARGET NGÀY vào "target", con số phần trăm bên phải thanh tiến độ ở cột % HT NGÀY vào "phanTramHT", đặt "phanTramDuKien": 0 và "duKien": 0. ĐẶC BIỆT CHÚ Ý GIỮ NGUYÊN DẤU ÂM (-) của các số âm ở cả cột THỰC HIỆN và % HT NGÀY (ví dụ: thucHien: -0.94, target: 5.93, phanTramHT: -15.8).
-        2. Đọc ĐẦY ĐỦ TẤT CẢ các dòng môn thi đua từ trên xuống dưới, kể cả các dòng có số âm (như -0.94, -15.8%), các dòng tên dài xuống 2-3 hàng chữ như "MỞ THẺ TÍN DỤNG VPBANK MWG VÀ TPBANK EVO" (loai: "SL") hoặc "Trả chậm FECREDIT, SAMSUNG F+, SHINHAN, MCREDIT" và kể cả dòng có Thực hiện = 0, Target = 0. Không đưa nhãn DT, SL, CE, ICT, DV hay dấu + vào trong "ten".
+        2. Đọc ĐẦY ĐỦ TẤT CẢ các dòng môn thi đua từ trên xuống dưới và GIỮ NGUYÊN VĂN TÊN CHƯƠNG TRÌNH IN TRÊN ẢNH (ví dụ: "T12 - Điện thoại Vivo & Realme", "T12 - CE Samsung", "T12 - Bảo hiểm NCC", "T12 - Sim + VAS", "T12 - Máy giặt, Máy sấy, Máy rửa chén"...). Tuyệt đối KHÔNG tự đổi tên, KHÔNG cắt bớt thương hiệu, KHÔNG gộp hay tách môn; giữ nguyên số âm (như -0.94, -15.8%) và dòng có Thực hiện = 0, Target = 0. Không đưa nhãn DT, SL, CE, ICT, DV hay dấu + vào trong "ten".
         3. Với bảng Doanh thu Nhân viên (hỗ trợ cả bảng 6 cột [NHÂN VIÊN / NGÀNH HÀNG BI / NHÓM HÀNG BI | SỐ LƯỢNG | DOANH THU QĐ | DT QĐ KHOẢN VAY | % TỈ TRỌNG | % HIỆU QUẢ TRẢ GÓP] và bảng 5 cột): đọc ĐẦY ĐỦ TẤT CẢ các dòng nhân viên bắt đầu từ DÒNG NHÂN VIÊN ĐẦU TIÊN ngay sát dưới thanh tiêu đề bảng (tuyệt đối không bỏ sót nhân viên đầu tiên ở đầu bảng như Nguyễn Ngọc Đẩu id: 23986 hay Hồ Ngọc Châu Ánh id: 285681) đến dòng cuối cùng của ảnh; trích đúng "maNV" (bỏ tiền tố id:), "hoTen", "soLuong", "doanhThuQD", "dtKhoanVay", "phanTramTiTrong" vào mảng "nhanVien".
         4. Với bảng Thi đua Nhân viên (mảng "thiDuaNhanVien"), hỗ trợ cả 2 mẫu:
            - MẪU 1 — MA TRẬN THEO NHÂN VIÊN ("Ma trận theo Nhân viên · 4/5/6/13 chương trình"):
@@ -573,10 +573,10 @@ final class DichVuQuetAnhGemini {
         if let arr = json["nganhHang"] as? [[String: Any]] {
             let dsQuet = arr.compactMap { item -> DongThiDua? in
                 guard let tenTho = item["ten"] as? String else { return nil }
-                let tenSach = KhoDuLieu.chuanHoaTenMonThiDuaChuan(tenTho, tienToThangMacDinh: "T11")
+                let tenSach = KhoDuLieu.chuanHoaTenMonThiDuaChuan(tenTho)
                 guard !tenSach.isEmpty else { return nil }
                 let loaiStr = ((item["loai"] as? String) ?? "DT").uppercased()
-                let laTheTinDung = (tenSach == "MỞ THẺ TÍN DỤNG VPBANK MWG VÀ TPBANK EVO")
+                let laTheTinDung = tenSach.uppercased().contains("VPBANK") && tenSach.uppercased().contains("EVO")
                 let loai: LoaiChiTieuThiDua = (loaiStr.contains("SL") || laTheTinDung) ? .soLuong : .doanhThu
                 var th = so(item, "thucHien")
                 let tg = so(item, "target")
@@ -647,7 +647,7 @@ final class DichVuQuetAnhGemini {
         }
         if let arr = json["thiDuaNhanVien"] as? [[String: Any]] {
             kq.thiDuaNhanVien = arr.compactMap { khoi in
-                let nganh = KhoDuLieu.chuanHoaTenMonThiDuaChuan((khoi["tenNganhHang"] as? String) ?? "", tienToThangMacDinh: "T11")
+                let nganh = KhoDuLieu.chuanHoaTenMonThiDuaChuan((khoi["tenNganhHang"] as? String) ?? "")
                 let thucHienGoiY = so(khoi, "thucHienNganhGoiY")
                 let targetGoiY = so(khoi, "targetNganhGoiY")
                 let dsQuanLy = KhoDuLieu.dungChung.layCaiDatAnToan().danhSachNhanVien
@@ -731,12 +731,7 @@ final class DichVuQuetAnhGemini {
                 if tbDtGC > 0 { sk.tbDtqdTrenGioCong = tbDtGC }
 
                 var bangPT: [String: Double] = [:]
-                for tenChuan in KhoDuLieu.danhSachTenMonThiDuaChuanDMX {
-                    let kLM = KhoDuLieu.chuanHoaKhoaLienMachThiDua(tenChuan)
-                    let kSS = KhoDuLieu.chuanHoaKhoaSoSanh(tenChuan)
-                    if !kLM.isEmpty { bangPT[kLM] = 0 }
-                    if !kSS.isEmpty { bangPT[kSS] = 0 }
-                }
+                var danhSachMonSK: [(tenMon: String, ptVal: Double)] = []
                 if let dsTD = item["thiDua"] as? [[String: Any]] {
                     for td in dsTD {
                         let tenMon = KhoDuLieu.chuanHoaTenMonThiDuaChuan((td["ten"] as? String) ?? "")
@@ -746,6 +741,7 @@ final class DichVuQuetAnhGemini {
                         let kSS = KhoDuLieu.chuanHoaKhoaSoSanh(tenMon)
                         if !kLM.isEmpty { bangPT[kLM] = ptVal }
                         if !kSS.isEmpty { bangPT[kSS] = ptVal }
+                        danhSachMonSK.append((tenMon: tenMon, ptVal: ptVal))
                     }
                 }
                 sk.phanTramThiDuaCaNhan = bangPT
@@ -767,16 +763,14 @@ final class DichVuQuetAnhGemini {
                 ))
                 kq.soAnhDoanhThuNV += 1
 
-                for tenChuan in KhoDuLieu.danhSachTenMonThiDuaChuanDMX {
-                    let kLM = KhoDuLieu.chuanHoaKhoaLienMachThiDua(tenChuan)
-                    let ptMon = bangPT[kLM] ?? 0
+                for mon in danhSachMonSK {
                     kq.thiDuaNhanVien.append(KetQuaThiDuaNhanVienKhoi(
-                        tenNganhHang: tenChuan,
+                        tenNganhHang: mon.tenMon,
                         danhSach: [
                             DongThiDuaNhanVienQuet(
                                 maNV: ma,
                                 hoTen: ten,
-                                thucHien: ptMon,
+                                thucHien: mon.ptVal,
                                 target: 0,
                                 laPhanTram: true,
                                 laPhanTramTargetCaNhan: true
@@ -784,7 +778,9 @@ final class DichVuQuetAnhGemini {
                         ]
                     ))
                 }
-                kq.soAnhThiDuaNV += 1
+                if !danhSachMonSK.isEmpty {
+                    kq.soAnhThiDuaNV += 1
+                }
             }
         }
         // Nếu JSON được tạo từ câu lệnh lọc bảng nhân viên × ngành hàng (chưa vào kq.thiDuaNhanVien)
@@ -1083,41 +1079,29 @@ final class DichVuQuetAnhGemini {
                     cacDongGoiY.append("  + Cột \(c + 1): chỉ các hàng nhân viên thứ [\(hangCoSo.joined(separator: ", "))] có số (tất cả các hàng còn lại là \"—\" = 0).")
                 }
             }
-            var goiYTenCot = ""
-            if let idxBang = luoiO.chiSoBang7GoiY, idxBang < KhoDuLieu.cacBangMaTranThiDuaNhanVienChuan.count {
-                let dsTen = KhoDuLieu.cacBangMaTranThiDuaNhanVienChuan[idxBang]
-                goiYTenCot = "\n            - Thứ tự \(dsTen.count) cột chương trình trên ảnh này từ trái sang phải là: \(dsTen.map { "\"\($0)\"" }.joined(separator: ", "))."
-            }
             goiYLuoi = """
 
             BẢN ĐỒ TỌA ĐỘ Ô CÓ SỐ TRÊN ẢNH NÀY (tính theo đúng số thứ tự STT hàng nhân viên từ 1 đến \(luoiO.soHangNhanVien) từ trên xuống dưới, ngay sau hàng TỔNG):
             \(cacDongGoiY.joined(separator: "\n"))
-            BẮT BUỘC tuân thủ đúng bản đồ trên:\(goiYTenCot)
+            BẮT BUỘC tuân thủ đúng bản đồ trên:
             - Xuất ĐẦY ĐỦ ĐÚNG \(luoiO.soHangNhanVien) dòng nhân viên theo thứ tự STT từ 1 đến \(luoiO.soHangNhanVien) (kể cả các nhân viên ở cuối bảng có toàn dấu "—" hoặc 0.00).
             - Tại mỗi Cột k (1..\(luoiO.soCotDuLieu)), những hàng nhân viên nằm trong danh sách có số thì PHẢI đọc đúng con số in trên ảnh (bao gồm cả số âm như -0.54, tuyệt đối giữ nguyên dấu âm và không làm tròn về 0; nếu in 0 hoặc 0.00 thì ghi 0; nếu in số khác 0 thì tuyệt đối không được bỏ sót thành 0), còn những hàng không nằm trong danh sách thì BẮT BUỘC ghi 0!
             """
         }
 
         return """
-        Đây là ảnh bảng "BC Thi đua · Tháng 11/2026 · Lũy kế · Ma trận theo Nhân viên" (gồm \(soCot) cột chương trình thi đua từ trái sang phải, tính theo Doanh thu DT hoặc Số lượng SL) của từng nhân viên:
+        Đây là ảnh bảng "BC Thi đua · Lũy kế · Ma trận theo Nhân viên" (gồm \(soCot) cột chương trình thi đua từ trái sang phải, tính theo Doanh thu DT hoặc Số lượng SL) của từng nhân viên:
         - Hai cột đầu tiên bên trái: Cột "STT" (đánh số thứ tự 1, 2, 3... đến hết bảng) và Cột "NHÂN VIÊN" (hàng đầu tiên dưới tiêu đề là "TỔNG", các hàng tiếp theo từ trên xuống dưới tương ứng STT 1..N là từng nhân viên theo dạng "<Mã NV> - <Họ tên>"; tuyệt đối không đưa số STT vào maNV hay hoTen).
-        - Phía trên các cột dữ liệu có hàng tiêu đề nhóm ("Nhóm CE", "Nhóm DV", hoặc "Nhóm ICT"), bên dưới là các cột ngành hàng thi đua từ trái sang phải (Cột 1 đến Cột \(soCot)).
+        - Phía trên các cột dữ liệu có thể có hàng tiêu đề nhóm ("Nhóm CE", "Nhóm DV", hoặc "Nhóm ICT"), bên dưới là các cột ngành hàng thi đua từ trái sang phải (Cột 1 đến Cột \(soCot)).
         Hãy lọc chính xác toàn bộ bảng thành một đoạn JSON.
 
         QUY TẮC BẮT BUỘC ĐỂ ĐỌC ĐÚNG 100% TẤT CẢ CÁC CỘT VÀ TẤT CẢ CÁC DÒNG NHÂN VIÊN:
         1. Bỏ qua hoàn toàn chữ chìm watermark nghiêng màu xám ("54453", "Dũng Nguyễn Thanh") kể cả khi chữ chìm đè lên tiêu đề cột hoặc con số.
-        2. ĐỌC ĐÚNG THỨ TỰ CÁC CỘT THỰC TẾ TRÊN ẢNH TỪ TRÁI SANG PHẢI (Cột 1 -> Cột \(soCot)):
-           - Chuẩn hóa tên mỗi cột (bỏ nhãn "Nhóm CE"/"Nhóm DV"/"Nhóm ICT", bỏ ký hiệu ngôi sao "★", bỏ "(DT)", "(SL)") về đúng tên chuẩn trong 39 ngành hàng ĐMX thuộc bộ 7 ảnh chuẩn sau:
-             + Ảnh 1 (6 chương trình): "CE LG", "Bảo hiểm Thọ ĐMX", "Bảo hiểm Tổng", "Bảo hiểm Thọ ICT", "Camera", "Cáp sạc".
-             + Ảnh 2 (6 chương trình): "Điện tử Samsung", "Điện tử", "Điện thoại Realme", "Điện thoại Vivo", "ĐIỆN THOẠI & TABLET ANDROID", "Đèn năng lượng mặt trời".
-             + Ảnh 3 (6 chương trình): "Máy Lạnh", "Máy giặt", "Máy lọc KK - Hút bụi - Hút ẩm", "Đồng hồ & Smartwatch", "Laptop", "Loa Phụ Kiện".
-             + Ảnh 4 (6 chương trình): "Máy sấy / Máy rửa chén", "Máy nước nóng", "Máy lọc nước", "Nồi cơm & Nồi chiên", "Nạp rút", "MỞ THẺ TÍN DỤNG VPBANK MWG VÀ TPBANK EVO".
-             + Ảnh 5 (6 chương trình): "Quạt gió", "Sim", "Sim ĐMX", "Phụ kiện công nghệ", "Phụ kiện khác IT & Nhóm khác", "Sạc dự phòng".
-             + Ảnh 6 (5 chương trình): "Tivi TCL", "Trả Chậm Điện máy & Gia dụng", "Trả chậm Homecredit", "Trả chậm FECREDIT, SAMSUNG F+, SHINHAN, MCREDIT", "Tai nghe".
-             + Ảnh 7 (4 chương trình): "Tủ Lạnh / Đông / Mát", "Vay tiền mặt", "Ví trả sau", "VAS".
-        3. ĐẶC BIỆT CHÚ Ý PHÂN BIỆT RÕ "Điện tử Samsung" VÀ "Điện tử":
-           - Trên Ảnh 2, Cột 1 "★ Điện tử Samsung (DT)" (tên chuẩn: "Điện tử Samsung", TỔNG 262.75) và Cột 2 "Điện tử (DT)" (tên chuẩn: "Điện tử", TỔNG 492.99) là 2 CỘT HOÀN TOÀN RIÊNG BIỆT.
-           - Nhiều nhân viên có cùng con số ở cả cột "Điện tử Samsung" và cột "Điện tử" (như 23986 - Nguyễn Ngọc Đẩu 28.24; 201962 - Nguyễn Thị Kim Loan 17.57; 293044 - Võ Ngọc Vĩ 13.88; 280417 - Huỳnh Thành Đạt 10.63). BẮT BUỘC phải giữ nguyên đầy đủ con số thực tế ở CẢ 2 CỘT!
+        2. ĐỌC NGUYÊN VĂN & ĐÚNG THỨ TỰ CÁC CỘT THỰC TẾ TRÊN ẢNH TỪ TRÁI SANG PHẢI (Cột 1 -> Cột \(soCot)):
+           - Bỏ nhãn "Nhóm CE"/"Nhóm DV"/"Nhóm ICT", bỏ ký hiệu ngôi sao "★", bỏ "(DT)", "(SL)".
+           - GIỮ NGUYÊN VĂN tên chương trình thực tế in trên tiêu đề cột (ví dụ: "Điện thoại Vivo & Realme", "CE Samsung", "Bảo hiểm NCC", "Sim + VAS", "Máy giặt, Máy sấy, Máy rửa chén"...). Tuyệt đối KHÔNG tự đổi tên, KHÔNG cắt bớt thương hiệu hay gộp tên sang tháng cũ.
+        3. PHÂN BIỆT RÕ CÁC CỘT CÓ TÊN GẦN GIỐNG NHAU (ví dụ "CE Samsung" / "Điện tử Samsung" và "Điện tử"):
+           - Nếu 2 cột nằm riêng biệt trên ảnh thì PHẢI giữ nguyên đầy đủ con số thực tế ở CẢ 2 CỘT, kể cả khi cùng 1 nhân viên có giá trị giống nhau ở 2 cột!
         4. GIỮ ĐÚNG CỘT DỌC, ĐỌC ĐỦ TẤT CẢ CÁC DÒNG NHÂN VIÊN & KHÔNG NHẢY SỐ GIỮA CÁC CỘT:
            - Phải đọc đầy đủ tất cả các hàng nhân viên từ STT 1 đến hết bảng.
            - Mỗi mảng `soLieu` của từng nhân viên phải có ĐÚNG \(soCot) PHẦN TỬ tương ứng với \(soCot) cột từ trái sang phải (`Cột 1` đến `Cột \(soCot)`).
@@ -1326,12 +1310,12 @@ final class DichVuQuetAnhGemini {
                 }
             }
 
-            // Hoàn thiện danh sách 13 tên cột chuẩn (không bao giờ để mất cột "Điện tử" do trùng tên với "Điện tử Samsung" hoặc do chữ chìm watermark)
+            // Làm sạch tên từng cột đúng nguyên văn như trên ảnh (không ép về danh sách 39 môn cũ)
             let soOActive = luoiO?.coSoTheoCot.map { $0.filter { $0 }.count } ?? []
             let cotNganhChuan = KhoDuLieu.hoanThien13CotMaTran(
                 tenCacCotTho: cotNganhTho,
                 hangTong: mangTong,
-                tienToThang: "T11",
+                tienToThang: "",
                 soHangNV: luoiO?.soHangNhanVien ?? 0,
                 soOActiveTheoCot: soOActive
             )
@@ -1403,9 +1387,12 @@ final class DichVuQuetAnhGemini {
                 }
             }
 
-            // Hậu kiểm riêng cho cột "Điện tử" và "Điện tử Samsung":
-            // Nếu nhân viên (như Lê Tuấn 285688) có số ở "Điện tử Samsung" (5.57) và tổng cột "Điện tử" đang thiếu đúng bằng con số đó do Gemini tưởng nhầm là trùng cột mà gán 0, tự động khôi phục đúng số cho cột "Điện tử"
-            let idxSamsung = cotNganhChuan.firstIndex { KhoDuLieu.chuanHoaKhoaLienMachThiDua($0) == "DIENTUSAMSUNG" }
+            // Hậu kiểm riêng cho cột "Điện tử" và "Điện tử Samsung" / "CE Samsung":
+            // Nếu nhân viên có số ở cột Samsung và tổng cột "Điện tử" đang thiếu đúng bằng con số đó do Gemini tưởng nhầm là trùng cột mà gán 0, tự động khôi phục đúng số cho cột "Điện tử"
+            let idxSamsung = cotNganhChuan.firstIndex {
+                let k = KhoDuLieu.chuanHoaKhoaLienMachThiDua($0)
+                return k == "DIENTUSAMSUNG" || k == "CESAMSUNG"
+            }
             let idxDienTu = cotNganhChuan.firstIndex { KhoDuLieu.chuanHoaKhoaLienMachThiDua($0) == "DIENTU" }
             if let cSam = idxSamsung, let cDT = idxDienTu, mangTong[cDT] > 0.01 {
                 var tongDT = dsNhanVienDong.reduce(0.0) { $0 + $1.soLieu[cDT] }
@@ -1428,7 +1415,6 @@ final class DichVuQuetAnhGemini {
             for i in 0..<soCot {
                 let tenChuan = cotNganhChuan[i]
                 guard !tenChuan.isEmpty,
-                      KhoDuLieu.laTenMonThiDuaChuanDMX(tenChuan),
                       !KhoDuLieu.laTenDongNhanVienBiQuetNham(tenChuan) else { continue }
                 let dsQuet = dsNhanVienDong.map { nv in
                     DongThiDuaNhanVienQuet(
@@ -1459,10 +1445,9 @@ final class DichVuQuetAnhGemini {
 
         func ghiNhanSoLieu(tenNganhTho: String, maNV: String, hoTen: String, giaTri: Double, laHangTong: Bool = false) {
             let tenSach = tenNganhTho.replacingOccurrences(of: "_", with: " ")
-            let tenChuan = KhoDuLieu.chuanHoaTenMonThiDuaChuan(tenSach, tienToThangMacDinh: "T11")
+            let tenChuan = KhoDuLieu.chuanHoaTenMonThiDuaChuan(tenSach)
             guard !tenChuan.isEmpty,
                   tenChuan != "Ngành hàng",
-                  KhoDuLieu.laTenMonThiDuaChuanDMX(tenChuan),
                   !KhoDuLieu.laTenDongNhanVienBiQuetNham(tenChuan) else { return }
             let kLM = KhoDuLieu.chuanHoaKhoaLienMachThiDua(tenChuan)
             guard !kLM.isEmpty else { return }
@@ -1646,7 +1631,7 @@ final class DichVuQuetAnhGemini {
         var thuTuKhoi: [String] = []
 
         for khoi in danhSach {
-            let tenChuan = KhoDuLieu.chuanHoaTenMonThiDuaChuan(khoi.tenNganhHang, tienToThangMacDinh: "T11")
+            let tenChuan = KhoDuLieu.chuanHoaTenMonThiDuaChuan(khoi.tenNganhHang)
             let kLM = KhoDuLieu.chuanHoaKhoaLienMachThiDua(tenChuan.isEmpty ? khoi.tenNganhHang : tenChuan)
             guard !kLM.isEmpty else { continue }
 
@@ -1700,6 +1685,7 @@ final class DichVuQuetAnhGemini {
         // Nhờ đó không bao giờ xóa nhầm các ô có số thật như Lê Tuấn ở cột "Điện tử" (5.57, tổng cột = 342.47).
         let cacCapChaConKhongLoc: Set<String> = [
             "DIENTU|DIENTUSAMSUNG", "DIENTUSAMSUNG|DIENTU",
+            "DIENTU|CESAMSUNG", "CESAMSUNG|DIENTU",
             "DIENTU|CELG", "CELG|DIENTU",
             "DIENTU|TIVITCL", "TIVITCL|DIENTU",
             "MAYGIAT|CELG", "CELG|MAYGIAT",

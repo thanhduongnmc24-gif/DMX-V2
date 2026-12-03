@@ -3500,7 +3500,10 @@ final class KhoDuLieu {
             var khoaNganh = Self.chuanHoaKhoaSoSanh(tenLoc)
             let kLMKhoi = Self.chuanHoaKhoaLienMachThiDua(khoi.tenNganhHang)
 
-            let laKhoiNhieuMon = mangKhoiNV.count > 1 || (!khoaNganh.isEmpty && khoi.tenNganhHang != "Ngành hàng" && Self.danhSachTenMonThiDuaChuanDMX.contains(where: { Self.chuanHoaKhoaSoSanh($0) == khoaNganh }))
+            let laKhoiNhieuMon = mangKhoiNV.count > 1 || (!khoaNganh.isEmpty && khoi.tenNganhHang != "Ngành hàng" && matHangThang.contains(where: {
+                Self.chuanHoaKhoaSoSanh($0.tenNganhHang) == khoaNganh ||
+                Self.chuanHoaKhoaLienMachThiDua($0.tenNganhHang) == kLMKhoi
+            }))
             if let macDinh = khoaNganhMacDinh, !macDinh.isEmpty, (!laKhoiNhieuMon || khoaNganh.isEmpty) {
                 // Khi người dùng bấm trực tiếp vào 1 môn thi đua để nhập ảnh riêng của 1 môn, gắn vào môn đang mở
                 khoaNganh = macDinh
@@ -4573,137 +4576,41 @@ final class KhoDuLieu {
         return idxBest
     }
 
-    /// Hoàn thiện chính xác tên cột của một bảng Ma trận Thi đua Nhân viên (hỗ trợ cả mẫu 7 ảnh 4..6 cột lẫn mẫu 3 ảnh 13 cột):
-    /// Nếu có cột bị mờ do đè watermark hoặc bị trùng tên với cột khác trong cùng ảnh (ví dụ "Điện tử" bị đọc nhầm thành "Điện tử Samsung" hoặc ngược lại),
-    /// tự động đối chiếu với bộ nhóm cột chuẩn và dòng TỔNG để khôi phục đúng tên ngành còn thiếu mà không bao giờ làm mất cột.
+    /// Chuẩn hóa sạch tên các cột thực tế đọc từ ảnh Ma trận Thi đua Nhân viên (giữ nguyên tên môn mới của từng tháng, không ép về bộ 39 môn cũ)
     static func hoanThien13CotMaTran(
         tenCacCotTho: [String],
         hangTong: [Double] = [],
-        tienToThang: String = "T11",
+        tienToThang: String = "",
         soHangNV: Int = 0,
         soOActiveTheoCot: [Int] = []
     ) -> [String] {
         guard !tenCacCotTho.isEmpty else { return [] }
         let soCot = tenCacCotTho.count
+        let tienTo = tienToThang.trimmingCharacters(in: .whitespacesAndNewlines)
         var ketQua = tenCacCotTho.map { raw -> String in
-            let chuan = chuanHoaTenMonThiDuaChuan(raw, tienToThangMacDinh: tienToThang)
-            return laTenMonThiDuaChuanDMX(chuan) ? chuan : ""
+            let chuan = chuanHoaTenMonThiDuaChuan(raw, tienToThangMacDinh: tienTo.isEmpty ? nil : tienTo)
+            return laTenDongNhanVienBiQuetNham(chuan) ? "" : chuan
         }
 
-        // Hỗ trợ mẫu 7 ảnh (3..6 cột chương trình / ảnh):
-        // Luôn ưu tiên tên cột đọc trực tiếp từ ảnh thực tế (tránh ghi đè sai khi web đổi cách gom nhóm cột giữa các ảnh).
-        if soCot >= 3 && soCot <= 6 {
-            var viTriTheoKLM: [String: [Int]] = [:]
-            for i in 0..<soCot where !ketQua[i].isEmpty {
-                let k = chuanHoaKhoaLienMachThiDua(ketQua[i])
-                viTriTheoKLM[k, default: []].append(i)
-            }
-            for (k, idxs) in viTriTheoKLM where idxs.count > 1 {
-                if k == "DIENTUSAMSUNG" || k == "DIENTU" {
-                    let idx0 = idxs[0]
-                    let idx1 = idxs[1]
-                    let raw0 = tenCacCotTho[idx0].uppercased()
-                    let raw1 = tenCacCotTho[idx1].uppercased()
-                    if raw1.contains("SAMSUNG") && !raw0.contains("SAMSUNG") {
-                        ketQua[idx1] = "\(tienToThang) - Điện tử Samsung"
-                        ketQua[idx0] = "\(tienToThang) - Điện tử"
-                    } else {
-                        ketQua[idx0] = "\(tienToThang) - Điện tử Samsung"
-                        ketQua[idx1] = "\(tienToThang) - Điện tử"
-                    }
-                }
-            }
-            return ketQua
-        }
-
-        guard soCot == 13 else { return ketQua }
-
-        let cacNhom = [nhom13DichVuChuan, nhom13ICTChuan, nhom13CEChuan]
-        var nhomTotNhat: [String]? = nil
-        var diemMax = 0
-        for nhom in cacNhom {
-            let tapKLM = Set(nhom.map { chuanHoaKhoaLienMachThiDua($0) })
-            let diem = ketQua.filter { !$0.isEmpty && tapKLM.contains(chuanHoaKhoaLienMachThiDua($0)) }.count
-            if diem > diemMax {
-                diemMax = diem
-                nhomTotNhat = nhom
-            }
-        }
-        guard let nhomChuan = nhomTotNhat, diemMax >= 7 else { return ketQua }
-
-        let tapKLMNhom = Set(nhomChuan.map { chuanHoaKhoaLienMachThiDua($0) })
-        // Loại bỏ tên thuộc nhóm khác nếu bị nhận diện nhầm
-        for i in 0..<13 {
-            if !ketQua[i].isEmpty && !tapKLMNhom.contains(chuanHoaKhoaLienMachThiDua(ketQua[i])) {
-                ketQua[i] = ""
-            }
-        }
-
-        // Xử lý trường hợp 2 cột trong cùng 1 bảng 13 cột bị gán trùng khóa kLM (ví dụ cả Cột 3 và Cột 7 đều bị gán là "Điện tử Samsung" hoặc "Điện tử")
+        // Chỉ tách 2 cột bị trùng tên giống hệt nhau trong cùng 1 ảnh (VD: "CE Samsung" / "Điện tử Samsung" bị đọc nhầm giống "Điện tử")
         var viTriTheoKLM: [String: [Int]] = [:]
-        for i in 0..<13 where !ketQua[i].isEmpty {
+        for i in 0..<soCot where !ketQua[i].isEmpty {
             let k = chuanHoaKhoaLienMachThiDua(ketQua[i])
             viTriTheoKLM[k, default: []].append(i)
         }
         for (k, idxs) in viTriTheoKLM where idxs.count > 1 {
-            if k == "DIENTUSAMSUNG" || k == "DIENTU" {
+            if k == "DIENTUSAMSUNG" || k == "CESAMSUNG" || k == "DIENTU" {
                 let idx0 = idxs[0]
                 let idx1 = idxs[1]
                 let raw0 = tenCacCotTho[idx0].uppercased()
                 let raw1 = tenCacCotTho[idx1].uppercased()
-                if raw0.contains("SAMSUNG") && !raw1.contains("SAMSUNG") {
-                    ketQua[idx0] = "\(tienToThang) - Điện tử Samsung"
-                    ketQua[idx1] = "\(tienToThang) - Điện tử"
-                } else if raw1.contains("SAMSUNG") && !raw0.contains("SAMSUNG") {
-                    ketQua[idx1] = "\(tienToThang) - Điện tử Samsung"
-                    ketQua[idx0] = "\(tienToThang) - Điện tử"
-                } else if idx0 < hangTong.count && idx1 < hangTong.count && abs(hangTong[idx0] - hangTong[idx1]) > 0.1 {
-                    if hangTong[idx0] < hangTong[idx1] {
-                        ketQua[idx0] = "\(tienToThang) - Điện tử Samsung"
-                        ketQua[idx1] = "\(tienToThang) - Điện tử"
-                    } else {
-                        ketQua[idx1] = "\(tienToThang) - Điện tử Samsung"
-                        ketQua[idx0] = "\(tienToThang) - Điện tử"
-                    }
-                } else {
-                    ketQua[idx0] = "\(tienToThang) - Điện tử Samsung"
-                    ketQua[idx1] = "\(tienToThang) - Điện tử"
-                }
-            } else {
-                for dupIdx in idxs.dropFirst() {
-                    ketQua[dupIdx] = ""
-                }
-            }
-        }
-
-        // Tìm các ngành còn thiếu trong tập 13 ngành của bảng này
-        var daCoKLM = Set(ketQua.filter { !$0.isEmpty }.map { chuanHoaKhoaLienMachThiDua($0) })
-        var conThieu = nhomChuan.filter { !daCoKLM.contains(chuanHoaKhoaLienMachThiDua($0)) }
-
-        for i in 0..<13 where ketQua[i].isEmpty {
-            guard !conThieu.isEmpty else { break }
-            if conThieu.count == 1 {
-                let bu = conThieu.removeFirst()
-                ketQua[i] = "\(tienToThang) - \(bu)"
-                daCoKLM.insert(chuanHoaKhoaLienMachThiDua(bu))
-            } else {
-                let rawKLM = taoKhoaLienMachKhongThang(tenCacCotTho[i])
-                if let matchIdx = conThieu.firstIndex(where: {
-                    let kMau = taoKhoaLienMachKhongThang($0)
-                    return !rawKLM.isEmpty && (kMau.contains(rawKLM) || rawKLM.contains(kMau))
-                }) {
-                    let bu = conThieu.remove(at: matchIdx)
-                    ketQua[i] = "\(tienToThang) - \(bu)"
-                    daCoKLM.insert(chuanHoaKhoaLienMachThiDua(bu))
-                } else if i < nhomChuan.count && !daCoKLM.contains(chuanHoaKhoaLienMachThiDua(nhomChuan[i])) {
-                    let bu = nhomChuan[i]
-                    conThieu.removeAll { chuanHoaKhoaLienMachThiDua($0) == chuanHoaKhoaLienMachThiDua(bu) }
-                    ketQua[i] = "\(tienToThang) - \(bu)"
-                    daCoKLM.insert(chuanHoaKhoaLienMachThiDua(bu))
-                } else {
-                    let bu = conThieu.removeFirst()
-                    ketQua[i] = "\(tienToThang) - \(bu)"
-                    daCoKLM.insert(chuanHoaKhoaLienMachThiDua(bu))
+                let prefix = tienTo.isEmpty ? "" : "\(tienTo) - "
+                if raw1.contains("SAMSUNG") && !raw0.contains("SAMSUNG") {
+                    ketQua[idx1] = "\(prefix)\(raw1.contains("CE") ? "CE Samsung" : "Điện tử Samsung")"
+                    ketQua[idx0] = "\(prefix)Điện tử"
+                } else if raw0.contains("SAMSUNG") && !raw1.contains("SAMSUNG") {
+                    ketQua[idx0] = "\(prefix)\(raw0.contains("CE") ? "CE Samsung" : "Điện tử Samsung")"
+                    ketQua[idx1] = "\(prefix)Điện tử"
                 }
             }
         }
@@ -4778,13 +4685,12 @@ final class KhoDuLieu {
             .replacingOccurrences(of: "(?:\\s+|\\s*[\\|¦_]\\s*)\\b(DTLK|SLLK|DTRT|SLRT|DT|SL|5L|0T|OT|SI|ST|PR|PRT|PT|OR|OX|SE|RI|BT|07|D7|DI|DL|SV|S1|51|DY|D1|OI)\\b\\s*$", with: "", options: .regularExpression)
         let laBaoHiem = boHauTo.contains("BAO HIEM") || boHauTo.contains("BAOHIEM")
         if laBaoHiem {
-            if boHauTo.contains("ICT") || boHauTo.contains("1CT") || boHauTo.contains("LCT") || boHauTo.contains("IC7") {
-                boHauTo = "BAO HIEM THO ICT"
-            } else if boHauTo.contains("DMX") || boHauTo.contains("OMX") || boHauTo.contains("BMX") || boHauTo.contains("0MX") {
-                boHauTo = "BAO HIEM THO DMX"
-            } else if boHauTo.contains("TONG") || boHauTo.contains("T0NG") {
-                boHauTo = "BAO HIEM TONG"
-            }
+            boHauTo = boHauTo
+                .replacingOccurrences(of: "THO 1CT", with: "THO ICT")
+                .replacingOccurrences(of: "THO LCT", with: "THO ICT")
+                .replacingOccurrences(of: "THO OMX", with: "THO DMX")
+                .replacingOccurrences(of: "THO BMX", with: "THO DMX")
+                .replacingOccurrences(of: "THO 0MX", with: "THO DMX")
         } else if !boHauTo.contains("THO ICT") && !boHauTo.contains("THO 1CT") && !boHauTo.contains("THO LCT") {
             boHauTo = boHauTo.replacingOccurrences(of: "\\s+\\b(CE|ICT|1CT|LCT|LER|DV|BV|OV|0V|MDA|SDA|GD)\\b\\s*$", with: "", options: .regularExpression)
         } else {
@@ -4794,55 +4700,19 @@ final class KhoDuLieu {
         }
         boHauTo = boHauTo.replacingOccurrences(of: "\\s+\\b(?:11|I1|1I|T11)\\b\\s*$", with: "", options: .regularExpression)
         var ketQua = boHauTo.replacingOccurrences(of: "[^A-Z0-9]", with: "", options: .regularExpression)
-        if (ketQua.contains("MOTHETINDUNG") || ketQua.contains("THETINDUNG") || ketQua.contains("MOTHE")) &&
-           (ketQua.contains("VPBANK") || ketQua.contains("VP8ANK") || ketQua.contains("TPBAK") || ketQua.contains("TPBANK") || ketQua.contains("MWG") || ketQua.contains("EVO") || ketQua.contains("EV0")) {
-            ketQua = "MOTHETINDUNGVPBANKMWGVATPBAKEVO"
-        } else if (ketQua.contains("VPBANK") || ketQua.contains("VP8ANK")) &&
-                  (ketQua.contains("MWG") || ketQua.contains("TPBAK") || ketQua.contains("TPBANK") || ketQua.contains("EVO") || ketQua.contains("EV0") || ketQua.contains("TINDUNG")) {
-            ketQua = "MOTHETINDUNGVPBANKMWGVATPBAKEVO"
-        } else if (ketQua.contains("TPBAK") || ketQua.contains("TPBANK")) &&
-                  (ketQua.contains("MWG") || ketQua.contains("EVO") || ketQua.contains("EV0") || ketQua.contains("TINDUNG") || ketQua.contains("MOTHE")) {
-            ketQua = "MOTHETINDUNGVPBANKMWGVATPBAKEVO"
-        } else if ketQua == "MOTHETINDUNGVPBANKMWGVATPBANKEVO" {
-            ketQua = "MOTHETINDUNGVPBANKMWGVATPBAKEVO"
-        } else if ketQua == "TRACHAMFECREDITSAMSUNGFSHINHAN" || ketQua == "TRACHAMFECREDITSAMSUNG" || ketQua == "TRACHAMFECREDITSAMSUNGF" || (ketQua.hasPrefix("TRACHAMFECREDIT") && ketQua.contains("SAMSUNG")) {
-            ketQua = "TRACHAMFECREDITSAMSUNGFSHINHANMCREDIT"
-        } else if ketQua == "DIENTUY" || ketQua == "DIENTU0T" || ketQua == "DIENTUOT" || ketQua == "DIENTUDT" {
+        // Chỉ sửa vài lỗi đọc ký tự đơn lẻ rõ ràng, KHÔNG gộp hay đổi tên môn ghép mới (VD: "Điện thoại Vivo & Realme", "CE Samsung", "Máy giặt, Máy sấy, Máy rửa chén"...)
+        if ketQua == "DIENTUY" || ketQua == "DIENTU0T" || ketQua == "DIENTUOT" || ketQua == "DIENTUDT" {
             ketQua = "DIENTU"
         } else if ketQua == "SIMOMX" || ketQua == "SIMBMX" || ketQua == "SIM0MX" || ketQua == "SIMDMXSL" {
             ketQua = "SIMDMX"
         } else if ketQua == "5IM" || ketQua == "S1M" || ketQua == "SIMSL" || ketQua == "SIM5L" {
             ketQua = "SIM"
-        } else if ketQua == "PHUKIENITNHOMKHAC" || (ketQua.hasPrefix("PHUKIEN") && ketQua.contains("NHOMKHAC")) {
-            ketQua = "PHUKIENKHACITNHOMKHAC"
         } else if ketQua == "VASSL" || ketQua == "VAS5L" || ketQua == "VA5SL" {
             ketQua = "VAS"
         } else if ketQua == "NAPRUTSL" || ketQua == "NAPRUT5L" {
             ketQua = "NAPRUT"
         } else if ketQua == "MAYNUOCNONGSL" || ketQua == "MAYNUOCNONG5L" {
             ketQua = "MAYNUOCNONG"
-        } else if ketQua.contains("ANDROID") || ketQua.hasPrefix("DIENTHOAITABLET") || ketQua.hasPrefix("DIENTHOAIVATABLET") {
-            ketQua = "DIENTHOAITABLETANDROID"
-        } else if ketQua.contains("REALME") {
-            ketQua = "DIENTHOAIREALME"
-        } else if ketQua.contains("VIVO") {
-            ketQua = "DIENTHOAIVIVO"
-        } else if ketQua.hasPrefix("TRACHAMDIENMAY") {
-            ketQua = "TRACHAMDIENMAYGIADUNG"
-        } else if ketQua.hasPrefix("MAYLOCKK") || ketQua.contains("HUTBUI") || ketQua.contains("HUTAM") {
-            ketQua = "MAYLOCKKHUTBUIHUTAM"
-        } else if ketQua.hasPrefix("MAYSAY") || ketQua.contains("RUACHEN") {
-            ketQua = "MAYSAYMAYRUACHEN"
-        } else if ketQua.hasPrefix("NOICOM") || ketQua.contains("NOICHIEN") {
-            ketQua = "NOICOMNOICHIEN"
-        } else if ketQua.hasPrefix("DONGHO") || ketQua.contains("SMARTWATCH") {
-            ketQua = "DONGHOSMARTWATCH"
-        } else if ketQua.hasPrefix("TULANH") || ketQua.contains("DONGMAT") {
-            ketQua = "TULANHDONGMAT"
-        } else if ketQua.hasPrefix("DENNANGLUONG") {
-            ketQua = "DENNANGLUONGMATTROI"
-        } else if ketQua.contains("HOMECREDIT") {
-            ketQua = "TRACHAMHOMECREDIT"
         }
 
         khoaBoNhoDemTinh.lock()
@@ -4851,7 +4721,7 @@ final class KhoDuLieu {
         return ketQua
     }
 
-    /// Làm sạch và chuẩn hoá tên môn thi đua (loại bỏ nhãn CE/ICT/DV, DT/SL, ký hiệu sao, hậu tố #2, tiền tố T11 lặp và khôi phục tên chuẩn ĐMX)
+    /// Làm sạch tên môn thi đua (loại bỏ nhãn CE/ICT/DV, DT/SL, ký hiệu sao, watermark, hậu tố #2, tiền tố tháng lặp) và GIỮ NGUYÊN VĂN tên chương trình thực tế quét được.
     static func chuanHoaTenMonThiDuaChuan(_ tenGoc: String, tienToThangMacDinh: String? = nil) -> String {
         let khoaDem = tienToThangMacDinh == nil ? tenGoc : "\(tenGoc)|\(tienToThangMacDinh!)"
         khoaBoNhoDemTinh.lock()
@@ -4871,17 +4741,17 @@ final class KhoDuLieu {
         var tienToThang = ""
         if let rThangDau = s.range(of: "^.{0,10}?(?:T|7|1|I|L)\\s*(1[0-2]|[1-9]|I1|1I)\\s*[-–—−]+\\s*", options: [.regularExpression, .caseInsensitive]) {
             let cumDau = String(s[rThangDau]).uppercased()
-            if cumDau.contains("11") || cumDau.contains("I1") || cumDau.contains("1I") {
+            if let rSo = cumDau.range(of: "1[0-2]|[1-9]", options: .regularExpression) {
+                tienToThang = "T\(cumDau[rSo])"
+            } else if cumDau.contains("I1") || cumDau.contains("1I") {
                 tienToThang = "T11"
-            } else if let rSo = cumDau.range(of: "1[0-2]|[1-9]", options: .regularExpression) {
-                tienToThang = tienToThangMacDinh ?? "T\(cumDau[rSo])"
-            } else {
-                tienToThang = tienToThangMacDinh ?? "T11"
+            } else if let macDinh = tienToThangMacDinh, !macDinh.isEmpty {
+                tienToThang = macDinh
             }
             s = String(s[rThangDau.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
-        // Vòng lặp giới hạn 4 bước cắt sạch mọi tiền tố tháng lặp ("T11 - 11 T11 -", "11 T11 -", "711 -", "gy T1-") mà không dùng regex lồng nhau
+        // Vòng lặp giới hạn 4 bước cắt sạch mọi tiền tố tháng lặp ("T12 - T12 -", "11 T11 -", "711 -") mà không dùng regex lồng nhau
         for _ in 0..<4 {
             guard let rGach = s.range(of: "^[^\\-–—−]{1,12}[-–—−]+\\s*", options: .regularExpression) else {
                 break
@@ -4892,13 +4762,13 @@ final class KhoDuLieu {
                 .replacingOccurrences(of: "[-–—−\\s]+$", with: "", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if truoc.range(of: "^(?:[A-Z0-9]{1,3}\\s+)?[T71IL0-9\\s]{1,8}$", options: .regularExpression) != nil {
-                if truoc.contains("11") || truoc.contains("I1") || truoc.contains("1I") {
-                    tienToThang = "T11"
-                } else if tienToThang.isEmpty {
+                if tienToThang.isEmpty {
                     if let rSo = truoc.range(of: "1[0-2]|[1-9]", options: .regularExpression) {
-                        tienToThang = tienToThangMacDinh ?? "T\(truoc[rSo])"
-                    } else {
-                        tienToThang = tienToThangMacDinh ?? "T11"
+                        tienToThang = "T\(truoc[rSo])"
+                    } else if truoc.contains("I1") || truoc.contains("1I") {
+                        tienToThang = "T11"
+                    } else if let macDinh = tienToThangMacDinh, !macDinh.isEmpty {
+                        tienToThang = macDinh
                     }
                 }
                 s = String(s[rGach.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -4919,7 +4789,7 @@ final class KhoDuLieu {
             }
         }
 
-        // Bỏ chữ chìm watermark, hậu tố đánh số (#2), đơn vị (DT/SL/DTLK/SLLK), nhãn phân nhóm (CE/ICT/DV) và số 11 thừa bị dính ở cuối
+        // Bỏ chữ chìm watermark, hậu tố đánh số (#2), đơn vị (DT/SL/DTLK/SLLK), nhãn phân nhóm (CE/ICT/DV)
         s = s
             .replacingOccurrences(of: "(?i)\\bnh[oóòỏõọôốồổỗộơớờởỡợ]m\\s*(?:ce|dv|ict|1ct|lct|0v|bv)\\b", with: " ", options: .regularExpression)
             .replacingOccurrences(of: "(?i)d[uũ]ng\\s*nguy[eễ]n\\s*thanh", with: " ", options: .regularExpression)
@@ -4949,45 +4819,8 @@ final class KhoDuLieu {
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
-        let klm = taoKhoaLienMachKhongThang(s)
-        var tenChuan = s
-        if let khopChinhXac = bangAnhXaKhoaLienMachChuanDMX[klm] {
-            tenChuan = khopChinhXac
-        } else if klm.count > 4, let khopBo2 = bangAnhXaKhoaLienMachChuanDMX[String(klm.dropLast(2))] {
-            // Phòng trường hợp huy hiệu 2 ký tự (DT/SL bị đọc nhầm thành DY/D1/51) dính liền cuối tên môn
-            tenChuan = khopBo2
-        } else if klm.count > 3, let khopBo1 = bangAnhXaKhoaLienMachChuanDMX[String(klm.dropLast(1))] {
-            tenChuan = khopBo1
-        } else if klm.count > 3, let khopBoDau1 = bangAnhXaKhoaLienMachChuanDMX[String(klm.dropFirst(1))] {
-            tenChuan = khopBoDau1
-        } else if klm == "DIENTHOAITABLET" || klm == "DIENTHOAITABLETANDROID" {
-            tenChuan = "ĐIỆN THOẠI & TABLET ANDROID"
-        } else if klm == "SAMSUNG" || (klm.hasSuffix("SAMSUNG") && klm.count <= 14 && !klm.contains("FECREDIT")) {
-            tenChuan = "Điện tử Samsung"
-        } else if klm.count >= 3 {
-            var cacUngVienKLM: [String] = [klm]
-            if klm.count > 5 {
-                cacUngVienKLM.append(String(klm.dropLast(2)))
-                cacUngVienKLM.append(String(klm.dropFirst(1)))
-            }
-            var totNhat: (ten: String, kc: Int)?
-            for kThu in cacUngVienKLM {
-                let nguong = (kThu.count >= 8) ? 2 : 1
-                for (kMau, tenMau) in bangAnhXaKhoaLienMachChuanDMX {
-                    guard abs(kThu.count - kMau.count) <= nguong else { continue }
-                    let kc = khoangCachLevenshtein(kThu, kMau)
-                    if kc <= nguong {
-                        if totNhat == nil || kc < totNhat!.kc {
-                            totNhat = (tenMau, kc)
-                        }
-                    }
-                }
-                if totNhat != nil { break }
-            }
-            if let totNhat {
-                tenChuan = totNhat.ten
-            }
-        }
+        // Giữ nguyên văn tên môn đã làm sạch (không ép đổi sang danh sách 39 môn cũ)
+        let tenChuan = s
 
         let ketQuaCuoi = !tienToThang.isEmpty ? "\(tienToThang) - \(tenChuan)" : tenChuan
         khoaBoNhoDemTinh.lock()
@@ -5146,9 +4979,7 @@ final class KhoDuLieu {
 
             if let viTri = viTriTrung {
                 var dongCu = ketQua[viTri]
-                let moiLaChuan = laTenMonThiDuaChuanDMX(dongMoi.tenNganhHangGoc)
-                let cuLaChuan = laTenMonThiDuaChuanDMX(dongCu.tenNganhHangGoc)
-                if (moiLaChuan && !cuLaChuan) || (moiLaChuan == cuLaChuan && dongMoi.tenNganhHangGoc.count >= dongCu.tenNganhHangGoc.count) {
+                if dongMoi.tenNganhHangGoc.count >= dongCu.tenNganhHangGoc.count {
                     dongCu.tenNganhHangGoc = dongMoi.tenNganhHangGoc
                     dongCu.tenNganhHang = dongMoi.tenNganhHang
                 }
