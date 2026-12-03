@@ -397,11 +397,8 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     private var rangBuocTopKhungDuoiTheoVach: NSLayoutConstraint?
     private var rangBuocTopKhungDuoiTheoDinh: NSLayoutConstraint?
     private var rangBuocTopKhungDuoiTheoDinhXemSo: NSLayoutConstraint?
-    private var rangBuocTopNutQuetTheoNV: NSLayoutConstraint?
-    private var rangBuocTopNutQuetTheoDinh: NSLayoutConstraint?
     private var rangBuocTopBangThiDua: NSLayoutConstraint?
     private var rangBuocTopBangNhanVien: NSLayoutConstraint?
-    private var rangBuocBangRongHaiNutNV: NSLayoutConstraint?
 
     // Mục con 2: NHẬP SỐ (Nhập tất cả Lũy kế & Nhập tất cả Realtime + Nhập từng phần)
     private let khungNhapSo = UIView()
@@ -423,16 +420,16 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     // 1. Cụm 8 thẻ Chỉ số chính
     private let cumChiSoChinh = CumChiSoChinhView(coLon: false, anHangNutCheDo: true)
 
-    // 2. Thanh chọn nhanh chế độ Lũy kế / Realtime khi đang ở tab "Nhân viên" trong Xem số
+    // 2. Thanh điều khiển gọn 1 hàng cho tab "Nhân viên": [Lũy kế | Realtime] + [Nhập số] + [Xoá]
+    private let khungChonCheDoNV = UIView()
     private let hangChonCheDoNV = UIStackView()
     private let nutNVLuyKe = UIButton(type: .custom)
     private let nutNVRealtime = UIButton(type: .custom)
+    private let vachNganDieuKhienNV = UIView()
 
     // 3. Cụm nút Quét / Thêm ảnh mới & Xoá
     private var hangNutQuet: UIStackView!
     private let nutThemAnhMoi = UIButton(type: .system)
-    private let nutNhapDoanhThuNV = UIButton(type: .system)
-    private let nutNhapGioCongNV = UIButton(type: .system)
     private let nutXoaQuetLai = UIButton(type: .system)
     private let nutThemThuCong = UIButton(type: .system)
     private let nutXuatAnhTrongXemSo = UIButton(type: .system)
@@ -955,80 +952,55 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             self?.bamTheDoanhThu()
         }
 
-        // 2. Thanh chọn nhanh chế độ dữ liệu Lũy kế / Realtime khi đang xem tab "Nhân viên"
-        cauHinhNutCheDoNV(nutNVLuyKe, tieuDe: "📊 Nhân viên Lũy kế", tag: LoaiCheDoDoanhThu.luyKe.rawValue)
-        cauHinhNutCheDoNV(nutNVRealtime, tieuDe: "⚡ Nhân viên Realtime", tag: LoaiCheDoDoanhThu.realtime.rawValue)
+        // 2. Thanh điều khiển gọn 1 hàng cho tab "Nhân viên": [Lũy kế | Realtime] + [📷 Nhập số] + [🗑]
+        khungChonCheDoNV.backgroundColor = BangMauBCTD.nenHeaderPhu
+        khungChonCheDoNV.layer.cornerRadius = 9
+        khungChonCheDoNV.layer.borderWidth = 1
+        khungChonCheDoNV.layer.borderColor = BangMauBCTD.vienThe.cgColor
+
+        cauHinhNutCheDoNV(nutNVLuyKe, tieuDe: "Lũy kế", tag: LoaiCheDoDoanhThu.luyKe.rawValue)
+        cauHinhNutCheDoNV(nutNVRealtime, tieuDe: "Realtime", tag: LoaiCheDoDoanhThu.realtime.rawValue)
         hangChonCheDoNV.addArrangedSubview(nutNVLuyKe)
         hangChonCheDoNV.addArrangedSubview(nutNVRealtime)
         hangChonCheDoNV.axis = .horizontal
-        hangChonCheDoNV.spacing = 6
+        hangChonCheDoNV.spacing = 2
         hangChonCheDoNV.distribution = .fillEqually
+        hangChonCheDoNV.translatesAutoresizingMaskIntoConstraints = false
+        khungChonCheDoNV.addSubview(hangChonCheDoNV)
+        NSLayoutConstraint.activate([
+            hangChonCheDoNV.topAnchor.constraint(equalTo: khungChonCheDoNV.topAnchor, constant: 2.5),
+            hangChonCheDoNV.leadingAnchor.constraint(equalTo: khungChonCheDoNV.leadingAnchor, constant: 2.5),
+            hangChonCheDoNV.trailingAnchor.constraint(equalTo: khungChonCheDoNV.trailingAnchor, constant: -2.5),
+            hangChonCheDoNV.bottomAnchor.constraint(equalTo: khungChonCheDoNV.bottomAnchor, constant: -2.5)
+        ])
+        khungChonCheDoNV.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        khungChonCheDoNV.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
-        // 3. Thanh nút Quét & Xoá
-        nutThemAnhMoi.setImage(UIImage(systemName: "camera.viewfinder"), for: .normal)
-        nutThemAnhMoi.setTitle(" Thêm ảnh", for: .normal)
+        // 3. Nút Quét & Xoá gọn ngay cùng hàng
+        let cfgCamNV = UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
+        nutThemAnhMoi.setImage(UIImage(systemName: "camera.viewfinder", withConfiguration: cfgCamNV), for: .normal)
+        nutThemAnhMoi.setTitle(" Nhập số", for: .normal)
         nutThemAnhMoi.titleLabel?.font = .systemFont(ofSize: 12.0, weight: .bold)
         nutThemAnhMoi.titleLabel?.numberOfLines = 1
         nutThemAnhMoi.titleLabel?.lineBreakMode = .byTruncatingTail
-        nutThemAnhMoi.titleLabel?.textAlignment = .center
-        nutThemAnhMoi.titleLabel?.adjustsFontSizeToFitWidth = true
-        nutThemAnhMoi.titleLabel?.minimumScaleFactor = 0.75
         nutThemAnhMoi.backgroundColor = BangMauBCTD.xanhChuDao
         nutThemAnhMoi.tintColor = .white
         nutThemAnhMoi.setTitleColor(.white, for: .normal)
-        nutThemAnhMoi.layer.cornerRadius = 9
-        nutThemAnhMoi.contentEdgeInsets = UIEdgeInsets(top: 6, left: 8, bottom: 6, right: 8)
+        nutThemAnhMoi.layer.cornerRadius = 8.5
+        nutThemAnhMoi.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 11)
         nutThemAnhMoi.addTarget(self, action: #selector(bamThemAnhMoi), for: .touchUpInside)
 
-        nutNhapDoanhThuNV.setImage(UIImage(systemName: "camera.fill"), for: .normal)
-        nutNhapDoanhThuNV.setTitle(" Nhập ảnh Doanh thu", for: .normal)
-        nutNhapDoanhThuNV.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
-        nutNhapDoanhThuNV.titleLabel?.numberOfLines = 1
-        nutNhapDoanhThuNV.titleLabel?.lineBreakMode = .byTruncatingTail
-        nutNhapDoanhThuNV.titleLabel?.textAlignment = .center
-        nutNhapDoanhThuNV.titleLabel?.adjustsFontSizeToFitWidth = true
-        nutNhapDoanhThuNV.titleLabel?.minimumScaleFactor = 0.72
-        nutNhapDoanhThuNV.backgroundColor = BangMauBCTD.indigoNhatNen
-        nutNhapDoanhThuNV.tintColor = BangMauBCTD.indigoDam
-        nutNhapDoanhThuNV.setTitleColor(BangMauBCTD.indigoDam, for: .normal)
-        nutNhapDoanhThuNV.layer.cornerRadius = 9
-        nutNhapDoanhThuNV.layer.borderWidth = 1
-        nutNhapDoanhThuNV.layer.borderColor = BangMauBCTD.indigoVien.cgColor
-        nutNhapDoanhThuNV.contentEdgeInsets = UIEdgeInsets(top: 6, left: 6, bottom: 6, right: 6)
-        nutNhapDoanhThuNV.addTarget(self, action: #selector(bamNhapAnhDoanhThuNV), for: .touchUpInside)
-
-        nutNhapGioCongNV.setImage(UIImage(systemName: "clock.fill"), for: .normal)
-        nutNhapGioCongNV.setTitle(" Quét Giờ công", for: .normal)
-        nutNhapGioCongNV.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
-        nutNhapGioCongNV.titleLabel?.numberOfLines = 1
-        nutNhapGioCongNV.titleLabel?.lineBreakMode = .byTruncatingTail
-        nutNhapGioCongNV.titleLabel?.textAlignment = .center
-        nutNhapGioCongNV.titleLabel?.adjustsFontSizeToFitWidth = true
-        nutNhapGioCongNV.titleLabel?.minimumScaleFactor = 0.72
-        nutNhapGioCongNV.backgroundColor = UIColor(red: 0.90, green: 0.97, blue: 0.94, alpha: 1)
-        nutNhapGioCongNV.tintColor = UIColor(red: 0.05, green: 0.48, blue: 0.30, alpha: 1)
-        nutNhapGioCongNV.setTitleColor(UIColor(red: 0.05, green: 0.48, blue: 0.30, alpha: 1), for: .normal)
-        nutNhapGioCongNV.layer.cornerRadius = 9
-        nutNhapGioCongNV.layer.borderWidth = 1
-        nutNhapGioCongNV.layer.borderColor = UIColor(red: 0.65, green: 0.88, blue: 0.76, alpha: 1).cgColor
-        nutNhapGioCongNV.contentEdgeInsets = UIEdgeInsets(top: 6, left: 6, bottom: 6, right: 6)
-        nutNhapGioCongNV.addTarget(self, action: #selector(bamNhapAnhGioCongNV), for: .touchUpInside)
-
-        nutXoaQuetLai.setTitle(" Xoá", for: .normal)
-        nutXoaQuetLai.setImage(UIImage(systemName: "trash.fill"), for: .normal)
-        nutXoaQuetLai.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
-        nutXoaQuetLai.titleLabel?.numberOfLines = 1
-        nutXoaQuetLai.titleLabel?.lineBreakMode = .byTruncatingTail
-        nutXoaQuetLai.titleLabel?.textAlignment = .center
-        nutXoaQuetLai.titleLabel?.adjustsFontSizeToFitWidth = true
-        nutXoaQuetLai.titleLabel?.minimumScaleFactor = 0.75
+        let cfgTrashNV = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+        nutXoaQuetLai.setTitle(nil, for: .normal)
+        nutXoaQuetLai.setImage(UIImage(systemName: "trash", withConfiguration: cfgTrashNV), for: .normal)
+        nutXoaQuetLai.accessibilityLabel = "Xoá dữ liệu Nhân viên"
         nutXoaQuetLai.backgroundColor = BangMauBCTD.doYeuPill
         nutXoaQuetLai.tintColor = BangMauBCTD.doYeuChu
-        nutXoaQuetLai.setTitleColor(BangMauBCTD.doYeuChu, for: .normal)
-        nutXoaQuetLai.layer.cornerRadius = 9
+        nutXoaQuetLai.layer.cornerRadius = 8.5
         nutXoaQuetLai.layer.borderWidth = 1
-        nutXoaQuetLai.layer.borderColor = BangMauBCTD.doYeuVach.withAlphaComponent(0.3).cgColor
-        nutXoaQuetLai.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+        nutXoaQuetLai.layer.borderColor = BangMauBCTD.doYeuVach.withAlphaComponent(0.28).cgColor
+        nutXoaQuetLai.translatesAutoresizingMaskIntoConstraints = false
+        nutXoaQuetLai.widthAnchor.constraint(equalToConstant: 34).isActive = true
         nutXoaQuetLai.addTarget(self, action: #selector(bamXoaQuetLai), for: .touchUpInside)
 
         nutThemThuCong.setImage(UIImage(systemName: "plus.circle.fill"), for: .normal)
@@ -1061,23 +1033,18 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         nutXuatAnhTrongXemSo.layer.cornerRadius = 9
         nutXuatAnhTrongXemSo.addTarget(self, action: #selector(moMenuXuatBaoCao), for: .touchUpInside)
 
-        hangNutQuet = UIStackView(arrangedSubviews: [nutThemAnhMoi, nutNhapDoanhThuNV, nutNhapGioCongNV, nutXoaQuetLai])
+        hangNutQuet = UIStackView(arrangedSubviews: [khungChonCheDoNV, nutThemAnhMoi, nutXoaQuetLai])
         hangNutQuet.axis = .horizontal
-        hangNutQuet.spacing = 5
-        nutThemAnhMoi.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        nutThemAnhMoi.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        nutNhapDoanhThuNV.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        nutNhapDoanhThuNV.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        nutNhapGioCongNV.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        nutNhapGioCongNV.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        hangNutQuet.spacing = 6
+        hangNutQuet.alignment = .fill
+        nutThemAnhMoi.setContentHuggingPriority(.required, for: .horizontal)
+        nutThemAnhMoi.setContentCompressionResistancePriority(.required, for: .horizontal)
         nutXoaQuetLai.setContentHuggingPriority(.required, for: .horizontal)
         nutXoaQuetLai.setContentCompressionResistancePriority(.required, for: .horizontal)
         nutThemThuCong.setContentHuggingPriority(.required, for: .horizontal)
         nutThemThuCong.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        let rgBangRongNV = nutNhapDoanhThuNV.widthAnchor.constraint(equalTo: nutThemAnhMoi.widthAnchor)
-        rgBangRongNV.priority = .defaultHigh
-        rangBuocBangRongHaiNutNV = rgBangRongNV
+        vachNganDieuKhienNV.backgroundColor = BangMauBCTD.vienThe
 
         // 4. Sự kiện các bảng dữ liệu trong phần "1. Xem số"
         bangThiDua.khiBamQuetAnh = { [weak self] in
@@ -1174,7 +1141,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         cumChiSoChinh.translatesAutoresizingMaskIntoConstraints = false
         khungCumDoanhThu.addSubview(cumChiSoChinh)
 
-        [hangChonCheDoNV, hangNutQuet, bangThiDua, bangNhanVien, bangRealtimeThang, khungTonKho].forEach {
+        [hangNutQuet, vachNganDieuKhienNV, bangThiDua, bangNhanVien, bangRealtimeThang, khungTonKho].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             khungCumDuoi.addSubview($0)
         }
@@ -1193,19 +1160,14 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         }
 
         let rgTopDuoiTheoVach = khungCumDuoi.topAnchor.constraint(equalTo: khungCumDoanhThu.bottomAnchor, constant: 6)
-        let rgTopDuoiTheoDinh = khungCumDuoi.topAnchor.constraint(equalTo: khungThanhTabXemSo.bottomAnchor, constant: 3)
+        let rgTopDuoiTheoDinh = khungCumDuoi.topAnchor.constraint(equalTo: khungThanhTabXemSo.bottomAnchor, constant: 4)
         let rgTopDuoiTheoDinhXemSo = khungCumDuoi.topAnchor.constraint(equalTo: khungXemSo.topAnchor, constant: 2)
         rangBuocTopKhungDuoiTheoVach = rgTopDuoiTheoVach
         rangBuocTopKhungDuoiTheoDinh = rgTopDuoiTheoDinh
         rangBuocTopKhungDuoiTheoDinhXemSo = rgTopDuoiTheoDinhXemSo
 
-        let rgTopNutQuetNV = hangNutQuet.topAnchor.constraint(equalTo: hangChonCheDoNV.bottomAnchor, constant: 6)
-        let rgTopNutQuetDinh = hangNutQuet.topAnchor.constraint(equalTo: khungCumDuoi.topAnchor, constant: 8)
-        rangBuocTopNutQuetTheoNV = rgTopNutQuetNV
-        rangBuocTopNutQuetTheoDinh = rgTopNutQuetDinh
-
         let rgTopBangTD = bangThiDua.topAnchor.constraint(equalTo: khungCumDuoi.topAnchor, constant: 6)
-        let rgTopBangNV = bangNhanVien.topAnchor.constraint(equalTo: hangNutQuet.bottomAnchor, constant: 8)
+        let rgTopBangNV = bangNhanVien.topAnchor.constraint(equalTo: vachNganDieuKhienNV.bottomAnchor, constant: 6)
         rangBuocTopBangThiDua = rgTopBangTD
         rangBuocTopBangNhanVien = rgTopBangNV
 
@@ -1287,15 +1249,15 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             khungCumDuoi.trailingAnchor.constraint(equalTo: khungXemSo.trailingAnchor, constant: -8),
             khungCumDuoi.bottomAnchor.constraint(equalTo: khungXemSo.bottomAnchor, constant: -4),
 
-            hangChonCheDoNV.topAnchor.constraint(equalTo: khungCumDuoi.topAnchor, constant: 8),
-            hangChonCheDoNV.leadingAnchor.constraint(equalTo: khungCumDuoi.leadingAnchor, constant: 8),
-            hangChonCheDoNV.trailingAnchor.constraint(equalTo: khungCumDuoi.trailingAnchor, constant: -8),
-            hangChonCheDoNV.heightAnchor.constraint(greaterThanOrEqualToConstant: 34),
-
-            rgTopNutQuetDinh,
+            hangNutQuet.topAnchor.constraint(equalTo: khungCumDuoi.topAnchor, constant: 7),
             hangNutQuet.leadingAnchor.constraint(equalTo: khungCumDuoi.leadingAnchor, constant: 8),
             hangNutQuet.trailingAnchor.constraint(equalTo: khungCumDuoi.trailingAnchor, constant: -8),
-            hangNutQuet.heightAnchor.constraint(greaterThanOrEqualToConstant: 38),
+            hangNutQuet.heightAnchor.constraint(equalToConstant: 34),
+
+            vachNganDieuKhienNV.topAnchor.constraint(equalTo: hangNutQuet.bottomAnchor, constant: 7),
+            vachNganDieuKhienNV.leadingAnchor.constraint(equalTo: khungCumDuoi.leadingAnchor, constant: 8),
+            vachNganDieuKhienNV.trailingAnchor.constraint(equalTo: khungCumDuoi.trailingAnchor, constant: -8),
+            vachNganDieuKhienNV.heightAnchor.constraint(equalToConstant: 1),
 
             rgTopBangTD,
             bangThiDua.leadingAnchor.constraint(equalTo: khungCumDuoi.leadingAnchor, constant: 6),
@@ -1303,8 +1265,8 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             bangThiDua.bottomAnchor.constraint(equalTo: khungCumDuoi.bottomAnchor, constant: -6),
 
             rgTopBangNV,
-            bangNhanVien.leadingAnchor.constraint(equalTo: khungCumDuoi.leadingAnchor, constant: 2),
-            bangNhanVien.trailingAnchor.constraint(equalTo: khungCumDuoi.trailingAnchor, constant: -2),
+            bangNhanVien.leadingAnchor.constraint(equalTo: khungCumDuoi.leadingAnchor),
+            bangNhanVien.trailingAnchor.constraint(equalTo: khungCumDuoi.trailingAnchor),
             bangNhanVien.bottomAnchor.constraint(equalTo: khungCumDuoi.bottomAnchor, constant: -6),
 
             bangRealtimeThang.topAnchor.constraint(equalTo: khungCumDuoi.topAnchor, constant: 3),
@@ -2240,13 +2202,14 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         nut.tag = tag
         nut.setTitle(tieuDe, for: .normal)
         nut.titleLabel?.font = .systemFont(ofSize: 12, weight: .bold)
-        nut.titleLabel?.numberOfLines = 0
-        nut.titleLabel?.lineBreakMode = .byWordWrapping
+        nut.titleLabel?.numberOfLines = 1
+        nut.titleLabel?.lineBreakMode = .byTruncatingTail
         nut.titleLabel?.textAlignment = .center
-        nut.titleLabel?.adjustsFontSizeToFitWidth = false
-        nut.contentEdgeInsets = UIEdgeInsets(top: 5, left: 8, bottom: 5, right: 8)
-        nut.layer.cornerRadius = 9
-        nut.layer.borderWidth = 1
+        nut.titleLabel?.adjustsFontSizeToFitWidth = true
+        nut.titleLabel?.minimumScaleFactor = 0.85
+        nut.contentEdgeInsets = UIEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
+        nut.layer.cornerRadius = 7
+        nut.layer.borderWidth = 0
         nut.addTarget(self, action: #selector(bamChonCheDoNV(_:)), for: .touchUpInside)
     }
 
@@ -3024,16 +2987,16 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             cuon.trailingAnchor.constraint(equalTo: khungMucMoRong.trailingAnchor),
             cuon.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
 
-            the.topAnchor.constraint(equalTo: cuon.contentLayoutGuide.topAnchor, constant: 16),
-            the.leadingAnchor.constraint(equalTo: cuon.contentLayoutGuide.leadingAnchor, constant: 14),
-            the.trailingAnchor.constraint(equalTo: cuon.contentLayoutGuide.trailingAnchor, constant: -14),
-            the.bottomAnchor.constraint(equalTo: cuon.contentLayoutGuide.bottomAnchor, constant: -24),
-            the.widthAnchor.constraint(equalTo: cuon.frameLayoutGuide.widthAnchor, constant: -28),
+            the.topAnchor.constraint(equalTo: cuon.contentLayoutGuide.topAnchor, constant: 10),
+            the.leadingAnchor.constraint(equalTo: cuon.contentLayoutGuide.leadingAnchor, constant: 10),
+            the.trailingAnchor.constraint(equalTo: cuon.contentLayoutGuide.trailingAnchor, constant: -10),
+            the.bottomAnchor.constraint(equalTo: cuon.contentLayoutGuide.bottomAnchor, constant: -18),
+            the.widthAnchor.constraint(equalTo: cuon.frameLayoutGuide.widthAnchor, constant: -20),
 
-            ngan.topAnchor.constraint(equalTo: the.topAnchor, constant: 20),
-            ngan.leadingAnchor.constraint(equalTo: the.leadingAnchor, constant: 16),
-            ngan.trailingAnchor.constraint(equalTo: the.trailingAnchor, constant: -16),
-            ngan.bottomAnchor.constraint(equalTo: the.bottomAnchor, constant: -20)
+            ngan.topAnchor.constraint(equalTo: the.topAnchor, constant: 14),
+            ngan.leadingAnchor.constraint(equalTo: the.leadingAnchor, constant: 12),
+            ngan.trailingAnchor.constraint(equalTo: the.trailingAnchor, constant: -12),
+            ngan.bottomAnchor.constraint(equalTo: the.bottomAnchor, constant: -14)
         ])
     }
 
@@ -3867,42 +3830,32 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         rangBuocTopKhungDuoiTheoDinh?.isActive = (anCumDoanhThu && !laTonKho)
         rangBuocTopKhungDuoiTheoDinhXemSo?.isActive = laTonKho
 
-        hangChonCheDoNV.isHidden = !laNhanVien
         hangNutQuet.isHidden = !laNhanVien
+        vachNganDieuKhienNV.isHidden = !laNhanVien
 
         for (nut, loai) in [(nutNVLuyKe, LoaiCheDoDoanhThu.luyKe), (nutNVRealtime, LoaiCheDoDoanhThu.realtime)] {
             if cheDoDoanhThu == loai {
-                nut.backgroundColor = BangMauBCTD.vangSang
-                nut.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
-                nut.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+                nut.backgroundColor = .white
+                nut.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+                nut.layer.shadowColor = UIColor.black.cgColor
+                nut.layer.shadowOpacity = 0.10
+                nut.layer.shadowRadius = 2.5
+                nut.layer.shadowOffset = CGSize(width: 0, height: 1)
             } else {
-                nut.backgroundColor = BangMauBCTD.nenThePhu
+                nut.backgroundColor = .clear
                 nut.setTitleColor(BangMauBCTD.chuPhu, for: .normal)
-                nut.layer.borderColor = BangMauBCTD.vienDam.cgColor
+                nut.layer.shadowOpacity = 0
             }
-        }
-
-        if laNhanVien {
-            rangBuocTopNutQuetTheoDinh?.isActive = false
-            rangBuocTopNutQuetTheoNV?.isActive = true
-        } else {
-            rangBuocTopNutQuetTheoNV?.isActive = false
-            rangBuocTopNutQuetTheoDinh?.isActive = true
         }
 
         let nhanCheDo = cheDoDoanhThu.tieuDe
         if laNhanVien {
             nutThemAnhMoi.isHidden = false
-            nutThemAnhMoi.setTitle(" Nhập dữ liệu Nhân viên (\(nhanCheDo))", for: .normal)
-            nutNhapDoanhThuNV.isHidden = true
-            nutNhapGioCongNV.isHidden = true
-            rangBuocBangRongHaiNutNV?.isActive = false
+            nutThemAnhMoi.setTitle(" Nhập số", for: .normal)
+            nutThemAnhMoi.accessibilityLabel = "Nhập dữ liệu Nhân viên (\(nhanCheDo))"
         } else {
             nutThemAnhMoi.isHidden = false
             nutThemAnhMoi.setTitle(" Thêm ảnh Thi đua (\(nhanCheDo))", for: .normal)
-            nutNhapDoanhThuNV.isHidden = true
-            nutNhapGioCongNV.isHidden = true
-            rangBuocBangRongHaiNutNV?.isActive = false
         }
 
         bangThiDua.isHidden = !laThiDua
@@ -3915,11 +3868,17 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     }
 
     private func capNhatNoiDungMucMoRong(_ muc: MucMenuChinh) {
-        let laXuatFile = muc == .xuatFileBaoCao
-        bieuTuongMucMoRong.isHidden = laXuatFile
-        nhanTieuDeMucMoRong.isHidden = laXuatFile
-        // Giữ nội dung đang sửa và vị trí cuộn khi dữ liệu nền vừa đồng bộ.
+        let laXuatFile = (muc == .xuatFileBaoCao)
+        let laGuiBaoCao = (muc == .guiBaoCao)
+        bieuTuongMucMoRong.isHidden = laXuatFile || laGuiBaoCao
+        nhanTieuDeMucMoRong.isHidden = laXuatFile || laGuiBaoCao
+        nhanMoTaMucMoRong.isHidden = laGuiBaoCao
+        // Giữ nội dung đang sửa, trạng thái mở/ẩn và vị trí cuộn khi dữ liệu nền vừa đồng bộ.
         if laXuatFile, oCauLenhXuatFile.superview === nganHanhDongMucMoRong { return }
+        if laGuiBaoCao, bangGuiBaoCao.superview === nganHanhDongMucMoRong {
+            bangGuiBaoCao.napDuLieu()
+            return
+        }
         let cfg = UIImage.SymbolConfiguration(pointSize: 34, weight: .bold)
         bieuTuongMucMoRong.image = UIImage(systemName: muc.bieuTuongSF, withConfiguration: cfg)
         nhanTieuDeMucMoRong.text = muc.tieuDe.uppercased()
@@ -3931,7 +3890,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
         switch muc {
         case .guiBaoCao:
-            nhanMoTaMucMoRong.text = "Chọn nhóm LINE, giờ gửi, ngày gửi rồi chọn gửi ảnh báo cáo dữ liệu hoặc nhập văn bản tùy chỉnh để bot tự động gửi."
+            nhanMoTaMucMoRong.text = nil
             nganHanhDongMucMoRong.addArrangedSubview(bangGuiBaoCao)
             bangGuiBaoCao.napDuLieu()
 

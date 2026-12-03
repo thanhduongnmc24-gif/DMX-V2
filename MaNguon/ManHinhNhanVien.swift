@@ -942,6 +942,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
     private var tongChieuRongBang: CGFloat { chieuRongCot.reduce(0, +) }
     private var rangBuocRongBang: NSLayoutConstraint?
 
+    private let bieuTuongTieuDe = UIImageView()
     private let nhanTieuDe = UILabel()
     private let nutChiaSeAnh = UIButton(type: .system)
     private let nutChonThang = UIButton(type: .system)
@@ -965,45 +966,59 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
     private func taoGiaoDien() {
         backgroundColor = .clear
 
+        let cfgIconNV = UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
+        bieuTuongTieuDe.image = UIImage(systemName: "person.2.fill", withConfiguration: cfgIconNV)
+        bieuTuongTieuDe.tintColor = BangMauBCTD.xanhChuDao
+        bieuTuongTieuDe.contentMode = .scaleAspectFit
+        bieuTuongTieuDe.setContentHuggingPriority(.required, for: .horizontal)
+        bieuTuongTieuDe.setContentCompressionResistancePriority(.required, for: .horizontal)
+
         nhanTieuDe.font = .systemFont(ofSize: 12.5, weight: .bold)
         nhanTieuDe.textColor = BangMauBCTD.chuChinh
-        nhanTieuDe.text = "🏆 Bảng Xếp Hạng Nhân Viên"
-        nhanTieuDe.numberOfLines = 0
-        nhanTieuDe.lineBreakMode = .byWordWrapping
-        nhanTieuDe.adjustsFontSizeToFitWidth = false
+        nhanTieuDe.text = "0 NV"
+        nhanTieuDe.numberOfLines = 1
+        nhanTieuDe.lineBreakMode = .byTruncatingTail
+        nhanTieuDe.adjustsFontSizeToFitWidth = true
+        nhanTieuDe.minimumScaleFactor = 0.85
 
-        nutChonThang.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
+        let cumThongKe = UIStackView(arrangedSubviews: [bieuTuongTieuDe, nhanTieuDe])
+        cumThongKe.axis = .horizontal
+        cumThongKe.spacing = 5
+        cumThongKe.alignment = .center
+        cumThongKe.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        cumThongKe.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        nutChonThang.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .semibold)
         nutChonThang.titleLabel?.numberOfLines = 1
-        nutChonThang.layer.cornerRadius = 8
+        nutChonThang.layer.cornerRadius = 7.5
         nutChonThang.layer.borderWidth = 1
-        nutChonThang.contentEdgeInsets = UIEdgeInsets(top: 6, left: 9, bottom: 6, right: 9)
+        nutChonThang.contentEdgeInsets = UIEdgeInsets(top: 5, left: 8, bottom: 5, right: 8)
+        nutChonThang.heightAnchor.constraint(equalToConstant: 28).isActive = true
         nutChonThang.setContentHuggingPriority(.required, for: .horizontal)
         nutChonThang.setContentCompressionResistancePriority(.required, for: .horizontal)
         nutChonThang.addTarget(self, action: #selector(bamMoMenuChonThang), for: .touchUpInside)
 
-        nutSapXep.setTitle(" ⇅ \(kieuSapXep.nhanNgan)", for: .normal)
+        let cfgSort = UIImage.SymbolConfiguration(pointSize: 10.5, weight: .bold)
+        nutSapXep.setImage(UIImage(systemName: "arrow.up.arrow.down", withConfiguration: cfgSort), for: .normal)
+        nutSapXep.setTitle(" \(kieuSapXep.nhanNgan)", for: .normal)
         nutSapXep.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
-        nutSapXep.titleLabel?.numberOfLines = 0
-        nutSapXep.titleLabel?.lineBreakMode = .byWordWrapping
-        nutSapXep.titleLabel?.textAlignment = .center
-        nutSapXep.titleLabel?.adjustsFontSizeToFitWidth = false
-        nutSapXep.backgroundColor = BangMauBCTD.nenMenuToi
-        nutSapXep.tintColor = BangMauBCTD.vangChuDao
-        nutSapXep.setTitleColor(BangMauBCTD.vangChuDao, for: .normal)
-        nutSapXep.layer.cornerRadius = 8
+        nutSapXep.titleLabel?.numberOfLines = 1
+        nutSapXep.titleLabel?.lineBreakMode = .byTruncatingTail
+        nutSapXep.backgroundColor = BangMauBCTD.nenHeaderPhu
+        nutSapXep.tintColor = BangMauBCTD.xanhChuDaoDam
+        nutSapXep.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutSapXep.layer.cornerRadius = 7.5
         nutSapXep.layer.borderWidth = 1
-        nutSapXep.layer.borderColor = BangMauBCTD.vangChuDao.withAlphaComponent(0.5).cgColor
-        nutSapXep.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+        nutSapXep.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+        nutSapXep.contentEdgeInsets = UIEdgeInsets(top: 5, left: 9, bottom: 5, right: 9)
+        nutSapXep.heightAnchor.constraint(equalToConstant: 28).isActive = true
         nutSapXep.setContentHuggingPriority(.required, for: .horizontal)
         nutSapXep.setContentCompressionResistancePriority(.required, for: .horizontal)
         nutSapXep.addTarget(self, action: #selector(bamMoMenuSapXep), for: .touchUpInside)
 
-        nhanTieuDe.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        nhanTieuDe.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
         nutChiaSeAnh.isHidden = true
 
-        let thanhDieuKhien = UIStackView(arrangedSubviews: [nhanTieuDe, nutChonThang, nutSapXep])
+        let thanhDieuKhien = UIStackView(arrangedSubviews: [cumThongKe, UIView(), nutChonThang, nutSapXep])
         thanhDieuKhien.axis = .horizontal
         thanhDieuKhien.spacing = 6
         thanhDieuKhien.alignment = .center
@@ -1090,13 +1105,13 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
 
         NSLayoutConstraint.activate([
             nganDauTrang.topAnchor.constraint(equalTo: topAnchor),
-            nganDauTrang.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            nganDauTrang.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            thanhDieuKhien.heightAnchor.constraint(greaterThanOrEqualToConstant: 32),
+            nganDauTrang.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            nganDauTrang.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            thanhDieuKhien.heightAnchor.constraint(equalToConstant: 28),
 
             cuonNgang.topAnchor.constraint(equalTo: nganDauTrang.bottomAnchor, constant: 6),
-            cuonNgang.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            cuonNgang.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            cuonNgang.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            cuonNgang.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             cuonNgang.bottomAnchor.constraint(equalTo: bottomAnchor),
 
             bang.topAnchor.constraint(equalTo: cuonNgang.contentLayoutGuide.topAnchor),
@@ -1106,8 +1121,8 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
             bang.heightAnchor.constraint(equalTo: cuonNgang.frameLayoutGuide.heightAnchor),
 
             khungTrong.topAnchor.constraint(equalTo: nganDauTrang.bottomAnchor, constant: 6),
-            khungTrong.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            khungTrong.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            khungTrong.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            khungTrong.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             khungTrong.bottomAnchor.constraint(equalTo: bottomAnchor),
 
             nhanTrong.centerXAnchor.constraint(equalTo: khungTrong.centerXAnchor),
@@ -1128,16 +1143,23 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         let laHienTai = KhoDuLieu.laThangHienTai(ngay)
         let nhanNgan = String(format: "T%02d/%04d", thang, nam)
         let nhanDayDu = String(format: "Tháng %02d/%04d", thang, nam)
+        let laRealtime = (cheDoDoanhThu == .realtime)
 
+        nutChonThang.isHidden = laRealtime
+        let cfgIcon = UIImage.SymbolConfiguration(pointSize: 10.5, weight: .semibold)
         if laHienTai {
-            nutChonThang.setTitle("📅 \(nhanNgan) ▾", for: .normal)
+            nutChonThang.setImage(UIImage(systemName: "calendar", withConfiguration: cfgIcon), for: .normal)
+            nutChonThang.setTitle(" \(nhanNgan) ▾", for: .normal)
             nutChonThang.backgroundColor = BangMauBCTD.nenThe
+            nutChonThang.tintColor = BangMauBCTD.chuPhu
             nutChonThang.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
             nutChonThang.layer.borderColor = BangMauBCTD.vienDam.cgColor
             khungThongBaoThangTruoc.isHidden = true
         } else {
-            nutChonThang.setTitle("📂 \(nhanNgan) ▾", for: .normal)
+            nutChonThang.setImage(UIImage(systemName: "archivebox.fill", withConfiguration: cfgIcon), for: .normal)
+            nutChonThang.setTitle(" \(nhanNgan) ▾", for: .normal)
             nutChonThang.backgroundColor = UIColor(red: 1.0, green: 0.95, blue: 0.82, alpha: 1.0)
+            nutChonThang.tintColor = UIColor(red: 0.57, green: 0.31, blue: 0.03, alpha: 1.0)
             nutChonThang.setTitleColor(UIColor(red: 0.57, green: 0.31, blue: 0.03, alpha: 1.0), for: .normal)
             nutChonThang.layer.borderColor = BangMauBCTD.vangKhaVach.cgColor
             nhanThongBaoThangTruoc.text = "📂 Đang xem lưu trữ \(nhanDayDu) (chốt theo tháng)"
@@ -1145,7 +1167,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
             let tHT = lich.component(.month, from: homNay)
             let nHT = lich.component(.year, from: homNay)
             nutVeThangHienTai.setTitle(String(format: "Về T%02d/%04d", tHT, nHT), for: .normal)
-            khungThongBaoThangTruoc.isHidden = false
+            khungThongBaoThangTruoc.isHidden = laRealtime
         }
     }
 
@@ -1199,7 +1221,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                 guard let self = self else { return }
                 self.kieuSapXep = kieu
                 UserDefaults.standard.set(kieu.rawValue, forKey: Self.khoaKieuSapXepNhanVien)
-                self.nutSapXep.setTitle(" ⇅ \(kieu.nhanNgan)", for: .normal)
+                self.nutSapXep.setTitle(" \(kieu.nhanNgan)", for: .normal)
                 self.danhSachDaNapUI = nil
                 self.capNhat(cho: self.ngayHienTai, cheDo: self.cheDoDoanhThu)
             }
@@ -1235,14 +1257,15 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         sapXepDaNapUI = kieuSapXep
 
         let moi = kho.tongHopNhanVien(den: ngay, sapXep: kieuSapXep, cheDo: cheDo)
-        let thang = TienIchNgay.lich.component(.month, from: ngay)
-        let nam = TienIchNgay.lich.component(.year, from: ngay)
-        let nhanThang = String(format: "T%02d/%04d", thang, nam)
+        let lich = TienIchNgay.lich
+        let ngaySo = lich.component(.day, from: ngay)
+        let thang = lich.component(.month, from: ngay)
         if cheDo == .realtime {
-            nhanTieuDe.text = "⚡ Doanh Thu NV Realtime (\(moi.count) NV)"
+            let nhanNgay = String(format: "%02d/%02d", ngaySo, thang)
+            nhanTieuDe.text = "\(moi.count) NV · \(nhanNgay)"
         } else {
             let soMonThang = moi.map(\.tongMonGiao).max() ?? 0
-            nhanTieuDe.text = "🏆 Xếp Hạng \(cheDo.tieuDe) \(nhanThang) (\(moi.count) NV • \(soMonThang) môn)"
+            nhanTieuDe.text = "\(moi.count) NV · \(soMonThang) môn"
         }
         rangBuocRongBang?.constant = tongChieuRongBang
 
