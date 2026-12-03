@@ -657,3 +657,49 @@ test("mergeMonthDataset isolates months strictly on day 1 rollover and computeEm
   assert.equal(tuan2.tongMon, 2, "Employee must only have the exact 2 items present in Lũy kế");
   assert.deepEqual(tuan2.mon.map((m) => m.ten).sort(), ["Máy lạnh", "Tivi"]);
 });
+
+test("computeEmployeeHealth matches space-prefixed T12 keys and truncated long category names without false positives", () => {
+  const caiDat = {
+    danhSachNhanVien: [
+      { maNV: "285688", hoTen: "Lê Tuấn" },
+      { maNV: "54453", hoTen: "Nguyễn Thanh Dũng" },
+    ],
+  };
+  const duLieu = {
+    danhSachThiDua: [
+      { tenNganhHang: "Loa", tenNganhHangGoc: "T12 - Loa", thucHien: 12.58, target: 40 },
+      { tenNganhHang: "Điện tử", tenNganhHangGoc: "T12 - Điện tử", thucHien: 50, target: 100 },
+      { tenNganhHang: "CE Samsung", tenNganhHangGoc: "T12 - CE Samsung", thucHien: 30, target: 60 },
+      { tenNganhHang: "Trả chậm (Không tính HC) & Ví", tenNganhHangGoc: "T12 - Trả chậm (Không tính HC) & Ví", thucHien: 100, target: 200 },
+      { tenNganhHang: "Hút bụi / Máy Lọc KK / Hút ẩm", tenNganhHangGoc: "T12 - Hút bụi / Máy Lọc KK / Hút ẩm", thucHien: 40, target: 80 },
+    ],
+    doanhThuNhanVien: [
+      { maNV: "285688", hoTen: "Lê Tuấn", doanhThuQD: 82, soLuong: 7, phanTramQuyDoi: 8.3 },
+    ],
+    thiDuaNhanVien: {
+      "T12 LOA": { "285688": 25, "54453": 0 },
+      "T12 DIEN TU SAMSUNG": { "285688": 99 },
+      "T12 CE SAMSUNG": { "285688": 30 },
+      "TRA CHAM (KHONG TINH HC) & VI TRA SAU": { "285688": 50, "54453": 20 },
+      "HUT BUI MAY LOC KK HUT AM TAO AM": { "285688": 40 },
+    },
+  };
+
+  const health = computeEmployeeHealth(duLieu, caiDat);
+  const tuan = health.find((h) => h.maNV === "285688");
+  const dung = health.find((h) => h.maNV === "54453");
+  assert.ok(tuan && dung);
+
+  const byName = (nv, name) => nv.mon.find((m) => m.ten === name);
+  assert.equal(byName(tuan, "Loa").thucHien, 25);
+  assert.equal(byName(tuan, "Loa").phanTram, 125);
+  assert.equal(byName(tuan, "CE Samsung").thucHien, 30);
+  assert.equal(byName(tuan, "CE Samsung").phanTram, 100);
+  assert.equal(byName(tuan, "Trả chậm (Không tính HC) & Ví").thucHien, 50);
+  assert.equal(byName(tuan, "Hút bụi / Máy Lọc KK / Hút ẩm").thucHien, 40);
+  // Short key "Điện tử" must NOT falsely match "T12 DIEN TU SAMSUNG"
+  assert.equal(byName(tuan, "Điện tử").thucHien, 0);
+  assert.equal(tuan.soMonDat, 3);
+  assert.equal(byName(dung, "Trả chậm (Không tính HC) & Ví").thucHien, 20);
+  assert.equal(byName(dung, "Trả chậm (Không tính HC) & Ví").phanTram, 20);
+});

@@ -171,8 +171,30 @@ function khoaMonThiDua(value) {
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[đĐ]/g, "D")
     .toUpperCase()
-    .replace(/^T\d{1,2}\s*[-–]\s*/, "")
+    .replace(/^[^A-Z0-9]+/, "")
+    .replace(/^(?:T(?:1[0-2]|0?[1-9])(?:\s*[-–—−]+\s*|\s+))+/, "")
     .replace(/[^A-Z0-9]/g, "");
+}
+function mergeMonValueMap(prev, next) {
+  if (!prev) return { ...next };
+  const merged = { ...prev };
+  for (const [k, v] of Object.entries(next)) {
+    if (merged[k] === undefined || num(merged[k]) === 0) {
+      merged[k] = v;
+    }
+  }
+  return merged;
+}
+function resolveBangThiDuaMon(bangThiDuaTheoKhoa, bangThiDuaNormEntries, exactMatchedKeys, ten, tenGoc, kNorm) {
+  const exact = bangThiDuaTheoKhoa.get(kNorm) || bangThiDuaTheoKhoa.get(ten) || bangThiDuaTheoKhoa.get(tenGoc);
+  if (exact) return exact;
+  if (kNorm && kNorm.length >= 14) {
+    const candidates = bangThiDuaNormEntries.filter(
+      ([ck]) => !exactMatchedKeys.has(ck) && ck.length >= 14 && (ck.startsWith(kNorm) || kNorm.startsWith(ck))
+    );
+    if (candidates.length === 1) return candidates[0][1];
+  }
+  return {};
 }
 function phanTramTarget(caiDat, realtime) {
   const raw = num(caiDat[realtime ? "phanTramTargetRealtime" : "phanTramTargetLuyKe"]) || 100;
@@ -332,18 +354,58 @@ export function computeEmployeeHealth(duLieu, caiDat) {
 
   // `thiDuaNhanVien` lưu theo dạng { khoaNganh: { maNV: soThucHien, __target_ca_nhan__: ... } }
   const bangThiDuaTheoKhoa = new Map();
+  const bangThiDuaNormMap = new Map();
   const maNVTuThiDua = new Set();
   for (const [kNganh, inner] of Object.entries(bangThiDua)) {
     const m = obj(inner);
     const kNorm = khoaMonThiDua(kNganh);
-    if (kNorm) bangThiDuaTheoKhoa.set(kNorm, m);
-    bangThiDuaTheoKhoa.set(kNganh, m);
+    if (kNorm) {
+      const mergedNorm = mergeMonValueMap(bangThiDuaNormMap.get(kNorm), m);
+      bangThiDuaNormMap.set(kNorm, mergedNorm);
+      bangThiDuaTheoKhoa.set(kNorm, mergedNorm);
+    }
+    bangThiDuaTheoKhoa.set(kNganh, mergeMonValueMap(bangThiDuaTheoKhoa.get(kNganh), m));
     for (const kNV of Object.keys(m)) {
       if (kNV && !kNV.startsWith("__") && /^\d+$/.test(kNV.trim())) {
         maNVTuThiDua.add(kNV.trim());
       }
     }
   }
+  const bangThiDuaNormEntries = [...bangThiDuaNormMap.entries()];
+
+  const chiaTargetTheoKhoa = new Map();
+  for (const [kChia, dsMa] of Object.entries(chiaTarget)) {
+    if (!Array.isArray(dsMa)) continue;
+    const list = dsMa.map(String);
+    chiaTargetTheoKhoa.set(kChia, list);
+    const kNorm = khoaMonThiDua(kChia);
+    if (kNorm && !chiaTargetTheoKhoa.has(kNorm)) chiaTargetTheoKhoa.set(kNorm, list);
+  }
+
+  const exactMatchedKeys = new Set();
+  for (const item of cacMon) {
+    const ten = str(item.tenNganhHang) || str(item.tenNganhHangGoc);
+    const tenGoc = str(item.tenNganhHangGoc) || ten;
+    const kNorm = khoaMonThiDua(tenGoc) || khoaMonThiDua(ten);
+    if (kNorm && bangThiDuaNormMap.has(kNorm)) exactMatchedKeys.add(kNorm);
+  }
+
+  const cacMonPrepared = cacMon.map((item) => {
+    const ten = str(item.tenNganhHang) || str(item.tenNganhHangGoc);
+    const tenGoc = str(item.tenNganhHangGoc) || ten;
+    const kNorm = khoaMonThiDua(tenGoc) || khoaMonThiDua(ten);
+    const nguoiDuocGiao =
+      chiaTargetTheoKhoa.get(tenGoc) || chiaTargetTheoKhoa.get(ten) || chiaTargetTheoKhoa.get(kNorm) || [];
+    const mapMon = resolveBangThiDuaMon(
+      bangThiDuaTheoKhoa,
+      bangThiDuaNormEntries,
+      exactMatchedKeys,
+      ten,
+      tenGoc,
+      kNorm
+    );
+    return { item, ten, tenGoc, kNorm, nguoiDuocGiao, mapMon };
+  });
 
   const maNVs = new Set([
     ...dsQuanLy.map((item) => str(item.maNV).trim()).filter(Boolean),
@@ -365,18 +427,13 @@ export function computeEmployeeHealth(duLieu, caiDat) {
 
       const mon = [];
       const monMap = new Map();
-      for (const item of cacMon) {
-        const ten = str(item.tenNganhHang) || str(item.tenNganhHangGoc);
-        const tenGoc = str(item.tenNganhHangGoc) || ten;
-        const kNorm = khoaMonThiDua(tenGoc) || khoaMonThiDua(ten);
-        const nguoiDuocGiao = Array.isArray(chiaTarget[tenGoc]) ? chiaTarget[tenGoc].map(String) : [];
+      for (const { item, ten, kNorm, nguoiDuocGiao, mapMon } of cacMonPrepared) {
         if (nguoiDuocGiao.length && !nguoiDuocGiao.includes(maNV)) continue;
         const soNguoi = Math.max(1, nguoiDuocGiao.length || dsQuanLy.length || 1);
-        const mapMon = bangThiDuaTheoKhoa.get(kNorm) || bangThiDuaTheoKhoa.get(ten) || bangThiDuaTheoKhoa.get(tenGoc) || {};
         const targetNV = num(mapMon[`__target_${maNV}__`]) || num(mapMon.__target_ca_nhan__) || (num(item.target) / soNguoi);
         const thucHien = num(mapMon[maNV]);
         const pt = targetNV > 0 ? (thucHien / targetNV) * 100 : 0;
-        const rec = { ten, thucHien, target: targetNV, phanTram: pt };
+        const rec = { ten, kNorm, thucHien, target: targetNV, phanTram: pt };
         mon.push(rec);
         monMap.set(ten, rec);
         if (kNorm) monMap.set(kNorm, rec);
@@ -384,7 +441,14 @@ export function computeEmployeeHealth(duLieu, caiDat) {
 
       const ptThiDuaSK = obj(sk.phanTramThiDuaCaNhan);
       for (const [tenMon, ptVal] of Object.entries(ptThiDuaSK)) {
-        const existing = monMap.get(tenMon) || monMap.get(khoaMonThiDua(tenMon));
+        const kSK = khoaMonThiDua(tenMon);
+        let existing = monMap.get(tenMon) || (kSK ? monMap.get(kSK) : undefined);
+        if (!existing && kSK && kSK.length >= 14) {
+          const matches = mon.filter(
+            (r) => r.kNorm && r.kNorm.length >= 14 && (r.kNorm.startsWith(kSK) || kSK.startsWith(r.kNorm))
+          );
+          if (matches.length === 1) existing = matches[0];
+        }
         if (existing && existing.phanTram === 0 && num(ptVal) > 0) {
           existing.phanTram = num(ptVal);
         }
@@ -485,17 +549,21 @@ function svgShell(width, height, body, { fontFamily, accentGrad = ["#0B4FA8", "#
 
 function drawHeader({ width, kicker, title, subtitle, pillText = "", pillColor = "#FACC15", pillTextColor = "#0F172A" }) {
   const h = 112;
+  const pillW = pillText ? Math.max(130, pillText.length * 9 + 28) : 0;
+  const maxTextW = pillW ? width - 48 - pillW - 16 : width - 48;
+  const safeKicker = trunc(kicker, Math.max(32, Math.floor(maxTextW / 7.6)));
+  const safeTitle = trunc(title, Math.max(24, Math.floor(maxTextW / 13.5)));
   const pill = pillText
-    ? `<rect x="${width - 24 - Math.max(130, pillText.length * 9 + 28)}" y="24" width="${Math.max(130, pillText.length * 9 + 28)}" height="32" rx="16" fill="${pillColor}"/>
-       <text x="${width - 24 - Math.max(130, pillText.length * 9 + 28) / 2}" y="45" text-anchor="middle" font-size="13" font-weight="700" fill="${pillTextColor}">${esc(pillText)}</text>`
+    ? `<rect x="${width - 24 - pillW}" y="24" width="${pillW}" height="32" rx="16" fill="${pillColor}"/>
+       <text x="${width - 24 - pillW / 2}" y="45" text-anchor="middle" font-size="13" font-weight="700" fill="${pillTextColor}">${esc(pillText)}</text>`
     : "";
   return {
     height: h,
     svg: `
       <rect x="0" y="0" width="${width}" height="${h}" fill="url(#hdrGrad)"/>
       <rect x="0" y="${h - 4}" width="${width}" height="4" fill="#FACC15"/>
-      <text x="24" y="30" font-size="13" font-weight="700" fill="#BAE6FD">${esc(kicker)}</text>
-      <text x="24" y="64" font-size="23" font-weight="700" fill="#FFFFFF">${esc(title)}</text>
+      <text x="24" y="30" font-size="13" font-weight="700" fill="#BAE6FD">${esc(safeKicker)}</text>
+      <text x="24" y="64" font-size="23" font-weight="700" fill="#FFFFFF">${esc(safeTitle)}</text>
       <text x="24" y="92" font-size="13.5" font-weight="600" fill="#E0F2FE">${esc(subtitle)}</text>
       ${pill}
     `,
@@ -1103,7 +1171,7 @@ function renderSingleEmployeeHealth(dataset, maNVTarget, fontFamily) {
   const kw = (CW - gap * 3) / 4;
   const kh = 96;
 
-  body += drawKpiCard({ x: PAD, y, w: kw, h: kh, gradId: "kpiBlue", label: "DOANH THU QUY ĐỔI", mainVal: fmtNum(nv.dt), sub1: `DT Thực: ${fmtNum(nv.dtThuc)}` });
+  body += drawKpiCard({ x: PAD, y, w: kw, h: kh, gradId: "kpiBlue", label: "DOANH THU QUY ĐỔI", mainVal: fmtNum(nv.dt), sub1: nv.dtThuc > 0 ? `DT Thực: ${fmtNum(nv.dtThuc)}` : `Xếp hạng #${idx + 1}/${ds.length} đội ngũ` });
   body += drawKpiCard({ x: PAD + kw + gap, y, w: kw, h: kh, gradId: "kpiIndigo", label: "TỈ TRỌNG / TARGET", mainVal: nv.ptTarget > 0 ? fmtPct(nv.ptTarget) : fmtPct(nv.tiTrong), sub1: `Tỉ trọng ST: ${fmtPct(nv.tiTrong)}` });
   body += drawKpiCard({ x: PAD + (kw + gap) * 2, y, w: kw, h: kh, gradId: nv.soMonDat >= nv.tongMon && nv.tongMon > 0 ? "kpiGreen" : "kpiAmber", label: "MÔN THI ĐUA ĐẠT", mainVal: `${nv.soMonDat}/${nv.tongMon}`, sub1: `Số đơn: ${fmtInt(nv.soLuong)}` });
   body += drawKpiCard({ x: PAD + (kw + gap) * 3, y, w: kw, h: kh, gradId: "kpiTeal", label: "GIỜ CÔNG / TRẢ GÓP", mainVal: nv.gioCong > 0 ? `${fmtNum(nv.gioCong, 1)}h` : fmtPct(nv.ptTraGop), sub1: `Trả góp: ${fmtPct(nv.ptTraGop)}` });

@@ -482,3 +482,119 @@ test("/api/vps/r2-upload enforces VPS_R2_UPLOAD_SECRET, validates JPEG bytes and
     globalThis.fetch = oldFetch;
   }
 });
+
+test("OA Bot msnv/sk commands compute non-zero employee health for T12 space-prefixed and truncated category keys", async () => {
+  const replies = [];
+  const oldFetch = globalThis.fetch;
+  const secret = "line-channel-secret-test";
+  const todayVN = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
+  globalThis.fetch = async (input, options = {}) => {
+    const url = new URL(input);
+    if (url.hostname === "api.line.me" && url.pathname.endsWith("/reply")) {
+      replies.push(JSON.parse(options.body));
+      return Response.json({});
+    }
+    if (url.pathname.endsWith("/dmx_line_lien_ket")) {
+      return Response.json({ nguoi_dung_id: userId });
+    }
+    if (url.pathname.endsWith("/dmx_ho_so")) {
+      return Response.json({ sieu_thi_dang_chon: storeId });
+    }
+    if (url.pathname.endsWith("/dmx_sieu_thi")) {
+      return Response.json({
+        id: storeId,
+        cai_dat: {
+          danhSachNhanVien: [
+            { maNV: "285688", hoTen: "Lê Tuấn" },
+            { maNV: "54453", hoTen: "Nguyễn Thanh Dũng" },
+          ],
+        },
+      });
+    }
+    if (url.pathname.endsWith("/dmx_du_lieu_ngay")) {
+      return Response.json([
+        {
+          ngay: todayVN,
+          ngay_cap_nhat: new Date().toISOString(),
+          du_lieu: {
+            thongTinDonVi: "275 QUANG TRUNG",
+            danhSachThiDua: [
+              { tenNganhHang: "Loa", tenNganhHangGoc: "T12 - Loa", thucHien: 12.58, target: 40 },
+              { tenNganhHang: "Trả chậm (Không tính HC) & Ví", tenNganhHangGoc: "T12 - Trả chậm (Không tính HC) & Ví", thucHien: 100, target: 200 },
+            ],
+            doanhThuNhanVien: [
+              { maNV: "285688", hoTen: "Lê Tuấn", doanhThuQD: 82, soLuong: 7, phanTramQuyDoi: 8.3 },
+            ],
+            thiDuaNhanVien: {
+              "T12 LOA": { "285688": 25, "54453": 0 },
+              "TRA CHAM (KHONG TINH HC) & VI TRA SAU": { "285688": 50, "54453": 20 },
+            },
+          },
+        },
+      ]);
+    }
+    if (url.pathname.endsWith("/dmx_line_anh_bao_cao")) {
+      return url.searchParams.has("order") ? Response.json([]) : Response.json(null, { status: 406 });
+    }
+    if (url.pathname.includes("/storage/v1/object/")) {
+      return new Response("Not found", { status: 404 });
+    }
+    throw new Error(`Unexpected fetch: ${url.toString()}`);
+  };
+
+  async function signBody(body) {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
+    return Buffer.from(sig).toString("base64");
+  }
+
+  try {
+    const env = {
+      LINE_CHANNEL_SECRET: secret,
+      LINE_CHANNEL_ACCESS_TOKEN: "tok",
+      SUPABASE_SECRET_KEY: "sb_secret_test",
+    };
+    const payload = JSON.stringify({
+      events: [
+        {
+          type: "message",
+          replyToken: "reply-1",
+          source: { type: "user", userId: "U_DUNG_TEST" },
+          message: { type: "text", text: "msnv 285688" },
+        },
+      ],
+    });
+    const tasks = [];
+    const res = await worker.fetch(
+      new Request("https://dmx-line-bot.example/webhook", {
+        method: "POST",
+        headers: { "x-line-signature": await signBody(payload) },
+        body: payload,
+      }),
+      env,
+      { waitUntil: p => tasks.push(p) },
+    );
+    assert.equal(res.status, 200);
+    await Promise.all(tasks);
+    assert.equal(replies.length, 1);
+    const text = replies[0].messages[0].text;
+    assert.match(text, /Lê Tuấn \(285688\)/);
+    assert.match(text, /Thi đua: 1\/2 môn đạt/);
+    assert.match(text, /Loa: 125%/);
+    assert.match(text, /Trả chậm \(Không tính HC\) & Ví: 50%/);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});

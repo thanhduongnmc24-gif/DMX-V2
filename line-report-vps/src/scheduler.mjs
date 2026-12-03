@@ -304,6 +304,7 @@ function buildDatasetFingerprint(dataset) {
     .slice(0, 16);
 }
 
+const RENDERER_VERSION = "v2";
 let r2SyncInFlight = false;
 
 /**
@@ -349,7 +350,7 @@ async function syncUpdatedStoresToR2() {
         if (!latestDay?.ngay) continue;
 
         const storeKey = `${userId}:${sieuThiId}`;
-        const quickStamp = `${latestDay.ngay}|${latestDay.ngay_cap_nhat || ""}|${store.ngay_cap_nhat || ""}`;
+        const quickStamp = `${RENDERER_VERSION}|${latestDay.ngay}|${latestDay.ngay_cap_nhat || ""}|${store.ngay_cap_nhat || ""}`;
         if (state.renderedVersions?.[storeKey] === quickStamp) continue;
 
         const dataset = await loadStoreDataset(userId, sieuThiId);
