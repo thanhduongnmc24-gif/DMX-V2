@@ -783,15 +783,17 @@ final class DichVuQuetAnhGemini {
                 }
             }
         }
-        // Nếu JSON được tạo từ câu lệnh lọc bảng nhân viên × ngành hàng (chưa vào kq.thiDuaNhanVien)
-        if kq.thiDuaNhanVien.isEmpty {
+        // Chỉ tách ma trận thi đua nhân viên khi JSON thực sự có cấu trúc ma trận cột
+        // hoặc chưa có dữ liệu doanh thu / giờ công nhân viên (tránh nhận nhầm soLuong, doanhThuQD... thành môn thi đua rồi xóa sạch doanhThuNhanVien)
+        let coCauTrucMaTran = (json["cotNganhHang"] != nil || json["cot_nganh_hang"] != nil || json["cacCot"] != nil || json["columns"] != nil)
+        if kq.thiDuaNhanVien.isEmpty && (coCauTrucMaTran || (kq.doanhThuNhanVien.isEmpty && kq.gioCongNhanVien.isEmpty)) {
             let khoiTuBang = locThiDuaNhanVienTuJSON(json, luoiO: luoiO)
             if !khoiTuBang.isEmpty {
                 kq.thiDuaNhanVien = khoiTuBang
                 kq.soAnhThiDuaNV = khoiTuBang.count
             }
         }
-        if kq.thiDuaNhanVien.isEmpty && kq.doanhThuNhanVien.isEmpty {
+        if kq.thiDuaNhanVien.isEmpty && kq.doanhThuNhanVien.isEmpty && !coCauTrucMaTran {
             let dsDTTuBang = locDoanhThuNhanVienTuJSON(json)
             if !dsDTTuBang.isEmpty {
                 kq.doanhThuNhanVien = dsDTTuBang
@@ -799,7 +801,7 @@ final class DichVuQuetAnhGemini {
             }
         }
         // Nếu là ảnh Ma trận Thi đua Nhân viên (không phải phiếu sức khỏe 27 điểm) thì tuyệt đối không sinh doanhThuNhanVien giả
-        if !kq.thiDuaNhanVien.isEmpty && kq.sucKhoeNhanVien.isEmpty {
+        if !kq.thiDuaNhanVien.isEmpty && kq.sucKhoeNhanVien.isEmpty && coCauTrucMaTran {
             kq.doanhThuNhanVien = []
             kq.soAnhDoanhThuNV = 0
         }
@@ -1443,7 +1445,23 @@ final class DichVuQuetAnhGemini {
         var bangMon: [String: (tenChuan: String, tong: Double, dsNV: [String: (hoTen: String, thucHien: Double)])] = [:]
         var thuTuMon: [String] = []
 
+        let cacKhoaKhongPhaiMonThiDua: Set<String> = [
+            "so_luong", "soluong", "so_luot_bill", "bill",
+            "doanh_thu_qd", "doanhthuqd", "doanh_thu_thuc", "doanhthuthuc",
+            "dt_khoan_vay", "dtkhoanvay", "dt_qd_khoan_vay", "dtqdkhoanvay", "khoan_vay", "khoanvay", "vay",
+            "phan_tram_ti_trong", "phantramtitrong", "ti_trong", "titrong", "ty_trong", "tytrong",
+            "phan_tram_tra_gop", "phantramtragop", "hieu_qua_tra_gop", "hieuquatragop", "phan_tram_hieu_qua_tra_gop",
+            "gio_cong", "giocong", "gio_cong_tai_st", "giocongtaist", "gio_cong_ho_tro", "gioconghotro",
+            "stt", "hang", "rank", "tong", "total",
+            "thuc_hien", "thuchien", "target", "phan_tram_ht", "phantramht", "phan_tram_du_kien", "phantramdukien",
+            "du_kien", "dukien", "loai", "don_vi", "donvi", "ghi_chu", "ghichu",
+            "doanh_thu_quy_doi", "doanhthuquydoi", "target_quy_doi", "targetquydoi", "du_kien_quy_doi", "dukienquydoi",
+            "phan_tram_ht_quy_doi", "phantramhtquydoi", "target_thuc", "targetthuc", "du_kien_thuc", "dukienthuc", "phan_tram_ht_thuc", "phantramhtthuc"
+        ]
+
         func ghiNhanSoLieu(tenNganhTho: String, maNV: String, hoTen: String, giaTri: Double, laHangTong: Bool = false) {
+            let kThoNorm = chuanHoaKhoaJSON(tenNganhTho)
+            guard !kThoNorm.isEmpty, !cacKhoaKhongPhaiMonThiDua.contains(kThoNorm) else { return }
             let tenSach = tenNganhTho.replacingOccurrences(of: "_", with: " ")
             let tenChuan = KhoDuLieu.chuanHoaTenMonThiDuaChuan(tenSach)
             guard !tenChuan.isEmpty,
@@ -1476,11 +1494,15 @@ final class DichVuQuetAnhGemini {
             "nganh_hang", "nganhhang", "doanh_thu", "doanhthu", "du_lieu", "dulieu",
             "chi_tiet", "chitiet", "cac_nganh_hang", "categories", "data", "mon_thi_dua", "values", "scores", "so_lieu", "solieu"
         ]
+        let cacMangBoQua: Set<String> = [
+            "nganhHang", "nganh_hang", "gioCongNhanVien", "gio_cong_nhan_vien", "sucKhoeNhanVien", "suc_khoe_nhan_vien", "thiDuaNhanVien", "thi_dua_nhan_vien"
+        ]
 
         // TRƯỜNG HỢP 1: Mảng các dòng nhân viên (từ json["danhSach"], json["nhan_vien"], json["data"], json["rows"], ...)
         if bangMon.isEmpty {
             var mangDong: [[String: Any]] = []
-            for (_, val) in json {
+            for (kTop, val) in json {
+                if cacMangBoQua.contains(kTop) { continue }
                 if let arr = val as? [[String: Any]], !arr.isEmpty {
                     if arr.first?["danhSach"] != nil { continue }
                     mangDong = arr
@@ -1545,7 +1567,7 @@ final class DichVuQuetAnhGemini {
                     if !daTimThayDictCon {
                         for (k, v) in dong {
                             let kNorm = chuanHoaKhoaJSON(k)
-                            if cacKhoaNhanVien.contains(kNorm) || cacKhoaMaNV.contains(kNorm) || kNorm.contains("nhan_vien") || kNorm.contains("nhanvien") {
+                            if cacKhoaNhanVien.contains(kNorm) || cacKhoaMaNV.contains(kNorm) || cacKhoaKhongPhaiMonThiDua.contains(kNorm) || kNorm.contains("nhan_vien") || kNorm.contains("nhanvien") {
                                 continue
                             }
                             let gt = docGiaTriSo(v)
@@ -1847,10 +1869,13 @@ final class DichVuQuetAnhGemini {
     }
 
     func locDoanhThuNhanVienTuJSON(_ json: [String: Any]) -> [DoanhThuNhanVienItem] {
+        if json["cotNganhHang"] != nil || json["cot_nganh_hang"] != nil || json["cacCot"] != nil || json["columns"] != nil {
+            return []
+        }
         let dsQuanLy = KhoDuLieu.dungChung.layCaiDatAnToan().danhSachNhanVien
         var mangDong: [[String: Any]] = []
         for (k, v) in json {
-            if k == "thiDuaNhanVien" || k == "nganhHang" || k == "cotNganhHang" { continue }
+            if k == "thiDuaNhanVien" || k == "nganhHang" || k == "cotNganhHang" || k == "sucKhoeNhanVien" { continue }
             if let arr = v as? [[String: Any]], !arr.isEmpty {
                 if arr.first?["soLieu"] != nil || arr.first?["so_lieu"] != nil { continue }
                 mangDong = arr
@@ -1868,6 +1893,7 @@ final class DichVuQuetAnhGemini {
         }
 
         var ketQua: [DoanhThuNhanVienItem] = []
+        var coCotDoanhThuHoacGioCong = false
         for item in mangDong {
             var maTho = ""
             var tenTho = ""
@@ -1875,6 +1901,7 @@ final class DichVuQuetAnhGemini {
             var dtQD: Double = 0
             var vay: Double = 0
             var tt: Double = 0
+            var ptTraGop: Double = 0
             var gcTaiST: Double = 0
             var gcHoTro: Double = 0
 
@@ -1887,16 +1914,25 @@ final class DichVuQuetAnhGemini {
                     if let s = v as? String { tenTho = s }
                 } else if kn == "soluong" || kn == "so_luong" || kn == "so_luot_bill" || kn == "bill" {
                     sl = so(item, k)
+                    coCotDoanhThuHoacGioCong = true
                 } else if kn == "doanhthuqd" || kn == "doanh_thu_qd" || kn == "doanhthu" || kn == "doanh_thu" {
                     dtQD = so(item, k)
+                    coCotDoanhThuHoacGioCong = true
                 } else if kn.contains("khoan_vay") || kn.contains("khoanvay") || kn == "vay" {
                     vay = so(item, k)
+                    coCotDoanhThuHoacGioCong = true
                 } else if kn.contains("ti_trong") || kn.contains("titrong") || kn.contains("ty_trong") || kn.contains("tytrong") || kn == "phan_tram" {
                     tt = so(item, k)
+                    coCotDoanhThuHoacGioCong = true
+                } else if kn.contains("tra_gop") || kn.contains("tragop") {
+                    ptTraGop = so(item, k)
+                    coCotDoanhThuHoacGioCong = true
                 } else if kn.contains("ho_tro") || kn.contains("hotro") || kn.contains("st_khac") || kn.contains("stkhac") {
                     gcHoTro = so(item, k)
+                    coCotDoanhThuHoacGioCong = true
                 } else if kn.contains("gio_cong") || kn.contains("giocong") {
                     gcTaiST = so(item, k)
+                    coCotDoanhThuHoacGioCong = true
                 }
             }
 
@@ -1908,6 +1944,10 @@ final class DichVuQuetAnhGemini {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if ma.isEmpty, let r = tenTho.range(of: "\\b\\d{4,7}\\b", options: .regularExpression) {
                 ma = String(tenTho[r])
+            }
+            let tenU = ten.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "vi_VN")).uppercased()
+            if ma.isEmpty && (tenU.isEmpty || tenU == "N/A" || tenU == "TONG" || tenU == "TONG CONG") {
+                continue
             }
             if !dsQuanLy.isEmpty, let khop = KhoDuLieu.khopNhanVienQuetVoiQuanLy(maQuet: ma, tenQuet: ten, dsQuanLy: dsQuanLy) {
                 ma = khop.maNV
@@ -1925,10 +1965,12 @@ final class DichVuQuetAnhGemini {
                 dtTraThangQD: 0,
                 phanTramHT: 0,
                 phanTramQuyDoi: tt,
+                phanTramTraGop: ptTraGop,
                 gioCong: gcTaiST,
                 gioCongHoTro: gcHoTro
             ))
         }
+        guard coCotDoanhThuHoacGioCong else { return [] }
         return ketQua
     }
 
@@ -1990,15 +2032,9 @@ final class DichVuQuetAnhGemini {
 
             var gcTaiST = item.gioCong
             var gcHoTro = item.gioCongHoTro
-            // Khử lỗi nếu watermark 54453 dính vào số giờ công (giờ công tháng luôn nằm trong khoảng 0..400)
-            if let chuan = KhoDuLieu.duLieuChuanGioCongNhanVienLuyKe[ma] {
-                if gcTaiST <= 0 || gcTaiST > 400 || abs(gcTaiST - chuan.gioCongTaiST) > 0.05 {
-                    gcTaiST = chuan.gioCongTaiST
-                }
-                if gcHoTro < 0 || gcHoTro > 300 || abs(gcHoTro - chuan.gioCongHoTro) > 0.05 {
-                    gcHoTro = chuan.gioCongHoTro
-                }
-            }
+            // Chỉ loại giá trị bất hợp lệ do watermark (giờ công tháng hợp lệ nằm trong khoảng 0..400, KHÔNG ghi đè bằng số tháng cũ)
+            if gcTaiST < 0 || gcTaiST > 400 { gcTaiST = 0 }
+            if gcHoTro < 0 || gcHoTro > 300 { gcHoTro = 0 }
 
             var capNhat = item
             capNhat.maNV = ma
