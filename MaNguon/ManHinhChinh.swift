@@ -5438,9 +5438,6 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         let dsNV = KhoDuLieu.dungChung.tongHopNhanVien(den: ngayHienTai, sapXep: .tenAZ, cheDo: cheDoNV)
 
         let cacMuc: [MucChonDMX] = [
-            MucChonDMX(tieuDe: "☁️ Tải ảnh từng nhân viên lên kho") { [weak self] in
-                self?.xuatTatCaAnhLenServerSupabase(chiAnhNhanVien: true)
-            },
             MucChonDMX(tieuDe: "📊 Bảng xếp hạng Nhân viên — Lũy kế") { [weak self] in
                 guard let self = self,
                       let anh = self.bangNhanVien.taoAnhBaoCaoNhanVien(
@@ -5503,9 +5500,6 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         let dsDangChon = dl.danhSachThiDua(theo: cheDoCSV)
 
         let cacMuc: [MucChonDMX] = [
-            MucChonDMX(tieuDe: "☁️ Tải ảnh báo cáo chung lên kho đã chọn") { [weak self] in
-                self?.xuatTatCaAnhLenServerSupabase()
-            },
             MucChonDMX(tieuDe: "🖼️ Mở mục 3. Xuất ảnh (Có ô Text báo cáo + Copy gửi LINE)") { [weak self] in
                 self?.mucMenuChinh = .doSoXemSo
                 self?.mucConDoSo = .xuatAnh
@@ -5624,14 +5618,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
     private func hienBangNutXuatAnh() {
         let cheDoNV = cheDoDoanhThu
-        var cacNut: [(tieuDe: String, hanhDong: () -> Void)] = [
-            (tieuDe: "☁️ Tải ảnh báo cáo chung lên kho", hanhDong: { [weak self] in
-                self?.xuatTatCaAnhLenServerSupabase()
-            }),
-            (tieuDe: "❤️‍🩹 Tải ảnh từng nhân viên lên kho", hanhDong: { [weak self] in
-                self?.xuatTatCaAnhLenServerSupabase(chiAnhNhanVien: true)
-            })
-        ]
+        var cacNut: [(tieuDe: String, hanhDong: () -> Void)] = []
         cacNut.append(contentsOf: LoaiBaoCaoXuatAnh.allCases.map { loai in
             (tieuDe: loai.tieuDeNgan, hanhDong: { [weak self] in
                 guard let self, let anh = self.taoAnhTheoLoaiBaoCao(loai) else { return }
@@ -5682,10 +5669,6 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
                 let cacAnh = ManHinhChiTietNhanVien.taoTatCaAnhSucKhoe(cho: self.ngayHienTai, cheDo: cheDo)
                 guard !cacAnh.isEmpty else { return }
                 self.chiaSe(cacAnh)
-            },
-            MucChonDMX(tieuDe: "☁️ Tải ảnh sức khỏe \(dsNV.count) NV lên kho") { [weak self] in
-                guard let self = self else { return }
-                self.xuatTatCaAnhLenServerSupabase(chiAnhNhanVien: true)
             },
             MucChonDMX(tieuDe: "🖼️ Xuất 1 ảnh gộp tất cả \(dsNV.count) NV") { [weak self] in
                 guard let self = self,
