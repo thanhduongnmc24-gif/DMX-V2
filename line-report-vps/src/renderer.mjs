@@ -1009,10 +1009,6 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
         body += `<rect x="${PAD + 372}" y="${ry + 15}" width="${pillW}" height="18" rx="9" fill="${pillFill}"/>`;
         body += `<text x="${PAD + 372 + pillW / 2}" y="${ry + 27}" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">${tag}</text>`;
         body += `<text x="${PAD + 490}" y="${ry + 29}" text-anchor="end" font-size="14.5" font-weight="700" fill="#1D4ED8">${esc(fmtNum(nv.dtQD))}</text>`;
-        if (ptHTDT != null) {
-          body += `<rect x="${PAD + 498}" y="${ry + 15}" width="${pillW}" height="18" rx="9" fill="${pillFill}"/>`;
-          body += `<text x="${PAD + 498 + pillW / 2}" y="${ry + 27}" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">${tag}</text>`;
-        }
         body += `<text x="${PAD + 595}" y="${ry + 29}" text-anchor="end" font-size="13.5" font-weight="700" fill="${ptHTDTColor}">${esc(ptHTDTText)}</text>`;
       } else {
         body += `<text x="${PAD + 490}" y="${ry + 29}" text-anchor="end" font-size="14.5" font-weight="700" fill="#1D4ED8">${esc(fmtNum(nv.dtQD))}</text>`;
