@@ -34,6 +34,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
     private let oNhapCumTu = UITextField()
     private let bangCumTu = UITableView(frame: .zero, style: .plain)
     private var danhSachCumTu: [String] = []
+    private var theChonGiaoDien: [GiaoDienHienThi: UIControl] = [:]
 
     init(ngay: Date = Date()) {
         self.ngay = ngay
@@ -277,10 +278,12 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         nutDongBoNgay.titleLabel?.numberOfLines = 0
         nutDongBoNgay.titleLabel?.lineBreakMode = .byWordWrapping
         nutDongBoNgay.titleLabel?.adjustsFontSizeToFitWidth = false
-        nutDongBoNgay.backgroundColor = BangMauBCTD.nenHeaderBang
-        nutDongBoNgay.tintColor = BangMauBCTD.xanhChuDao
+        nutDongBoNgay.backgroundColor = BangMauBCTD.nenHeaderPhu
+        nutDongBoNgay.tintColor = BangMauBCTD.xanhChuDaoDam
         nutDongBoNgay.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
         nutDongBoNgay.layer.cornerRadius = 9
+        nutDongBoNgay.layer.borderWidth = 1
+        nutDongBoNgay.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
         nutDongBoNgay.contentEdgeInsets = UIEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
         nutDongBoNgay.addTarget(self, action: #selector(bamDongBoDamMayNgay), for: .touchUpInside)
 
@@ -289,6 +292,10 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         nganHopThu.spacing = 8
         nganHopThu.translatesAutoresizingMaskIntoConstraints = false
         khungHopThu.addSubview(nganHopThu)
+
+        // 0. CHỌN GIAO DIỆN HIỂN THỊ (Sáng / Tối Neon)
+        let tieuDeGiaoDien = taoTieuDeNhom("CHỌN GIAO DIỆN HIỂN THỊ")
+        let nganChonGiaoDien = taoKhoiChonGiaoDien()
 
         let tieuDeKieu = taoTieuDeNhom("QUÉT ẢNH & KIỂU HIỂN THỊ")
         let khungKieu = UIView()
@@ -555,6 +562,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         }
 
         [
+            tieuDeGiaoDien, nganChonGiaoDien,
             tieuDeKieu, khungKieu,
             tieuDeKhoAnh, khungKhoAnh,
             tieuDeLoc, khungLoc,
@@ -615,6 +623,158 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
             bangCumTu.bottomAnchor.constraint(equalTo: khungLoc.bottomAnchor),
             bangCumTu.heightAnchor.constraint(equalToConstant: 210)
         ])
+    }
+
+    private func taoKhoiChonGiaoDien() -> UIStackView {
+        theChonGiaoDien.removeAll()
+        let ngan = UIStackView()
+        ngan.axis = .vertical
+        ngan.spacing = 10
+        for gd in GiaoDienHienThi.allCases {
+            let the = taoTheGiaoDien(gd)
+            theChonGiaoDien[gd] = the
+            ngan.addArrangedSubview(the)
+        }
+        capNhatTrangThaiTheGiaoDien()
+        return ngan
+    }
+
+    private func taoTheGiaoDien(_ giaoDien: GiaoDienHienThi) -> UIControl {
+        let the = UIControl()
+        the.backgroundColor = BangMauBCTD.nenThe
+        the.layer.cornerRadius = 13
+        the.layer.borderWidth = 1.5
+        the.layer.borderColor = BangMauBCTD.vienThe.cgColor
+        the.clipsToBounds = true
+        the.tag = (giaoDien == .toiNeon) ? 1 : 0
+        the.addTarget(self, action: #selector(bamChonGiaoDien(_:)), for: .touchUpInside)
+
+        let xemTruoc = taoHinhXemTruocGiaoDien(giaoDien)
+        xemTruoc.isUserInteractionEnabled = false
+
+        let lbTen = UILabel()
+        lbTen.text = giaoDien.tieuDe
+        lbTen.font = .systemFont(ofSize: 15, weight: .bold)
+        lbTen.textColor = BangMauBCTD.chuChinh
+        lbTen.numberOfLines = 1
+
+        let lbMoTa = UILabel()
+        lbMoTa.text = giaoDien.moTa
+        lbMoTa.font = .systemFont(ofSize: 12.5, weight: .regular)
+        lbMoTa.textColor = BangMauBCTD.chuPhu
+        lbMoTa.numberOfLines = 0
+        lbMoTa.lineBreakMode = .byWordWrapping
+
+        let nganChu = UIStackView(arrangedSubviews: [lbTen, lbMoTa])
+        nganChu.axis = .vertical
+        nganChu.spacing = 3
+        nganChu.isUserInteractionEnabled = false
+
+        let hang = UIStackView(arrangedSubviews: [xemTruoc, nganChu])
+        hang.axis = .horizontal
+        hang.spacing = 12
+        hang.alignment = .center
+        hang.isUserInteractionEnabled = false
+        hang.translatesAutoresizingMaskIntoConstraints = false
+        the.addSubview(hang)
+
+        NSLayoutConstraint.activate([
+            hang.topAnchor.constraint(equalTo: the.topAnchor, constant: 12),
+            hang.leadingAnchor.constraint(equalTo: the.leadingAnchor, constant: 12),
+            hang.trailingAnchor.constraint(equalTo: the.trailingAnchor, constant: -12),
+            hang.bottomAnchor.constraint(equalTo: the.bottomAnchor, constant: -12)
+        ])
+        return the
+    }
+
+    private func taoHinhXemTruocGiaoDien(_ giaoDien: GiaoDienHienThi) -> UIView {
+        let hop = UIView()
+        hop.layer.cornerRadius = 9
+        hop.layer.borderWidth = 1
+        hop.clipsToBounds = true
+        hop.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            hop.widthAnchor.constraint(equalToConstant: 56),
+            hop.heightAnchor.constraint(equalToConstant: 42)
+        ])
+
+        let thanhDau = UIView()
+        thanhDau.translatesAutoresizingMaskIntoConstraints = false
+        hop.addSubview(thanhDau)
+
+        let vachVang = UIView()
+        vachVang.translatesAutoresizingMaskIntoConstraints = false
+        hop.addSubview(vachVang)
+
+        let thanh1 = UIView()
+        thanh1.layer.cornerRadius = 2.5
+        thanh1.translatesAutoresizingMaskIntoConstraints = false
+        hop.addSubview(thanh1)
+
+        let thanh2 = UIView()
+        thanh2.layer.cornerRadius = 2.5
+        thanh2.translatesAutoresizingMaskIntoConstraints = false
+        hop.addSubview(thanh2)
+
+        if giaoDien == .sang {
+            hop.backgroundColor = UIColor(red: 0.95, green: 0.96, blue: 0.98, alpha: 1)
+            hop.layer.borderColor = UIColor(red: 0.78, green: 0.83, blue: 0.91, alpha: 1).cgColor
+            thanhDau.backgroundColor = UIColor(red: 0.14, green: 0.39, blue: 0.92, alpha: 1)
+            vachVang.backgroundColor = UIColor(red: 0.99, green: 0.82, blue: 0.15, alpha: 1)
+            thanh1.backgroundColor = UIColor(red: 0.72, green: 0.77, blue: 0.84, alpha: 1)
+            thanh2.backgroundColor = UIColor(red: 0.78, green: 0.82, blue: 0.88, alpha: 1)
+        } else {
+            hop.backgroundColor = UIColor(red: 0.08, green: 0.09, blue: 0.24, alpha: 1)
+            hop.layer.borderColor = UIColor(red: 0.30, green: 0.24, blue: 0.62, alpha: 1).cgColor
+            thanhDau.backgroundColor = UIColor(red: 0.42, green: 0.16, blue: 0.62, alpha: 1)
+            vachVang.backgroundColor = UIColor(red: 0.99, green: 0.84, blue: 0.12, alpha: 1)
+            thanh1.backgroundColor = UIColor(red: 0.18, green: 0.84, blue: 0.96, alpha: 1) // Neon Cyan
+            thanh2.backgroundColor = UIColor(red: 0.96, green: 0.42, blue: 0.68, alpha: 1) // Neon Pink
+        }
+
+        NSLayoutConstraint.activate([
+            thanhDau.topAnchor.constraint(equalTo: hop.topAnchor),
+            thanhDau.leadingAnchor.constraint(equalTo: hop.leadingAnchor),
+            thanhDau.trailingAnchor.constraint(equalTo: hop.trailingAnchor),
+            thanhDau.heightAnchor.constraint(equalToConstant: 11),
+
+            vachVang.topAnchor.constraint(equalTo: thanhDau.bottomAnchor),
+            vachVang.leadingAnchor.constraint(equalTo: hop.leadingAnchor),
+            vachVang.trailingAnchor.constraint(equalTo: hop.trailingAnchor),
+            vachVang.heightAnchor.constraint(equalToConstant: 2),
+
+            thanh1.topAnchor.constraint(equalTo: vachVang.bottomAnchor, constant: 6),
+            thanh1.leadingAnchor.constraint(equalTo: hop.leadingAnchor, constant: 7),
+            thanh1.widthAnchor.constraint(equalToConstant: 36),
+            thanh1.heightAnchor.constraint(equalToConstant: 5),
+
+            thanh2.topAnchor.constraint(equalTo: thanh1.bottomAnchor, constant: 5),
+            thanh2.leadingAnchor.constraint(equalTo: hop.leadingAnchor, constant: 7),
+            thanh2.widthAnchor.constraint(equalToConstant: 28),
+            thanh2.heightAnchor.constraint(equalToConstant: 5)
+        ])
+        return hop
+    }
+
+    @objc private func bamChonGiaoDien(_ sender: UIControl) {
+        let moi: GiaoDienHienThi = (sender.tag == 1) ? .toiNeon : .sang
+        guard moi != BangMauBCTD.giaoDienHienTai else { return }
+        dongBoTamCaiDat()
+        BangMauBCTD.giaoDienHienTai = moi
+        capNhatTrangThaiTheGiaoDien()
+        let rung = UIImpactFeedbackGenerator(style: .light)
+        rung.impactOccurred()
+        (UIApplication.shared.delegate as? UyQuyenUngDung)?.apDungGiaoDien(giuMuc: .caiDat)
+    }
+
+    private func capNhatTrangThaiTheGiaoDien() {
+        let dangChon = BangMauBCTD.giaoDienHienTai
+        for (gd, the) in theChonGiaoDien {
+            let active = (gd == dangChon)
+            the.layer.borderWidth = active ? 2.0 : 1.0
+            the.layer.borderColor = (active ? BangMauBCTD.vangChuDao : BangMauBCTD.vienThe).cgColor
+            the.backgroundColor = active ? BangMauBCTD.nenThePhu : BangMauBCTD.nenThe
+        }
     }
 
     private func cauHinhOKhoAnh(_ o: UITextField, goiY: String, baoMat: Bool = false) {

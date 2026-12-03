@@ -83,7 +83,12 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .bold)
         ))
         iconLich.tintColor = BangMauBCTD.xanhChuDao
+        iconLich.contentMode = .scaleAspectFit
+        iconLich.translatesAutoresizingMaskIntoConstraints = false
+        iconLich.widthAnchor.constraint(equalToConstant: 18).isActive = true
+        iconLich.heightAnchor.constraint(equalToConstant: 18).isActive = true
         iconLich.setContentHuggingPriority(.required, for: .horizontal)
+        iconLich.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         let tieuDeLich = UILabel()
         tieuDeLich.text = "LỊCH GỬI TỰ ĐỘNG"
@@ -99,7 +104,7 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
 
         // Chọn nhóm LINE + Giờ gửi trên cùng 1 hàng gọn gàng
         cauHinhNutChon(nutChonNhom, motDong: true)
-        nutChonNhom.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        nutChonNhom.setContentHuggingPriority(UILayoutPriority(1), for: .horizontal)
         nutChonNhom.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         chonGio.datePickerMode = .time
@@ -116,6 +121,7 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
 
         // Hình thức gửi: Ảnh / Văn bản
         chonKieuGui.selectedSegmentIndex = 0
+        chonKieuGui.backgroundColor = BangMauBCTD.nenHeaderPhu
         chonKieuGui.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
         chonKieuGui.setTitleTextAttributes([
             .foregroundColor: UIColor.white,
@@ -252,11 +258,16 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
         ))
         iconKetNoi.tintColor = BangMauBCTD.xanhChuDao
+        iconKetNoi.contentMode = .scaleAspectFit
         iconKetNoi.isUserInteractionEnabled = false
+        iconKetNoi.translatesAutoresizingMaskIntoConstraints = false
+        iconKetNoi.widthAnchor.constraint(equalToConstant: 24).isActive = true
+        iconKetNoi.heightAnchor.constraint(equalToConstant: 24).isActive = true
         iconKetNoi.setContentHuggingPriority(.required, for: .horizontal)
+        iconKetNoi.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         let tieuDeKetNoi = UILabel()
-        tieuDeKetNoi.text = "Gắn nhóm, Mã nhóm & Tương tác LINE"
+        tieuDeKetNoi.text = "Kết nối & Gắn nhóm LINE"
         tieuDeKetNoi.font = .systemFont(ofSize: 13, weight: .bold)
         tieuDeKetNoi.textColor = BangMauBCTD.chuChinh
         tieuDeKetNoi.numberOfLines = 1

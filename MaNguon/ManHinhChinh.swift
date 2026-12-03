@@ -490,6 +490,15 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     private let nhanTienTrinh = UILabel()
     private let vongQuay = UIActivityIndicatorView(style: .large)
 
+    init(mucMoDau: MucMenuChinh = .doSoXemSo) {
+        self.mucMenuChinh = mucMoDau
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = BangMauBCTD.nenTrang
@@ -617,11 +626,19 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         khungThanhDieuHuong.backgroundColor = BangMauBCTD.nenTrang
         khungThanhDieuHuong.translatesAutoresizingMaskIntoConstraints = false
         khungThanhDieuHuong.addSubview(cumTrai)
+        let vachNeonNav = UIView()
+        vachNeonNav.backgroundColor = BangMauBCTD.laToiNeon ? BangMauBCTD.vangChuDao : .clear
+        vachNeonNav.translatesAutoresizingMaskIntoConstraints = false
+        khungThanhDieuHuong.addSubview(vachNeonNav)
         NSLayoutConstraint.activate([
             cumTrai.topAnchor.constraint(equalTo: khungThanhDieuHuong.topAnchor, constant: 4),
-            cumTrai.bottomAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor, constant: -4),
+            cumTrai.bottomAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor, constant: BangMauBCTD.laToiNeon ? -6 : -4),
             cumTrai.leadingAnchor.constraint(equalTo: khungThanhDieuHuong.leadingAnchor, constant: 8),
-            cumTrai.trailingAnchor.constraint(lessThanOrEqualTo: khungThanhDieuHuong.trailingAnchor, constant: -8)
+            cumTrai.trailingAnchor.constraint(lessThanOrEqualTo: khungThanhDieuHuong.trailingAnchor, constant: -8),
+            vachNeonNav.leadingAnchor.constraint(equalTo: khungThanhDieuHuong.leadingAnchor),
+            vachNeonNav.trailingAnchor.constraint(equalTo: khungThanhDieuHuong.trailingAnchor),
+            vachNeonNav.bottomAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor),
+            vachNeonNav.heightAnchor.constraint(equalToConstant: BangMauBCTD.laToiNeon ? 1.5 : 0)
         ])
         navigationItem.leftBarButtonItem = nil
 
@@ -645,7 +662,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
         let cauHinhIcon = UIImage.SymbolConfiguration(pointSize: 14, weight: .bold)
         nutXuatNav.setImage(UIImage(systemName: "square.and.arrow.up", withConfiguration: cauHinhIcon), for: .normal)
-        nutXuatNav.tintColor = BangMauBCTD.chuChinh
+        nutXuatNav.tintColor = BangMauBCTD.chuTrenNenVang
         nutXuatNav.backgroundColor = BangMauBCTD.vangSang
         nutXuatNav.layer.cornerRadius = 8
         nutXuatNav.layer.borderWidth = 1
@@ -3835,10 +3852,10 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
         for (nut, loai) in [(nutNVLuyKe, LoaiCheDoDoanhThu.luyKe), (nutNVRealtime, LoaiCheDoDoanhThu.realtime)] {
             if cheDoDoanhThu == loai {
-                nut.backgroundColor = .white
-                nut.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+                nut.backgroundColor = BangMauBCTD.laToiNeon ? BangMauBCTD.xanhChuDao : .white
+                nut.setTitleColor(BangMauBCTD.laToiNeon ? .white : BangMauBCTD.xanhChuDaoDam, for: .normal)
                 nut.layer.shadowColor = UIColor.black.cgColor
-                nut.layer.shadowOpacity = 0.10
+                nut.layer.shadowOpacity = BangMauBCTD.laToiNeon ? 0.25 : 0.10
                 nut.layer.shadowRadius = 2.5
                 nut.layer.shadowOffset = CGSize(width: 0, height: 1)
             } else {

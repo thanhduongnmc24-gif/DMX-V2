@@ -1067,15 +1067,16 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         cuonNgang.bounces = false
         cuonNgang.layer.cornerRadius = 12
         cuonNgang.clipsToBounds = true
-        cuonNgang.backgroundColor = .systemBackground
+        cuonNgang.backgroundColor = BangMauBCTD.nenThe
 
         bang.dataSource = self
         bang.delegate = self
         bang.rowHeight = 56
         bang.sectionHeaderHeight = 42
         bang.separatorStyle = .singleLine
+        bang.separatorColor = BangMauBCTD.vienThe
         bang.separatorInset = .zero
-        bang.backgroundColor = .systemBackground
+        bang.backgroundColor = BangMauBCTD.nenThe
         if #available(iOS 15.0, *) {
             bang.sectionHeaderTopPadding = 0
         }
@@ -1845,61 +1846,79 @@ final class TheChiSoSucKhoeView: UIControl {
         chuoiTB: String,
         chuoiPhu: String? = nil,
         trangThai: TrangThaiThe,
+        laXuatAnh: Bool = false,
         khiBam: (() -> Void)? = nil
     ) {
         self.xuLyBam = khiBam
         super.init(frame: .zero)
-        backgroundColor = .white
+        backgroundColor = laXuatAnh ? .white : BangMauBCTD.nenThe
         layer.cornerRadius = 10
         layer.borderWidth = 1
-        layer.borderColor = UIColor(red: 0.89, green: 0.92, blue: 0.96, alpha: 1).cgColor
+        layer.borderColor = (laXuatAnh ? UIColor(red: 0.89, green: 0.92, blue: 0.96, alpha: 1) : BangMauBCTD.vienThe).cgColor
         clipsToBounds = true
 
         switch trangThai {
         case .dat:
-            vachTrai.backgroundColor = UIColor(red: 0.06, green: 0.65, blue: 0.38, alpha: 1) // #10A661
+            vachTrai.backgroundColor = laXuatAnh ? UIColor(red: 0.06, green: 0.65, blue: 0.38, alpha: 1) : BangMauBCTD.xanhDatVach
         case .chuaDat:
-            vachTrai.backgroundColor = UIColor(red: 0.88, green: 0.18, blue: 0.18, alpha: 1) // #E02E2E
+            vachTrai.backgroundColor = laXuatAnh ? UIColor(red: 0.88, green: 0.18, blue: 0.18, alpha: 1) : BangMauBCTD.doYeuVach
         case .chuaCoSo:
-            vachTrai.backgroundColor = UIColor(red: 0.78, green: 0.82, blue: 0.88, alpha: 1) // #C7D1E0
+            vachTrai.backgroundColor = laXuatAnh ? UIColor(red: 0.78, green: 0.82, blue: 0.88, alpha: 1) : BangMauBCTD.vienDam
         }
         vachTrai.isUserInteractionEnabled = false
         vachTrai.translatesAutoresizingMaskIntoConstraints = false
         addSubview(vachTrai)
 
         nhanTieuDe.text = tieuDe.uppercased()
-        nhanTieuDe.font = .systemFont(ofSize: 10.5, weight: .bold)
-        nhanTieuDe.textColor = UIColor(red: 0.35, green: 0.42, blue: 0.52, alpha: 1)
-        nhanTieuDe.numberOfLines = 2
-        nhanTieuDe.lineBreakMode = .byWordWrapping
+        nhanTieuDe.font = .systemFont(ofSize: 10.0, weight: .bold)
+        nhanTieuDe.textColor = laXuatAnh ? UIColor(red: 0.35, green: 0.42, blue: 0.52, alpha: 1) : BangMauBCTD.chuPhu
+        nhanTieuDe.numberOfLines = 1
+        nhanTieuDe.lineBreakMode = .byTruncatingTail
+        nhanTieuDe.adjustsFontSizeToFitWidth = true
+        nhanTieuDe.minimumScaleFactor = 0.82
         nhanTieuDe.isUserInteractionEnabled = false
+
+        nhanGiaTri.text = giaTri
+        nhanGiaTri.font = .monospacedDigitSystemFont(ofSize: 17.0, weight: .heavy)
+        nhanGiaTri.textColor = trangThai == .chuaCoSo
+            ? (laXuatAnh ? UIColor(red: 0.45, green: 0.51, blue: 0.60, alpha: 1) : BangMauBCTD.chuMo)
+            : (laXuatAnh ? UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1) : BangMauBCTD.chuChinh)
+        nhanGiaTri.textAlignment = .left
+        nhanGiaTri.numberOfLines = 1
+        nhanGiaTri.lineBreakMode = .byTruncatingTail
+        nhanGiaTri.adjustsFontSizeToFitWidth = true
+        nhanGiaTri.minimumScaleFactor = 0.72
+        nhanGiaTri.isUserInteractionEnabled = false
 
         nhanTB.font = .systemFont(ofSize: 10.0, weight: .bold)
         nhanTB.layer.cornerRadius = 5
         nhanTB.clipsToBounds = true
         nhanTB.textAlignment = .center
         nhanTB.numberOfLines = 1
+        nhanTB.lineBreakMode = .byTruncatingTail
+        nhanTB.adjustsFontSizeToFitWidth = true
+        nhanTB.minimumScaleFactor = 0.82
         nhanTB.isUserInteractionEnabled = false
         switch trangThai {
         case .dat:
             nhanTB.text = " ↑ \(chuoiTB) "
-            nhanTB.backgroundColor = UIColor(red: 0.84, green: 0.97, blue: 0.90, alpha: 1)
-            nhanTB.textColor = UIColor(red: 0.05, green: 0.48, blue: 0.28, alpha: 1)
+            nhanTB.backgroundColor = laXuatAnh ? UIColor(red: 0.84, green: 0.97, blue: 0.90, alpha: 1) : BangMauBCTD.xanhDatPill
+            nhanTB.textColor = laXuatAnh ? UIColor(red: 0.05, green: 0.48, blue: 0.28, alpha: 1) : BangMauBCTD.xanhDatChu
         case .chuaDat:
             nhanTB.text = " ↓ \(chuoiTB) "
-            nhanTB.backgroundColor = UIColor(red: 0.99, green: 0.88, blue: 0.88, alpha: 1)
-            nhanTB.textColor = UIColor(red: 0.74, green: 0.12, blue: 0.12, alpha: 1)
+            nhanTB.backgroundColor = laXuatAnh ? UIColor(red: 0.99, green: 0.88, blue: 0.88, alpha: 1) : BangMauBCTD.doYeuPill
+            nhanTB.textColor = laXuatAnh ? UIColor(red: 0.74, green: 0.12, blue: 0.12, alpha: 1) : BangMauBCTD.doYeuChu
         case .chuaCoSo:
             nhanTB.text = " \(chuoiTB) "
-            nhanTB.backgroundColor = UIColor(red: 0.94, green: 0.96, blue: 0.98, alpha: 1)
-            nhanTB.textColor = UIColor(red: 0.42, green: 0.48, blue: 0.58, alpha: 1)
+            nhanTB.backgroundColor = laXuatAnh ? UIColor(red: 0.94, green: 0.96, blue: 0.98, alpha: 1) : BangMauBCTD.nenThePhu
+            nhanTB.textColor = laXuatAnh ? UIColor(red: 0.42, green: 0.48, blue: 0.58, alpha: 1) : BangMauBCTD.chuMo
         }
         nhanTB.setContentHuggingPriority(.required, for: .horizontal)
-        nhanTB.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nhanTB.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
         nhanPhu.font = .systemFont(ofSize: 9.5, weight: .semibold)
-        nhanPhu.backgroundColor = UIColor(red: 0.94, green: 0.96, blue: 0.98, alpha: 1)
-        nhanPhu.textColor = UIColor(red: 0.38, green: 0.44, blue: 0.54, alpha: 1)
+        nhanPhu.backgroundColor = laXuatAnh ? UIColor(red: 0.94, green: 0.96, blue: 0.98, alpha: 1) : BangMauBCTD.nenThePhu
+        nhanPhu.textColor = laXuatAnh ? UIColor(red: 0.38, green: 0.44, blue: 0.54, alpha: 1) : BangMauBCTD.chuPhu
         nhanPhu.layer.cornerRadius = 5
         nhanPhu.clipsToBounds = true
         nhanPhu.textAlignment = .center
@@ -1913,34 +1932,15 @@ final class TheChiSoSucKhoeView: UIControl {
         }
         nhanPhu.setContentHuggingPriority(.required, for: .horizontal)
 
-        nhanGiaTri.text = giaTri
-        nhanGiaTri.font = .monospacedDigitSystemFont(ofSize: 17.5, weight: .heavy)
-        nhanGiaTri.textColor = trangThai == .chuaCoSo
-            ? UIColor(red: 0.45, green: 0.51, blue: 0.60, alpha: 1)
-            : UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1)
-        nhanGiaTri.textAlignment = .right
-        nhanGiaTri.numberOfLines = 1
-        nhanGiaTri.adjustsFontSizeToFitWidth = true
-        nhanGiaTri.minimumScaleFactor = 0.75
-        nhanGiaTri.isUserInteractionEnabled = false
-        nhanGiaTri.setContentCompressionResistancePriority(.required, for: .horizontal)
-
         let hangBadge = UIStackView(arrangedSubviews: [nhanTB, nhanPhu, UIView()])
         hangBadge.axis = .horizontal
         hangBadge.spacing = 4
         hangBadge.alignment = .center
         hangBadge.isUserInteractionEnabled = false
 
-        let hangDuoi = UIStackView(arrangedSubviews: [hangBadge, nhanGiaTri])
-        hangDuoi.axis = .horizontal
-        hangDuoi.spacing = 6
-        hangDuoi.alignment = .bottom
-        hangDuoi.isUserInteractionEnabled = false
-
-        let ngan = UIStackView(arrangedSubviews: [nhanTieuDe, hangDuoi])
+        let ngan = UIStackView(arrangedSubviews: [nhanTieuDe, nhanGiaTri, hangBadge])
         ngan.axis = .vertical
-        ngan.spacing = 8
-        ngan.distribution = .equalSpacing
+        ngan.spacing = 4
         ngan.isUserInteractionEnabled = false
         ngan.translatesAutoresizingMaskIntoConstraints = false
         addSubview(ngan)
@@ -1949,16 +1949,15 @@ final class TheChiSoSucKhoeView: UIControl {
             vachTrai.leadingAnchor.constraint(equalTo: leadingAnchor),
             vachTrai.topAnchor.constraint(equalTo: topAnchor),
             vachTrai.bottomAnchor.constraint(equalTo: bottomAnchor),
-            vachTrai.widthAnchor.constraint(equalToConstant: 4.0),
+            vachTrai.widthAnchor.constraint(equalToConstant: 3.5),
 
-            nhanTB.heightAnchor.constraint(equalToConstant: 20),
-            nhanPhu.heightAnchor.constraint(equalToConstant: 20),
+            nhanTB.heightAnchor.constraint(equalToConstant: 18),
+            nhanPhu.heightAnchor.constraint(equalToConstant: 18),
 
-            ngan.topAnchor.constraint(equalTo: topAnchor, constant: 9),
-            ngan.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -9),
-            ngan.leadingAnchor.constraint(equalTo: vachTrai.trailingAnchor, constant: 9),
-            ngan.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            heightAnchor.constraint(greaterThanOrEqualToConstant: 66)
+            ngan.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            ngan.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
+            ngan.leadingAnchor.constraint(equalTo: vachTrai.trailingAnchor, constant: 8),
+            ngan.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8)
         ])
 
         if khiBam != nil {
@@ -2478,13 +2477,13 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         self.cheDo = cheDo
         self.laCheDoXuatAnhRong = laCheDoXuatAnhRong
         super.init(frame: .zero)
-        backgroundColor = .white
+        backgroundColor = laCheDoXuatAnhRong ? .white : BangMauBCTD.nenThe
         layer.cornerRadius = laCheDoXuatAnhRong ? 0 : 12
         nganChinh.axis = .vertical
-        nganChinh.spacing = 10
+        nganChinh.spacing = 8
         nganChinh.translatesAutoresizingMaskIntoConstraints = false
         addSubview(nganChinh)
-        let le: CGFloat = laCheDoXuatAnhRong ? 12 : 10
+        let le: CGFloat = laCheDoXuatAnhRong ? 12 : 8
         NSLayoutConstraint.activate([
             nganChinh.topAnchor.constraint(equalTo: topAnchor, constant: le),
             nganChinh.leadingAnchor.constraint(equalTo: leadingAnchor, constant: le),
@@ -2558,76 +2557,88 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         let ngayStr = TienIchNgay.hienThiNgay.string(from: ngay)
 
         // ==================== 1. HEADER GỌN GÀNG & THANH TIẾN ĐỘ THÁNG ====================
-        let lbPhu = UILabel()
-        lbPhu.text = "\(donVi)  •  Mã NV: \(tongHop.nhanVien.maNV)  •  Ngày \(ngayStr)"
-        lbPhu.font = .systemFont(ofSize: 11.5, weight: .bold)
-        lbPhu.textColor = UIColor(red: 0.40, green: 0.46, blue: 0.55, alpha: 1)
-        lbPhu.numberOfLines = 0
+        let lbChinh = UILabel()
+        lbChinh.text = laCheDoXuatAnhRong
+            ? "SỨC KHỎE CHI TIẾT: \(tongHop.nhanVien.hoTen.uppercased())"
+            : tongHop.nhanVien.hoTen.uppercased()
+        lbChinh.font = .systemFont(ofSize: laCheDoXuatAnhRong ? 19.0 : 15.5, weight: .heavy)
+        lbChinh.textColor = laCheDoXuatAnhRong ? UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1) : BangMauBCTD.chuChinh
+        lbChinh.numberOfLines = 1
+        lbChinh.lineBreakMode = .byTruncatingTail
+        lbChinh.adjustsFontSizeToFitWidth = true
+        lbChinh.minimumScaleFactor = 0.80
+        lbChinh.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        lbChinh.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let lbHangBadge = UILabel()
-        lbHangBadge.text = " 🏆 Hạng \(hangNV)/\(soNVQuanLy) • \(cheDo.tieuDe) "
+        lbHangBadge.text = " 🏆 Hạng \(hangNV)/\(soNVQuanLy) · \(cheDo.tieuDe) "
         lbHangBadge.font = .systemFont(ofSize: 11.0, weight: .heavy)
-        lbHangBadge.textColor = BangMauBCTD.xanhChuDaoDam
-        lbHangBadge.backgroundColor = UIColor(red: 0.91, green: 0.95, blue: 1.0, alpha: 1)
+        lbHangBadge.textColor = laCheDoXuatAnhRong ? UIColor(red: 0.11, green: 0.31, blue: 0.85, alpha: 1) : BangMauBCTD.xanhChuDaoDam
+        lbHangBadge.backgroundColor = laCheDoXuatAnhRong ? UIColor(red: 0.91, green: 0.95, blue: 1.0, alpha: 1) : BangMauBCTD.nenHeaderPhu
         lbHangBadge.layer.cornerRadius = 6
         lbHangBadge.clipsToBounds = true
+        lbHangBadge.heightAnchor.constraint(equalToConstant: 22).isActive = true
         lbHangBadge.setContentHuggingPriority(.required, for: .horizontal)
         lbHangBadge.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        let hangPhu = UIStackView(arrangedSubviews: [lbPhu, UIView(), lbHangBadge])
-        hangPhu.axis = .horizontal
-        hangPhu.spacing = 6
-        hangPhu.alignment = .center
+        let hangTenVaHang = UIStackView(arrangedSubviews: [lbChinh, lbHangBadge])
+        hangTenVaHang.axis = .horizontal
+        hangTenVaHang.spacing = 6
+        hangTenVaHang.alignment = .center
 
-        let lbChinh = UILabel()
-        lbChinh.text = "SỨC KHỎE CHI TIẾT: \(tongHop.nhanVien.hoTen.uppercased())"
-        lbChinh.font = .systemFont(ofSize: laCheDoXuatAnhRong ? 19.0 : 16.5, weight: .heavy)
-        lbChinh.textColor = UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1)
-        lbChinh.numberOfLines = 0
+        let lbPhu = UILabel()
+        lbPhu.text = "Mã NV: \(tongHop.nhanVien.maNV)  ·  \(ngayStr)  ·  \(donVi)"
+        lbPhu.font = .systemFont(ofSize: 11.0, weight: .semibold)
+        lbPhu.textColor = laCheDoXuatAnhRong ? UIColor(red: 0.40, green: 0.46, blue: 0.55, alpha: 1) : BangMauBCTD.chuPhu
+        lbPhu.numberOfLines = 1
+        lbPhu.lineBreakMode = .byTruncatingTail
 
-        let nganTieuDe = UIStackView(arrangedSubviews: [hangPhu, lbChinh])
+        let nganTieuDe = UIStackView(arrangedSubviews: [hangTenVaHang, lbPhu])
         nganTieuDe.axis = .vertical
         nganTieuDe.spacing = 3
         nganChinh.addArrangedSubview(nganTieuDe)
 
         // Thanh tiến độ tháng chuẩn mẫu
         let khungTienDo = UIView()
-        khungTienDo.backgroundColor = .white
+        khungTienDo.backgroundColor = laCheDoXuatAnhRong ? .white : BangMauBCTD.nenThePhu
         khungTienDo.layer.cornerRadius = 10
         khungTienDo.layer.borderWidth = 1
-        khungTienDo.layer.borderColor = UIColor(red: 0.86, green: 0.89, blue: 0.94, alpha: 1).cgColor
+        khungTienDo.layer.borderColor = (laCheDoXuatAnhRong ? UIColor(red: 0.86, green: 0.89, blue: 0.94, alpha: 1) : BangMauBCTD.vienThe).cgColor
+
+        let mauChuChinhTD = laCheDoXuatAnhRong ? UIColor(red: 0.08, green: 0.12, blue: 0.20, alpha: 1) : BangMauBCTD.chuChinh
+        let mauChuPhuTD = laCheDoXuatAnhRong ? UIColor(red: 0.35, green: 0.42, blue: 0.52, alpha: 1) : BangMauBCTD.chuPhu
 
         let lbTDTrai = UILabel()
         let attrTD = NSMutableAttributedString(
-            string: "Tiến độ tháng   ",
+            string: "Tiến độ tháng  ",
             attributes: [
-                .font: UIFont.systemFont(ofSize: 12.0, weight: .semibold),
-                .foregroundColor: UIColor(red: 0.35, green: 0.42, blue: 0.52, alpha: 1)
+                .font: UIFont.systemFont(ofSize: 11.5, weight: .semibold),
+                .foregroundColor: mauChuPhuTD
             ]
         )
         attrTD.append(NSAttributedString(
             string: "Ngày \(soNgayQua) / \(tongNgayThang)",
             attributes: [
-                .font: UIFont.systemFont(ofSize: 12.0, weight: .heavy),
-                .foregroundColor: UIColor(red: 0.08, green: 0.12, blue: 0.20, alpha: 1)
+                .font: UIFont.systemFont(ofSize: 11.5, weight: .heavy),
+                .foregroundColor: mauChuChinhTD
             ]
         ))
         lbTDTrai.attributedText = attrTD
 
         let lbTDPhai = UILabel()
         lbTDPhai.text = String(format: "%.1f%%", ptTienDo)
-        lbTDPhai.font = .monospacedDigitSystemFont(ofSize: 12.0, weight: .heavy)
-        lbTDPhai.textColor = UIColor(red: 0.08, green: 0.12, blue: 0.20, alpha: 1)
+        lbTDPhai.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .heavy)
+        lbTDPhai.textColor = mauChuChinhTD
         lbTDPhai.textAlignment = .right
 
         let trackTD = UIView()
-        trackTD.backgroundColor = UIColor(red: 0.91, green: 0.93, blue: 0.97, alpha: 1)
+        trackTD.backgroundColor = laCheDoXuatAnhRong ? UIColor(red: 0.91, green: 0.93, blue: 0.97, alpha: 1) : BangMauBCTD.vienThe
         trackTD.layer.cornerRadius = 3
         trackTD.clipsToBounds = true
         trackTD.translatesAutoresizingMaskIntoConstraints = false
 
         let fillTD = UIView()
-        fillTD.backgroundColor = UIColor(red: 0.14, green: 0.39, blue: 0.92, alpha: 1)
+        fillTD.backgroundColor = laCheDoXuatAnhRong ? UIColor(red: 0.14, green: 0.39, blue: 0.92, alpha: 1) : BangMauBCTD.xanhChuDaoDam
         fillTD.layer.cornerRadius = 3
         fillTD.translatesAutoresizingMaskIntoConstraints = false
         trackTD.addSubview(fillTD)
@@ -2729,10 +2740,10 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             nutSapXep.setTitle(" \(nhanSX) ", for: .normal)
             nutSapXep.titleLabel?.font = .systemFont(ofSize: 10.5, weight: .bold)
             nutSapXep.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
-            nutSapXep.backgroundColor = UIColor(red: 0.93, green: 0.96, blue: 1.0, alpha: 1)
+            nutSapXep.backgroundColor = BangMauBCTD.nenHeaderPhu
             nutSapXep.layer.cornerRadius = 8
             nutSapXep.layer.borderWidth = 1
-            nutSapXep.layer.borderColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.3).cgColor
+            nutSapXep.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
             nutSapXep.contentEdgeInsets = UIEdgeInsets(top: 5, left: 7, bottom: 5, right: 7)
             nutSapXep.setContentHuggingPriority(.required, for: .horizontal)
             nutSapXep.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -2762,9 +2773,9 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             cuonNgang.bounces = false
             cuonNgang.layer.cornerRadius = 10
             cuonNgang.layer.borderWidth = 1
-            cuonNgang.layer.borderColor = UIColor(red: 0.86, green: 0.89, blue: 0.94, alpha: 1).cgColor
+            cuonNgang.layer.borderColor = BangMauBCTD.vienThe.cgColor
             cuonNgang.clipsToBounds = true
-            cuonNgang.backgroundColor = .white
+            cuonNgang.backgroundColor = BangMauBCTD.nenThe
             cuonNgang.translatesAutoresizingMaskIntoConstraints = false
 
             let vBang = bangNoiDung.view
@@ -2833,7 +2844,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         let tongCao = caoHeader + cacCaoDong.reduce(0, +)
 
         let khungBang = UIView(frame: CGRect(x: 0, y: 0, width: rongBang, height: tongCao))
-        khungBang.backgroundColor = .white
+        khungBang.backgroundColor = laCheDoXuatAnhRong ? .white : BangMauBCTD.nenThe
         if laCheDoXuatAnhRong {
             khungBang.layer.cornerRadius = 10
             khungBang.layer.borderWidth = 1
@@ -2843,7 +2854,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
 
         // Dòng Header bảng
         let headerView = UIView(frame: CGRect(x: 0, y: 0, width: rongBang, height: caoHeader))
-        headerView.backgroundColor = UIColor(red: 0.94, green: 0.96, blue: 0.98, alpha: 1)
+        headerView.backgroundColor = laCheDoXuatAnhRong ? UIColor(red: 0.94, green: 0.96, blue: 0.98, alpha: 1) : BangMauBCTD.nenHeaderPhu
         let tieuDeCot = ["#", "MÔN THI ĐUA", "THỰC HIỆN", "TARGET", "% HT", "% HT ST", "CÒN LẠI", "TIẾN ĐỘ"]
         var xH: CGFloat = 0
         for (i, chu) in tieuDeCot.enumerated() {
@@ -2851,14 +2862,14 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             let lb = UILabel(frame: CGRect(x: xH + 4, y: 2, width: w - 8, height: caoHeader - 4))
             lb.text = chu
             lb.font = .systemFont(ofSize: 10.5, weight: .heavy)
-            lb.textColor = UIColor(red: 0.25, green: 0.31, blue: 0.40, alpha: 1)
+            lb.textColor = laCheDoXuatAnhRong ? UIColor(red: 0.25, green: 0.31, blue: 0.40, alpha: 1) : BangMauBCTD.chuPhu
             lb.numberOfLines = 2
             lb.textAlignment = (i == 1) ? .left : (i == 2 || i == 3 || i == 6 ? .right : .center)
             headerView.addSubview(lb)
             xH += w
         }
         let vachDuoiHeader = UIView(frame: CGRect(x: 0, y: caoHeader - 1, width: rongBang, height: 1))
-        vachDuoiHeader.backgroundColor = UIColor(red: 0.84, green: 0.88, blue: 0.93, alpha: 1)
+        vachDuoiHeader.backgroundColor = laCheDoXuatAnhRong ? UIColor(red: 0.84, green: 0.88, blue: 0.93, alpha: 1) : BangMauBCTD.vienThe
         headerView.addSubview(vachDuoiHeader)
         khungBang.addSubview(headerView)
 
@@ -2866,7 +2877,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             let lbTrong = UILabel(frame: CGRect(x: 0, y: caoHeader, width: rongBang, height: 52))
             lbTrong.text = "Không có môn thi đua nào trong bộ lọc này."
             lbTrong.font = .systemFont(ofSize: 12.5, weight: .medium)
-            lbTrong.textColor = UIColor(red: 0.45, green: 0.51, blue: 0.60, alpha: 1)
+            lbTrong.textColor = laCheDoXuatAnhRong ? UIColor(red: 0.45, green: 0.51, blue: 0.60, alpha: 1) : BangMauBCTD.chuMo
             lbTrong.textAlignment = .center
             khungBang.addSubview(lbTrong)
             return (khungBang, tongCao)
@@ -2874,19 +2885,21 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
 
         let fontSo = UIFont.monospacedDigitSystemFont(ofSize: 12.0, weight: .bold)
         var yDong: CGFloat = caoHeader
+        let mauChuChinhBang = laCheDoXuatAnhRong ? UIColor(red: 0.08, green: 0.12, blue: 0.20, alpha: 1) : BangMauBCTD.chuChinh
+        let mauChuPhuBang = laCheDoXuatAnhRong ? UIColor(red: 0.40, green: 0.46, blue: 0.55, alpha: 1) : BangMauBCTD.chuPhu
 
         for (idx, m) in danhSachMon.enumerated() {
             let caoDong = cacCaoDong[idx]
             let dongControl = UIControl(frame: CGRect(x: 0, y: yDong, width: rongBang, height: caoDong))
             dongControl.tag = idx
             if m.daDat {
-                dongControl.backgroundColor = UIColor(red: 0.93, green: 0.99, blue: 0.95, alpha: 1)
+                dongControl.backgroundColor = laCheDoXuatAnhRong ? UIColor(red: 0.93, green: 0.99, blue: 0.95, alpha: 1) : BangMauBCTD.xanhDatNenDong
             } else if m.phanTramHT >= 70.0 {
-                dongControl.backgroundColor = UIColor(red: 1.0, green: 0.98, blue: 0.92, alpha: 1)
+                dongControl.backgroundColor = laCheDoXuatAnhRong ? UIColor(red: 1.0, green: 0.98, blue: 0.92, alpha: 1) : BangMauBCTD.vangKhaNenDong
             } else {
-                dongControl.backgroundColor = (idx % 2 == 0)
-                    ? UIColor(red: 1.0, green: 0.96, blue: 0.96, alpha: 0.65)
-                    : UIColor(red: 1.0, green: 0.94, blue: 0.95, alpha: 0.85)
+                dongControl.backgroundColor = laCheDoXuatAnhRong
+                    ? ((idx % 2 == 0) ? UIColor(red: 1.0, green: 0.96, blue: 0.96, alpha: 0.65) : UIColor(red: 1.0, green: 0.94, blue: 0.95, alpha: 0.85))
+                    : ((idx % 2 == 0) ? BangMauBCTD.nenThe : BangMauBCTD.doYeuNenDong)
             }
             if !laCheDoXuatAnhRong {
                 dongControl.addAction(UIAction { [weak self] _ in
@@ -2903,7 +2916,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
                     let lb = UILabel(frame: rect)
                     lb.text = "\(idx + 1)"
                     lb.font = fontSo
-                    lb.textColor = UIColor(red: 0.42, green: 0.48, blue: 0.56, alpha: 1)
+                    lb.textColor = mauChuPhuBang
                     lb.textAlignment = .center
                     lb.isUserInteractionEnabled = false
                     dongControl.addSubview(lb)
@@ -2912,7 +2925,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
                     let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 4))
                     lb.text = "\(m.tenNganhHang) (\(m.loaiChiTieu.maThe))"
                     lb.font = .systemFont(ofSize: 12.0, weight: .bold)
-                    lb.textColor = UIColor(red: 0.08, green: 0.12, blue: 0.20, alpha: 1)
+                    lb.textColor = mauChuChinhBang
                     lb.numberOfLines = 0
                     lb.lineBreakMode = .byWordWrapping
                     lb.isUserInteractionEnabled = false
@@ -2922,7 +2935,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
                     let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
                     lb.text = m.thucHien.chuoiSoVN
                     lb.font = fontSo
-                    lb.textColor = UIColor(red: 0.08, green: 0.12, blue: 0.20, alpha: 1)
+                    lb.textColor = mauChuChinhBang
                     lb.textAlignment = .right
                     lb.isUserInteractionEnabled = false
                     dongControl.addSubview(lb)
@@ -2931,7 +2944,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
                     let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
                     lb.text = m.targetCaNhan.chuoiSoVN
                     lb.font = fontSo
-                    lb.textColor = UIColor(red: 0.40, green: 0.46, blue: 0.55, alpha: 1)
+                    lb.textColor = mauChuPhuBang
                     lb.textAlignment = .right
                     lb.isUserInteractionEnabled = false
                     dongControl.addSubview(lb)
@@ -2945,14 +2958,14 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
                     pill.clipsToBounds = true
                     pill.isUserInteractionEnabled = false
                     if m.daDat {
-                        pill.backgroundColor = UIColor(red: 0.82, green: 0.96, blue: 0.87, alpha: 1)
-                        pill.textColor = UIColor(red: 0.05, green: 0.48, blue: 0.24, alpha: 1)
+                        pill.backgroundColor = laCheDoXuatAnhRong ? UIColor(red: 0.82, green: 0.96, blue: 0.87, alpha: 1) : BangMauBCTD.xanhDatPill
+                        pill.textColor = laCheDoXuatAnhRong ? UIColor(red: 0.05, green: 0.48, blue: 0.24, alpha: 1) : BangMauBCTD.xanhDatChu
                     } else if m.phanTramHT >= 70.0 {
-                        pill.backgroundColor = UIColor(red: 0.99, green: 0.92, blue: 0.76, alpha: 1)
-                        pill.textColor = UIColor(red: 0.72, green: 0.36, blue: 0.04, alpha: 1)
+                        pill.backgroundColor = laCheDoXuatAnhRong ? UIColor(red: 0.99, green: 0.92, blue: 0.76, alpha: 1) : BangMauBCTD.vangKhaPill
+                        pill.textColor = laCheDoXuatAnhRong ? UIColor(red: 0.72, green: 0.36, blue: 0.04, alpha: 1) : BangMauBCTD.vangKhaChu
                     } else {
-                        pill.backgroundColor = UIColor(red: 0.98, green: 0.84, blue: 0.86, alpha: 1)
-                        pill.textColor = UIColor(red: 0.76, green: 0.12, blue: 0.16, alpha: 1)
+                        pill.backgroundColor = laCheDoXuatAnhRong ? UIColor(red: 0.98, green: 0.84, blue: 0.86, alpha: 1) : BangMauBCTD.doYeuPill
+                        pill.textColor = laCheDoXuatAnhRong ? UIColor(red: 0.76, green: 0.12, blue: 0.16, alpha: 1) : BangMauBCTD.doYeuChu
                     }
                     dongControl.addSubview(pill)
 
@@ -3044,10 +3057,10 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
 
     private func taoKhungDoanhThu6Muc(sk: DuLieuSucKhoeBoSungNV?, dsTatCaNV: [TongHopNhanVien]) -> UIView {
         let khung = UIView()
-        khung.backgroundColor = UIColor(red: 0.94, green: 0.97, blue: 1.0, alpha: 1)
+        khung.backgroundColor = laCheDoXuatAnhRong ? UIColor(red: 0.94, green: 0.97, blue: 1.0, alpha: 1) : BangMauBCTD.nenThePhu
         khung.layer.cornerRadius = 12
         khung.layer.borderWidth = 1
-        khung.layer.borderColor = UIColor(red: 0.82, green: 0.89, blue: 0.98, alpha: 1).cgColor
+        khung.layer.borderColor = (laCheDoXuatAnhRong ? UIColor(red: 0.82, green: 0.89, blue: 0.98, alpha: 1) : BangMauBCTD.vienXanhNhat).cgColor
 
         let dsCoDT = dsTatCaNV.filter { abs($0.doanhThuQD) > 0.001 || abs($0.soLuongDon) > 0.001 }
         let tbDTQDTuBang: Double? = !dsCoDT.isEmpty
@@ -3112,14 +3125,14 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
 
         let lbTieuDe = UILabel()
         lbTieuDe.text = "DOANH THU (\(cheDo.tieuDe.uppercased()))"
-        lbTieuDe.font = .systemFont(ofSize: 12.0, weight: .heavy)
-        lbTieuDe.textColor = UIColor(red: 0.08, green: 0.32, blue: 0.78, alpha: 1)
+        lbTieuDe.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        lbTieuDe.textColor = laCheDoXuatAnhRong ? UIColor(red: 0.08, green: 0.32, blue: 0.78, alpha: 1) : BangMauBCTD.xanhChuDaoDam
 
         let lbDem = UILabel()
         lbDem.text = " \(soMucDat)/6 "
         lbDem.font = .monospacedDigitSystemFont(ofSize: 11.0, weight: .heavy)
-        lbDem.textColor = UIColor(red: 0.08, green: 0.32, blue: 0.78, alpha: 1)
-        lbDem.backgroundColor = UIColor.white
+        lbDem.textColor = laCheDoXuatAnhRong ? UIColor(red: 0.08, green: 0.32, blue: 0.78, alpha: 1) : BangMauBCTD.xanhChuDaoDam
+        lbDem.backgroundColor = laCheDoXuatAnhRong ? UIColor.white : BangMauBCTD.nenHeaderPhu
         lbDem.layer.cornerRadius = 6
         lbDem.clipsToBounds = true
 
@@ -3134,38 +3147,44 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             giaTri: "\(dtQD.chuoiSoMotLeVN) tr",
             chuoiTB: tbDTQD != nil ? "TB \(tbDTQD!.chuoiSoMotLeVN) tr" : "TB 0 tr",
             chuoiPhu: phuKhoanVay,
-            trangThai: tt1
+            trangThai: tt1,
+            laXuatAnh: laCheDoXuatAnhRong
         )
         let the2 = TheChiSoSucKhoeView(
             tieuDe: "% TARGET",
             giaTri: Self.dinhDangPhanTramSucKhoe(ptTarget),
             chuoiTB: tbTarget != nil ? "TB \(Self.dinhDangPhanTramSucKhoe(tbTarget!))" : "TB 0%",
             chuoiPhu: mtQD > 0 ? "MT \(mtQD.chuoiSoMotLeVN) tr" : nil,
-            trangThai: tt2
+            trangThai: tt2,
+            laXuatAnh: laCheDoXuatAnhRong
         )
         let the3 = TheChiSoSucKhoeView(
-            tieuDe: "SỐ LƯỢT BILL BÁN HÀNG",
+            tieuDe: "SỐ LƯỢT BILL",
             giaTri: soBill.chuoiSoNguyenVN,
             chuoiTB: tbBill != nil ? "TB \(tbBill!.chuoiSoNguyenVN)" : "TB 0",
-            trangThai: tt3
+            trangThai: tt3,
+            laXuatAnh: laCheDoXuatAnhRong
         )
         let the4 = TheChiSoSucKhoeView(
             tieuDe: "% TỈ TRỌNG / QĐ",
             giaTri: Self.dinhDangPhanTramSucKhoe(ptQuyDoi),
             chuoiTB: tbQuyDoi != nil ? "TB \(Self.dinhDangPhanTramSucKhoe(tbQuyDoi!))" : "TB 0%",
-            trangThai: tt4
+            trangThai: tt4,
+            laXuatAnh: laCheDoXuatAnhRong
         )
         let the5 = TheChiSoSucKhoeView(
             tieuDe: "% TRẢ CHẬM",
             giaTri: Self.dinhDangPhanTramSucKhoe(ptTraCham),
             chuoiTB: tbTraCham != nil ? "TB \(Self.dinhDangPhanTramSucKhoe(tbTraCham!))" : "TB 0%",
-            trangThai: tt5
+            trangThai: tt5,
+            laXuatAnh: laCheDoXuatAnhRong
         )
         let the6 = TheChiSoSucKhoeView(
             tieuDe: "% BÁN KÈM",
             giaTri: Self.dinhDangPhanTramSucKhoe(ptBanKem),
             chuoiTB: tbBanKem != nil ? "TB \(Self.dinhDangPhanTramSucKhoe(tbBanKem!))" : "TB 0%",
-            trangThai: tt6
+            trangThai: tt6,
+            laXuatAnh: laCheDoXuatAnhRong
         )
 
         let nganLuoi = UIStackView()
@@ -3212,10 +3231,10 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
 
     private func taoKhungGioCong2Muc(sk: DuLieuSucKhoeBoSungNV?, dsTatCaNV: [TongHopNhanVien]) -> UIView {
         let khung = UIView()
-        khung.backgroundColor = UIColor(red: 0.94, green: 0.96, blue: 1.0, alpha: 1)
+        khung.backgroundColor = laCheDoXuatAnhRong ? UIColor(red: 0.94, green: 0.96, blue: 1.0, alpha: 1) : BangMauBCTD.nenThePhu
         khung.layer.cornerRadius = 12
         khung.layer.borderWidth = 1
-        khung.layer.borderColor = UIColor(red: 0.80, green: 0.86, blue: 0.98, alpha: 1).cgColor
+        khung.layer.borderColor = (laCheDoXuatAnhRong ? UIColor(red: 0.80, green: 0.86, blue: 0.98, alpha: 1) : BangMauBCTD.vienXanhNhat).cgColor
 
         let gcTaiST: Double = {
             if tongHop.gioCongTaiST > 0.0001 { return tongHop.gioCongTaiST }
@@ -3254,14 +3273,14 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
 
         let lbTieuDe = UILabel()
         lbTieuDe.text = "⏱️ GIỜ CÔNG (\(cheDo.tieuDe.uppercased()))"
-        lbTieuDe.font = .systemFont(ofSize: 12.0, weight: .heavy)
-        lbTieuDe.textColor = UIColor(red: 0.14, green: 0.30, blue: 0.76, alpha: 1)
+        lbTieuDe.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        lbTieuDe.textColor = laCheDoXuatAnhRong ? UIColor(red: 0.14, green: 0.30, blue: 0.76, alpha: 1) : BangMauBCTD.xanhChuDaoDam
 
         let lbTong = UILabel()
         lbTong.text = " Tổng: \(tongGC.chuoiSoMotLeVN) giờ "
         lbTong.font = .monospacedDigitSystemFont(ofSize: 11.0, weight: .heavy)
-        lbTong.textColor = UIColor(red: 0.14, green: 0.30, blue: 0.76, alpha: 1)
-        lbTong.backgroundColor = .white
+        lbTong.textColor = laCheDoXuatAnhRong ? UIColor(red: 0.14, green: 0.30, blue: 0.76, alpha: 1) : BangMauBCTD.xanhChuDaoDam
+        lbTong.backgroundColor = laCheDoXuatAnhRong ? .white : BangMauBCTD.nenHeaderPhu
         lbTong.layer.cornerRadius = 6
         lbTong.clipsToBounds = true
 
@@ -3271,18 +3290,18 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         hangDau.alignment = .center
 
         let the1 = TheChiSoSucKhoeView(
-            tieuDe: "GIỜ CÔNG TẠI ST LÀM VIỆC",
+            tieuDe: "GIỜ CÔNG TẠI ST",
             giaTri: "\(gcTaiST.chuoiSoMotLeVN) giờ",
             chuoiTB: tbGCTaiST != nil ? "TB \(tbGCTaiST!.chuoiSoMotLeVN)h" : "TB 0,0h",
-            chuoiPhu: "ST làm việc",
-            trangThai: tt1
+            trangThai: tt1,
+            laXuatAnh: laCheDoXuatAnhRong
         )
         let the2 = TheChiSoSucKhoeView(
-            tieuDe: "GIỜ CÔNG HỖ TRỢ ST KHÁC",
+            tieuDe: "GIỜ CÔNG HỖ TRỢ",
             giaTri: "\(gcHoTro.chuoiSoMotLeVN) giờ",
             chuoiTB: tbGCHoTro != nil ? "TB \(tbGCHoTro!.chuoiSoMotLeVN)h" : "TB 0,0h",
-            chuoiPhu: "Tổng: \(tongGC.chuoiSoMotLeVN)h",
-            trangThai: tt2
+            trangThai: tt2,
+            laXuatAnh: laCheDoXuatAnhRong
         )
 
         let hangThe = UIStackView(arrangedSubviews: [the1, the2])
@@ -3307,10 +3326,10 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
 
     private func taoKhungNangSuat3Muc(sk: DuLieuSucKhoeBoSungNV?) -> UIView {
         let khung = UIView()
-        khung.backgroundColor = UIColor(red: 0.93, green: 0.98, blue: 0.96, alpha: 1)
+        khung.backgroundColor = laCheDoXuatAnhRong ? UIColor(red: 0.93, green: 0.98, blue: 0.96, alpha: 1) : BangMauBCTD.nenThePhu
         khung.layer.cornerRadius = 12
         khung.layer.borderWidth = 1
-        khung.layer.borderColor = UIColor(red: 0.78, green: 0.92, blue: 0.85, alpha: 1).cgColor
+        khung.layer.borderColor = (laCheDoXuatAnhRong ? UIColor(red: 0.78, green: 0.92, blue: 0.85, alpha: 1) : BangMauBCTD.xanhDatVach.withAlphaComponent(0.35)).cgColor
 
         let hienThiNS = KhoDuLieu.dungChung.caiDat.hienThiNangSuatNhanVien
 
@@ -3343,14 +3362,14 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
 
         let lbTieuDe = UILabel()
         lbTieuDe.text = "NĂNG SUẤT"
-        lbTieuDe.font = .systemFont(ofSize: 12.0, weight: .heavy)
-        lbTieuDe.textColor = UIColor(red: 0.05, green: 0.48, blue: 0.28, alpha: 1)
+        lbTieuDe.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        lbTieuDe.textColor = laCheDoXuatAnhRong ? UIColor(red: 0.05, green: 0.48, blue: 0.28, alpha: 1) : BangMauBCTD.xanhDatChu
 
         let lbDem = UILabel()
         lbDem.text = hienThiNS ? " \(soDat)/3 " : " * "
         lbDem.font = .monospacedDigitSystemFont(ofSize: 11.0, weight: .heavy)
-        lbDem.textColor = UIColor(red: 0.05, green: 0.48, blue: 0.28, alpha: 1)
-        lbDem.backgroundColor = UIColor.white
+        lbDem.textColor = laCheDoXuatAnhRong ? UIColor(red: 0.05, green: 0.48, blue: 0.28, alpha: 1) : BangMauBCTD.xanhDatChu
+        lbDem.backgroundColor = laCheDoXuatAnhRong ? UIColor.white : BangMauBCTD.xanhDatPill
         lbDem.layer.cornerRadius = 6
         lbDem.clipsToBounds = true
 
@@ -3361,35 +3380,38 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
 
         if !laCheDoXuatAnhRong {
             let nutAnHien = UIButton(type: .system)
-            nutAnHien.setTitle(hienThiNS ? "☑️ Hiển thị Năng suất" : "⬜ Ẩn Năng suất (*)", for: .normal)
+            nutAnHien.setTitle(hienThiNS ? "☑️ Hiển thị" : "⬜ Ẩn (*)", for: .normal)
             nutAnHien.titleLabel?.font = .systemFont(ofSize: 11.0, weight: .bold)
-            nutAnHien.setTitleColor(hienThiNS ? UIColor(red: 0.05, green: 0.48, blue: 0.28, alpha: 1) : UIColor(red: 0.45, green: 0.51, blue: 0.60, alpha: 1), for: .normal)
-            nutAnHien.backgroundColor = .white
+            nutAnHien.setTitleColor(hienThiNS ? BangMauBCTD.xanhDatChu : BangMauBCTD.chuMo, for: .normal)
+            nutAnHien.backgroundColor = BangMauBCTD.nenThe
             nutAnHien.layer.cornerRadius = 7
             nutAnHien.layer.borderWidth = 1
-            nutAnHien.layer.borderColor = UIColor(red: 0.72, green: 0.86, blue: 0.78, alpha: 1).cgColor
+            nutAnHien.layer.borderColor = BangMauBCTD.vienThe.cgColor
             nutAnHien.contentEdgeInsets = UIEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
             nutAnHien.addTarget(self, action: #selector(bamChuyenAnHienNangSuat), for: .touchUpInside)
             hangDau.addArrangedSubview(nutAnHien)
         }
 
         let the1 = TheChiSoSucKhoeView(
-            tieuDe: "ĐIỂM THƯỞNG ERP",
+            tieuDe: "ĐIỂM ERP",
             giaTri: hienThiNS ? erp.chuoiSoNguyenVN : "*",
             chuoiTB: hienThiNS ? (tbErp != nil ? "TB \(tbErp!.chuoiSoNguyenVN)" : "TB 0") : "TB *",
-            trangThai: tt1
+            trangThai: tt1,
+            laXuatAnh: laCheDoXuatAnhRong
         )
         let the2 = TheChiSoSucKhoeView(
-            tieuDe: "ĐIỂM THƯỞNG / GIỜ CÔNG",
+            tieuDe: "ĐIỂM / GIỜ",
             giaTri: hienThiNS ? erpGC.chuoiSoNguyenVN : "*",
             chuoiTB: hienThiNS ? (tbErpGC != nil ? "TB \(tbErpGC!.chuoiSoNguyenVN)" : "TB 0") : "TB *",
-            trangThai: tt2
+            trangThai: tt2,
+            laXuatAnh: laCheDoXuatAnhRong
         )
         let the3 = TheChiSoSucKhoeView(
-            tieuDe: "DTQĐ / GIỜ CÔNG",
+            tieuDe: "DTQĐ / GIỜ",
             giaTri: hienThiNS ? dtGC.chuoiSoVN : "*",
             chuoiTB: hienThiNS ? (tbDtGC != nil ? "TB \(tbDtGC!.chuoiSoVN)" : "TB 0") : "TB *",
-            trangThai: tt3
+            trangThai: tt3,
+            laXuatAnh: laCheDoXuatAnhRong
         )
 
         let hangThe = UIStackView(arrangedSubviews: [the1, the2, the3])

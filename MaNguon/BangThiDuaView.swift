@@ -2444,7 +2444,7 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
 
     // Thành phần của Bảng Chi tiết Sức khỏe Nhân viên & Biểu đồ Đội ngũ (~16 NV)
     private var baoCaoSucKhoeHienTai: BaoCaoSucKhoeDoiNgu?
-    private let chonKieuXemSK = UISegmentedControl(items: ["📋 Chi tiết Sức khỏe NV", "📊 Biểu đồ & Chuỗi ngày"])
+    private let chonKieuXemSK = UISegmentedControl(items: ["📋 Chi tiết NV", "📊 Biểu đồ & Chuỗi ngày"])
     private let khungChonNVSucKhoe = UIView()
     private let nutSKNVTruoc = UIButton(type: .system)
     private let nutSKNVSau = UIButton(type: .system)
@@ -2452,7 +2452,7 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
     private var maNVSucKhoeDangChon: String = ""
     private var bangThongSoCaNhanSKView: BangThongSoSucKhoeNhanVienView?
     private let nganBieuDoDoiNguSK = UIStackView()
-    private let chonCheDoSK = UISegmentedControl(items: ["Theo Lũy kế", "Theo Realtime"])
+    private let chonCheDoSK = UISegmentedControl(items: ["Lũy kế", "Realtime"])
     private let nutSapXepSK = UIButton(type: .system)
     private let nutXuatAnhSK = UIButton(type: .system)
     private let nutXuatTatCaAnhSK = UIButton(type: .system)
@@ -2563,7 +2563,7 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         nganNoiDung.spacing = 10
 
         nganSucKhoeNV.axis = .vertical
-        nganSucKhoeNV.spacing = 10
+        nganSucKhoeNV.spacing = 7
 
         let khungLuyKe = UIView()
         khungLuyKe.backgroundColor = BangMauBCTD.nenThe
@@ -2770,17 +2770,17 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
     }
 
     private func taoGiaoDienSucKhoeNhanVien() {
-        // 1. Thanh điều khiển: Chế độ (Lũy kế / Realtime) + Sắp xếp + Xuất ảnh
+        // 1. Thanh điều khiển gọn: [Lũy kế | Realtime] + [📷 Xuất ảnh ▾] cùng 1 hàng
         chonCheDoSK.selectedSegmentIndex = 0
-        chonCheDoSK.backgroundColor = BangMauBCTD.nenThePhu
-        chonCheDoSK.selectedSegmentTintColor = BangMauBCTD.nenMenuToi
+        chonCheDoSK.backgroundColor = BangMauBCTD.nenHeaderPhu
+        chonCheDoSK.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
         chonCheDoSK.setTitleTextAttributes([
-            .font: UIFont.systemFont(ofSize: 11.5, weight: .semibold),
+            .font: UIFont.systemFont(ofSize: 12.0, weight: .semibold),
             .foregroundColor: BangMauBCTD.chuPhu
         ], for: .normal)
         chonCheDoSK.setTitleTextAttributes([
-            .font: UIFont.systemFont(ofSize: 11.5, weight: .bold),
-            .foregroundColor: BangMauBCTD.vangChuDao
+            .font: UIFont.systemFont(ofSize: 12.0, weight: .bold),
+            .foregroundColor: UIColor.white
         ], for: .selected)
         chonCheDoSK.addTarget(self, action: #selector(doiCheDoSucKhoe), for: .valueChanged)
 
@@ -2790,45 +2790,32 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         default: nutSapXepSK.setTitle("⇅ Theo DT QĐ", for: .normal)
         }
         nutSapXepSK.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
-        nutSapXepSK.titleLabel?.numberOfLines = 0
-        nutSapXepSK.titleLabel?.lineBreakMode = .byWordWrapping
-        nutSapXepSK.titleLabel?.textAlignment = .center
-        nutSapXepSK.titleLabel?.adjustsFontSizeToFitWidth = false
+        nutSapXepSK.titleLabel?.numberOfLines = 1
         nutSapXepSK.backgroundColor = BangMauBCTD.nenThePhu
         nutSapXepSK.tintColor = BangMauBCTD.chuChinh
+        nutSapXepSK.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
         nutSapXepSK.layer.cornerRadius = 8
         nutSapXepSK.layer.borderWidth = 1
         nutSapXepSK.layer.borderColor = BangMauBCTD.vienDam.cgColor
-        nutSapXepSK.contentEdgeInsets = UIEdgeInsets(top: 6, left: 8, bottom: 6, right: 8)
+        nutSapXepSK.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
         nutSapXepSK.addTarget(self, action: #selector(bamDoiSapXepSK), for: .touchUpInside)
 
-        nutXuatAnhSK.setTitle("📸 XUẤT ẢNH SỨC KHỎE NHÂN VIÊN", for: .normal)
-        nutXuatAnhSK.titleLabel?.font = .systemFont(ofSize: 13.5, weight: .bold)
-        nutXuatAnhSK.titleLabel?.numberOfLines = 0
-        nutXuatAnhSK.titleLabel?.lineBreakMode = .byWordWrapping
-        nutXuatAnhSK.titleLabel?.textAlignment = .center
-        nutXuatAnhSK.titleLabel?.adjustsFontSizeToFitWidth = false
-        nutXuatAnhSK.backgroundColor = BangMauBCTD.nenMenuToi
-        nutXuatAnhSK.tintColor = BangMauBCTD.vangChuDao
-        nutXuatAnhSK.setTitleColor(BangMauBCTD.vangChuDao, for: .normal)
+        let cfgXuat = UIImage.SymbolConfiguration(pointSize: 11.5, weight: .bold)
+        nutXuatAnhSK.setImage(UIImage(systemName: "square.and.arrow.up", withConfiguration: cfgXuat), for: .normal)
+        nutXuatAnhSK.setTitle(" Xuất ảnh ▾", for: .normal)
+        nutXuatAnhSK.titleLabel?.font = .systemFont(ofSize: 12.0, weight: .bold)
+        nutXuatAnhSK.titleLabel?.numberOfLines = 1
+        nutXuatAnhSK.backgroundColor = BangMauBCTD.xanhChuDao
+        nutXuatAnhSK.tintColor = .white
+        nutXuatAnhSK.setTitleColor(.white, for: .normal)
         nutXuatAnhSK.layer.cornerRadius = 8
-        nutXuatAnhSK.layer.borderWidth = 1
-        nutXuatAnhSK.layer.borderColor = BangMauBCTD.vangChuDao.withAlphaComponent(0.5).cgColor
-        nutXuatAnhSK.contentEdgeInsets = UIEdgeInsets(top: 11, left: 12, bottom: 11, right: 12)
-        nutXuatAnhSK.heightAnchor.constraint(greaterThanOrEqualToConstant: 46).isActive = true
-        nutXuatAnhSK.addTarget(self, action: #selector(bamXuatAnhSucKhoe), for: .touchUpInside)
+        nutXuatAnhSK.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+        nutXuatAnhSK.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        nutXuatAnhSK.setContentHuggingPriority(.required, for: .horizontal)
+        nutXuatAnhSK.setContentCompressionResistancePriority(.required, for: .horizontal)
+        capNhatMenuXuatAnhSK()
 
-        nutXuatTatCaAnhSK.setTitle("📚 XUẤT ẢNH SỨC KHỎE TẤT CẢ NV ĐANG QUẢN LÝ", for: .normal)
-        nutXuatTatCaAnhSK.titleLabel?.font = .systemFont(ofSize: 13.5, weight: .bold)
-        nutXuatTatCaAnhSK.titleLabel?.numberOfLines = 0
-        nutXuatTatCaAnhSK.titleLabel?.lineBreakMode = .byWordWrapping
-        nutXuatTatCaAnhSK.titleLabel?.textAlignment = .center
-        nutXuatTatCaAnhSK.backgroundColor = BangMauBCTD.xanhChuDao
-        nutXuatTatCaAnhSK.setTitleColor(.white, for: .normal)
-        nutXuatTatCaAnhSK.layer.cornerRadius = 8
-        nutXuatTatCaAnhSK.contentEdgeInsets = UIEdgeInsets(top: 11, left: 12, bottom: 11, right: 12)
-        nutXuatTatCaAnhSK.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        nutXuatTatCaAnhSK.addTarget(self, action: #selector(bamXuatTatCaAnhSucKhoe), for: .touchUpInside)
+        nutXuatTatCaAnhSK.isHidden = true
 
         chonCheDoSK.heightAnchor.constraint(equalToConstant: 32).isActive = true
 
@@ -2841,14 +2828,14 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
 
         // 3. Khung Cảnh Báo Nổi Bật: 5 Nhân Viên Yếu Nhiều Ngày Liên Tục
         let khungCanhBao = UIView()
-        khungCanhBao.backgroundColor = UIColor(red: 1.0, green: 0.95, blue: 0.95, alpha: 1)
+        khungCanhBao.backgroundColor = BangMauBCTD.doYeuNenDong
         khungCanhBao.layer.cornerRadius = 12
-        khungCanhBao.layer.borderWidth = 1.4
-        khungCanhBao.layer.borderColor = UIColor.systemRed.withAlphaComponent(0.45).cgColor
+        khungCanhBao.layer.borderWidth = 1.2
+        khungCanhBao.layer.borderColor = BangMauBCTD.doYeuVach.withAlphaComponent(0.45).cgColor
 
         nhanTieuDeCanhBaoTop5.text = "🚨 CẢNH BÁO 5 NHÂN VIÊN YẾU NHIỀU NGÀY LIÊN TỤC"
         nhanTieuDeCanhBaoTop5.font = .systemFont(ofSize: 13.0, weight: .heavy)
-        nhanTieuDeCanhBaoTop5.textColor = UIColor(red: 0.78, green: 0.10, blue: 0.10, alpha: 1)
+        nhanTieuDeCanhBaoTop5.textColor = BangMauBCTD.doYeuChu
         nhanTieuDeCanhBaoTop5.numberOfLines = 0
         nhanTieuDeCanhBaoTop5.lineBreakMode = .byWordWrapping
         nhanTieuDeCanhBaoTop5.adjustsFontSizeToFitWidth = false
@@ -2987,7 +2974,7 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         ])
 
         chonKieuXemSK.selectedSegmentIndex = 0
-        chonKieuXemSK.backgroundColor = BangMauBCTD.nenThePhu
+        chonKieuXemSK.backgroundColor = BangMauBCTD.nenHeaderPhu
         chonKieuXemSK.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
         chonKieuXemSK.setTitleTextAttributes([
             .font: UIFont.systemFont(ofSize: 12.0, weight: .semibold),
@@ -2997,12 +2984,17 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
             .font: UIFont.systemFont(ofSize: 12.0, weight: .bold),
             .foregroundColor: UIColor.white
         ], for: .selected)
-        chonKieuXemSK.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        chonKieuXemSK.heightAnchor.constraint(equalToConstant: 32).isActive = true
         chonKieuXemSK.addTarget(self, action: #selector(doiKieuXemSucKhoe), for: .valueChanged)
 
-        // Thanh chọn nhân viên cho Bảng thông số Sức khỏe NV
-        khungChonNVSucKhoe.backgroundColor = .white
-        khungChonNVSucKhoe.layer.cornerRadius = 12
+        let hangCheDoVaXuat = UIStackView(arrangedSubviews: [chonCheDoSK, nutXuatAnhSK])
+        hangCheDoVaXuat.axis = .horizontal
+        hangCheDoVaXuat.spacing = 6
+        hangCheDoVaXuat.alignment = .center
+
+        // Thanh chọn nhân viên gọn đẹp (hiển thị đủ họ tên không cắt cụt)
+        khungChonNVSucKhoe.backgroundColor = BangMauBCTD.nenThe
+        khungChonNVSucKhoe.layer.cornerRadius = 10
         khungChonNVSucKhoe.layer.borderWidth = 1
         khungChonNVSucKhoe.layer.borderColor = BangMauBCTD.vienThe.cgColor
 
@@ -3016,18 +3008,23 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
             nut.layer.cornerRadius = 8
             nut.layer.borderWidth = 1
             nut.layer.borderColor = BangMauBCTD.vienDam.cgColor
-            nut.widthAnchor.constraint(equalToConstant: 36).isActive = true
-            nut.heightAnchor.constraint(equalToConstant: 36).isActive = true
+            nut.widthAnchor.constraint(equalToConstant: 32).isActive = true
+            nut.heightAnchor.constraint(equalToConstant: 32).isActive = true
             nut.addTarget(self, action: action, for: .touchUpInside)
         }
 
-        nutChonNVSucKhoe.titleLabel?.font = .systemFont(ofSize: 13.0, weight: .bold)
+        nutChonNVSucKhoe.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .bold)
+        nutChonNVSucKhoe.titleLabel?.numberOfLines = 1
+        nutChonNVSucKhoe.titleLabel?.lineBreakMode = .byTruncatingTail
+        nutChonNVSucKhoe.titleLabel?.adjustsFontSizeToFitWidth = true
+        nutChonNVSucKhoe.titleLabel?.minimumScaleFactor = 0.85
         nutChonNVSucKhoe.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
         nutChonNVSucKhoe.backgroundColor = BangMauBCTD.nenThePhu
         nutChonNVSucKhoe.layer.cornerRadius = 8
         nutChonNVSucKhoe.layer.borderWidth = 1
         nutChonNVSucKhoe.layer.borderColor = BangMauBCTD.vienDam.cgColor
-        nutChonNVSucKhoe.contentEdgeInsets = UIEdgeInsets(top: 7, left: 10, bottom: 7, right: 10)
+        nutChonNVSucKhoe.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+        nutChonNVSucKhoe.heightAnchor.constraint(equalToConstant: 32).isActive = true
         nutChonNVSucKhoe.addTarget(self, action: #selector(bamMoMenuChonNVSucKhoe), for: .touchUpInside)
 
         let hangChonNV = UIStackView(arrangedSubviews: [nutSKNVTruoc, nutChonNVSucKhoe, nutSKNVSau])
@@ -3037,10 +3034,10 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         hangChonNV.translatesAutoresizingMaskIntoConstraints = false
         khungChonNVSucKhoe.addSubview(hangChonNV)
         NSLayoutConstraint.activate([
-            hangChonNV.topAnchor.constraint(equalTo: khungChonNVSucKhoe.topAnchor, constant: 6),
-            hangChonNV.bottomAnchor.constraint(equalTo: khungChonNVSucKhoe.bottomAnchor, constant: -6),
-            hangChonNV.leadingAnchor.constraint(equalTo: khungChonNVSucKhoe.leadingAnchor, constant: 8),
-            hangChonNV.trailingAnchor.constraint(equalTo: khungChonNVSucKhoe.trailingAnchor, constant: -8)
+            hangChonNV.topAnchor.constraint(equalTo: khungChonNVSucKhoe.topAnchor, constant: 5),
+            hangChonNV.bottomAnchor.constraint(equalTo: khungChonNVSucKhoe.bottomAnchor, constant: -5),
+            hangChonNV.leadingAnchor.constraint(equalTo: khungChonNVSucKhoe.leadingAnchor, constant: 6),
+            hangChonNV.trailingAnchor.constraint(equalTo: khungChonNVSucKhoe.trailingAnchor, constant: -6)
         ])
 
         let nvKhoiTao = TongHopNhanVien(
@@ -3068,9 +3065,24 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         }
         nganBieuDoDoiNguSK.isHidden = true
 
-        [chonKieuXemSK, chonCheDoSK, khungChonNVSucKhoe, nutXuatAnhSK, nutXuatTatCaAnhSK, bangCaNhan, nganBieuDoDoiNguSK].forEach {
+        [chonKieuXemSK, hangCheDoVaXuat, khungChonNVSucKhoe, bangCaNhan, nganBieuDoDoiNguSK].forEach {
             nganSucKhoeNV.addArrangedSubview($0)
         }
+    }
+
+    private func capNhatMenuXuatAnhSK() {
+        let xemBangThongSo = (chonKieuXemSK.selectedSegmentIndex == 0)
+        let tenXuatMot = xemBangThongSo ? "Xuất ảnh NV đang xem" : "Xuất ảnh Biểu đồ đội ngũ"
+        let menu = UIMenu(title: "Xuất ảnh Sức khỏe NV", children: [
+            UIAction(title: tenXuatMot, image: UIImage(systemName: "photo")) { [weak self] _ in
+                self?.bamXuatAnhSucKhoe()
+            },
+            UIAction(title: "Xuất ảnh tất cả NV đang quản lý", image: UIImage(systemName: "photo.stack")) { [weak self] _ in
+                self?.bamXuatTatCaAnhSucKhoe()
+            }
+        ])
+        nutXuatAnhSK.menu = menu
+        nutXuatAnhSK.showsMenuAsPrimaryAction = true
     }
 
     @objc private func bamChonLoaiBieuDo(_ sender: UIButton) {
@@ -3149,10 +3161,7 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         khungChonNVSucKhoe.isHidden = !xemBangThongSo
         bangThongSoCaNhanSKView?.isHidden = !xemBangThongSo
         nganBieuDoDoiNguSK.isHidden = xemBangThongSo
-        nutXuatAnhSK.setTitle(
-            xemBangThongSo ? "📸 XUẤT ẢNH BẢNG THÔNG SỐ SỨC KHỎE NV" : "📸 XUẤT ẢNH BIỂU ĐỒ SỨC KHỎE ĐỘI NGŨ",
-            for: .normal
-        )
+        capNhatMenuXuatAnhSK()
     }
 
     private func danhSachTongHopNVSucKhoe() -> [TongHopNhanVien] {
@@ -3172,8 +3181,7 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
             idx = 0
             maNVSucKhoeDangChon = chon.nhanVien.maNV
         }
-        let dtStr = chon.doanhThuQD > 0 ? " • \(chon.doanhThuQD.chuoiSoGonVN) tr" : ""
-        nutChonNVSucKhoe.setTitle("👤 \(idx + 1)/\(ds.count). \(chon.nhanVien.hoTen) (id: \(chon.nhanVien.maNV))\(dtStr) ▾", for: .normal)
+        nutChonNVSucKhoe.setTitle("\(idx + 1)/\(ds.count) · \(chon.nhanVien.hoTen) ▾", for: .normal)
         bangThongSoCaNhanSKView?.capNhat(tongHop: chon, ngay: ngayHienTai, cheDo: cheDoSucKhoe)
     }
 
@@ -3223,8 +3231,8 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         guard !cacAnh.isEmpty, let vc = timViewControllerCha() else { return }
         let hd = UIActivityViewController(activityItems: cacAnh, applicationActivities: nil)
         if let pop = hd.popoverPresentationController {
-            pop.sourceView = nutXuatTatCaAnhSK
-            pop.sourceRect = nutXuatTatCaAnhSK.bounds
+            pop.sourceView = nutXuatAnhSK
+            pop.sourceRect = nutXuatAnhSK.bounds
         }
         vc.present(hd, animated: true)
     }
