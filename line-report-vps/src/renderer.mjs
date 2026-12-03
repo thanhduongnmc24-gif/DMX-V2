@@ -541,7 +541,14 @@ export function computeEmployeeHealth(duLieu, caiDat) {
         : 0;
       const dt = num(sk.doanhThuQDSucKhoe) || num(nv.doanhThuQD);
       const tiTrong = num(sk.phanTramQuyDoi) || (tongDT > 0 ? (Math.max(0, dt) / tongDT) * 100 : 0);
-      const ptTarget = num(sk.phanTramTarget) || num(nv.phanTramHT);
+      const revSTLK = obj(duLieu?.doanhThu);
+      const scaleTargetLK = phanTramTarget(caiDat, false) / 100;
+      const targetSieuThiLK = (num(revSTLK.targetQuyDoi) || num(revSTLK.targetThuc)) * scaleTargetLK;
+      const tongNVQuanLy = Math.max(allMa.length, arr(caiDat?.danhSachNhanVien).length);
+      const targetMoiNV = tongNVQuanLy > 0 && targetSieuThiLK > 0 ? targetSieuThiLK / tongNVQuanLy : 0;
+      const ptTarget = targetMoiNV > 0
+        ? (dt / targetMoiNV) * 100
+        : (num(sk.phanTramTarget) || num(nv.phanTramHT));
       const diemDoanhThu = Math.min(100, Math.max(0, ptTarget || tiTrong * 4));
       const diem = cacTyLe.length ? 0.65 * tbThiDua + 0.35 * diemDoanhThu : diemDoanhThu;
       const muc = diem >= 70 ? "KHỎE" : diem >= 45 ? "TRUNG BÌNH" : "YẾU";
@@ -558,6 +565,7 @@ export function computeEmployeeHealth(duLieu, caiDat) {
         soLuong: num(nv.soLuong),
         gioCong: num(nv.gioCong),
         gioCongHoTro: num(nv.gioCongHoTro),
+        targetDT: targetMoiNV,
         ptTarget,
         tiTrong,
         ptTraGop: num(sk.phanTramTraCham) || num(nv.phanTramTraGop),
@@ -906,6 +914,15 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
   const tongVay = list.reduce((s, x) => s + x.dtVay, 0);
   const maxDT = Math.max(1, ...list.map((x) => x.dtQD));
 
+  const revST = obj(realtime ? dl.doanhThuRealtime : dl.doanhThu);
+  const ptDieuChinhST = phanTramTarget(dataset.caiDat, realtime);
+  const targetSieuThi = (num(revST.targetQuyDoi) || num(revST.targetThuc)) * (ptDieuChinhST / 100);
+  const tongNV = Math.max(list.length, arr(dataset.caiDat?.danhSachNhanVien).length);
+  const targetMoiNV = tongNV > 0 && targetSieuThi > 0 ? targetSieuThi / tongNV : 0;
+  const targetSub = targetMoiNV > 0
+    ? `Target DT/NV: ${fmtNum(targetMoiNV, 1)} tr (ST ${fmtNum(targetSieuThi)} ÷ ${tongNV} NV${Math.abs(ptDieuChinhST - 100) >= 0.5 ? ` • ${Math.round(ptDieuChinhST)}%` : ""})  •  `
+    : "";
+
   const hdr = drawHeader({
     width: W,
     kicker: `${dataset.donVi}  •  NGÀY ${fmtDateVN(dataset.ngay)}${dataset.capNhatLuc ? `  •  Cập nhật: ${dataset.capNhatLuc}` : ""}`,
@@ -913,8 +930,8 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
       ? `BẢNG DOANH THU NHÂN VIÊN — REALTIME (${list.length} NV)`
       : `BẢNG XẾP HẠNG NHÂN VIÊN — LŨY KẾ (${list.length} NV)`,
     subtitle: realtime
-      ? `Tổng DT QĐ: ${fmtNum(tongDTQD)}  •  Tổng SL: ${fmtInt(tongSL)}  •  DT Khoản vay: ${fmtNum(tongVay)}`
-      : `Tổng DT QĐ: ${fmtNum(tongDTQD)}  •  Tổng đơn: ${fmtInt(tongSL)}  •  Tổng giờ công: ${fmtNum(tongGio, 1)}h`,
+      ? `${targetSub}Tổng DT QĐ: ${fmtNum(tongDTQD)}  •  Tổng SL: ${fmtInt(tongSL)}  •  DT Khoản vay: ${fmtNum(tongVay)}`
+      : `${targetSub}Tổng DT QĐ: ${fmtNum(tongDTQD)}  •  Tổng đơn: ${fmtInt(tongSL)}  •  Tổng giờ công: ${fmtNum(tongGio, 1)}h`,
     pillText: realtime ? "NV REALTIME" : "NV LŨY KẾ",
     pillColor: realtime ? "#F59E0B" : "#FACC15",
   });
@@ -938,10 +955,11 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
     const headers = [
       { label: "HẠNG", x: PAD + 34, anchor: "middle" },
       { label: "NHÂN VIÊN", x: PAD + 76, anchor: "start" },
-      { label: "DT QUY ĐỔI", x: PAD + 560, anchor: "end" },
-      { label: "TỈ TRỌNG", x: PAD + 790, anchor: "end" },
-      { label: "SL ĐƠN", x: PAD + 900, anchor: "end" },
-      { label: realtime ? "TRẢ GÓP" : "% HT / GIỜ", x: PAD + CW - 16, anchor: "end" },
+      { label: "DT QUY ĐỔI", x: PAD + 490, anchor: "end" },
+      { label: "% HT DT", x: PAD + 595, anchor: "end" },
+      { label: "TỈ TRỌNG", x: PAD + 795, anchor: "end" },
+      { label: "SL ĐƠN", x: PAD + 905, anchor: "end" },
+      { label: realtime ? "TRẢ GÓP" : "GIỜ CÔNG", x: PAD + CW - 16, anchor: "end" },
     ];
     for (const h of headers) {
       body += `<text x="${h.x}" y="${y + 26}" text-anchor="${h.anchor}" font-size="12" font-weight="700" fill="#F8FAFC">${esc(h.label)}</text>`;
@@ -963,24 +981,26 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
            <text x="${PAD + 34}" y="${ry + 29}" text-anchor="middle" font-size="13" font-weight="700" fill="${medalColors[idx].fg}">#${idx + 1}</text>`
         : `<text x="${PAD + 34}" y="${ry + 29}" text-anchor="middle" font-size="13" font-weight="700" fill="#64748B">${idx + 1}</text>`;
 
+      const ptHTDT = targetMoiNV > 0 ? (nv.dtQD / targetMoiNV) * 100 : null;
+      const ptHTDTText = ptHTDT != null ? fmtPct(ptHTDT, 1) : "—";
+      const ptHTDTColor = ptHTDT == null ? "#64748B" : ptHTDT >= 100 ? "#15803D" : ptHTDT >= 80 ? "#B45309" : "#B91C1C";
       const lastColText = realtime
         ? fmtPct(nv.ptTraGop)
-        : nv.ptHT > 0
-          ? fmtPct(nv.ptHT)
-          : nv.gioCong > 0
-            ? `${fmtNum(nv.gioCong, 1)}h`
-            : "—";
+        : nv.gioCong > 0
+          ? `${fmtNum(nv.gioCong, 1)}h`
+          : "—";
 
       body += `<rect x="${PAD + 1}" y="${ry}" width="${CW - 2}" height="${rowH - 1}" fill="${bg}"/>`;
       body += `<line x1="${PAD}" y1="${ry + rowH}" x2="${PAD + CW}" y2="${ry + rowH}" stroke="#E2E8F0" stroke-width="1"/>`;
       body += rankBadge;
-      body += `<text x="${PAD + 76}" y="${ry + 22}" font-size="14" font-weight="700" fill="#0F172A">${esc(trunc(nv.hoTen, 34))}</text>`;
+      body += `<text x="${PAD + 76}" y="${ry + 22}" font-size="14" font-weight="700" fill="#0F172A">${esc(trunc(nv.hoTen, 30))}</text>`;
       body += `<text x="${PAD + 76}" y="${ry + 39}" font-size="11.5" font-weight="600" fill="#64748B">MSNV: ${esc(nv.maNV || "—")}</text>`;
-      body += `<text x="${PAD + 560}" y="${ry + 29}" text-anchor="end" font-size="14.5" font-weight="700" fill="#1D4ED8">${esc(fmtNum(nv.dtQD))}</text>`;
-      body += drawProgressBar(PAD + 586, ry + 19, 130, 9, barPct, idx < 3 ? "#2563EB" : "#60A5FA");
-      body += `<text x="${PAD + 790}" y="${ry + 29}" text-anchor="end" font-size="12.5" font-weight="700" fill="#334155">${esc(fmtPct(share))}</text>`;
-      body += `<text x="${PAD + 900}" y="${ry + 29}" text-anchor="end" font-size="13.5" font-weight="700" fill="#0F172A">${esc(fmtInt(nv.soLuong))}</text>`;
-      body += `<text x="${PAD + CW - 16}" y="${ry + 29}" text-anchor="end" font-size="13" font-weight="700" fill="${nv.ptHT >= 100 ? "#15803D" : "#334155"}">${esc(lastColText)}</text>`;
+      body += `<text x="${PAD + 490}" y="${ry + 29}" text-anchor="end" font-size="14.5" font-weight="700" fill="#1D4ED8">${esc(fmtNum(nv.dtQD))}</text>`;
+      body += `<text x="${PAD + 595}" y="${ry + 29}" text-anchor="end" font-size="13.5" font-weight="700" fill="${ptHTDTColor}">${esc(ptHTDTText)}</text>`;
+      body += drawProgressBar(PAD + 615, ry + 19, 108, 9, barPct, idx < 3 ? "#2563EB" : "#60A5FA");
+      body += `<text x="${PAD + 795}" y="${ry + 29}" text-anchor="end" font-size="12.5" font-weight="700" fill="#334155">${esc(fmtPct(share))}</text>`;
+      body += `<text x="${PAD + 905}" y="${ry + 29}" text-anchor="end" font-size="13.5" font-weight="700" fill="#0F172A">${esc(fmtInt(nv.soLuong))}</text>`;
+      body += `<text x="${PAD + CW - 16}" y="${ry + 29}" text-anchor="end" font-size="13" font-weight="700" fill="#334155">${esc(lastColText)}</text>`;
     });
     y += tableH + 16;
   }
@@ -1251,7 +1271,7 @@ function renderSingleEmployeeHealth(dataset, maNVTarget, fontFamily) {
   const kh = 96;
 
   body += drawKpiCard({ x: PAD, y, w: kw, h: kh, gradId: "kpiBlue", label: "DOANH THU QUY ĐỔI", mainVal: fmtNum(nv.dt), sub1: nv.dtThuc > 0 ? `DT Thực: ${fmtNum(nv.dtThuc)}` : `Xếp hạng #${idx + 1}/${ds.length} đội ngũ` });
-  body += drawKpiCard({ x: PAD + kw + gap, y, w: kw, h: kh, gradId: "kpiIndigo", label: "TỈ TRỌNG / TARGET", mainVal: nv.ptTarget > 0 ? fmtPct(nv.ptTarget) : fmtPct(nv.tiTrong), sub1: `Tỉ trọng ST: ${fmtPct(nv.tiTrong)}` });
+  body += drawKpiCard({ x: PAD + kw + gap, y, w: kw, h: kh, gradId: "kpiIndigo", label: "% HT TARGET DT", mainVal: nv.ptTarget > 0 ? fmtPct(nv.ptTarget) : fmtPct(nv.tiTrong), sub1: nv.targetDT > 0 ? `Target DT: ${fmtNum(nv.targetDT, 1)} tr • Tỉ trọng ${fmtPct(nv.tiTrong)}` : `Tỉ trọng ST: ${fmtPct(nv.tiTrong)}` });
   body += drawKpiCard({ x: PAD + (kw + gap) * 2, y, w: kw, h: kh, gradId: nv.soMonDat >= nv.tongMon && nv.tongMon > 0 ? "kpiGreen" : "kpiAmber", label: "MÔN THI ĐUA ĐẠT", mainVal: `${nv.soMonDat}/${nv.tongMon}`, sub1: `Số đơn: ${fmtInt(nv.soLuong)}` });
   body += drawKpiCard({ x: PAD + (kw + gap) * 3, y, w: kw, h: kh, gradId: "kpiTeal", label: "GIỜ CÔNG / TRẢ GÓP", mainVal: nv.gioCong > 0 ? `${fmtNum(nv.gioCong, 1)}h` : fmtPct(nv.ptTraGop), sub1: `Trả góp: ${fmtPct(nv.ptTraGop)}` });
 

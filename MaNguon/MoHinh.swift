@@ -3307,6 +3307,23 @@ final class KhoDuLieu {
     }
 
     /// Bảng tổng hợp nhân viên (chia theo Lũy kế hoặc Realtime).
+    /// Target doanh thu QĐ của siêu thị (đã áp dụng % điều chỉnh target) chia đều cho tổng số nhân viên.
+    /// Khi % target siêu thị thay đổi trong Cài đặt, giá trị trả về tự động cập nhật theo.
+    func targetDoanhThuMoiNhanVien(
+        cho ngay: Date,
+        cheDo: LoaiCheDoDoanhThu,
+        soNhanVien: Int? = nil
+    ) -> (targetSieuThi: Double, targetMoiNV: Double, soNV: Int, phanTramDieuChinh: Double) {
+        let dl = duLieu(cho: ngay)
+        let dtGoc = (cheDo == .luyKe) ? dl.doanhThu : dl.doanhThuRealtime
+        let ptDieuChinh = caiDat.phanTramTarget(cho: cheDo)
+        let dtHienThi = dtGoc.apDungPhanTramTarget(ptDieuChinh, cheDo: cheDo)
+        let targetST = dtHienThi.targetQuyDoi > 0 ? dtHienThi.targetQuyDoi : dtHienThi.targetThuc
+        let tongNV = soNhanVien ?? caiDat.danhSachNhanVien.count
+        let moiNV = (tongNV > 0 && targetST > 0) ? (targetST / Double(tongNV)) : 0
+        return (targetST, moiNV, tongNV, ptDieuChinh)
+    }
+
     func tongHopNhanVien(
         den ngay: Date,
         sapXep: KieuSapXepNhanVien = .tenAZ,

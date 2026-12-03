@@ -931,12 +931,16 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
     private var khoaNgayDaNapUI: String = ""
     private var phienBanDaNapUI: Int = -1
     private var sapXepDaNapUI: KieuSapXepNhanVien?
+    private var phanTramTargetDaNapUI: Double = -1
+    private var targetDoanhThuMoiNV: Double = 0
+    private var targetDoanhThuSieuThi: Double = 0
+    private var phanTramDieuChinhTargetST: Double = 100
 
     private var chieuRongCot: [CGFloat] {
         if cheDoDoanhThu == .realtime {
-            return [44, 185, 84, 108, 108, 92]
+            return [44, 185, 84, 108, 78, 108, 92]
         } else {
-            return [44, 178, 78, 92, 84, 78, 96, 88, 88, 92]
+            return [44, 178, 78, 92, 78, 84, 78, 96, 88, 88, 92]
         }
     }
     private var tongChieuRongBang: CGFloat { chieuRongCot.reduce(0, +) }
@@ -947,6 +951,8 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
     private let nutChiaSeAnh = UIButton(type: .system)
     private let nutChonThang = UIButton(type: .system)
     private let nutSapXep = UIButton(type: .system)
+    private let khungTargetDoanhThuNV = UIView()
+    private let nhanTargetDoanhThuNV = UILabel()
     private let khungThongBaoThangTruoc = UIView()
     private let nhanThongBaoThangTruoc = UILabel()
     private let nutVeThangHienTai = UIButton(type: .system)
@@ -1058,7 +1064,26 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
             hangBannerThang.bottomAnchor.constraint(equalTo: khungThongBaoThangTruoc.bottomAnchor, constant: -6)
         ])
 
-        let nganDauTrang = UIStackView(arrangedSubviews: [thanhDieuKhien, khungThongBaoThangTruoc])
+        khungTargetDoanhThuNV.backgroundColor = BangMauBCTD.nenHeaderPhu
+        khungTargetDoanhThuNV.layer.cornerRadius = 8
+        khungTargetDoanhThuNV.layer.borderWidth = 1
+        khungTargetDoanhThuNV.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+
+        nhanTargetDoanhThuNV.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)
+        nhanTargetDoanhThuNV.textColor = BangMauBCTD.xanhChuDaoDam
+        nhanTargetDoanhThuNV.text = "🎯 Target DT/NV: --"
+        nhanTargetDoanhThuNV.numberOfLines = 0
+        nhanTargetDoanhThuNV.lineBreakMode = .byWordWrapping
+        nhanTargetDoanhThuNV.translatesAutoresizingMaskIntoConstraints = false
+        khungTargetDoanhThuNV.addSubview(nhanTargetDoanhThuNV)
+        NSLayoutConstraint.activate([
+            nhanTargetDoanhThuNV.topAnchor.constraint(equalTo: khungTargetDoanhThuNV.topAnchor, constant: 6),
+            nhanTargetDoanhThuNV.leadingAnchor.constraint(equalTo: khungTargetDoanhThuNV.leadingAnchor, constant: 10),
+            nhanTargetDoanhThuNV.trailingAnchor.constraint(equalTo: khungTargetDoanhThuNV.trailingAnchor, constant: -10),
+            nhanTargetDoanhThuNV.bottomAnchor.constraint(equalTo: khungTargetDoanhThuNV.bottomAnchor, constant: -6)
+        ])
+
+        let nganDauTrang = UIStackView(arrangedSubviews: [thanhDieuKhien, khungTargetDoanhThuNV, khungThongBaoThangTruoc])
         nganDauTrang.axis = .vertical
         nganDauTrang.spacing = 6
 
@@ -1245,10 +1270,12 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         capNhatHienThiNutThang(cho: ngay)
         let kho = KhoDuLieu.dungChung
         let khoaNgay = TienIchNgay.khoa.string(from: ngay)
+        let ptTargetHienTai = kho.caiDat.phanTramTarget(cho: cheDo)
         if phienBanDaNapUI == kho.phienBanDuLieu,
            khoaNgayDaNapUI == khoaNgay,
            cheDoDaNapUI == cheDo,
            sapXepDaNapUI == kieuSapXep,
+           abs(phanTramTargetDaNapUI - ptTargetHienTai) < 0.001,
            danhSachDaNapUI != nil {
             return
         }
@@ -1256,8 +1283,27 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         khoaNgayDaNapUI = khoaNgay
         cheDoDaNapUI = cheDo
         sapXepDaNapUI = kieuSapXep
+        phanTramTargetDaNapUI = ptTargetHienTai
 
         let moi = kho.tongHopNhanVien(den: ngay, sapXep: kieuSapXep, cheDo: cheDo)
+        let tgInfo = kho.targetDoanhThuMoiNhanVien(
+            cho: ngay,
+            cheDo: cheDo,
+            soNhanVien: moi.isEmpty ? nil : moi.count
+        )
+        targetDoanhThuSieuThi = tgInfo.targetSieuThi
+        targetDoanhThuMoiNV = tgInfo.targetMoiNV
+        phanTramDieuChinhTargetST = tgInfo.phanTramDieuChinh
+
+        if tgInfo.targetMoiNV > 0.0001 {
+            let chuoiDieuChinh = abs(tgInfo.phanTramDieuChinh - 100.0) >= 0.5
+                ? " • \(Int(round(tgInfo.phanTramDieuChinh)))% ST"
+                : ""
+            nhanTargetDoanhThuNV.text = "🎯 Target DT/NV: \(tgInfo.targetMoiNV.chuoiSoMotLeVN) tr  (ST: \(tgInfo.targetSieuThi.chuoiSoGonVN) tr ÷ \(tgInfo.soNV) NV\(chuoiDieuChinh))"
+        } else {
+            nhanTargetDoanhThuNV.text = "🎯 Target DT/NV: --  (Chưa có target doanh thu siêu thị)"
+        }
+
         let lich = TienIchNgay.lich
         let ngaySo = lich.component(.day, from: ngay)
         let thang = lich.component(.month, from: ngay)
@@ -1327,8 +1373,8 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
 
         let laRT = (cheDoDoanhThu == .realtime)
         let tieuDe: [String] = laRT
-            ? ["HẠNG", "NHÂN VIÊN", "SỐ LƯỢNG", "DOANH THU QĐ", "DT QĐ KHOẢN VAY", "% TỈ TRỌNG"]
-            : ["HẠNG", "NHÂN VIÊN (CHẠM XEM SK)", "% TỈ TRỌNG", "DOANH THU QĐ", "% HT TB", "SỐ LƯỢNG", "SỐ MÔN ĐẠT", "GIỜ CÔNG TẠI ST", "GIỜ CÔNG HỖ TRỢ", "DT KHOẢN VAY"]
+            ? ["HẠNG", "NHÂN VIÊN", "SỐ LƯỢNG", "DOANH THU QĐ", "% HT DT", "DT QĐ KHOẢN VAY", "% TỈ TRỌNG"]
+            : ["HẠNG", "NHÂN VIÊN (CHẠM XEM SK)", "% TỈ TRỌNG", "DOANH THU QĐ", "% HT DT", "% HT TB", "SỐ LƯỢNG", "SỐ MÔN ĐẠT", "GIỜ CÔNG TẠI ST", "GIỜ CÔNG HỖ TRỢ", "DT KHOẢN VAY"]
 
         var xHienTai: CGFloat = 0
         for (i, chu) in tieuDe.enumerated() {
@@ -1336,14 +1382,14 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
             let nhan = UILabel(frame: CGRect(x: xHienTai + 4, y: 2, width: w - 8, height: 37))
             nhan.text = chu
             nhan.font = .systemFont(ofSize: 10.5, weight: .bold)
-            nhan.textColor = (i == 3 || (!laRT && (i == 6 || i == 7 || i == 8))) ? BangMauBCTD.vangChuDao : .white
+            nhan.textColor = (i == 3 || i == 4 || (!laRT && (i == 7 || i == 8 || i == 9))) ? BangMauBCTD.vangChuDao : .white
             nhan.numberOfLines = 0
             nhan.lineBreakMode = .byWordWrapping
             nhan.adjustsFontSizeToFitWidth = false
             if laRT {
-                nhan.textAlignment = (i == 1) ? .left : (i == 0 ? .center : .right)
+                nhan.textAlignment = (i == 1) ? .left : ((i == 0 || i == 4) ? .center : .right)
             } else {
-                nhan.textAlignment = (i == 1) ? .left : ((i == 0 || i == 4 || i == 6) ? .center : .right)
+                nhan.textAlignment = (i == 1) ? .left : ((i == 0 || i == 4 || i == 5 || i == 7) ? .center : .right)
             }
             khung.addSubview(nhan)
 
@@ -1438,14 +1484,42 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                     lb.textColor = row.doanhThuQD < 0 ? .systemRed : UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1)
                     lb.textAlignment = .right
                     khung.addSubview(lb)
-                case 4: // DT QĐ KHOẢN VAY
+                case 4: // % HT DOANH THU
+                    if targetDoanhThuMoiNV > 0.0001 {
+                        let ptHTDT = (row.doanhThuQD / targetDoanhThuMoiNV) * 100.0
+                        let pill = UILabel(frame: rect.insetBy(dx: 5, dy: max(8, (caoDong - 28) / 2)))
+                        pill.text = String(format: "%.1f%%", ptHTDT)
+                        pill.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .heavy)
+                        pill.textAlignment = .center
+                        pill.layer.cornerRadius = 7
+                        pill.clipsToBounds = true
+                        if ptHTDT >= 100.0 {
+                            pill.backgroundColor = UIColor.systemGreen.withAlphaComponent(0.16)
+                            pill.textColor = UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1)
+                        } else if ptHTDT >= 80.0 {
+                            pill.backgroundColor = UIColor.systemOrange.withAlphaComponent(0.16)
+                            pill.textColor = UIColor(red: 0.72, green: 0.36, blue: 0.04, alpha: 1)
+                        } else {
+                            pill.backgroundColor = UIColor.systemRed.withAlphaComponent(0.14)
+                            pill.textColor = UIColor(red: 0.78, green: 0.14, blue: 0.14, alpha: 1)
+                        }
+                        khung.addSubview(pill)
+                    } else {
+                        let lb = UILabel(frame: rect.insetBy(dx: 4, dy: 2))
+                        lb.text = "--"
+                        lb.font = fontDongNhat
+                        lb.textColor = .secondaryLabel
+                        lb.textAlignment = .center
+                        khung.addSubview(lb)
+                    }
+                case 5: // DT QĐ KHOẢN VAY
                     let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
                     lb.text = row.dtQDKhoanVay > 0 ? row.dtQDKhoanVay.chuoiSoLieu : "0"
                     lb.font = fontDongNhat
                     lb.textColor = .secondaryLabel
                     lb.textAlignment = .right
                     khung.addSubview(lb)
-                case 5: // % TỈ TRỌNG
+                case 6: // % TỈ TRỌNG
                     let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
                     lb.text = String(format: "%.1f%%", row.phanTramTiTrong)
                     lb.font = fontDongNhat
@@ -1518,7 +1592,35 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                     lb.lineBreakMode = .byWordWrapping
                     lb.adjustsFontSizeToFitWidth = false
                     khung.addSubview(lb)
-                case 4:
+                case 4: // % HT DOANH THU
+                    if targetDoanhThuMoiNV > 0.0001 {
+                        let ptHTDT = (row.doanhThuQD / targetDoanhThuMoiNV) * 100.0
+                        let pill = UILabel(frame: rect.insetBy(dx: 5, dy: max(8, (caoDong - 28) / 2)))
+                        pill.text = String(format: "%.1f%%", ptHTDT)
+                        pill.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .heavy)
+                        pill.textAlignment = .center
+                        pill.layer.cornerRadius = 7
+                        pill.clipsToBounds = true
+                        if ptHTDT >= 100.0 {
+                            pill.backgroundColor = UIColor.systemGreen.withAlphaComponent(0.16)
+                            pill.textColor = UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1)
+                        } else if ptHTDT >= 80.0 {
+                            pill.backgroundColor = UIColor.systemOrange.withAlphaComponent(0.16)
+                            pill.textColor = UIColor(red: 0.72, green: 0.36, blue: 0.04, alpha: 1)
+                        } else {
+                            pill.backgroundColor = UIColor.systemRed.withAlphaComponent(0.14)
+                            pill.textColor = UIColor(red: 0.78, green: 0.14, blue: 0.14, alpha: 1)
+                        }
+                        khung.addSubview(pill)
+                    } else {
+                        let lb = UILabel(frame: rect.insetBy(dx: 4, dy: 2))
+                        lb.text = "--"
+                        lb.font = fontDongNhat
+                        lb.textColor = .secondaryLabel
+                        lb.textAlignment = .center
+                        khung.addSubview(lb)
+                    }
+                case 5:
                     let lb = UILabel(frame: rect.insetBy(dx: 4, dy: 2))
                     lb.text = row.tongMonGiao > 0 ? String(format: "%.1f%%", row.phanTramHTTB) : "--"
                     lb.font = fontDongNhat
@@ -1527,7 +1629,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                     lb.lineBreakMode = .byWordWrapping
                     lb.adjustsFontSizeToFitWidth = false
                     khung.addSubview(lb)
-                case 5:
+                case 6:
                     let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
                     lb.text = row.soLuongDon.chuoiSoNguyenVN
                     lb.font = fontDongNhat
@@ -1537,7 +1639,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                     lb.lineBreakMode = .byWordWrapping
                     lb.adjustsFontSizeToFitWidth = false
                     khung.addSubview(lb)
-                case 6:
+                case 7:
                     let pill = UILabel(frame: rect.insetBy(dx: 5, dy: max(6, (caoDong - 34) / 2)))
                     pill.text = "🏆 \(row.soMonDat)/\(row.tongMonGiao) môn"
                     pill.font = fontChuDongNhat
@@ -1550,7 +1652,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                     pill.backgroundColor = row.soMonDat > 0 ? UIColor.systemGreen.withAlphaComponent(0.16) : UIColor.systemRed.withAlphaComponent(0.14)
                     pill.textColor = row.soMonDat > 0 ? UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1) : UIColor(red: 0.78, green: 0.14, blue: 0.14, alpha: 1)
                     khung.addSubview(pill)
-                case 7: // GIỜ CÔNG TẠI ST LÀM VIỆC
+                case 8: // GIỜ CÔNG TẠI ST LÀM VIỆC
                     let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
                     lb.text = row.gioCongTaiST > 0.001 ? "\(row.gioCongTaiST.chuoiSoMotLeVN)h" : "0,0h"
                     lb.font = fontDongNhat
@@ -1562,7 +1664,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                     lb.lineBreakMode = .byWordWrapping
                     lb.adjustsFontSizeToFitWidth = false
                     khung.addSubview(lb)
-                case 8: // GIỜ CÔNG HỖ TRỢ ST KHÁC
+                case 9: // GIỜ CÔNG HỖ TRỢ ST KHÁC
                     let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
                     lb.text = row.gioCongHoTro > 0.001 ? "\(row.gioCongHoTro.chuoiSoMotLeVN)h" : "0,0h"
                     lb.font = fontDongNhat
@@ -1574,7 +1676,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                     lb.lineBreakMode = .byWordWrapping
                     lb.adjustsFontSizeToFitWidth = false
                     khung.addSubview(lb)
-                case 9: // DT KHOẢN VAY
+                case 10: // DT KHOẢN VAY
                     let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
                     lb.text = row.dtQDKhoanVay > 0 ? row.dtQDKhoanVay.chuoiSoLieu : "0"
                     lb.font = fontDongNhat
@@ -1616,10 +1718,20 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
     ) -> UIImage? {
         let cheDoXuat = cheDo ?? cheDoDoanhThu
         let cheDoCu = self.cheDoDoanhThu
+        let targetCu = self.targetDoanhThuMoiNV
         self.cheDoDoanhThu = cheDoXuat
-        defer { self.cheDoDoanhThu = cheDoCu }
+        defer {
+            self.cheDoDoanhThu = cheDoCu
+            self.targetDoanhThuMoiNV = targetCu
+        }
 
         let ds = KhoDuLieu.dungChung.tongHopNhanVien(den: ngay, sapXep: kieuSapXep, cheDo: cheDoXuat)
+        let tgInfo = KhoDuLieu.dungChung.targetDoanhThuMoiNhanVien(
+            cho: ngay,
+            cheDo: cheDoXuat,
+            soNhanVien: ds.isEmpty ? nil : ds.count
+        )
+        self.targetDoanhThuMoiNV = tgInfo.targetMoiNV
         let ngayStr = TienIchNgay.hienThiNgay.string(from: ngay)
         let soMonThang = KhoDuLieu.dungChung.danhSachMatHangThang(den: ngay, cheDo: cheDoXuat).count
 
@@ -1654,9 +1766,16 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
             context: nil
         ).height))
 
+        let chuTargetNV: String = {
+            guard tgInfo.targetMoiNV > 0.0001 else { return "🎯 Target DT/NV: --" }
+            let phanDieuChinh = abs(tgInfo.phanTramDieuChinh - 100.0) >= 0.5
+                ? " • \(Int(round(tgInfo.phanTramDieuChinh)))% ST"
+                : ""
+            return "🎯 Target DT/NV: \(tgInfo.targetMoiNV.chuoiSoMotLeVN) tr (ST \(tgInfo.targetSieuThi.chuoiSoGonVN) tr ÷ \(tgInfo.soNV) NV\(phanDieuChinh))"
+        }()
         let chuTomTat = (cheDoXuat == .realtime)
-            ? "Tổng DT Quy đổi (Realtime): \(tongDTQD.chuoiSoGonVN)   •   Tổng số lượng: \(tongDon.chuoiSoNguyenVN)   •   DT QĐ Khoản vay: \(tongVay.chuoiSoGonVN)"
-            : "Tổng DT Quy đổi (\(cheDoXuat.tieuDe)): \(tongDTQD.chuoiSoGonVN)   •   Tổng đơn: \(tongDon.chuoiSoNguyenVN)   •   Giờ công tại ST: \(tongGioCongST.chuoiSoMotLeVN)h (Hỗ trợ ST khác: \(tongGioCongHT.chuoiSoMotLeVN)h)   •   % HT TB: \(String(format: "%.1f%%", tbHT))"
+            ? "\(chuTargetNV)   •   Tổng DT QĐ (Realtime): \(tongDTQD.chuoiSoGonVN)   •   Tổng SL: \(tongDon.chuoiSoNguyenVN)   •   DT QĐ Vay: \(tongVay.chuoiSoGonVN)"
+            : "\(chuTargetNV)   •   Tổng DT QĐ: \(tongDTQD.chuoiSoGonVN)   •   Tổng đơn: \(tongDon.chuoiSoNguyenVN)   •   Giờ công ST: \(tongGioCongST.chuoiSoMotLeVN)h (HT: \(tongGioCongHT.chuoiSoMotLeVN)h)   •   % HT TB: \(String(format: "%.1f%%", tbHT))"
         let fontTomTat = UIFont.systemFont(ofSize: 12.5, weight: .bold)
         let caoTextTomTat = max(24, ceil((chuTomTat as NSString).boundingRect(
             with: CGSize(width: rongBang - 24, height: CGFloat.greatestFiniteMagnitude),
@@ -3080,13 +3199,32 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         }()
         let tbDTQD = sk?.tbDoanhThuQDSieuThi ?? tbDTQDTuBang
 
-        let mtQD = (sk?.mucTieuTargetQD ?? 0) > 40 ? (sk?.mucTieuTargetQD ?? 0) : ((tongHop.doanhThuCaNhan?.target ?? 0) > 40 ? (tongHop.doanhThuCaNhan?.target ?? 0) : 0)
+        let tgInfo = KhoDuLieu.dungChung.targetDoanhThuMoiNhanVien(
+            cho: ngay,
+            cheDo: cheDo,
+            soNhanVien: dsTatCaNV.isEmpty ? nil : dsTatCaNV.count
+        )
+        let mtQDTuSieuThi = tgInfo.targetMoiNV
+        let mtQD: Double = {
+            if mtQDTuSieuThi > 0.0001 { return mtQDTuSieuThi }
+            if (sk?.mucTieuTargetQD ?? 0) > 40 { return sk?.mucTieuTargetQD ?? 0 }
+            if (tongHop.doanhThuCaNhan?.target ?? 0) > 40 { return tongHop.doanhThuCaNhan?.target ?? 0 }
+            return 0
+        }()
         let ptTarget: Double = {
+            if mtQDTuSieuThi > 0.0001 {
+                return (dtQD / mtQDTuSieuThi) * 100.0
+            }
             if let v = sk?.phanTramTarget, abs(v) > 0.0001 { return v }
             if mtQD > 0 && abs(dtQD) > 0.0001 { return (dtQD / mtQD) * 100.0 }
             return tongHop.doanhThuCaNhan?.phanTramHT ?? 0
         }()
-        let tbTarget = sk?.tbPhanTramTarget
+        let tbTarget: Double? = {
+            if mtQDTuSieuThi > 0.0001, let tbDT = tbDTQDTuBang, tbDT > 0 {
+                return (tbDT / mtQDTuSieuThi) * 100.0
+            }
+            return sk?.tbPhanTramTarget
+        }()
 
         let soBill: Double = {
             if abs(tongHop.soLuongDon) > 0.0001 { return tongHop.soLuongDon }
@@ -3136,7 +3274,23 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         lbDem.layer.cornerRadius = 6
         lbDem.clipsToBounds = true
 
-        let hangDau = UIStackView(arrangedSubviews: [lbTieuDe, lbDem, UIView()])
+        let lbTargetDTNV = UILabel()
+        lbTargetDTNV.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .bold)
+        lbTargetDTNV.textColor = laCheDoXuatAnhRong ? UIColor(red: 0.08, green: 0.32, blue: 0.78, alpha: 1) : BangMauBCTD.xanhChuDaoDam
+        lbTargetDTNV.textAlignment = .right
+        lbTargetDTNV.numberOfLines = 1
+        lbTargetDTNV.adjustsFontSizeToFitWidth = true
+        lbTargetDTNV.minimumScaleFactor = 0.8
+        if mtQD > 0.0001 {
+            let phanDieuChinh = abs(tgInfo.phanTramDieuChinh - 100.0) >= 0.5 ? " (\(Int(round(tgInfo.phanTramDieuChinh)))%)" : ""
+            lbTargetDTNV.text = "🎯 Target DT: \(mtQD.chuoiSoMotLeVN) tr\(phanDieuChinh)"
+            lbTargetDTNV.isHidden = false
+        } else {
+            lbTargetDTNV.text = nil
+            lbTargetDTNV.isHidden = true
+        }
+
+        let hangDau = UIStackView(arrangedSubviews: [lbTieuDe, lbDem, UIView(), lbTargetDTNV])
         hangDau.axis = .horizontal
         hangDau.spacing = 6
         hangDau.alignment = .center
@@ -3872,13 +4026,32 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
                 return 0
             }()
             let tbDTQD = sk?.tbDoanhThuQDSieuThi ?? tbDTQDTuBang
-            let mtQD = (sk?.mucTieuTargetQD ?? 0) > 40 ? (sk?.mucTieuTargetQD ?? 0) : ((tongHop.doanhThuCaNhan?.target ?? 0) > 40 ? (tongHop.doanhThuCaNhan?.target ?? 0) : 0)
+            let tgInfo = kho.targetDoanhThuMoiNhanVien(
+                cho: ngay,
+                cheDo: cheDo,
+                soNhanVien: dsTatCaNV.isEmpty ? nil : dsTatCaNV.count
+            )
+            let mtQDTuSieuThi = tgInfo.targetMoiNV
+            let mtQD: Double = {
+                if mtQDTuSieuThi > 0.0001 { return mtQDTuSieuThi }
+                if (sk?.mucTieuTargetQD ?? 0) > 40 { return sk?.mucTieuTargetQD ?? 0 }
+                if (tongHop.doanhThuCaNhan?.target ?? 0) > 40 { return tongHop.doanhThuCaNhan?.target ?? 0 }
+                return 0
+            }()
             let ptTarget: Double = {
+                if mtQDTuSieuThi > 0.0001 {
+                    return (dtQD / mtQDTuSieuThi) * 100.0
+                }
                 if let v = sk?.phanTramTarget, abs(v) > 0.0001 { return v }
                 if mtQD > 0 && abs(dtQD) > 0.0001 { return (dtQD / mtQD) * 100.0 }
                 return tongHop.doanhThuCaNhan?.phanTramHT ?? 0
             }()
-            let tbTarget = sk?.tbPhanTramTarget
+            let tbTarget: Double? = {
+                if mtQDTuSieuThi > 0.0001, let tbDT = tbDTQDTuBang, tbDT > 0 {
+                    return (tbDT / mtQDTuSieuThi) * 100.0
+                }
+                return sk?.tbPhanTramTarget
+            }()
             let soBill: Double = {
                 if abs(tongHop.soLuongDon) > 0.0001 { return tongHop.soLuongDon }
                 if let v = sk?.soLuotBillBanHang, abs(v) > 0.0001 { return v }
@@ -3930,6 +4103,18 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
                     .paragraphStyle: pCenter
                 ]
             )
+            if mtQD > 0.0001 {
+                let phanDieuChinh = abs(tgInfo.phanTramDieuChinh - 100.0) >= 0.5 ? " (\(Int(round(tgInfo.phanTramDieuChinh)))% ST)" : ""
+                let chuTargetHeader = "🎯 Target DT/NV: \(mtQD.chuoiSoMotLeVN) tr\(phanDieuChinh)"
+                (chuTargetHeader as NSString).draw(
+                    in: CGRect(x: rDemDT.maxX + 8, y: rKhungDT.minY + 11, width: rKhungDT.maxX - rDemDT.maxX - 18, height: 18),
+                    withAttributes: [
+                        .font: UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .bold),
+                        .foregroundColor: UIColor(red: 0.08, green: 0.32, blue: 0.78, alpha: 1),
+                        .paragraphStyle: pRight
+                    ]
+                )
+            }
 
             let gapThe: CGFloat = 8
             let rongThe3 = (rKhungDT.width - 20 - gapThe * 2) / 3.0
