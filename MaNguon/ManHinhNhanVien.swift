@@ -943,9 +943,9 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
 
     private var chieuRongCot: [CGFloat] {
         if cheDoDoanhThu == .realtime {
-            return [44, 178, 80, 116, 76, 104, 86]
+            return [44, 178, 80, 87, 82, 108, 86]
         } else {
-            return [44, 168, 74, 112, 76, 110, 76, 96, 86, 86, 90]
+            return [44, 168, 74, 84, 82, 83, 76, 96, 88, 86, 90]
         }
     }
     private var tongChieuRongBang: CGFloat { chieuRongCot.reduce(0, +) }
@@ -1103,7 +1103,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         bang.dataSource = self
         bang.delegate = self
         bang.rowHeight = 56
-        bang.sectionHeaderHeight = 42
+        bang.sectionHeaderHeight = 48
         bang.separatorStyle = .singleLine
         bang.separatorColor = BangMauBCTD.vienThe
         bang.separatorInset = .zero
@@ -1412,20 +1412,21 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
         let cacRong = chieuRongCot
         let rongBang = tongChieuRongBang
-        let khung = UIView(frame: CGRect(x: 0, y: 0, width: rongBang, height: 42))
+        let caoHeader: CGFloat = 48
+        let khung = UIView(frame: CGRect(x: 0, y: 0, width: rongBang, height: caoHeader))
         khung.backgroundColor = BangMauBCTD.nenHeaderBang
 
         let laRT = (cheDoDoanhThu == .realtime)
         let tieuDe: [String] = laRT
-            ? ["HẠNG", "NHÂN VIÊN", "SỐ LƯỢNG", "DOANH THU QĐ", "% HT DT", "DT QĐ KHOẢN VAY", "% TỈ TRỌNG"]
-            : ["HẠNG", "NHÂN VIÊN (CHẠM XEM SK)", "% TỈ TRỌNG", "DOANH THU QĐ", "% HT DT", "% HT TB", "SỐ LƯỢNG", "SỐ MÔN ĐẠT", "GIỜ CÔNG TẠI ST", "GIỜ CÔNG HỖ TRỢ", "DT KHOẢN VAY"]
+            ? ["HẠNG", "NHÂN VIÊN", "SỐ LƯỢNG", "DOANH THU\nQUY ĐỔI", "% HOÀN THÀNH\nDOANH THU", "DOANH THU QUY ĐỔI\nKHOẢN VAY", "% TỈ TRỌNG"]
+            : ["HẠNG", "NHÂN VIÊN\n(CHẠM XEM SỨC KHỎE)", "% TỈ TRỌNG", "DOANH THU\nQUY ĐỔI", "% HOÀN THÀNH\nDOANH THU", "% HOÀN THÀNH\nTRUNG BÌNH", "SỐ LƯỢNG", "SỐ MÔN ĐẠT", "GIỜ CÔNG\nTẠI SIÊU THỊ", "GIỜ CÔNG\nHỖ TRỢ", "DOANH THU\nKHOẢN VAY"]
 
         var xHienTai: CGFloat = 0
         var vCotTenSticky: UIView?
         for (i, chu) in tieuDe.enumerated() {
             let w = cacRong[i]
             if i == 1 {
-                let hopTen = UIView(frame: CGRect(x: xHienTai, y: 0, width: w, height: 42))
+                let hopTen = UIView(frame: CGRect(x: xHienTai, y: 0, width: w, height: caoHeader))
                 hopTen.tag = Self.tagCotTenCoDinh
                 hopTen.backgroundColor = BangMauBCTD.nenHeaderBang
                 hopTen.layer.zPosition = 20
@@ -1435,33 +1436,36 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                 hopTen.layer.shadowOpacity = doDichCotTenCoDinh > 0.5 ? 0.16 : 0
                 hopTen.transform = CGAffineTransform(translationX: doDichCotTenCoDinh, y: 0)
 
-                let nhan = UILabel(frame: CGRect(x: 8, y: 2, width: w - 12, height: 37))
+                let nhan = UILabel(frame: CGRect(x: 8, y: 2, width: w - 12, height: caoHeader - 5))
                 nhan.text = chu
-                nhan.font = .systemFont(ofSize: 10.5, weight: .bold)
+                nhan.font = .systemFont(ofSize: 9.5, weight: .bold)
                 nhan.textColor = .white
                 nhan.textAlignment = .left
                 nhan.numberOfLines = 0
                 nhan.lineBreakMode = .byWordWrapping
+                nhan.adjustsFontSizeToFitWidth = true
+                nhan.minimumScaleFactor = 0.78
                 hopTen.addSubview(nhan)
 
-                let vachPhai = UIView(frame: CGRect(x: w - 0.5, y: 0, width: 0.5, height: 42))
+                let vachPhai = UIView(frame: CGRect(x: w - 0.5, y: 0, width: 0.5, height: caoHeader))
                 vachPhai.backgroundColor = UIColor.white.withAlphaComponent(0.18)
                 hopTen.addSubview(vachPhai)
 
-                let vachDuoiTen = UIView(frame: CGRect(x: 0, y: 39.5, width: w, height: 2.5))
+                let vachDuoiTen = UIView(frame: CGRect(x: 0, y: caoHeader - 2.5, width: w, height: 2.5))
                 vachDuoiTen.backgroundColor = BangMauBCTD.vangChuDao
                 hopTen.addSubview(vachDuoiTen)
 
                 vCotTenSticky = hopTen
                 khung.addSubview(hopTen)
             } else {
-                let nhan = UILabel(frame: CGRect(x: xHienTai + 4, y: 2, width: w - 8, height: 37))
+                let nhan = UILabel(frame: CGRect(x: xHienTai + 3, y: 2, width: w - 6, height: caoHeader - 5))
                 nhan.text = chu
-                nhan.font = .systemFont(ofSize: 10.5, weight: .bold)
+                nhan.font = .systemFont(ofSize: 9.5, weight: .bold)
                 nhan.textColor = (i == 3 || i == 4 || (!laRT && (i == 7 || i == 8 || i == 9))) ? BangMauBCTD.vangChuDao : .white
                 nhan.numberOfLines = 0
                 nhan.lineBreakMode = .byWordWrapping
-                nhan.adjustsFontSizeToFitWidth = false
+                nhan.adjustsFontSizeToFitWidth = true
+                nhan.minimumScaleFactor = 0.76
                 if laRT {
                     nhan.textAlignment = (i == 0 || i == 4) ? .center : .right
                 } else {
@@ -1470,14 +1474,14 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                 khung.addSubview(nhan)
 
                 if i < tieuDe.count - 1 {
-                    let vach = UIView(frame: CGRect(x: xHienTai + w, y: 0, width: 0.5, height: 42))
+                    let vach = UIView(frame: CGRect(x: xHienTai + w, y: 0, width: 0.5, height: caoHeader))
                     vach.backgroundColor = UIColor.white.withAlphaComponent(0.14)
                     khung.addSubview(vach)
                 }
             }
             xHienTai += w
         }
-        let vachDuoi = UIView(frame: CGRect(x: 0, y: 39.5, width: rongBang, height: 2.5))
+        let vachDuoi = UIView(frame: CGRect(x: 0, y: caoHeader - 2.5, width: rongBang, height: 2.5))
         vachDuoi.backgroundColor = BangMauBCTD.vangChuDao
         khung.addSubview(vachDuoi)
         if let vSticky = vCotTenSticky {
@@ -1573,12 +1577,12 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                 khung.addSubview(lb)
                 return
             }
-            let rongPill: CGFloat = b.laTop ? 38 : 46
-            let caoPill: CGFloat = 18
+            let rongPill: CGFloat = b.laTop ? 31 : 38
+            let caoPill: CGFloat = 16
             let yPill = rect.minY + (rect.height - caoPill) / 2.0
-            let pill = UILabel(frame: CGRect(x: rect.minX + 5, y: yPill, width: rongPill, height: caoPill))
+            let pill = UILabel(frame: CGRect(x: rect.minX + 3, y: yPill, width: rongPill, height: caoPill))
             pill.text = b.chu
-            pill.font = .systemFont(ofSize: 8.5, weight: .heavy)
+            pill.font = .systemFont(ofSize: 7.5, weight: .heavy)
             pill.textColor = .white
             pill.textAlignment = .center
             pill.backgroundColor = b.laTop
@@ -1588,15 +1592,15 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
             pill.clipsToBounds = true
             khung.addSubview(pill)
 
-            let xVal = pill.frame.maxX + 4
-            let wVal = max(24, rect.maxX - xVal - 6)
+            let xVal = pill.frame.maxX + 3
+            let wVal = max(22, rect.maxX - xVal - 4)
             let lb = UILabel(frame: CGRect(x: xVal, y: rect.minY + 2, width: wVal, height: rect.height - 4))
             lb.text = giaTri
-            lb.font = fontDongNhat
+            lb.font = UIFont.monospacedDigitSystemFont(ofSize: 12.0, weight: .bold)
             lb.textColor = mauGiaTri
             lb.textAlignment = .right
             lb.adjustsFontSizeToFitWidth = true
-            lb.minimumScaleFactor = 0.78
+            lb.minimumScaleFactor = 0.72
             khung.addSubview(lb)
         }
 
@@ -1956,7 +1960,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         let caoTomTat = caoTextTomTat + 14
 
         let caoHeader = caoPhu + 4 + caoChinh
-        let caoTieuDeCot: CGFloat = 42
+        let caoTieuDeCot: CGFloat = 48
         let cacCaoDong: [CGFloat] = ds.isEmpty ? [56] : ds.map { tinhChieuCaoDongNV($0) }
         let tongCaoDong = cacCaoDong.reduce(0, +)
         let caoBang = caoTieuDeCot + tongCaoDong

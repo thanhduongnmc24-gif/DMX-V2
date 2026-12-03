@@ -955,10 +955,10 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
     const headers = [
       { label: "HẠNG", x: PAD + 34, anchor: "middle" },
       { label: "NHÂN VIÊN", x: PAD + 76, anchor: "start" },
-      { label: "DT QUY ĐỔI", x: PAD + 490, anchor: "end" },
-      { label: "% HT DT", x: PAD + 595, anchor: "end" },
-      { label: "TỈ TRỌNG", x: PAD + 795, anchor: "end" },
-      { label: "SL ĐƠN", x: PAD + 905, anchor: "end" },
+      { label: "DOANH THU QUY ĐỔI", x: PAD + 490, anchor: "end" },
+      { label: "% HOÀN THÀNH", x: PAD + 595, anchor: "end" },
+      { label: "% TỈ TRỌNG", x: PAD + 795, anchor: "end" },
+      { label: "SỐ LƯỢNG", x: PAD + 905, anchor: "end" },
       { label: realtime ? "TRẢ GÓP" : "GIỜ CÔNG", x: PAD + CW - 16, anchor: "end" },
     ];
     for (const h of headers) {
