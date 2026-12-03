@@ -938,9 +938,9 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
 
     private var chieuRongCot: [CGFloat] {
         if cheDoDoanhThu == .realtime {
-            return [44, 185, 84, 108, 78, 108, 92]
+            return [44, 185, 84, 108, 84, 108, 92]
         } else {
-            return [44, 178, 78, 92, 78, 84, 78, 96, 88, 88, 92]
+            return [44, 178, 78, 96, 84, 84, 78, 96, 88, 88, 92]
         }
     }
     private var tongChieuRongBang: CGFloat { chieuRongCot.reduce(0, +) }
@@ -1414,25 +1414,95 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
 
         let row = danhSach[indexPath.row]
         let caoDong = tinhChieuCaoDongNV(row)
+        let tongNV = danhSach.count
         let hang = indexPath.row + 1
         let laTop3 = hang <= 3
+        let viTriTuCuoi = tongNV - 1 - indexPath.row // 0 = cuối bảng, 1 = áp chót, 2 = thứ 3 từ dưới lên
+        let laBottom3 = (!laTop3) && (tongNV >= 4) && (viTriTuCuoi < 3)
         let cacRong = chieuRongCot
         let rongBang = tongChieuRongBang
         let laRT = (cheDoDoanhThu == .realtime)
 
         let khung = UIView(frame: CGRect(x: 0, y: 0, width: rongBang, height: caoDong))
-        khung.backgroundColor = laTop3
-            ? BangMauBCTD.xanhDatNenDong
-            : ((indexPath.row % 2 == 1) ? BangMauBCTD.nenThePhu : BangMauBCTD.nenThe)
+        if laTop3 {
+            switch hang {
+            case 1:
+                khung.backgroundColor = UIColor(red: 0.988, green: 0.976, blue: 0.808, alpha: 1.0) // #FCF9CE (Top 1)
+            case 2:
+                khung.backgroundColor = UIColor(red: 0.945, green: 0.973, blue: 0.965, alpha: 1.0) // #F1F8F6 (Top 2)
+            default:
+                khung.backgroundColor = UIColor(red: 0.988, green: 0.937, blue: 0.863, alpha: 1.0) // #FCEFDC (Top 3)
+            }
+        } else if laBottom3 {
+            switch viTriTuCuoi {
+            case 2:
+                khung.backgroundColor = UIColor(red: 0.992, green: 0.953, blue: 0.949, alpha: 1.0) // #FDF3F2 (Hạng N-2)
+            case 1:
+                khung.backgroundColor = UIColor(red: 0.980, green: 0.902, blue: 0.906, alpha: 1.0) // #FAE6E7 (Hạng N-1)
+            default:
+                khung.backgroundColor = UIColor(red: 0.976, green: 0.827, blue: 0.824, alpha: 1.0) // #F9D3D2 (Cuối bảng)
+            }
+        } else {
+            khung.backgroundColor = (indexPath.row % 2 == 1) ? BangMauBCTD.nenThePhu : BangMauBCTD.nenThe
+        }
+
         let vachTrai = UIView(frame: CGRect(x: 0, y: 0, width: 4, height: caoDong))
-        vachTrai.backgroundColor = hang == 1
-            ? BangMauBCTD.vangChuDao
-            : (laTop3 ? BangMauBCTD.xanhDatVach : BangMauBCTD.indigoChuDao.withAlphaComponent(0.45))
+        if laTop3 {
+            switch hang {
+            case 1: vachTrai.backgroundColor = UIColor(red: 0.96, green: 0.62, blue: 0.04, alpha: 1.0)
+            case 2: vachTrai.backgroundColor = UIColor(red: 0.06, green: 0.72, blue: 0.51, alpha: 1.0)
+            default: vachTrai.backgroundColor = UIColor(red: 0.92, green: 0.35, blue: 0.05, alpha: 1.0)
+            }
+        } else if laBottom3 {
+            switch viTriTuCuoi {
+            case 2: vachTrai.backgroundColor = UIColor(red: 0.97, green: 0.44, blue: 0.44, alpha: 1.0)
+            case 1: vachTrai.backgroundColor = UIColor(red: 0.94, green: 0.27, blue: 0.27, alpha: 1.0)
+            default: vachTrai.backgroundColor = UIColor(red: 0.73, green: 0.11, blue: 0.11, alpha: 1.0)
+            }
+        } else {
+            vachTrai.backgroundColor = BangMauBCTD.indigoChuDao.withAlphaComponent(0.45)
+        }
         khung.addSubview(vachTrai)
         cell.contentView.addSubview(khung)
 
         let fontDongNhat = UIFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .bold)
         let fontChuDongNhat = UIFont.systemFont(ofSize: 12.5, weight: .bold)
+
+        func taoONhanTopBottom(rect: CGRect, giaTri: String, laTop: Bool) -> UIView {
+            let hop = UIView(frame: rect.insetBy(dx: 4, dy: max(4, (caoDong - 44) / 2)))
+            hop.layer.cornerRadius = 7
+            hop.layer.borderWidth = 1.25
+            hop.clipsToBounds = true
+            if laTop {
+                hop.backgroundColor = UIColor(red: 0.86, green: 0.99, blue: 0.91, alpha: 0.95)
+                hop.layer.borderColor = UIColor(red: 0.09, green: 0.64, blue: 0.29, alpha: 1.0).cgColor
+            } else {
+                hop.backgroundColor = UIColor(red: 0.99, green: 0.89, blue: 0.89, alpha: 0.95)
+                hop.layer.borderColor = UIColor(red: 0.86, green: 0.15, blue: 0.15, alpha: 1.0).cgColor
+            }
+            let mauChu = laTop
+                ? UIColor(red: 0.06, green: 0.46, blue: 0.22, alpha: 1.0)
+                : UIColor(red: 0.72, green: 0.11, blue: 0.11, alpha: 1.0)
+
+            let hHop = hop.bounds.height
+            let wHop = hop.bounds.width
+            let lbTag = UILabel(frame: CGRect(x: 2, y: 3, width: wHop - 4, height: 13))
+            lbTag.text = laTop ? "TOP" : "BOTTOM"
+            lbTag.font = .systemFont(ofSize: 9.0, weight: .heavy)
+            lbTag.textColor = mauChu
+            lbTag.textAlignment = .center
+            hop.addSubview(lbTag)
+
+            let lbVal = UILabel(frame: CGRect(x: 2, y: 16, width: wHop - 4, height: max(18, hHop - 19)))
+            lbVal.text = giaTri
+            lbVal.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .heavy)
+            lbVal.textColor = mauChu
+            lbVal.textAlignment = .center
+            lbVal.adjustsFontSizeToFitWidth = true
+            lbVal.minimumScaleFactor = 0.78
+            hop.addSubview(lbVal)
+            return hop
+        }
 
         var x: CGFloat = 0
         for i in 0..<cacRong.count {
@@ -1478,17 +1548,26 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                     lb.textAlignment = .right
                     khung.addSubview(lb)
                 case 3: // DOANH THU QĐ
-                    let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
-                    lb.text = row.doanhThuQD.chuoiSoLieu
-                    lb.font = fontDongNhat
-                    lb.textColor = row.doanhThuQD < 0 ? .systemRed : UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1)
-                    lb.textAlignment = .right
-                    khung.addSubview(lb)
+                    if laTop3 || laBottom3 {
+                        khung.addSubview(taoONhanTopBottom(rect: rect, giaTri: row.doanhThuQD.chuoiSoLieu, laTop: laTop3))
+                    } else {
+                        let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
+                        lb.text = row.doanhThuQD.chuoiSoLieu
+                        lb.font = fontDongNhat
+                        lb.textColor = row.doanhThuQD < 0 ? .systemRed : UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1)
+                        lb.textAlignment = .right
+                        khung.addSubview(lb)
+                    }
                 case 4: // % HT DOANH THU
-                    if targetDoanhThuMoiNV > 0.0001 {
+                    let chuoiPTDT = targetDoanhThuMoiNV > 0.0001
+                        ? String(format: "%.1f%%", (row.doanhThuQD / targetDoanhThuMoiNV) * 100.0)
+                        : "--"
+                    if laTop3 || laBottom3 {
+                        khung.addSubview(taoONhanTopBottom(rect: rect, giaTri: chuoiPTDT, laTop: laTop3))
+                    } else if targetDoanhThuMoiNV > 0.0001 {
                         let ptHTDT = (row.doanhThuQD / targetDoanhThuMoiNV) * 100.0
                         let pill = UILabel(frame: rect.insetBy(dx: 5, dy: max(8, (caoDong - 28) / 2)))
-                        pill.text = String(format: "%.1f%%", ptHTDT)
+                        pill.text = chuoiPTDT
                         pill.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .heavy)
                         pill.textAlignment = .center
                         pill.layer.cornerRadius = 7
@@ -1583,20 +1662,29 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                     lb.adjustsFontSizeToFitWidth = false
                     khung.addSubview(lb)
                 case 3:
-                    let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
-                    lb.text = row.doanhThuQD.chuoiSoLieu
-                    lb.font = fontDongNhat
-                    lb.textColor = row.doanhThuQD < 0 ? .systemRed : UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1)
-                    lb.textAlignment = .right
-                    lb.numberOfLines = 0
-                    lb.lineBreakMode = .byWordWrapping
-                    lb.adjustsFontSizeToFitWidth = false
-                    khung.addSubview(lb)
+                    if laTop3 || laBottom3 {
+                        khung.addSubview(taoONhanTopBottom(rect: rect, giaTri: row.doanhThuQD.chuoiSoLieu, laTop: laTop3))
+                    } else {
+                        let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
+                        lb.text = row.doanhThuQD.chuoiSoLieu
+                        lb.font = fontDongNhat
+                        lb.textColor = row.doanhThuQD < 0 ? .systemRed : UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1)
+                        lb.textAlignment = .right
+                        lb.numberOfLines = 0
+                        lb.lineBreakMode = .byWordWrapping
+                        lb.adjustsFontSizeToFitWidth = false
+                        khung.addSubview(lb)
+                    }
                 case 4: // % HT DOANH THU
-                    if targetDoanhThuMoiNV > 0.0001 {
+                    let chuoiPTDT = targetDoanhThuMoiNV > 0.0001
+                        ? String(format: "%.1f%%", (row.doanhThuQD / targetDoanhThuMoiNV) * 100.0)
+                        : "--"
+                    if laTop3 || laBottom3 {
+                        khung.addSubview(taoONhanTopBottom(rect: rect, giaTri: chuoiPTDT, laTop: laTop3))
+                    } else if targetDoanhThuMoiNV > 0.0001 {
                         let ptHTDT = (row.doanhThuQD / targetDoanhThuMoiNV) * 100.0
                         let pill = UILabel(frame: rect.insetBy(dx: 5, dy: max(8, (caoDong - 28) / 2)))
-                        pill.text = String(format: "%.1f%%", ptHTDT)
+                        pill.text = chuoiPTDT
                         pill.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .heavy)
                         pill.textAlignment = .center
                         pill.layer.cornerRadius = 7

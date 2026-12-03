@@ -973,7 +973,14 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
 
     list.forEach((nv, idx) => {
       const ry = y + headerH + idx * rowH;
-      const bg = idx < 3 ? "#FFFBEB" : idx % 2 === 1 ? "#F8FAFC" : "#FFFFFF";
+      const isTop3 = idx < 3;
+      const fromBottom = list.length - 1 - idx;
+      const isBottom3 = !isTop3 && list.length >= 4 && fromBottom < 3;
+      const bg = isTop3
+        ? (idx === 0 ? "#FCF9CE" : idx === 1 ? "#F1F8F6" : "#FCEFDC")
+        : isBottom3
+          ? (fromBottom === 2 ? "#FDF3F2" : fromBottom === 1 ? "#FAE6E7" : "#F9D3D2")
+          : (idx % 2 === 1 ? "#F8FAFC" : "#FFFFFF");
       const share = tongDTQD > 0 ? (nv.dtQD / tongDTQD) * 100 : 0;
       const barPct = (nv.dtQD / maxDT) * 100;
       const rankBadge = idx < 3
@@ -995,8 +1002,21 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
       body += rankBadge;
       body += `<text x="${PAD + 76}" y="${ry + 22}" font-size="14" font-weight="700" fill="#0F172A">${esc(trunc(nv.hoTen, 30))}</text>`;
       body += `<text x="${PAD + 76}" y="${ry + 39}" font-size="11.5" font-weight="600" fill="#64748B">MSNV: ${esc(nv.maNV || "—")}</text>`;
-      body += `<text x="${PAD + 490}" y="${ry + 29}" text-anchor="end" font-size="14.5" font-weight="700" fill="#1D4ED8">${esc(fmtNum(nv.dtQD))}</text>`;
-      body += `<text x="${PAD + 595}" y="${ry + 29}" text-anchor="end" font-size="13.5" font-weight="700" fill="${ptHTDTColor}">${esc(ptHTDTText)}</text>`;
+      if (isTop3 || isBottom3) {
+        const boxFill = isTop3 ? "#DCFCE7" : "#FEE2E2";
+        const boxStroke = isTop3 ? "#16A34A" : "#DC2626";
+        const boxFg = isTop3 ? "#15803D" : "#B91C1C";
+        const tag = isTop3 ? "TOP" : "BOTTOM";
+        body += `<rect x="${PAD + 394}" y="${ry + 5}" width="102" height="38" rx="7" fill="${boxFill}" stroke="${boxStroke}" stroke-width="1.3"/>`;
+        body += `<text x="${PAD + 445}" y="${ry + 18}" text-anchor="middle" font-size="9.5" font-weight="800" fill="${boxFg}">${tag}</text>`;
+        body += `<text x="${PAD + 445}" y="${ry + 36}" text-anchor="middle" font-size="13" font-weight="800" fill="${boxFg}">${esc(fmtNum(nv.dtQD))}</text>`;
+        body += `<rect x="${PAD + 506}" y="${ry + 5}" width="92" height="38" rx="7" fill="${boxFill}" stroke="${boxStroke}" stroke-width="1.3"/>`;
+        body += `<text x="${PAD + 552}" y="${ry + 18}" text-anchor="middle" font-size="9.5" font-weight="800" fill="${boxFg}">${tag}</text>`;
+        body += `<text x="${PAD + 552}" y="${ry + 36}" text-anchor="middle" font-size="12.5" font-weight="800" fill="${boxFg}">${esc(ptHTDTText)}</text>`;
+      } else {
+        body += `<text x="${PAD + 490}" y="${ry + 29}" text-anchor="end" font-size="14.5" font-weight="700" fill="#1D4ED8">${esc(fmtNum(nv.dtQD))}</text>`;
+        body += `<text x="${PAD + 595}" y="${ry + 29}" text-anchor="end" font-size="13.5" font-weight="700" fill="${ptHTDTColor}">${esc(ptHTDTText)}</text>`;
+      }
       body += drawProgressBar(PAD + 615, ry + 19, 108, 9, barPct, idx < 3 ? "#2563EB" : "#60A5FA");
       body += `<text x="${PAD + 795}" y="${ry + 29}" text-anchor="end" font-size="12.5" font-weight="700" fill="#334155">${esc(fmtPct(share))}</text>`;
       body += `<text x="${PAD + 905}" y="${ry + 29}" text-anchor="end" font-size="13.5" font-weight="700" fill="#0F172A">${esc(fmtInt(nv.soLuong))}</text>`;
