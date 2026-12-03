@@ -510,6 +510,7 @@ test("OA Bot msnv/sk commands compute non-zero employee health for T12 space-pre
       return Response.json({
         id: storeId,
         cai_dat: {
+          danhSachCumTuLocBo: [],
           danhSachNhanVien: [
             { maNV: "285688", hoTen: "Lê Tuấn" },
             { maNV: "54453", hoTen: "Nguyễn Thanh Dũng" },
@@ -592,8 +593,8 @@ test("OA Bot msnv/sk commands compute non-zero employee health for T12 space-pre
     const text = replies[0].messages[0].text;
     assert.match(text, /Lê Tuấn \(285688\)/);
     assert.match(text, /Thi đua: 1\/2 môn đạt/);
-    assert.match(text, /Loa: 125%/);
-    assert.match(text, /Trả chậm \(Không tính HC\) & Ví: 50%/);
+    assert.match(text, /T12 - Loa: 125%/);
+    assert.match(text, /T12 - Trả chậm \(Không tính HC\) & Ví: 50%/);
   } finally {
     globalThis.fetch = oldFetch;
   }

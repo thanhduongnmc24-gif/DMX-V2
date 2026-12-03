@@ -374,15 +374,49 @@ function tinhPhanTram(thucHien, target, giaTriGoc) {
   return target !== 0 ? (thucHien / target) * 100 : 0;
 }
 
-function khoaMonThiDua(value) {
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function apDungLocCumTu(tenGoc, caiDat) {
+  const raw = chuoi(tenGoc).trim();
+  if (!raw) return "";
+  const dsLoc = Array.isArray(caiDat?.danhSachCumTuLocBo) ? caiDat.danhSachCumTuLocBo : [];
+  if (!dsLoc.length) return raw;
+  let s = raw;
+  for (const cumTu of dsLoc) {
+    const sach = chuoi(cumTu).trim();
+    if (!sach) continue;
+    s = s.replace(new RegExp(escapeRegExp(sach), "gi"), "");
+  }
+  s = s
+    .replace(/^[\s|¦\-–—−•◦○●⊕⊖/\\.:;,…]+/, "")
+    .replace(/[\s|¦\-–—−•◦○●⊕⊖/\\.:;,…]+$/, "")
+    .replace(/\|\s*\|+/g, "|")
+    .replace(/\s+/g, " ")
+    .trim();
+  return s || raw;
+}
+
+function tenHienThiMon(item, caiDat) {
+  const goc = chuoi(item?.tenNganhHangGoc).trim();
+  const hienTai = chuoi(item?.tenNganhHang).trim();
+  if (goc) return apDungLocCumTu(goc, caiDat);
+  return apDungLocCumTu(hienTai, caiDat) || hienTai;
+}
+
+function khoaSoSanhThuan(value) {
   return chuoi(value)
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[đĐ]/g, "D")
     .toUpperCase()
-    .replace(/^[^A-Z0-9]+/, "")
-    .replace(/^(?:T(?:1[0-2]|0?[1-9])(?:\s*[-–—−]+\s*|\s+))+/, "")
     .replace(/[^A-Z0-9]/g, "");
+}
+
+function khoaMonThiDua(value, caiDat = null) {
+  const daLoc = caiDat ? apDungLocCumTu(value, caiDat) : chuoi(value);
+  return khoaSoSanhThuan(daLoc);
 }
 
 function mergeMonValueMap(prev, next) {
@@ -396,12 +430,18 @@ function mergeMonValueMap(prev, next) {
   return merged;
 }
 
-function resolveBangThiDuaMon(bangThiDuaTheoKhoa, bangThiDuaNormEntries, exactMatchedKeys, ten, tenGoc, kNorm) {
-  const exact = bangThiDuaTheoKhoa.get(kNorm) || bangThiDuaTheoKhoa.get(ten) || bangThiDuaTheoKhoa.get(tenGoc);
+function resolveBangThiDuaMon(bangThiDuaTheoKhoa, bangThiDuaNormEntries, exactMatchedKeys, ten, tenGoc, kRaw, kLoc, kTenField) {
+  const exact =
+    (kRaw && bangThiDuaTheoKhoa.get(kRaw)) ||
+    (kLoc && bangThiDuaTheoKhoa.get(kLoc)) ||
+    (kTenField && bangThiDuaTheoKhoa.get(kTenField)) ||
+    bangThiDuaTheoKhoa.get(tenGoc) ||
+    bangThiDuaTheoKhoa.get(ten);
   if (exact) return exact;
-  if (kNorm && kNorm.length >= 14) {
+  for (const needle of [kLoc, kRaw, kTenField]) {
+    if (!needle || needle.length < 14) continue;
     const candidates = bangThiDuaNormEntries.filter(
-      ([ck]) => !exactMatchedKeys.has(ck) && ck.length >= 14 && (ck.startsWith(kNorm) || kNorm.startsWith(ck)),
+      ([ck]) => !exactMatchedKeys.has(ck) && ck.length >= 14 && (ck.startsWith(needle) || needle.startsWith(ck)),
     );
     if (candidates.length === 1) return candidates[0][1];
   }
@@ -410,9 +450,26 @@ function resolveBangThiDuaMon(bangThiDuaTheoKhoa, bangThiDuaNormEntries, exactMa
 
 function locMonTheoDoi(items, caiDat, realtime) {
   const khoa = realtime ? "monThiDuaTheoDoiRealtime" : "monThiDuaTheoDoiLuyKe";
-  const tap = new Set((Array.isArray(caiDat[khoa]) ? caiDat[khoa] : []).map(khoaMonThiDua).filter(Boolean));
+  const rawList = Array.isArray(caiDat[khoa]) ? caiDat[khoa] : [];
+  if (!rawList.length) return items;
+  const tap = new Set();
+  for (const k of rawList) {
+    const kRaw = khoaSoSanhThuan(k);
+    const kLoc = khoaMonThiDua(k, caiDat);
+    if (kRaw) tap.add(kRaw);
+    if (kLoc) tap.add(kLoc);
+  }
   if (!tap.size) return items;
-  return items.filter(item => tap.has(khoaMonThiDua(item.tenNganhHangGoc || item.tenNganhHang)));
+  return items.filter(item => {
+    const goc = chuoi(item.tenNganhHangGoc).trim();
+    const ten = tenHienThiMon(item, caiDat);
+    return (
+      tap.has(khoaSoSanhThuan(goc)) ||
+      tap.has(khoaMonThiDua(goc, caiDat)) ||
+      tap.has(khoaSoSanhThuan(ten)) ||
+      tap.has(khoaMonThiDua(item.tenNganhHang, caiDat))
+    );
+  });
 }
 
 function phanTramTarget(caiDat, realtime) {
@@ -713,7 +770,7 @@ async function docDuLieuNgay(env, userId, sieuThiId, ngayYeuCau = "") {
   return { ngay: String(latest.ngay), duLieu, ngayCapNhat: String(latest.ngay_cap_nhat || "") };
 }
 
-function taoDongThiDua(items, gioiHan = 12) {
+function taoDongThiDua(items, gioiHan = 12, caiDat = null) {
   return items
     .map(item => {
       const thucHien = so(item.thucHien);
@@ -725,7 +782,7 @@ function taoDongThiDua(items, gioiHan = 12) {
         ? ` • Dự kiến ${dinhDangSo(duKien)} (${dinhDangPhanTram(phanTramDuKien)})`
         : "";
       return {
-        ten: chuoi(item.tenNganhHang) || chuoi(item.tenNganhHangGoc) || "Chưa rõ ngành hàng",
+        ten: tenHienThiMon(item, caiDat) || "Chưa rõ ngành hàng",
         giaTri: dinhDangPhanTram(phanTram),
         chiTiet: `Thực hiện ${dinhDangSo(thucHien)} / Target ${dinhDangSo(target)}${chiTietDuKien}`,
         sapXep: phanTram,
@@ -767,11 +824,12 @@ function thongKeSucKhoe(duLieu, caiDat) {
   const maNVTuThiDua = new Set();
   for (const [kNganh, inner] of Object.entries(bangThiDua)) {
     const m = doiTuong(inner);
-    const kNorm = khoaMonThiDua(kNganh);
-    if (kNorm) {
-      const mergedNorm = mergeMonValueMap(bangThiDuaNormMap.get(kNorm), m);
-      bangThiDuaNormMap.set(kNorm, mergedNorm);
-      bangThiDuaTheoKhoa.set(kNorm, mergedNorm);
+    const kRaw = khoaSoSanhThuan(kNganh);
+    const kLoc = khoaMonThiDua(kNganh, caiDat);
+    for (const kKey of new Set([kRaw, kLoc].filter(Boolean))) {
+      const mergedNorm = mergeMonValueMap(bangThiDuaNormMap.get(kKey), m);
+      bangThiDuaNormMap.set(kKey, mergedNorm);
+      bangThiDuaTheoKhoa.set(kKey, mergedNorm);
     }
     bangThiDuaTheoKhoa.set(kNganh, mergeMonValueMap(bangThiDuaTheoKhoa.get(kNganh), m));
     for (const kNV of Object.keys(m)) {
@@ -787,33 +845,44 @@ function thongKeSucKhoe(duLieu, caiDat) {
     if (!Array.isArray(dsMa)) continue;
     const list = dsMa.map(String);
     chiaTargetTheoKhoa.set(kChia, list);
-    const kNorm = khoaMonThiDua(kChia);
-    if (kNorm && !chiaTargetTheoKhoa.has(kNorm)) chiaTargetTheoKhoa.set(kNorm, list);
+    for (const kKey of [khoaSoSanhThuan(kChia), khoaMonThiDua(kChia, caiDat)]) {
+      if (kKey && !chiaTargetTheoKhoa.has(kKey)) chiaTargetTheoKhoa.set(kKey, list);
+    }
   }
 
   const exactMatchedKeys = new Set();
   for (const item of cacMon) {
-    const ten = chuoi(item.tenNganhHang) || chuoi(item.tenNganhHangGoc);
-    const tenGoc = chuoi(item.tenNganhHangGoc) || ten;
-    const kNorm = khoaMonThiDua(tenGoc) || khoaMonThiDua(ten);
-    if (kNorm && bangThiDuaNormMap.has(kNorm)) exactMatchedKeys.add(kNorm);
+    const ten = tenHienThiMon(item, caiDat);
+    const tenGoc = chuoi(item.tenNganhHangGoc).trim() || ten;
+    for (const kKey of [khoaSoSanhThuan(tenGoc), khoaMonThiDua(tenGoc, caiDat), khoaSoSanhThuan(ten), khoaSoSanhThuan(item.tenNganhHang)]) {
+      if (kKey && bangThiDuaNormMap.has(kKey)) exactMatchedKeys.add(kKey);
+    }
   }
 
   const cacMonPrepared = cacMon.map(item => {
-    const ten = chuoi(item.tenNganhHang) || chuoi(item.tenNganhHangGoc);
-    const tenGoc = chuoi(item.tenNganhHangGoc) || ten;
-    const kNorm = khoaMonThiDua(tenGoc) || khoaMonThiDua(ten);
+    const ten = tenHienThiMon(item, caiDat) || "Ngành hàng";
+    const tenGoc = chuoi(item.tenNganhHangGoc).trim() || ten;
+    const kRaw = khoaSoSanhThuan(tenGoc) || khoaSoSanhThuan(ten);
+    const kLoc = khoaMonThiDua(tenGoc, caiDat) || khoaSoSanhThuan(ten);
+    const kTenField = khoaSoSanhThuan(item.tenNganhHang);
     const nguoiDuocGiao =
-      chiaTargetTheoKhoa.get(tenGoc) || chiaTargetTheoKhoa.get(ten) || chiaTargetTheoKhoa.get(kNorm) || [];
+      chiaTargetTheoKhoa.get(tenGoc) ||
+      chiaTargetTheoKhoa.get(ten) ||
+      (kRaw && chiaTargetTheoKhoa.get(kRaw)) ||
+      (kLoc && chiaTargetTheoKhoa.get(kLoc)) ||
+      (kTenField && chiaTargetTheoKhoa.get(kTenField)) ||
+      [];
     const mapMon = resolveBangThiDuaMon(
       bangThiDuaTheoKhoa,
       bangThiDuaNormEntries,
       exactMatchedKeys,
       ten,
       tenGoc,
-      kNorm,
+      kRaw,
+      kLoc,
+      kTenField,
     );
-    return { item, ten, kNorm, nguoiDuocGiao, mapMon };
+    return { item, ten, tenGoc, kRaw, kLoc, kTenField, nguoiDuocGiao, mapMon };
   });
 
   const maNVs = new Set([
@@ -832,23 +901,38 @@ function thongKeSucKhoe(duLieu, caiDat) {
     const skBoSung = doiTuong(sucKhoeBoSung[maNV]);
     const mon = {};
     const monByNorm = new Map();
-    for (const { item, ten, kNorm, nguoiDuocGiao, mapMon } of cacMonPrepared) {
+    for (const { item, ten, tenGoc, kRaw, kLoc, kTenField, nguoiDuocGiao, mapMon } of cacMonPrepared) {
       if (nguoiDuocGiao.length && !nguoiDuocGiao.includes(maNV)) continue;
       const soNguoi = Math.max(1, nguoiDuocGiao.length || dsQuanLy.length || 1);
       const targetCaNhan = so(mapMon[`__target_${maNV}__`]) || so(mapMon.__target_ca_nhan__) || (so(item.target) / soNguoi);
       const thucHien = so(mapMon[maNV]);
       mon[ten] = targetCaNhan > 0 ? thucHien / targetCaNhan * 100 : 0;
-      if (kNorm) monByNorm.set(kNorm, ten);
+      if (tenGoc) monByNorm.set(tenGoc, ten);
+      if (kRaw) monByNorm.set(kRaw, ten);
+      if (kLoc) monByNorm.set(kLoc, ten);
+      if (kTenField) monByNorm.set(kTenField, ten);
     }
     const phanTramThiDuaSK = doiTuong(skBoSung.phanTramThiDuaCaNhan);
     for (const [tenMon, ptVal] of Object.entries(phanTramThiDuaSK)) {
-      const kSK = khoaMonThiDua(tenMon);
-      let targetTen = mon[tenMon] !== undefined ? tenMon : (kSK ? monByNorm.get(kSK) : undefined);
-      if (!targetTen && kSK && kSK.length >= 14) {
-        const matches = [...monByNorm.entries()].filter(
-          ([kM]) => kM.length >= 14 && (kM.startsWith(kSK) || kSK.startsWith(kM)),
-        );
-        if (matches.length === 1) targetTen = matches[0][1];
+      const kSKRaw = khoaSoSanhThuan(tenMon);
+      const kSKLoc = khoaMonThiDua(tenMon, caiDat);
+      let targetTen =
+        (mon[tenMon] !== undefined ? tenMon : undefined) ||
+        (kSKRaw ? monByNorm.get(kSKRaw) : undefined) ||
+        (kSKLoc ? monByNorm.get(kSKLoc) : undefined);
+      if (!targetTen) {
+        for (const needle of [kSKLoc, kSKRaw]) {
+          if (!needle || needle.length < 14) continue;
+          const matches = [...new Set(
+            [...monByNorm.entries()]
+              .filter(([kM]) => kM.length >= 14 && (kM.startsWith(needle) || needle.startsWith(kM)))
+              .map(([, name]) => name),
+          )];
+          if (matches.length === 1) {
+            targetTen = matches[0];
+            break;
+          }
+        }
       }
       if (targetTen && mon[targetTen] === 0 && so(ptVal) > 0) {
         mon[targetTen] = so(ptVal);
@@ -991,8 +1075,8 @@ async function taoBaoCaoBot(env, loai, userId, sieuThiId, maNV = "") {
 
   const luyKe = locMonTheoDoi(danhSach(duLieu.danhSachThiDua), caiDat, false);
   const realtime = locMonTheoDoi(danhSach(duLieu.danhSachThiDuaRealtime), caiDat, true);
-  const cacDongLuyKe = taoDongThiDua(luyKe, 12).map(item => ({ ...item, ten: `Lũy kế • ${item.ten}` }));
-  const cacDongRealtime = taoDongThiDua(realtime, 12).map(item => ({ ...item, ten: `Realtime • ${item.ten}` }));
+  const cacDongLuyKe = taoDongThiDua(luyKe, 12, caiDat).map(item => ({ ...item, ten: `Lũy kế • ${item.ten}` }));
+  const cacDongRealtime = taoDongThiDua(realtime, 12, caiDat).map(item => ({ ...item, ten: `Realtime • ${item.ten}` }));
   const chiLuyKe = loai === "doanhthu_thidua_luyke";
   const chiRealtime = loai === "doanhthu_thidua_realtime";
   const cacDong = chiLuyKe ? cacDongLuyKe : chiRealtime ? cacDongRealtime : [...cacDongLuyKe, ...cacDongRealtime];

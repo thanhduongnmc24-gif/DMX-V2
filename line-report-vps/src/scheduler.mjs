@@ -304,7 +304,7 @@ function buildDatasetFingerprint(dataset) {
     .slice(0, 16);
 }
 
-const RENDERER_VERSION = "v2";
+const RENDERER_VERSION = "v3";
 let r2SyncInFlight = false;
 
 /**

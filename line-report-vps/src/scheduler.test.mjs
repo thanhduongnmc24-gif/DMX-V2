@@ -655,19 +655,14 @@ test("mergeMonthDataset isolates months strictly on day 1 rollover and computeEm
   );
   const tuan2 = twoItemHealth.find((h) => h.maNV === "285688");
   assert.equal(tuan2.tongMon, 2, "Employee must only have the exact 2 items present in Lũy kế");
-  assert.deepEqual(tuan2.mon.map((m) => m.ten).sort(), ["Máy lạnh", "Tivi"]);
+  assert.deepEqual(tuan2.mon.map((m) => m.ten).sort(), ["T12 - Máy lạnh", "T12 - Tivi"]);
 });
 
-test("computeEmployeeHealth matches space-prefixed T12 keys and truncated long category names without false positives", () => {
-  const caiDat = {
-    danhSachNhanVien: [
-      { maNV: "285688", hoTen: "Lê Tuấn" },
-      { maNV: "54453", hoTen: "Nguyễn Thanh Dũng" },
-    ],
-  };
+test("computeEmployeeHealth & SVG preserve verbatim prefixes when danhSachCumTuLocBo is empty and subtract only user filter words", () => {
   const duLieu = {
     danhSachThiDua: [
       { tenNganhHang: "Loa", tenNganhHangGoc: "T12 - Loa", thucHien: 12.58, target: 40 },
+      { tenNganhHang: "Tivi TCL", tenNganhHangGoc: "Q4 - Tivi TCL", thucHien: 16, target: 40 },
       { tenNganhHang: "Điện tử", tenNganhHangGoc: "T12 - Điện tử", thucHien: 50, target: 100 },
       { tenNganhHang: "CE Samsung", tenNganhHangGoc: "T12 - CE Samsung", thucHien: 30, target: 60 },
       { tenNganhHang: "Trả chậm (Không tính HC) & Ví", tenNganhHangGoc: "T12 - Trả chậm (Không tính HC) & Ví", thucHien: 100, target: 200 },
@@ -678,6 +673,7 @@ test("computeEmployeeHealth matches space-prefixed T12 keys and truncated long c
     ],
     thiDuaNhanVien: {
       "T12 LOA": { "285688": 25, "54453": 0 },
+      "Q4 TIVI TCL": { "285688": 20, "54453": 0 },
       "T12 DIEN TU SAMSUNG": { "285688": 99 },
       "T12 CE SAMSUNG": { "285688": 30 },
       "TRA CHAM (KHONG TINH HC) & VI TRA SAU": { "285688": 50, "54453": 20 },
@@ -685,21 +681,49 @@ test("computeEmployeeHealth matches space-prefixed T12 keys and truncated long c
     },
   };
 
-  const health = computeEmployeeHealth(duLieu, caiDat);
-  const tuan = health.find((h) => h.maNV === "285688");
-  const dung = health.find((h) => h.maNV === "54453");
-  assert.ok(tuan && dung);
-
+  // Case 1: Empty danhSachCumTuLocBo -> KEEP user prefixes verbatim in display & still match exact raw keys
+  const caiDatGiuNguyen = {
+    danhSachCumTuLocBo: [],
+    danhSachNhanVien: [
+      { maNV: "285688", hoTen: "Lê Tuấn" },
+      { maNV: "54453", hoTen: "Nguyễn Thanh Dũng" },
+    ],
+  };
+  const healthRaw = computeEmployeeHealth(duLieu, caiDatGiuNguyen);
+  const tuanRaw = healthRaw.find((h) => h.maNV === "285688");
+  const dungRaw = healthRaw.find((h) => h.maNV === "54453");
+  assert.ok(tuanRaw && dungRaw);
   const byName = (nv, name) => nv.mon.find((m) => m.ten === name);
-  assert.equal(byName(tuan, "Loa").thucHien, 25);
-  assert.equal(byName(tuan, "Loa").phanTram, 125);
-  assert.equal(byName(tuan, "CE Samsung").thucHien, 30);
-  assert.equal(byName(tuan, "CE Samsung").phanTram, 100);
-  assert.equal(byName(tuan, "Trả chậm (Không tính HC) & Ví").thucHien, 50);
-  assert.equal(byName(tuan, "Hút bụi / Máy Lọc KK / Hút ẩm").thucHien, 40);
-  // Short key "Điện tử" must NOT falsely match "T12 DIEN TU SAMSUNG"
-  assert.equal(byName(tuan, "Điện tử").thucHien, 0);
-  assert.equal(tuan.soMonDat, 3);
-  assert.equal(byName(dung, "Trả chậm (Không tính HC) & Ví").thucHien, 20);
-  assert.equal(byName(dung, "Trả chậm (Không tính HC) & Ví").phanTram, 20);
+  assert.equal(byName(tuanRaw, "T12 - Loa").thucHien, 25);
+  assert.equal(byName(tuanRaw, "Q4 - Tivi TCL").thucHien, 20);
+  assert.equal(byName(tuanRaw, "T12 - CE Samsung").thucHien, 30);
+  assert.equal(byName(tuanRaw, "T12 - Trả chậm (Không tính HC) & Ví").thucHien, 50);
+  assert.equal(byName(tuanRaw, "T12 - Hút bụi / Máy Lọc KK / Hút ẩm").thucHien, 40);
+  // Short key "T12 - Điện tử" must NOT falsely match "T12 DIEN TU SAMSUNG"
+  assert.equal(byName(tuanRaw, "T12 - Điện tử").thucHien, 0);
+  assert.equal(byName(dungRaw, "T12 - Trả chậm (Không tính HC) & Ví").thucHien, 20);
+
+  const svgRaw = renderReportSvg("sk_285688", {
+    empty: false,
+    ngay: "2026-12-03",
+    updatedAt: "",
+    capNhatLuc: "",
+    donVi: "DMX 275",
+    caiDat: caiDatGiuNguyen,
+    duLieu,
+    monthDays: [],
+  });
+  assert.match(svgRaw.svg, /T12 - Loa/);
+  assert.match(svgRaw.svg, /Q4 - Tivi TCL/);
+
+  // Case 2: User configures danhSachCumTuLocBo = ["T12"] -> strips ONLY "T12", keeps "Q4 - Tivi TCL" intact
+  const caiDatLocT12 = { ...caiDatGiuNguyen, danhSachCumTuLocBo: ["T12"] };
+  const healthFiltered = computeEmployeeHealth(duLieu, caiDatLocT12);
+  const tuanLoc = healthFiltered.find((h) => h.maNV === "285688");
+  assert.equal(byName(tuanLoc, "Loa").thucHien, 25);
+  assert.equal(byName(tuanLoc, "Q4 - Tivi TCL").thucHien, 20);
+  assert.equal(byName(tuanLoc, "CE Samsung").thucHien, 30);
+  assert.equal(byName(tuanLoc, "Trả chậm (Không tính HC) & Ví").thucHien, 50);
+  assert.equal(byName(tuanLoc, "Hút bụi / Máy Lọc KK / Hút ẩm").thucHien, 40);
+  assert.equal(byName(tuanLoc, "Điện tử").thucHien, 0);
 });

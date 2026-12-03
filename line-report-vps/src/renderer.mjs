@@ -165,15 +165,45 @@ function wrapLines(text, maxChars, maxLines = 2) {
   }
   return lines;
 }
-function khoaMonThiDua(value) {
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function apDungLocCumTu(tenGoc, caiDat) {
+  const raw = str(tenGoc).trim();
+  if (!raw) return "";
+  const dsLoc = Array.isArray(caiDat?.danhSachCumTuLocBo) ? caiDat.danhSachCumTuLocBo : [];
+  if (!dsLoc.length) return raw;
+  let s = raw;
+  for (const cumTu of dsLoc) {
+    const sach = str(cumTu).trim();
+    if (!sach) continue;
+    s = s.replace(new RegExp(escapeRegExp(sach), "gi"), "");
+  }
+  s = s
+    .replace(/^[\s|¦\-–—−•◦○●⊕⊖/\\.:;,…]+/, "")
+    .replace(/[\s|¦\-–—−•◦○●⊕⊖/\\.:;,…]+$/, "")
+    .replace(/\|\s*\|+/g, "|")
+    .replace(/\s+/g, " ")
+    .trim();
+  return s || raw;
+}
+function tenHienThiMon(item, caiDat) {
+  const goc = str(item?.tenNganhHangGoc).trim();
+  const hienTai = str(item?.tenNganhHang).trim();
+  if (goc) return apDungLocCumTu(goc, caiDat);
+  return apDungLocCumTu(hienTai, caiDat) || hienTai;
+}
+function khoaSoSanhThuan(value) {
   return str(value)
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[đĐ]/g, "D")
     .toUpperCase()
-    .replace(/^[^A-Z0-9]+/, "")
-    .replace(/^(?:T(?:1[0-2]|0?[1-9])(?:\s*[-–—−]+\s*|\s+))+/, "")
     .replace(/[^A-Z0-9]/g, "");
+}
+function khoaMonThiDua(value, caiDat = null) {
+  const daLoc = caiDat ? apDungLocCumTu(value, caiDat) : str(value);
+  return khoaSoSanhThuan(daLoc);
 }
 function mergeMonValueMap(prev, next) {
   if (!prev) return { ...next };
@@ -185,12 +215,18 @@ function mergeMonValueMap(prev, next) {
   }
   return merged;
 }
-function resolveBangThiDuaMon(bangThiDuaTheoKhoa, bangThiDuaNormEntries, exactMatchedKeys, ten, tenGoc, kNorm) {
-  const exact = bangThiDuaTheoKhoa.get(kNorm) || bangThiDuaTheoKhoa.get(ten) || bangThiDuaTheoKhoa.get(tenGoc);
+function resolveBangThiDuaMon(bangThiDuaTheoKhoa, bangThiDuaNormEntries, exactMatchedKeys, ten, tenGoc, kRaw, kLoc, kTenField) {
+  const exact =
+    (kRaw && bangThiDuaTheoKhoa.get(kRaw)) ||
+    (kLoc && bangThiDuaTheoKhoa.get(kLoc)) ||
+    (kTenField && bangThiDuaTheoKhoa.get(kTenField)) ||
+    bangThiDuaTheoKhoa.get(tenGoc) ||
+    bangThiDuaTheoKhoa.get(ten);
   if (exact) return exact;
-  if (kNorm && kNorm.length >= 14) {
+  for (const needle of [kLoc, kRaw, kTenField]) {
+    if (!needle || needle.length < 14) continue;
     const candidates = bangThiDuaNormEntries.filter(
-      ([ck]) => !exactMatchedKeys.has(ck) && ck.length >= 14 && (ck.startsWith(kNorm) || kNorm.startsWith(ck))
+      ([ck]) => !exactMatchedKeys.has(ck) && ck.length >= 14 && (ck.startsWith(needle) || needle.startsWith(ck))
     );
     if (candidates.length === 1) return candidates[0][1];
   }
@@ -202,9 +238,26 @@ function phanTramTarget(caiDat, realtime) {
 }
 function locMonTheoDoi(items, caiDat, realtime) {
   const key = realtime ? "monThiDuaTheoDoiRealtime" : "monThiDuaTheoDoiLuyKe";
-  const set = new Set((Array.isArray(caiDat[key]) ? caiDat[key] : []).map(khoaMonThiDua).filter(Boolean));
+  const rawList = Array.isArray(caiDat[key]) ? caiDat[key] : [];
+  if (!rawList.length) return items;
+  const set = new Set();
+  for (const k of rawList) {
+    const kRaw = khoaSoSanhThuan(k);
+    const kLoc = khoaMonThiDua(k, caiDat);
+    if (kRaw) set.add(kRaw);
+    if (kLoc) set.add(kLoc);
+  }
   if (!set.size) return items;
-  return items.filter((item) => set.has(khoaMonThiDua(item.tenNganhHangGoc || item.tenNganhHang)));
+  return items.filter((item) => {
+    const goc = str(item.tenNganhHangGoc).trim();
+    const ten = tenHienThiMon(item, caiDat);
+    return (
+      set.has(khoaSoSanhThuan(goc)) ||
+      set.has(khoaMonThiDua(goc, caiDat)) ||
+      set.has(khoaSoSanhThuan(ten)) ||
+      set.has(khoaMonThiDua(item.tenNganhHang, caiDat))
+    );
+  });
 }
 function calcPct(done, target, origPct) {
   const o = num(origPct);
@@ -358,11 +411,12 @@ export function computeEmployeeHealth(duLieu, caiDat) {
   const maNVTuThiDua = new Set();
   for (const [kNganh, inner] of Object.entries(bangThiDua)) {
     const m = obj(inner);
-    const kNorm = khoaMonThiDua(kNganh);
-    if (kNorm) {
-      const mergedNorm = mergeMonValueMap(bangThiDuaNormMap.get(kNorm), m);
-      bangThiDuaNormMap.set(kNorm, mergedNorm);
-      bangThiDuaTheoKhoa.set(kNorm, mergedNorm);
+    const kRaw = khoaSoSanhThuan(kNganh);
+    const kLoc = khoaMonThiDua(kNganh, caiDat);
+    for (const kKey of new Set([kRaw, kLoc].filter(Boolean))) {
+      const mergedNorm = mergeMonValueMap(bangThiDuaNormMap.get(kKey), m);
+      bangThiDuaNormMap.set(kKey, mergedNorm);
+      bangThiDuaTheoKhoa.set(kKey, mergedNorm);
     }
     bangThiDuaTheoKhoa.set(kNganh, mergeMonValueMap(bangThiDuaTheoKhoa.get(kNganh), m));
     for (const kNV of Object.keys(m)) {
@@ -378,33 +432,44 @@ export function computeEmployeeHealth(duLieu, caiDat) {
     if (!Array.isArray(dsMa)) continue;
     const list = dsMa.map(String);
     chiaTargetTheoKhoa.set(kChia, list);
-    const kNorm = khoaMonThiDua(kChia);
-    if (kNorm && !chiaTargetTheoKhoa.has(kNorm)) chiaTargetTheoKhoa.set(kNorm, list);
+    for (const kKey of [khoaSoSanhThuan(kChia), khoaMonThiDua(kChia, caiDat)]) {
+      if (kKey && !chiaTargetTheoKhoa.has(kKey)) chiaTargetTheoKhoa.set(kKey, list);
+    }
   }
 
   const exactMatchedKeys = new Set();
   for (const item of cacMon) {
-    const ten = str(item.tenNganhHang) || str(item.tenNganhHangGoc);
-    const tenGoc = str(item.tenNganhHangGoc) || ten;
-    const kNorm = khoaMonThiDua(tenGoc) || khoaMonThiDua(ten);
-    if (kNorm && bangThiDuaNormMap.has(kNorm)) exactMatchedKeys.add(kNorm);
+    const ten = tenHienThiMon(item, caiDat);
+    const tenGoc = str(item.tenNganhHangGoc).trim() || ten;
+    for (const kKey of [khoaSoSanhThuan(tenGoc), khoaMonThiDua(tenGoc, caiDat), khoaSoSanhThuan(ten), khoaSoSanhThuan(item.tenNganhHang)]) {
+      if (kKey && bangThiDuaNormMap.has(kKey)) exactMatchedKeys.add(kKey);
+    }
   }
 
   const cacMonPrepared = cacMon.map((item) => {
-    const ten = str(item.tenNganhHang) || str(item.tenNganhHangGoc);
-    const tenGoc = str(item.tenNganhHangGoc) || ten;
-    const kNorm = khoaMonThiDua(tenGoc) || khoaMonThiDua(ten);
+    const ten = tenHienThiMon(item, caiDat) || "Ngành hàng";
+    const tenGoc = str(item.tenNganhHangGoc).trim() || ten;
+    const kRaw = khoaSoSanhThuan(tenGoc) || khoaSoSanhThuan(ten);
+    const kLoc = khoaMonThiDua(tenGoc, caiDat) || khoaSoSanhThuan(ten);
+    const kTenField = khoaSoSanhThuan(item.tenNganhHang);
     const nguoiDuocGiao =
-      chiaTargetTheoKhoa.get(tenGoc) || chiaTargetTheoKhoa.get(ten) || chiaTargetTheoKhoa.get(kNorm) || [];
+      chiaTargetTheoKhoa.get(tenGoc) ||
+      chiaTargetTheoKhoa.get(ten) ||
+      (kRaw && chiaTargetTheoKhoa.get(kRaw)) ||
+      (kLoc && chiaTargetTheoKhoa.get(kLoc)) ||
+      (kTenField && chiaTargetTheoKhoa.get(kTenField)) ||
+      [];
     const mapMon = resolveBangThiDuaMon(
       bangThiDuaTheoKhoa,
       bangThiDuaNormEntries,
       exactMatchedKeys,
       ten,
       tenGoc,
-      kNorm
+      kRaw,
+      kLoc,
+      kTenField
     );
-    return { item, ten, tenGoc, kNorm, nguoiDuocGiao, mapMon };
+    return { item, ten, tenGoc, kRaw, kLoc, kTenField, nguoiDuocGiao, mapMon };
   });
 
   const maNVs = new Set([
@@ -427,27 +492,41 @@ export function computeEmployeeHealth(duLieu, caiDat) {
 
       const mon = [];
       const monMap = new Map();
-      for (const { item, ten, kNorm, nguoiDuocGiao, mapMon } of cacMonPrepared) {
+      for (const { item, ten, tenGoc, kRaw, kLoc, kTenField, nguoiDuocGiao, mapMon } of cacMonPrepared) {
         if (nguoiDuocGiao.length && !nguoiDuocGiao.includes(maNV)) continue;
         const soNguoi = Math.max(1, nguoiDuocGiao.length || dsQuanLy.length || 1);
         const targetNV = num(mapMon[`__target_${maNV}__`]) || num(mapMon.__target_ca_nhan__) || (num(item.target) / soNguoi);
         const thucHien = num(mapMon[maNV]);
         const pt = targetNV > 0 ? (thucHien / targetNV) * 100 : 0;
-        const rec = { ten, kNorm, thucHien, target: targetNV, phanTram: pt };
+        const rec = { ten, kRaw, kLoc, thucHien, target: targetNV, phanTram: pt };
         mon.push(rec);
         monMap.set(ten, rec);
-        if (kNorm) monMap.set(kNorm, rec);
+        monMap.set(tenGoc, rec);
+        if (kRaw) monMap.set(kRaw, rec);
+        if (kLoc) monMap.set(kLoc, rec);
+        if (kTenField) monMap.set(kTenField, rec);
       }
 
       const ptThiDuaSK = obj(sk.phanTramThiDuaCaNhan);
       for (const [tenMon, ptVal] of Object.entries(ptThiDuaSK)) {
-        const kSK = khoaMonThiDua(tenMon);
-        let existing = monMap.get(tenMon) || (kSK ? monMap.get(kSK) : undefined);
-        if (!existing && kSK && kSK.length >= 14) {
-          const matches = mon.filter(
-            (r) => r.kNorm && r.kNorm.length >= 14 && (r.kNorm.startsWith(kSK) || kSK.startsWith(r.kNorm))
-          );
-          if (matches.length === 1) existing = matches[0];
+        const kSKRaw = khoaSoSanhThuan(tenMon);
+        const kSKLoc = khoaMonThiDua(tenMon, caiDat);
+        let existing =
+          monMap.get(tenMon) ||
+          (kSKRaw ? monMap.get(kSKRaw) : undefined) ||
+          (kSKLoc ? monMap.get(kSKLoc) : undefined);
+        if (!existing) {
+          for (const needle of [kSKLoc, kSKRaw]) {
+            if (!needle || needle.length < 14) continue;
+            const matches = mon.filter((r) => {
+              const cand = r.kLoc || r.kRaw;
+              return cand && cand.length >= 14 && (cand.startsWith(needle) || needle.startsWith(cand));
+            });
+            if (matches.length === 1) {
+              existing = matches[0];
+              break;
+            }
+          }
         }
         if (existing && existing.phanTram === 0 && num(ptVal) > 0) {
           existing.phanTram = num(ptVal);
@@ -633,7 +712,7 @@ function renderThiDuaReport(dataset, { realtime = false, duKien = false }, fontF
       const ptDuKien = num(it.phanTramDuBaoGoc) || (tg > 0 ? (dkVal / tg) * 100 : pt);
       const metric = duKien ? ptDuKien : pt;
       return {
-        ten: str(it.tenNganhHang) || str(it.tenNganhHangGoc) || "Ngành hàng",
+        ten: tenHienThiMon(it, cd) || "Ngành hàng",
         th,
         tg,
         conThieu: Math.max(0, tg - th),
