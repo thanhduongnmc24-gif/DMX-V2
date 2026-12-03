@@ -1,4 +1,5 @@
 import UIKit
+import UniformTypeIdentifiers
 
 // MARK: - Hộp Thoại Chọn Nhóm Hàng / Trạng Thái Tồn Kho (Chuẩn Nhận Diện Thương Hiệu ĐMX + Ô Tìm Kiếm Nhanh)
 
@@ -377,11 +378,18 @@ private final class ODongNhomHangDMXCell: UITableViewCell {
     }
 }
 
-// MARK: - Khung Lọc Dữ Liệu Tồn Kho Từ Google Sheet (19 Cột A -> S)
+// MARK: - Khung Lọc Dữ Liệu Tồn Kho (Hỗ Trợ 2 Nguồn: File Excel .xlsx & Google Sheet)
 
-final class KhungLocTonKhoView: UIView, UITextFieldDelegate {
+final class KhungLocTonKhoView: UIView, UITextFieldDelegate, UIDocumentPickerDelegate {
+    enum NguonDuLieuTonKho: Int {
+        case excel = 0
+        case googleSheet = 1
+    }
+
     private static let khoaLuuLinkSheet = "dmx_ton_kho_google_sheet_url_v2"
     private static let khoaLuuMaSieuThi = "dmx_ton_kho_ma_sieu_thi_v2"
+    private static let khoaLuuNguonDuLieu = "dmx_ton_kho_nguon_du_lieu_v1"
+    private static let khoaLuuTenFileExcel = "dmx_ton_kho_ten_file_excel_v1"
 
     /// Chuẩn hoá chuỗi ô Sheet về Unicode dựng sẵn (NFC) và xoá khoảng trắng thừa / ký tự ẩn
     private static func chuanHoaChuoiO(_ raw: String) -> String {
@@ -392,12 +400,16 @@ final class KhungLocTonKhoView: UIView, UITextFieldDelegate {
            .precomposedStringWithCanonicalMapping
     }
 
-    /// Kiểm tra chính xác Cột A bắt đầu bằng cụm ký tự người dùng nhập vào
-    private static func khopCotABatDauVoi(_ cotA: String, cumKyTu: String) -> Bool {
+    /// Kiểm tra Cột A khớp mã/tên siêu thị (Google Sheet: khớp tiền tố; Excel: khớp tiền tố hoặc chứa mã/tên)
+    private static func khopCotABatDauVoi(_ cotA: String, cumKyTu: String, choPhepChua: Bool = false) -> Bool {
         let mau = chuanHoaChuoiO(cumKyTu)
         guard !mau.isEmpty else { return true }
         let giaTriCotA = chuanHoaChuoiO(cotA)
-        return giaTriCotA.lowercased().hasPrefix(mau.lowercased())
+        let aLow = giaTriCotA.lowercased()
+        let mLow = mau.lowercased()
+        if aLow.hasPrefix(mLow) { return true }
+        if choPhepChua && aLow.contains(mLow) { return true }
+        return false
     }
 
     /// Kiểm tra khớp Trạng thái sản phẩm ở Cột H (hỗ trợ đầy đủ trạng thái Mới, Trưng bày và mọi trạng thái trong Sheet)
@@ -468,8 +480,15 @@ final class KhungLocTonKhoView: UIView, UITextFieldDelegate {
 
     var khiXuatAnh: ((UIImage) -> Void)?
 
+    private let chonNguonDuLieu = UISegmentedControl(items: ["📊 File Excel (.xlsx)", "🔗 Google Sheet"])
+    private let khungNhapExcel = UIStackView()
+    private let nutChonFileExcel = UIButton(type: .system)
+    private let nhanFileExcel = UILabel()
+    private let khungNhapSheet = UIStackView()
+    private let lbLinkSheet = UILabel()
     private let oLinkSheet = UITextField()
     private let nutTaiSheet = UIButton(type: .system)
+    private let lbSieuThi = UILabel()
     private let oMaSieuThi = UITextField()
     private let nutLocSieuThi = UIButton(type: .system)
     private let nutChonNhomHang = UIButton(type: .system)
@@ -483,7 +502,23 @@ final class KhungLocTonKhoView: UIView, UITextFieldDelegate {
     private let khungTrong = UIView()
     private let nhanTrong = UILabel()
 
-    private var tatCaDong: [[String]] = []
+    private var nguonDangChon: NguonDuLieuTonKho = {
+        if UserDefaults.standard.object(forKey: KhungLocTonKhoView.khoaLuuNguonDuLieu) != nil,
+           let saved = NguonDuLieuTonKho(rawValue: UserDefaults.standard.integer(forKey: KhungLocTonKhoView.khoaLuuNguonDuLieu)) {
+            return saved
+        }
+        return .excel
+    }()
+    private var tatCaDongExcel: [[String]] = []
+    private var tatCaDongSheet: [[String]] = []
+    private var tatCaDong: [[String]] {
+        get { nguonDangChon == .excel ? tatCaDongExcel : tatCaDongSheet }
+        set {
+            if nguonDangChon == .excel { tatCaDongExcel = newValue }
+            else { tatCaDongSheet = newValue }
+        }
+    }
+    private var tenFileExcelHienTai: String = UserDefaults.standard.string(forKey: KhungLocTonKhoView.khoaLuuTenFileExcel) ?? ""
     private var dsNhomHang: [String] = []
     private var dsTrangThai: [String] = ["Mới", "Trưng bày"]
     private var maSieuThiDangLoc: String = ""
@@ -491,7 +526,9 @@ final class KhungLocTonKhoView: UIView, UITextFieldDelegate {
     private var trangThaiDangChon: String = "__ALL__"
     private var cacDongDaLoc: [[String]] = []
     private var dangTaiSheet = false
-    private var daTuDongTaiLanDau = false
+    private var dangDocExcel = false
+    private var daTuDongTaiSheet = false
+    private var daTuDongTaiExcel = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -503,10 +540,17 @@ final class KhungLocTonKhoView: UIView, UITextFieldDelegate {
     }
 
     func kichHoatNeuCan() {
-        let link = (oLinkSheet.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !daTuDongTaiLanDau && !link.isEmpty && tatCaDong.isEmpty && !dangTaiSheet {
-            daTuDongTaiLanDau = true
-            bamTaiSheet()
+        if nguonDangChon == .excel {
+            if !daTuDongTaiExcel && tatCaDongExcel.isEmpty && !dangDocExcel {
+                daTuDongTaiExcel = true
+                napLaiFileExcelDaLuuNeuCo()
+            }
+        } else {
+            let link = (oLinkSheet.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !daTuDongTaiSheet && !link.isEmpty && tatCaDongSheet.isEmpty && !dangTaiSheet {
+                daTuDongTaiSheet = true
+                bamTaiSheet()
+            }
         }
     }
 
@@ -521,10 +565,44 @@ final class KhungLocTonKhoView: UIView, UITextFieldDelegate {
         theBoLoc.translatesAutoresizingMaskIntoConstraints = false
         addSubview(theBoLoc)
 
-        let lbLink = UILabel()
-        lbLink.text = "🔗 LINK GOOGLE SHEET TỒN KHO:"
-        lbLink.font = .systemFont(ofSize: 11.5, weight: .heavy)
-        lbLink.textColor = BangMauBCTD.xanhChuDaoDam
+        // Thanh chọn 2 nguồn nhập: File Excel (.xlsx) & Google Sheet
+        chonNguonDuLieu.selectedSegmentIndex = nguonDangChon.rawValue
+        chonNguonDuLieu.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
+        chonNguonDuLieu.setTitleTextAttributes([.foregroundColor: UIColor.white, .font: UIFont.systemFont(ofSize: 12.0, weight: .heavy)], for: .selected)
+        chonNguonDuLieu.setTitleTextAttributes([.foregroundColor: BangMauBCTD.xanhChuDaoDam, .font: UIFont.systemFont(ofSize: 12.0, weight: .bold)], for: .normal)
+        chonNguonDuLieu.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        chonNguonDuLieu.addTarget(self, action: #selector(doiNguonDuLieu(_:)), for: .valueChanged)
+
+        // Mục nhập 1: File Excel (.xlsx)
+        nutChonFileExcel.setTitle("📂 Chọn File Excel (.xlsx)", for: .normal)
+        nutChonFileExcel.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .heavy)
+        nutChonFileExcel.backgroundColor = BangMauBCTD.xanhChuDao
+        nutChonFileExcel.setTitleColor(BangMauBCTD.vangSang, for: .normal)
+        nutChonFileExcel.layer.cornerRadius = 8
+        nutChonFileExcel.layer.borderWidth = 1.3
+        nutChonFileExcel.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+        nutChonFileExcel.contentEdgeInsets = UIEdgeInsets(top: 8, left: 11, bottom: 8, right: 11)
+        nutChonFileExcel.setContentHuggingPriority(.required, for: .horizontal)
+        nutChonFileExcel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nutChonFileExcel.addTarget(self, action: #selector(bamChonFileExcel), for: .touchUpInside)
+
+        nhanFileExcel.text = tenFileExcelHienTai.isEmpty ? "Chưa chọn file Excel (.xlsx)" : "📄 \(tenFileExcelHienTai)"
+        nhanFileExcel.font = .systemFont(ofSize: 11.5, weight: .semibold)
+        nhanFileExcel.textColor = BangMauBCTD.xanhChuDaoDam
+        nhanFileExcel.numberOfLines = 2
+        nhanFileExcel.lineBreakMode = .byTruncatingMiddle
+        nhanFileExcel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        khungNhapExcel.axis = .horizontal
+        khungNhapExcel.spacing = 8
+        khungNhapExcel.alignment = .center
+        khungNhapExcel.addArrangedSubview(nutChonFileExcel)
+        khungNhapExcel.addArrangedSubview(nhanFileExcel)
+
+        // Mục nhập 2: Google Sheet (như hiện tại)
+        lbLinkSheet.text = "🔗 LINK GOOGLE SHEET TỒN KHO:"
+        lbLinkSheet.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        lbLinkSheet.textColor = BangMauBCTD.xanhChuDaoDam
 
         let linkLuu = UserDefaults.standard.string(forKey: Self.khoaLuuLinkSheet) ?? ""
         oLinkSheet.text = linkLuu
@@ -560,9 +638,13 @@ final class KhungLocTonKhoView: UIView, UITextFieldDelegate {
         hangLink.spacing = 6
         hangLink.alignment = .fill
 
-        // Hàng 2: Nhập mã siêu thị (Cột A) + Nút Lọc (Ô nhập rộng rãi, không bị ép hẹp)
-        let lbSieuThi = UILabel()
-        lbSieuThi.text = "🏪 Siêu thị (Cột A):"
+        khungNhapSheet.axis = .vertical
+        khungNhapSheet.spacing = 5
+        khungNhapSheet.addArrangedSubview(lbLinkSheet)
+        khungNhapSheet.addArrangedSubview(hangLink)
+
+        // Hàng 2: Nhập mã siêu thị + Nút Lọc (Ô nhập rộng rãi, không bị ép hẹp)
+        lbSieuThi.text = "🏪 Siêu thị:"
         lbSieuThi.font = .systemFont(ofSize: 12.0, weight: .bold)
         lbSieuThi.textColor = BangMauBCTD.chuChinh
         lbSieuThi.setContentHuggingPriority(.required, for: .horizontal)
@@ -631,7 +713,7 @@ final class KhungLocTonKhoView: UIView, UITextFieldDelegate {
         hangTrangThai.spacing = 6
         hangTrangThai.alignment = .center
 
-        let nganLoc = UIStackView(arrangedSubviews: [lbLink, hangLink, hangSieuThi, hangCombo, hangTrangThai])
+        let nganLoc = UIStackView(arrangedSubviews: [chonNguonDuLieu, khungNhapExcel, khungNhapSheet, hangSieuThi, hangCombo, hangTrangThai])
         nganLoc.axis = .vertical
         nganLoc.spacing = 6
         nganLoc.translatesAutoresizingMaskIntoConstraints = false
@@ -720,7 +802,218 @@ final class KhungLocTonKhoView: UIView, UITextFieldDelegate {
             nhanTrong.trailingAnchor.constraint(equalTo: khungTrong.trailingAnchor, constant: -24)
         ])
 
+        capNhatGiaoDienTheoNguon()
         capNhatMenuCombobox()
+    }
+
+    @objc private func doiNguonDuLieu(_ sender: UISegmentedControl) {
+        endEditing(true)
+        nguonDangChon = NguonDuLieuTonKho(rawValue: sender.selectedSegmentIndex) ?? .excel
+        UserDefaults.standard.set(nguonDangChon.rawValue, forKey: Self.khoaLuuNguonDuLieu)
+        nhomHangDangChon = nil
+        trangThaiDangChon = "__ALL__"
+        capNhatGiaoDienTheoNguon()
+        if tatCaDong.isEmpty {
+            kichHoatNeuCan()
+        }
+        capNhatDanhSachComboboxTuDuLieu()
+        apDungBoLocVaVeBang()
+    }
+
+    private func capNhatGiaoDienTheoNguon() {
+        let laExcel = (nguonDangChon == .excel)
+        khungNhapExcel.isHidden = !laExcel
+        khungNhapSheet.isHidden = laExcel
+        lbSieuThi.text = laExcel ? "🏪 Siêu thị:" : "🏪 Siêu thị (Cột A):"
+        oMaSieuThi.placeholder = laExcel ? "Nhập mã/tên siêu thị (VD: 10341)..." : "Nhập mã/tên siêu thị (VD: 2776)..."
+        if tatCaDong.isEmpty {
+            nhanTrangThai.text = laExcel
+                ? "Bấm “Chọn File Excel (.xlsx)” để nạp tồn kho, nhập mã siêu thị rồi bấm “Lọc” và chọn Nhóm hàng."
+                : "Nhập link Google Sheet, mã siêu thị rồi bấm “Lọc” và chọn Nhóm hàng (Cột G) để hiển thị bảng tồn kho."
+            nhanTrangThai.textColor = BangMauBCTD.chuPhu
+        }
+    }
+
+    private static func duongDanFileExcelLuuTru() -> URL {
+        let fm = FileManager.default
+        let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
+        let dir = base.appendingPathComponent("DMX_TonKho", isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("ton_kho_gan_nhat.xlsx")
+    }
+
+    @objc private func bamChonFileExcel() {
+        endEditing(true)
+        var loaiTep: [UTType] = [.spreadsheet, .data]
+        if let xlsx = UTType(filenameExtension: "xlsx") {
+            loaiTep.insert(xlsx, at: 0)
+        }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: loaiTep, asCopy: true)
+        picker.delegate = self
+        picker.allowsMultipleSelection = false
+        timViewControllerCha()?.present(picker, animated: true)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        controller.dismiss(animated: true)
+        guard let url = urls.first else { return }
+        let tenFile = url.lastPathComponent
+        let ok = url.startAccessingSecurityScopedResource()
+        let duLieu = try? Data(contentsOf: url)
+        if ok { url.stopAccessingSecurityScopedResource() }
+
+        guard let data = duLieu, !data.isEmpty else {
+            nhanTrangThai.text = "⚠️ Không đọc được dữ liệu từ tệp \(tenFile)."
+            nhanTrangThai.textColor = BangMauBCTD.doYeuChu
+            return
+        }
+
+        // Lưu bản sao cục bộ để lần sau mở tab Tồn kho tự động nạp lại
+        try? data.write(to: Self.duongDanFileExcelLuuTru(), options: .atomic)
+        tenFileExcelHienTai = tenFile
+        UserDefaults.standard.set(tenFile, forKey: Self.khoaLuuTenFileExcel)
+        nhanFileExcel.text = "📄 \(tenFile)"
+
+        napDuLieuTuDataExcel(data, tenFile: tenFile)
+    }
+
+    private func napLaiFileExcelDaLuuNeuCo() {
+        let urlLuu = Self.duongDanFileExcelLuuTru()
+        guard FileManager.default.fileExists(atPath: urlLuu.path),
+              let data = try? Data(contentsOf: urlLuu),
+              !data.isEmpty else {
+            return
+        }
+        let ten = tenFileExcelHienTai.isEmpty ? "ton_kho_gan_nhat.xlsx" : tenFileExcelHienTai
+        nhanFileExcel.text = "📄 \(ten)"
+        napDuLieuTuDataExcel(data, tenFile: ten)
+    }
+
+    private func napDuLieuTuDataExcel(_ data: Data, tenFile: String) {
+        dangDocExcel = true
+        nutChonFileExcel.isEnabled = false
+        vongQuay.startAnimating()
+        nhanTrangThai.text = "⏳ Đang đọc file Excel “\(tenFile)”..."
+        nhanTrangThai.textColor = BangMauBCTD.xanhChuDaoDam
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            do {
+                let cacSheet = try BoDocExcelXLSX.docTatCaSheet(tuData: data)
+                var tatCa: [[String]] = []
+                for sheet in cacSheet {
+                    let dongChuan = Self.chuanHoaBangExcelTonKho(sheet.cacDong)
+                    if !dongChuan.isEmpty {
+                        tatCa.append(contentsOf: dongChuan)
+                    }
+                }
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    self.dangDocExcel = false
+                    self.nutChonFileExcel.isEnabled = true
+                    self.vongQuay.stopAnimating()
+                    guard !tatCa.isEmpty else {
+                        self.nhanTrangThai.text = "⚠️ File Excel “\(tenFile)” không có dòng dữ liệu tồn kho hợp lệ."
+                        self.nhanTrangThai.textColor = BangMauBCTD.doYeuChu
+                        return
+                    }
+                    self.tatCaDongExcel = tatCa
+                    self.nhomHangDangChon = nil
+                    self.trangThaiDangChon = "__ALL__"
+                    self.capNhatDanhSachComboboxTuDuLieu()
+                    self.apDungBoLocVaVeBang()
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    self.dangDocExcel = false
+                    self.nutChonFileExcel.isEnabled = true
+                    self.vongQuay.stopAnimating()
+                    self.nhanTrangThai.text = "⚠️ Lỗi đọc file Excel: \(error.localizedDescription)"
+                    self.nhanTrangThai.textColor = BangMauBCTD.doYeuChu
+                }
+            }
+        }
+    }
+
+    /// Chuẩn hoá bảng đọc từ file Excel (.xlsx) về cấu trúc 19 cột chuẩn của bảng Tồn kho.
+    /// Hỗ trợ cả mẫu 9 cột (`MÃ SIÊU THỊ | SIÊU THỊ | MÃ SẢN PHẨM | TÊN SẢN PHẨM | TÊN TÌNH TRẠNG SP | SỐ LƯỢNG TỒN | NGÀNH HÀNG | NHÓM HÀNG | HÃNG SẢN XUẤT`)
+    /// lẫn mẫu 19 cột xuất từ Google Sheet.
+    static func chuanHoaBangExcelTonKho(_ cacDongGoc: [[String]]) -> [[String]] {
+        guard !cacDongGoc.isEmpty else { return [] }
+
+        func keyHeader(_ s: String) -> String {
+            chuanHoaChuoiO(s)
+                .folding(options: [.diacriticInsensitive, .widthInsensitive, .caseInsensitive], locale: Locale(identifier: "vi_VN"))
+                .replacingOccurrences(of: "đ", with: "d")
+                .lowercased()
+        }
+
+        // Tìm dòng tiêu đề trong 5 dòng đầu
+        var idxHeader = -1
+        var laMau9Cot = false
+        var cMaST = 0, cTenST = 1, cMaSP = 2, cTenSP = 3, cTinhTrang = 4, cSoLuong = 5, cNganh = 6, cNhom = 7, cHang = 8
+
+        for (i, row) in cacDongGoc.prefix(5).enumerated() {
+            let keys = row.map(keyHeader)
+            if keys.contains(where: { $0 == "ma sieu thi" || $0 == "ten tinh trang sp" || $0 == "so luong ton" }) {
+                idxHeader = i
+                laMau9Cot = true
+                if let k = keys.firstIndex(of: "ma sieu thi") { cMaST = k }
+                if let k = keys.firstIndex(where: { $0 == "sieu thi" || $0 == "ten sieu thi" }) { cTenST = k }
+                if let k = keys.firstIndex(where: { $0.contains("ma san pham") }) { cMaSP = k }
+                if let k = keys.firstIndex(where: { $0.contains("ten san pham") }) { cTenSP = k }
+                if let k = keys.firstIndex(where: { $0.contains("tinh trang") || $0.contains("trang thai") }) { cTinhTrang = k }
+                if let k = keys.firstIndex(where: { $0.contains("so luong") }) { cSoLuong = k }
+                if let k = keys.firstIndex(where: { $0.contains("nganh hang") }) { cNganh = k }
+                if let k = keys.firstIndex(where: { $0.contains("nhom hang") }) { cNhom = k }
+                if let k = keys.firstIndex(where: { $0.contains("hang san xuat") }) { cHang = k }
+                break
+            } else if keys.first == "ten sieu thi" || (keys.count > 1 && keys[1] == "ma model") {
+                idxHeader = i
+                laMau9Cot = false
+                break
+            }
+        }
+
+        let startIdx = idxHeader >= 0 ? (idxHeader + 1) : 0
+        var ketQua: [[String]] = []
+        ketQua.reserveCapacity(max(0, cacDongGoc.count - startIdx))
+
+        for i in startIdx..<cacDongGoc.count {
+            let row = cacDongGoc[i]
+            if row.allSatisfy({ chuanHoaChuoiO($0).isEmpty }) { continue }
+
+            func lay(_ idx: Int) -> String {
+                idx >= 0 && idx < row.count ? chuanHoaChuoiO(row[idx]) : ""
+            }
+
+            if laMau9Cot {
+                let maST = lay(cMaST)
+                let tenST = lay(cTenST)
+                let cotST: String
+                if !maST.isEmpty && !tenST.isEmpty {
+                    cotST = "\(maST) - \(tenST)"
+                } else {
+                    cotST = maST.isEmpty ? tenST : maST
+                }
+                var chuan = Array(repeating: "", count: tenCacCotChuan.count)
+                chuan[0] = cotST          // A: Tên siêu thị (kèm mã ST)
+                chuan[1] = lay(cHang)     // B: Hãng sản xuất
+                chuan[2] = lay(cMaSP)     // C: Mã sản phẩm
+                chuan[3] = lay(cTenSP)    // D: Tên sản phẩm
+                chuan[5] = lay(cNganh)    // F: Ngành hàng
+                chuan[6] = lay(cNhom)     // G: Nhóm hàng
+                chuan[7] = lay(cTinhTrang)// H: Tên tình trạng SP
+                chuan[8] = lay(cSoLuong)  // I: Số lượng tồn
+                ketQua.append(chuan)
+            } else {
+                var dong = row.map { chuanHoaChuoiO($0) }
+                while dong.count < tenCacCotChuan.count { dong.append("") }
+                if dong.count > tenCacCotChuan.count { dong = Array(dong.prefix(tenCacCotChuan.count)) }
+                ketQua.append(dong)
+            }
+        }
+        return ketQua
     }
 
     private func cauHinhNutComboboxDMX(_ nut: UIButton, tieuDe: String, laChinh: Bool) {
@@ -748,7 +1041,9 @@ final class KhungLocTonKhoView: UIView, UITextFieldDelegate {
     @objc private func bamMoChonNhomHangDMX() {
         endEditing(true)
         guard !tatCaDong.isEmpty else {
-            nhanTrangThai.text = "⚠️ Hãy bấm “Quét Sheet” để tải danh sách Nhóm hàng (Cột G) trước!"
+            nhanTrangThai.text = nguonDangChon == .excel
+                ? "⚠️ Hãy bấm “Chọn File Excel (.xlsx)” để nạp dữ liệu tồn kho trước!"
+                : "⚠️ Hãy bấm “Quét Sheet” để tải danh sách Nhóm hàng (Cột G) trước!"
             nhanTrangThai.textColor = BangMauBCTD.doYeuChu
             return
         }
@@ -888,7 +1183,7 @@ final class KhungLocTonKhoView: UIView, UITextFieldDelegate {
                 self.dangTaiSheet = false
                 self.nutTaiSheet.isEnabled = true
                 self.vongQuay.stopAnimating()
-                self.tatCaDong = cacDong
+                self.tatCaDongSheet = cacDong
                 self.capNhatDanhSachComboboxTuDuLieu()
                 self.apDungBoLocVaVeBang()
             }
@@ -897,13 +1192,14 @@ final class KhungLocTonKhoView: UIView, UITextFieldDelegate {
 
     private func capNhatDanhSachComboboxTuDuLieu() {
         let maST = maSieuThiDangLoc
+        let laExcel = (nguonDangChon == .excel)
         let dongTheoSieuThi: [[String]]
         if maST.isEmpty {
             dongTheoSieuThi = tatCaDong
         } else {
             let loc = tatCaDong.filter { dong in
                 guard !dong.isEmpty else { return false }
-                return Self.khopCotABatDauVoi(dong[0], cumKyTu: maST)
+                return Self.khopCotABatDauVoi(dong[0], cumKyTu: maST, choPhepChua: laExcel)
             }
             dongTheoSieuThi = loc.isEmpty ? tatCaDong : loc
         }
@@ -919,24 +1215,26 @@ final class KhungLocTonKhoView: UIView, UITextFieldDelegate {
             }
             if dong.count > 7 {
                 let tt = Self.chuanHoaChuoiO(dong[7])
-                if !tt.isEmpty && tt.lowercased() != "trạng thái sản phẩm" {
+                if !tt.isEmpty && tt.lowercased() != "trạng thái sản phẩm" && tt.lowercased() != "tên tình trạng sp" {
                     tapTrangThai.insert(tt)
                 }
             }
         }
-        // Quét thêm toàn bộ cột H trên toàn Sheet để không bao giờ bị sót trạng thái (như Mới, Trưng bày...)
+        // Quét thêm toàn bộ cột trạng thái trên toàn bảng để không sót trạng thái nào
         for dong in tatCaDong where dong.count > 7 {
             let tt = Self.chuanHoaChuoiO(dong[7])
-            if !tt.isEmpty && tt.lowercased() != "trạng thái sản phẩm" {
+            if !tt.isEmpty && tt.lowercased() != "trạng thái sản phẩm" && tt.lowercased() != "tên tình trạng sp" {
                 tapTrangThai.insert(tt)
             }
         }
-        // Đảm bảo 2 trạng thái chuẩn "Mới" và "Trưng bày" luôn có mặt trong Combobox Trạng thái (Cột H)
-        if !tapTrangThai.contains(where: { $0.caseInsensitiveCompare("Mới") == .orderedSame || $0.caseInsensitiveCompare("Trạng thái mới") == .orderedSame }) {
-            tapTrangThai.insert("Mới")
-        }
-        if !tapTrangThai.contains(where: { $0.caseInsensitiveCompare("Trưng bày") == .orderedSame || $0.caseInsensitiveCompare("Trạng thái trưng bày") == .orderedSame }) {
-            tapTrangThai.insert("Trưng bày")
+        // Chỉ bổ sung 2 trạng thái chuẩn "Mới" và "Trưng bày" khi đang ở chế độ Google Sheet
+        if !laExcel {
+            if !tapTrangThai.contains(where: { $0.caseInsensitiveCompare("Mới") == .orderedSame || $0.caseInsensitiveCompare("Trạng thái mới") == .orderedSame }) {
+                tapTrangThai.insert("Mới")
+            }
+            if !tapTrangThai.contains(where: { $0.caseInsensitiveCompare("Trưng bày") == .orderedSame || $0.caseInsensitiveCompare("Trạng thái trưng bày") == .orderedSame }) {
+                tapTrangThai.insert("Trưng bày")
+            }
         }
 
         dsNhomHang = tapNhom.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
@@ -966,11 +1264,12 @@ final class KhungLocTonKhoView: UIView, UITextFieldDelegate {
         } else {
             nhanNhom = dsNhomHang.isEmpty ? "Chưa quét" : "Chọn nhóm (\(dsNhomHang.count))"
         }
-        nutChonNhomHang.setTitle("📂 Nhóm hàng (G): \(nhanNhom) ▾", for: .normal)
+        let laExcel = (nguonDangChon == .excel)
+        nutChonNhomHang.setTitle(laExcel ? "📂 Nhóm hàng: \(nhanNhom) ▾" : "📂 Nhóm hàng (G): \(nhanNhom) ▾", for: .normal)
 
-        // 2. Menu Trạng thái sản phẩm (Cột H)
+        // 2. Menu Trạng thái / Tình trạng sản phẩm
         let nhanTT = (trangThaiDangChon == "__ALL__") ? "Tất cả (\(dsTrangThai.count))" : trangThaiDangChon
-        nutChonTrangThai.setTitle("🏷️ Trạng thái (H): \(nhanTT) ▾", for: .normal)
+        nutChonTrangThai.setTitle(laExcel ? "🏷️ Tình trạng SP: \(nhanTT) ▾" : "🏷️ Trạng thái (H): \(nhanTT) ▾", for: .normal)
 
         var actionsTT: [UIAction] = []
         actionsTT.append(UIAction(
@@ -997,9 +1296,12 @@ final class KhungLocTonKhoView: UIView, UITextFieldDelegate {
     }
 
     private func apDungBoLocVaVeBang() {
+        let laExcel = (nguonDangChon == .excel)
         guard !tatCaDong.isEmpty else {
             khungTrong.isHidden = false
-            nhanTrong.text = "📦 Chưa có dữ liệu. Hãy bấm “Quét Sheet” để tải các nhóm hàng và dữ liệu tồn kho từ Google Sheet."
+            nhanTrong.text = laExcel
+                ? "📊 Chưa có dữ liệu Excel. Hãy bấm “Chọn File Excel (.xlsx)” phía trên để nạp bảng tồn kho."
+                : "📦 Chưa có dữ liệu. Hãy bấm “Quét Sheet” để tải các nhóm hàng và dữ liệu tồn kho từ Google Sheet."
             return
         }
 
@@ -1009,8 +1311,10 @@ final class KhungLocTonKhoView: UIView, UITextFieldDelegate {
         guard let nhomChon = nhomHangDangChon else {
             cacDongDaLoc = []
             khungTrong.isHidden = false
-            nhanTrong.text = "✅ Đã quét xong \(tatCaDong.count) dòng (\(dsNhomHang.count) Nhóm hàng ở cột G, \(dsTrangThai.count) Trạng thái ở cột H).\n\n👉 Hãy bấm vào nút “Nhóm hàng (G)” phía trên để tìm và chọn nhóm hàng cần xem bảng tồn kho."
-            nhanTrangThai.text = "Đã quét \(tatCaDong.count) dòng · \(dsNhomHang.count) Nhóm hàng (Cột G) · Hãy chọn Nhóm hàng"
+            nhanTrong.text = laExcel
+                ? "✅ Đã nạp xong \(tatCaDong.count) dòng từ Excel (\(dsNhomHang.count) Nhóm hàng, \(dsTrangThai.count) Tình trạng SP).\n\n👉 Hãy bấm vào nút “Nhóm hàng” phía trên để chọn nhóm hàng cần xem bảng tồn kho."
+                : "✅ Đã quét xong \(tatCaDong.count) dòng (\(dsNhomHang.count) Nhóm hàng ở cột G, \(dsTrangThai.count) Trạng thái ở cột H).\n\n👉 Hãy bấm vào nút “Nhóm hàng (G)” phía trên để tìm và chọn nhóm hàng cần xem bảng tồn kho."
+            nhanTrangThai.text = "Đã nạp \(tatCaDong.count) dòng · \(dsNhomHang.count) Nhóm hàng · Hãy chọn Nhóm hàng"
             nhanTrangThai.textColor = BangMauBCTD.xanhChuDaoDam
             return
         }
@@ -1025,7 +1329,7 @@ final class KhungLocTonKhoView: UIView, UITextFieldDelegate {
             let cotG = dong.count > 6 ? Self.chuanHoaChuoiO(dong[6]) : ""
             let cotH = dong.count > 7 ? Self.chuanHoaChuoiO(dong[7]) : ""
 
-            if !maST.isEmpty && !Self.khopCotABatDauVoi(cotA, cumKyTu: maST) {
+            if !maST.isEmpty && !Self.khopCotABatDauVoi(cotA, cumKyTu: maST, choPhepChua: laExcel) {
                 return false
             }
             if nhomChon != "__ALL__" && cotG.caseInsensitiveCompare(Self.chuanHoaChuoiO(nhomChon)) != .orderedSame {
