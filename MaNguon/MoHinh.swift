@@ -43,36 +43,36 @@ enum BangMauBCTD {
         UIColor { _ in BangMauBCTD.laToiNeon ? neon : sang }
     }
 
-    // Màu chủ đạo: Sáng (Xanh Dương ĐMX + Vàng Tươi) ↔ Tối Neon (Xanh Tím Đậm + Tím Điện + Vàng – Cyan – Hồng)
+    // Màu chủ đạo: Sáng (Xanh Dương ĐMX + Vàng Tươi) ↔ Tối Dịu (Xanh Tím Slate Dịu Mắt)
     static let nenMenuToi = mau(
         UIColor(red: 0.14, green: 0.39, blue: 0.92, alpha: 1.0),       // #2563EB
-        neon: UIColor(red: 0.30, green: 0.14, blue: 0.58, alpha: 1.0)  // #4D2494 Deep Neon Purple
+        neon: UIColor(red: 0.20, green: 0.21, blue: 0.40, alpha: 1.0)  // #333666 Calm Dark Indigo
     )
     static let nenDongChonMenu = mau(
         UIColor(red: 0.11, green: 0.31, blue: 0.85, alpha: 1.0),       // #1D4ED8
-        neon: UIColor(red: 0.39, green: 0.16, blue: 0.75, alpha: 1.0)  // #6329BF Electric Violet
+        neon: UIColor(red: 0.27, green: 0.28, blue: 0.54, alpha: 1.0)  // #45478A Soft Slate-Violet
     )
     static let nenMenuCon = mau(
         UIColor(red: 0.93, green: 0.96, blue: 1.00, alpha: 1.0),       // #EFF6FF
-        neon: UIColor(red: 0.12, green: 0.13, blue: 0.35, alpha: 1.0)  // #1E2159
+        neon: UIColor(red: 0.12, green: 0.14, blue: 0.25, alpha: 1.0)  // #1F2440
     )
     static let nenHeaderBang = mau(
         UIColor(red: 0.15, green: 0.42, blue: 0.92, alpha: 1.0),       // #266BE9
-        neon: UIColor(red: 0.25, green: 0.15, blue: 0.55, alpha: 1.0)  // #40268C Purple-Indigo Header
+        neon: UIColor(red: 0.18, green: 0.20, blue: 0.38, alpha: 1.0)  // #2E3361 Soft Slate Header
     )
 
     // Màu Sidebar
     static let nenSidebarSang = mau(
         UIColor.white,
-        neon: UIColor(red: 0.08, green: 0.09, blue: 0.26, alpha: 1.0)  // #141742
+        neon: UIColor(red: 0.09, green: 0.10, blue: 0.18, alpha: 1.0)  // #171A2E
     )
     static let nenSidebarChon = mau(
         UIColor(red: 0.92, green: 0.96, blue: 1.00, alpha: 1.0),
-        neon: UIColor(red: 0.20, green: 0.17, blue: 0.49, alpha: 1.0)  // #332B7D
+        neon: UIColor(red: 0.20, green: 0.22, blue: 0.39, alpha: 1.0)  // #333863
     )
     static let nenSidebarCon = mau(
         UIColor(red: 0.96, green: 0.98, blue: 1.00, alpha: 1.0),
-        neon: UIColor(red: 0.11, green: 0.12, blue: 0.32, alpha: 1.0)  // #1C1F52
+        neon: UIColor(red: 0.12, green: 0.14, blue: 0.24, alpha: 1.0)  // #1F243D
     )
 
     // Màu nhấn thương hiệu: Vàng Neon + Cyan Neon + Tím Điện
@@ -98,65 +98,65 @@ enum BangMauBCTD {
     )
     static let xanhChuDao = mau(
         UIColor(red: 0.14, green: 0.39, blue: 0.92, alpha: 1.0),       // #2563EB
-        neon: UIColor(red: 0.49, green: 0.23, blue: 0.93, alpha: 1.0)  // #7C3AED Neon Violet CTA
+        neon: UIColor(red: 0.33, green: 0.34, blue: 0.64, alpha: 1.0)  // #5457A3 Soft Muted Violet
     )
     static let xanhChuDaoDam = mau(
         UIColor(red: 0.11, green: 0.31, blue: 0.85, alpha: 1.0),       // #1D4ED8
-        neon: UIColor(red: 0.18, green: 0.84, blue: 0.95, alpha: 1.0)  // #2ED6F2 Neon Cyan
+        neon: UIColor(red: 0.38, green: 0.78, blue: 0.92, alpha: 1.0)  // #61C7EB Soft Cyan
     )
     static let vienXanhNhat = mau(
         UIColor(red: 0.75, green: 0.85, blue: 0.99, alpha: 1.0),       // #BFDBFE
-        neon: UIColor(red: 0.22, green: 0.78, blue: 0.96, alpha: 0.45) // Neon Cyan Border
+        neon: UIColor(red: 0.35, green: 0.62, blue: 0.82, alpha: 0.38) // Soft Border
     )
     static let xanhLaDam = mau(
         UIColor(red: 0.07, green: 0.49, blue: 0.23, alpha: 1.0),       // #127D3B
-        neon: UIColor(red: 0.20, green: 0.85, blue: 0.62, alpha: 1.0)  // #34D99E Neon Emerald
+        neon: UIColor(red: 0.24, green: 0.80, blue: 0.58, alpha: 1.0)  // #3DCC94 Soft Emerald
     )
     static let indigoChuDao = mau(
         UIColor(red: 0.15, green: 0.40, blue: 0.92, alpha: 1.0),
-        neon: UIColor(red: 0.52, green: 0.24, blue: 0.95, alpha: 1.0)  // #853DF2
+        neon: UIColor(red: 0.35, green: 0.36, blue: 0.66, alpha: 1.0)  // #595CA8 Soft Indigo
     )
     static let indigoDam = mau(
         UIColor(red: 0.11, green: 0.32, blue: 0.82, alpha: 1.0),
-        neon: UIColor(red: 0.22, green: 0.82, blue: 0.96, alpha: 1.0)  // Neon Cyan
+        neon: UIColor(red: 0.40, green: 0.74, blue: 0.90, alpha: 1.0)  // Soft Cyan
     )
     static let indigoNhatNen = mau(
         UIColor(red: 0.92, green: 0.96, blue: 1.00, alpha: 1.0),
-        neon: UIColor(red: 0.16, green: 0.18, blue: 0.45, alpha: 1.0)  // #292E73
+        neon: UIColor(red: 0.16, green: 0.19, blue: 0.32, alpha: 1.0)  // #293052
     )
     static let indigoVien = mau(
         UIColor(red: 0.75, green: 0.85, blue: 0.99, alpha: 1.0),
-        neon: UIColor(red: 0.26, green: 0.76, blue: 0.96, alpha: 0.45)
+        neon: UIColor(red: 0.35, green: 0.58, blue: 0.78, alpha: 0.38)
     )
     static let xanhBienChuDao = mau(
         UIColor(red: 0.01, green: 0.52, blue: 0.78, alpha: 1.0),
-        neon: UIColor(red: 0.15, green: 0.84, blue: 0.94, alpha: 1.0)  // #26D6F0 Cyan
+        neon: UIColor(red: 0.30, green: 0.76, blue: 0.88, alpha: 1.0)  // #4DC2E0 Soft Cyan
     )
 
-    // Nền trang & thẻ: Sáng (#F5F8FC / #FFFFFF) ↔ Tối Neon (#111238 / #1A1D4E / #232763)
+    // Nền trang & thẻ: Sáng (#F5F8FC / #FFFFFF) ↔ Tối Dịu (#141729 / #1C2138 / #242945)
     static let nenTrang = mau(
         UIColor(red: 0.96, green: 0.97, blue: 0.99, alpha: 1.0),       // #F5F8FC
-        neon: UIColor(red: 0.07, green: 0.07, blue: 0.22, alpha: 1.0)  // #121238 Midnight Indigo
+        neon: UIColor(red: 0.08, green: 0.09, blue: 0.16, alpha: 1.0)  // #141729 Calm Dark Slate
     )
     static let nenThe = mau(
         UIColor.white,
-        neon: UIColor(red: 0.10, green: 0.12, blue: 0.31, alpha: 1.0)  // #1A1F4F Deep Indigo Card
+        neon: UIColor(red: 0.11, green: 0.13, blue: 0.22, alpha: 1.0)  // #1C2138 Calm Dark Card
     )
     static let nenThePhu = mau(
         UIColor(red: 0.97, green: 0.98, blue: 1.00, alpha: 1.0),       // #F8FAFC
-        neon: UIColor(red: 0.14, green: 0.16, blue: 0.39, alpha: 1.0)  // #242963 Nested Indigo
+        neon: UIColor(red: 0.14, green: 0.16, blue: 0.27, alpha: 1.0)  // #242945
     )
     static let nenHeaderPhu = mau(
         UIColor(red: 0.93, green: 0.96, blue: 1.00, alpha: 1.0),       // #EFF6FF
-        neon: UIColor(red: 0.18, green: 0.20, blue: 0.48, alpha: 1.0)  // #2E337A
+        neon: UIColor(red: 0.16, green: 0.19, blue: 0.31, alpha: 1.0)  // #29304F
     )
     static let vienThe = mau(
         UIColor(red: 0.86, green: 0.90, blue: 0.95, alpha: 1.0),       // #DCE5F2
-        neon: UIColor(red: 0.20, green: 0.23, blue: 0.50, alpha: 1.0)  // #333B80
+        neon: UIColor(red: 0.21, green: 0.24, blue: 0.38, alpha: 1.0)  // #363D61
     )
     static let vienDam = mau(
         UIColor(red: 0.78, green: 0.83, blue: 0.90, alpha: 1.0),       // #C7D4E6
-        neon: UIColor(red: 0.29, green: 0.33, blue: 0.65, alpha: 1.0)  // #4A54A6
+        neon: UIColor(red: 0.28, green: 0.32, blue: 0.49, alpha: 1.0)  // #47527D
     )
 
     // Chữ phân cấp độ tương phản cao
@@ -2060,12 +2060,6 @@ final class KhoDuLieu {
 
         if var giaTri = thuMuc.doc([String: DuLieuNgayDMX].self, tu: thuMuc.tepNgay) {
             for (khoa, var dl) in giaTri {
-                if !dl.danhSachThiDua.isEmpty {
-                    dl.danhSachThiDua = Self.gopDanhSachThiDua(cu: [], moi: dl.danhSachThiDua)
-                }
-                if !dl.danhSachThiDuaRealtime.isEmpty {
-                    dl.danhSachThiDuaRealtime = Self.gopDanhSachThiDua(cu: [], moi: dl.danhSachThiDuaRealtime)
-                }
                 dl.khoaNgay = khoa
                 apDungCoXoa(vao: &dl)
                 giaTri[khoa] = dl
@@ -2795,9 +2789,26 @@ final class KhoDuLieu {
             }
         }
 
+        // Kế thừa danh sách Thi đua Lũy kế gần nhất trong cùng tháng (trừ khi đã bấm xoá thủ công)
+        // để khi qua ngày mới hoặc vừa mở app, bảng Thi đua hiện ngay lập tức không phải chờ đồng bộ mạng.
+        let thiDuaLuyKeGanNhatThang: [DongThiDua] = {
+            if cacKhoaMucDaXoa.contains("td_0|\(tienTo)") { return [] }
+            let khoaGanNhat = cacNgay.keys
+                .filter { $0.hasPrefix(tienTo) && $0 <= khoa && (cacNgay[$0]?.danhSachThiDua.isEmpty == false) }
+                .max()
+            guard let k = khoaGanNhat, var ds = cacNgay[k]?.danhSachThiDua, !ds.isEmpty else { return [] }
+            for i in ds.indices {
+                ds[i].tenNganhHang = KhoDuLieu.apDungLocTuCaiDat(ds[i].tenNganhHangGoc)
+            }
+            return Self.gopDanhSachThiDua(cu: [], moi: ds)
+        }()
+
         if var coSan = cacNgay[khoa] {
             if !coSan.doanhThu.coDuLieu && luyKeThang.coDuLieu {
                 coSan.doanhThu = luyKeThang
+            }
+            if coSan.danhSachThiDua.isEmpty && !thiDuaLuyKeGanNhatThang.isEmpty {
+                coSan.danhSachThiDua = thiDuaLuyKeGanNhatThang
             }
             if coSan.doanhThuNhanVien.isEmpty && !dtNVLuyKeThang.isEmpty {
                 coSan.doanhThuNhanVien = dtNVLuyKeThang
@@ -2848,7 +2859,7 @@ final class KhoDuLieu {
             thongTinDonVi: "",
             doanhThu: luyKeThang,
             doanhThuRealtime: ThongTinDoanhThu(),
-            danhSachThiDua: [],
+            danhSachThiDua: thiDuaLuyKeGanNhatThang,
             danhSachThiDuaRealtime: [],
             doanhThuNhanVien: dtNVLuyKeThang,
             sucKhoeBoSungNhanVien: skBoSungThang

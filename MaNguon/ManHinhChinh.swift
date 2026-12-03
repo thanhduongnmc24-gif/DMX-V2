@@ -513,8 +513,13 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         NotificationCenter.default.addObserver(self, selector: #selector(duLieuDaDongBo), name: .sieuThiDMXDaThayDoi, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(ungDungTroLai), name: UIApplication.willEnterForegroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(ngayHeThongThayDoi), name: .NSCalendarDayChanged, object: nil)
-        DichVuDongBo.dungChung.taiDanhSachSieuThi { _ in
+        if !BoNhoSieuThiDMX.idDangChon.isEmpty {
             DichVuDongBo.dungChung.taiDuLieu()
+            DichVuDongBo.dungChung.taiDanhSachSieuThi { _ in }
+        } else {
+            DichVuDongBo.dungChung.taiDanhSachSieuThi { _ in
+                DichVuDongBo.dungChung.taiDuLieu()
+            }
         }
     }
 
@@ -2280,9 +2285,9 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         nutChonCaTongQuan.titleLabel?.lineBreakMode = .byWordWrapping
         nutChonCaTongQuan.titleLabel?.adjustsFontSizeToFitWidth = false
         nutChonCaTongQuan.backgroundColor = BangMauBCTD.vangSang
-        nutChonCaTongQuan.tintColor = BangMauBCTD.chuChinh
-        nutChonCaTongQuan.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
-        nutChonCaTongQuan.setTitleColor(BangMauBCTD.chuChinh, for: .highlighted)
+        nutChonCaTongQuan.tintColor = BangMauBCTD.chuTrenNenVang
+        nutChonCaTongQuan.setTitleColor(BangMauBCTD.chuTrenNenVang, for: .normal)
+        nutChonCaTongQuan.setTitleColor(BangMauBCTD.chuTrenNenVang, for: .highlighted)
         nutChonCaTongQuan.layer.cornerRadius = 8
         nutChonCaTongQuan.layer.borderWidth = 1
         nutChonCaTongQuan.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
@@ -2319,7 +2324,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
         nhanTomTatTongQuan.font = .systemFont(ofSize: 14, weight: .medium)
         nhanTomTatTongQuan.textColor = BangMauBCTD.chuChinh
-        nhanTomTatTongQuan.backgroundColor = .white
+        nhanTomTatTongQuan.backgroundColor = BangMauBCTD.nenThe
         nhanTomTatTongQuan.layer.cornerRadius = 10
         nhanTomTatTongQuan.isEditable = false
         nhanTomTatTongQuan.isScrollEnabled = true

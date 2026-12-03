@@ -1608,6 +1608,9 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         let badgeDT = nhanTopBottom(choHang: hangDoanhThuTheoMa[maNV])
         let badgePTTB = row.tongMonGiao > 0 ? nhanTopBottom(choHang: hangPhanTramTBTheoMa[maNV]) : nil
         let mauNenDong = khung.backgroundColor ?? BangMauBCTD.nenThe
+        let dungChuToiTrenNenSang = (laTop3 || laBottom3)
+        let mauChuChinhDong = dungChuToiTrenNenSang ? UIColor(red: 0.08, green: 0.12, blue: 0.20, alpha: 1.0) : BangMauBCTD.chuChinh
+        let mauChuPhuDong = dungChuToiTrenNenSang ? UIColor(red: 0.34, green: 0.40, blue: 0.50, alpha: 1.0) : BangMauBCTD.chuPhu
         var vCotTenStickyCell: UIView?
 
         func taoCotTenSticky(x: CGFloat, w: CGFloat, coGioCong: Bool) -> UIView {
@@ -1634,6 +1637,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
             let lbTen = UILabel(frame: CGRect(x: 8, y: 5, width: rongTen, height: caoTen))
             lbTen.text = row.nhanVien.hoTen
             lbTen.font = fontChuDongNhat
+            lbTen.textColor = mauChuChinhDong
             lbTen.numberOfLines = 0
             lbTen.lineBreakMode = .byWordWrapping
             lbTen.adjustsFontSizeToFitWidth = false
@@ -1645,7 +1649,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                 lbMa.text = "id: \(row.nhanVien.maNV)"
             }
             lbMa.font = .systemFont(ofSize: coGioCong ? 11.5 : 12.0, weight: .medium)
-            lbMa.textColor = .secondaryLabel
+            lbMa.textColor = mauChuPhuDong
             lbMa.numberOfLines = 0
             lbMa.lineBreakMode = .byWordWrapping
             lbMa.adjustsFontSizeToFitWidth = false
@@ -1670,6 +1674,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                     let lb = UILabel(frame: rect)
                     lb.text = KhoDuLieu.huyChuongHang(hang)
                     lb.font = fontDongNhat
+                    lb.textColor = mauChuChinhDong
                     lb.textAlignment = .center
                     khung.addSubview(lb)
                 case 1: // NHÂN VIÊN (Cố định khi trượt ngang)
@@ -1680,7 +1685,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                     let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
                     lb.text = row.soLuongDon.chuoiSoNguyenVN
                     lb.font = fontDongNhat
-                    lb.textColor = row.soLuongDon < 0 ? .systemRed : BangMauBCTD.chuChinh
+                    lb.textColor = row.soLuongDon < 0 ? .systemRed : mauChuChinhDong
                     lb.textAlignment = .right
                     khung.addSubview(lb)
                 case 3: // DOANH THU QĐ (có nút TOP/BOTTOM)
@@ -1718,14 +1723,14 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                     let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
                     lb.text = row.dtQDKhoanVay > 0 ? row.dtQDKhoanVay.chuoiSoLieu : "0"
                     lb.font = fontDongNhat
-                    lb.textColor = .secondaryLabel
+                    lb.textColor = mauChuPhuDong
                     lb.textAlignment = .right
                     khung.addSubview(lb)
                 case 6: // % TỈ TRỌNG
                     let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
                     lb.text = String(format: "%.1f%%", row.phanTramTiTrong)
                     lb.font = fontDongNhat
-                    lb.textColor = row.phanTramTiTrong < 0 ? .systemRed : BangMauBCTD.chuChinh
+                    lb.textColor = row.phanTramTiTrong < 0 ? .systemRed : mauChuChinhDong
                     lb.textAlignment = .right
                     khung.addSubview(lb)
                 default:
@@ -1737,6 +1742,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                     let lb = UILabel(frame: rect)
                     lb.text = KhoDuLieu.huyChuongHang(hang)
                     lb.font = fontDongNhat
+                    lb.textColor = mauChuChinhDong
                     lb.textAlignment = .center
                     lb.numberOfLines = 0
                     lb.lineBreakMode = .byWordWrapping
@@ -1750,7 +1756,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                     let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
                     lb.text = String(format: "%.1f%%", row.phanTramTiTrong)
                     lb.font = fontDongNhat
-                    lb.textColor = row.phanTramTiTrong < 0 ? .systemRed : BangMauBCTD.chuChinh
+                    lb.textColor = row.phanTramTiTrong < 0 ? .systemRed : mauChuChinhDong
                     lb.textAlignment = .right
                     lb.numberOfLines = 0
                     lb.lineBreakMode = .byWordWrapping
@@ -1789,7 +1795,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                     }
                 case 5: // % HT TB (% HOÀN THÀNH THI ĐUA — có nút TOP/BOTTOM)
                     if row.tongMonGiao > 0 {
-                        themOThongSoKemBadge(rect: rect, giaTri: String(format: "%.1f%%", row.phanTramHTTB), mauGiaTri: BangMauBCTD.chuChinh, badge: badgePTTB)
+                        themOThongSoKemBadge(rect: rect, giaTri: String(format: "%.1f%%", row.phanTramHTTB), mauGiaTri: mauChuChinhDong, badge: badgePTTB)
                     } else {
                         let lb = UILabel(frame: rect.insetBy(dx: 4, dy: 2))
                         lb.text = "--"
@@ -1802,7 +1808,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                     let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
                     lb.text = row.soLuongDon.chuoiSoNguyenVN
                     lb.font = fontDongNhat
-                    lb.textColor = row.soLuongDon < 0 ? .systemRed : .secondaryLabel
+                    lb.textColor = row.soLuongDon < 0 ? .systemRed : mauChuPhuDong
                     lb.textAlignment = .right
                     lb.numberOfLines = 0
                     lb.lineBreakMode = .byWordWrapping
@@ -1849,7 +1855,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                     let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
                     lb.text = row.dtQDKhoanVay > 0 ? row.dtQDKhoanVay.chuoiSoLieu : "0"
                     lb.font = fontDongNhat
-                    lb.textColor = .secondaryLabel
+                    lb.textColor = mauChuPhuDong
                     lb.textAlignment = .right
                     lb.numberOfLines = 0
                     lb.lineBreakMode = .byWordWrapping
