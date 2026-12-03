@@ -1509,23 +1509,46 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         let laRT = (cheDoDoanhThu == .realtime)
 
         let khung = UIView(frame: CGRect(x: 0, y: 0, width: rongBang, height: caoDong))
+        let laToiNeon = BangMauBCTD.laToiNeon && (tableView.window != nil)
         if laTop3 {
-            switch hang {
-            case 1:
-                khung.backgroundColor = UIColor(red: 0.988, green: 0.976, blue: 0.808, alpha: 1.0) // #FCF9CE (Top 1)
-            case 2:
-                khung.backgroundColor = UIColor(red: 0.945, green: 0.973, blue: 0.965, alpha: 1.0) // #F1F8F6 (Top 2)
-            default:
-                khung.backgroundColor = UIColor(red: 0.988, green: 0.937, blue: 0.863, alpha: 1.0) // #FCEFDC (Top 3)
+            if laToiNeon {
+                switch hang {
+                case 1:
+                    khung.backgroundColor = UIColor(red: 0.22, green: 0.19, blue: 0.11, alpha: 1.0) // Dark Gold Tint (Top 1)
+                case 2:
+                    khung.backgroundColor = UIColor(red: 0.08, green: 0.19, blue: 0.18, alpha: 1.0) // Dark Emerald Tint (Top 2)
+                default:
+                    khung.backgroundColor = UIColor(red: 0.22, green: 0.15, blue: 0.11, alpha: 1.0) // Dark Amber Tint (Top 3)
+                }
+            } else {
+                switch hang {
+                case 1:
+                    khung.backgroundColor = UIColor(red: 0.988, green: 0.976, blue: 0.808, alpha: 1.0) // #FCF9CE (Top 1)
+                case 2:
+                    khung.backgroundColor = UIColor(red: 0.945, green: 0.973, blue: 0.965, alpha: 1.0) // #F1F8F6 (Top 2)
+                default:
+                    khung.backgroundColor = UIColor(red: 0.988, green: 0.937, blue: 0.863, alpha: 1.0) // #FCEFDC (Top 3)
+                }
             }
         } else if laBottom3 {
-            switch viTriTuCuoi {
-            case 2:
-                khung.backgroundColor = UIColor(red: 0.992, green: 0.953, blue: 0.949, alpha: 1.0) // #FDF3F2 (Hạng N-2)
-            case 1:
-                khung.backgroundColor = UIColor(red: 0.980, green: 0.902, blue: 0.906, alpha: 1.0) // #FAE6E7 (Hạng N-1)
-            default:
-                khung.backgroundColor = UIColor(red: 0.976, green: 0.827, blue: 0.824, alpha: 1.0) // #F9D3D2 (Cuối bảng)
+            if laToiNeon {
+                switch viTriTuCuoi {
+                case 2:
+                    khung.backgroundColor = UIColor(red: 0.18, green: 0.10, blue: 0.15, alpha: 1.0) // Soft Dark Rose (Hạng N-2)
+                case 1:
+                    khung.backgroundColor = UIColor(red: 0.23, green: 0.10, blue: 0.14, alpha: 1.0) // Medium Dark Rose (Hạng N-1)
+                default:
+                    khung.backgroundColor = UIColor(red: 0.29, green: 0.10, blue: 0.13, alpha: 1.0) // Deep Dark Crimson (Cuối bảng)
+                }
+            } else {
+                switch viTriTuCuoi {
+                case 2:
+                    khung.backgroundColor = UIColor(red: 0.992, green: 0.953, blue: 0.949, alpha: 1.0) // #FDF3F2 (Hạng N-2)
+                case 1:
+                    khung.backgroundColor = UIColor(red: 0.980, green: 0.902, blue: 0.906, alpha: 1.0) // #FAE6E7 (Hạng N-1)
+                default:
+                    khung.backgroundColor = UIColor(red: 0.976, green: 0.827, blue: 0.824, alpha: 1.0) // #F9D3D2 (Cuối bảng)
+                }
             }
         } else {
             khung.backgroundColor = (indexPath.row % 2 == 1) ? BangMauBCTD.nenThePhu : BangMauBCTD.nenThe
@@ -1608,7 +1631,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         let badgeDT = nhanTopBottom(choHang: hangDoanhThuTheoMa[maNV])
         let badgePTTB = row.tongMonGiao > 0 ? nhanTopBottom(choHang: hangPhanTramTBTheoMa[maNV]) : nil
         let mauNenDong = khung.backgroundColor ?? BangMauBCTD.nenThe
-        let dungChuToiTrenNenSang = (laTop3 || laBottom3)
+        let dungChuToiTrenNenSang = (laTop3 || laBottom3) && !laToiNeon
         let mauChuChinhDong = dungChuToiTrenNenSang ? UIColor(red: 0.08, green: 0.12, blue: 0.20, alpha: 1.0) : BangMauBCTD.chuChinh
         let mauChuPhuDong = dungChuToiTrenNenSang ? UIColor(red: 0.34, green: 0.40, blue: 0.50, alpha: 1.0) : BangMauBCTD.chuPhu
         var vCotTenStickyCell: UIView?
@@ -4779,7 +4802,7 @@ final class ManHinhChiTietNhanVien: UIViewController, PHPickerViewControllerDele
 
     private func taoGiaoDien() {
         let thanhDieuKhien = UIView()
-        thanhDieuKhien.backgroundColor = .white
+        thanhDieuKhien.backgroundColor = BangMauBCTD.nenThe
         thanhDieuKhien.layer.cornerRadius = 12
         thanhDieuKhien.layer.borderWidth = 1
         thanhDieuKhien.layer.borderColor = BangMauBCTD.vienThe.cgColor

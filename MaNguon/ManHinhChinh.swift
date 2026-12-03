@@ -464,6 +464,12 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     private lazy var manHinhTruyenThongNhung = ManHinhTruyenThong()
     private let khungBanDoKhuVuc = UIView()
     private lazy var manHinhBanDoKhuVucNhung = ManHinhBanDoKhuVuc()
+    private var daNhungBaoCao = false
+    private var daNhungCaiDat = false
+    private var daNhungQuanTri = false
+    private var daNhungTrinhDuyet = false
+    private var daNhungTruyenThong = false
+    private var daNhungBanDoKhuVuc = false
     private let khungMucMoRong = UIView()
     private let bangGuiBaoCao = BangGuiBaoCaoView()
     private let bieuTuongMucMoRong = UIImageView()
@@ -1839,7 +1845,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             let dangChon = (nut.tag == loaiXuatAnhDangChon.rawValue)
             if dangChon {
                 nut.backgroundColor = BangMauBCTD.vangSang
-                nut.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
+                nut.setTitleColor(BangMauBCTD.chuTrenNenVang, for: .normal)
                 nut.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
             } else {
                 nut.backgroundColor = BangMauBCTD.nenHeaderPhu
@@ -1852,7 +1858,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             let dangChon = (nut.tag == giongXuatAnhDangChon.rawValue)
             if dangChon {
                 nut.backgroundColor = BangMauBCTD.vangSang
-                nut.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
+                nut.setTitleColor(BangMauBCTD.chuTrenNenVang, for: .normal)
                 nut.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
             } else {
                 nut.backgroundColor = BangMauBCTD.nenThePhu
@@ -2261,8 +2267,10 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         cuon.addSubview(ngan)
 
         let theChao = UIView()
-        theChao.backgroundColor = BangMauBCTD.xanhChuDao
+        theChao.backgroundColor = BangMauBCTD.nenMenuToi
         theChao.layer.cornerRadius = 12
+        theChao.layer.borderWidth = 1
+        theChao.layer.borderColor = BangMauBCTD.vienDam.cgColor
         theChao.clipsToBounds = true
 
         let vachVangChao = UIView()
@@ -2611,7 +2619,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         nutNone.titleLabel?.numberOfLines = 0
         nutNone.titleLabel?.lineBreakMode = .byWordWrapping
         nutNone.titleLabel?.adjustsFontSizeToFitWidth = false
-        nutNone.backgroundColor = .white
+        nutNone.backgroundColor = BangMauBCTD.nenThePhu
         nutNone.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
         nutNone.layer.cornerRadius = 9
         nutNone.layer.borderWidth = 1.5
@@ -2625,7 +2633,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
         // Khung trắng bên trong viền vàng chứa danh sách nhân viên
         let khungDanhSach = UIView()
-        khungDanhSach.backgroundColor = .white
+        khungDanhSach.backgroundColor = BangMauBCTD.nenThe
         khungDanhSach.layer.cornerRadius = 12
         khungDanhSach.layer.borderWidth = 1.8
         khungDanhSach.layer.borderColor = BangMauBCTD.vangSang.cgColor
@@ -2805,149 +2813,91 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         }
     }
 
-    private func taoKhungBaoCao() {
-        khungBaoCao.backgroundColor = BangMauBCTD.nenTrang
-        khungBaoCao.isHidden = true
-        khungBaoCao.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(khungBaoCao)
-
-        addChild(manHinhBanTinNhung)
-        manHinhBanTinNhung.view.translatesAutoresizingMaskIntoConstraints = false
-        khungBaoCao.addSubview(manHinhBanTinNhung.view)
-        manHinhBanTinNhung.didMove(toParent: self)
-
+    private func ganKhungChuaCoBan(_ khung: UIView) {
+        khung.backgroundColor = BangMauBCTD.nenTrang
+        khung.isHidden = true
+        khung.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(khung)
         NSLayoutConstraint.activate([
-            khungBaoCao.topAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor),
-            khungBaoCao.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            khungBaoCao.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            khungBaoCao.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-
-            manHinhBanTinNhung.view.topAnchor.constraint(equalTo: khungBaoCao.topAnchor),
-            manHinhBanTinNhung.view.leadingAnchor.constraint(equalTo: khungBaoCao.leadingAnchor),
-            manHinhBanTinNhung.view.trailingAnchor.constraint(equalTo: khungBaoCao.trailingAnchor),
-            manHinhBanTinNhung.view.bottomAnchor.constraint(equalTo: khungBaoCao.bottomAnchor)
+            khung.topAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor),
+            khung.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            khung.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            khung.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         ])
+    }
+
+    private func nhungManHinhCon(_ vc: UIViewController, vao khung: UIView) {
+        addChild(vc)
+        vc.view.translatesAutoresizingMaskIntoConstraints = false
+        khung.addSubview(vc.view)
+        vc.didMove(toParent: self)
+        NSLayoutConstraint.activate([
+            vc.view.topAnchor.constraint(equalTo: khung.topAnchor),
+            vc.view.leadingAnchor.constraint(equalTo: khung.leadingAnchor),
+            vc.view.trailingAnchor.constraint(equalTo: khung.trailingAnchor),
+            vc.view.bottomAnchor.constraint(equalTo: khung.bottomAnchor)
+        ])
+    }
+
+    /// Chỉ khởi tạo các màn hình nặng (WKWebView, MKMapView, Cài đặt, Quản trị...) đúng lúc người dùng mở mục đó
+    /// thay vì tạo toàn bộ trong viewDidLoad, giúp tốc độ mở app giảm từ ~5 giây xuống gần như tức thời.
+    private func damBaoDaNhungManHinhCon(cho muc: MucMenuChinh) {
+        switch muc {
+        case .baoCao:
+            guard !daNhungBaoCao else { return }
+            daNhungBaoCao = true
+            nhungManHinhCon(manHinhBanTinNhung, vao: khungBaoCao)
+        case .caiDat, .taiKhoanHopThu:
+            guard !daNhungCaiDat else { return }
+            daNhungCaiDat = true
+            nhungManHinhCon(manHinhCaiDatNhung, vao: khungTaiKhoanHopThu)
+            manHinhCaiDatNhung.khiThayDoiCaiDat = { [weak self] in
+                self?.dsThiDuaDaNapUI = nil
+                self?.napDuLieu()
+            }
+        case .quanTri:
+            guard !daNhungQuanTri else { return }
+            daNhungQuanTri = true
+            nhungManHinhCon(manHinhQuanTriNhung, vao: khungQuanTri)
+        case .trinhDuyet:
+            guard !daNhungTrinhDuyet else { return }
+            daNhungTrinhDuyet = true
+            nhungManHinhCon(manHinhTrinhDuyetNhung, vao: khungTrinhDuyet)
+        case .truyenThong:
+            guard !daNhungTruyenThong else { return }
+            daNhungTruyenThong = true
+            nhungManHinhCon(manHinhTruyenThongNhung, vao: khungTruyenThong)
+        case .banDoKhuVuc:
+            guard !daNhungBanDoKhuVuc else { return }
+            daNhungBanDoKhuVuc = true
+            nhungManHinhCon(manHinhBanDoKhuVucNhung, vao: khungBanDoKhuVuc)
+        default:
+            break
+        }
+    }
+
+    private func taoKhungBaoCao() {
+        ganKhungChuaCoBan(khungBaoCao)
     }
 
     private func taoKhungTaiKhoanHopThu() {
-        khungTaiKhoanHopThu.backgroundColor = BangMauBCTD.nenTrang
-        khungTaiKhoanHopThu.isHidden = true
-        khungTaiKhoanHopThu.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(khungTaiKhoanHopThu)
-
-        addChild(manHinhCaiDatNhung)
-        manHinhCaiDatNhung.view.translatesAutoresizingMaskIntoConstraints = false
-        khungTaiKhoanHopThu.addSubview(manHinhCaiDatNhung.view)
-        manHinhCaiDatNhung.didMove(toParent: self)
-        manHinhCaiDatNhung.khiThayDoiCaiDat = { [weak self] in
-            self?.dsThiDuaDaNapUI = nil
-            self?.napDuLieu()
-        }
-
-        NSLayoutConstraint.activate([
-            khungTaiKhoanHopThu.topAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor),
-            khungTaiKhoanHopThu.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            khungTaiKhoanHopThu.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            khungTaiKhoanHopThu.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-
-            manHinhCaiDatNhung.view.topAnchor.constraint(equalTo: khungTaiKhoanHopThu.topAnchor),
-            manHinhCaiDatNhung.view.leadingAnchor.constraint(equalTo: khungTaiKhoanHopThu.leadingAnchor),
-            manHinhCaiDatNhung.view.trailingAnchor.constraint(equalTo: khungTaiKhoanHopThu.trailingAnchor),
-            manHinhCaiDatNhung.view.bottomAnchor.constraint(equalTo: khungTaiKhoanHopThu.bottomAnchor)
-        ])
+        ganKhungChuaCoBan(khungTaiKhoanHopThu)
     }
 
     private func taoKhungQuanTri() {
-        khungQuanTri.backgroundColor = BangMauBCTD.nenTrang
-        khungQuanTri.isHidden = true
-        khungQuanTri.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(khungQuanTri)
-
-        addChild(manHinhQuanTriNhung)
-        manHinhQuanTriNhung.view.translatesAutoresizingMaskIntoConstraints = false
-        khungQuanTri.addSubview(manHinhQuanTriNhung.view)
-        manHinhQuanTriNhung.didMove(toParent: self)
-
-        NSLayoutConstraint.activate([
-            khungQuanTri.topAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor),
-            khungQuanTri.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            khungQuanTri.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            khungQuanTri.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-
-            manHinhQuanTriNhung.view.topAnchor.constraint(equalTo: khungQuanTri.topAnchor),
-            manHinhQuanTriNhung.view.leadingAnchor.constraint(equalTo: khungQuanTri.leadingAnchor),
-            manHinhQuanTriNhung.view.trailingAnchor.constraint(equalTo: khungQuanTri.trailingAnchor),
-            manHinhQuanTriNhung.view.bottomAnchor.constraint(equalTo: khungQuanTri.bottomAnchor)
-        ])
+        ganKhungChuaCoBan(khungQuanTri)
     }
 
     private func taoKhungTrinhDuyet() {
-        khungTrinhDuyet.backgroundColor = BangMauBCTD.nenTrang
-        khungTrinhDuyet.isHidden = true
-        khungTrinhDuyet.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(khungTrinhDuyet)
-
-        addChild(manHinhTrinhDuyetNhung)
-        manHinhTrinhDuyetNhung.view.translatesAutoresizingMaskIntoConstraints = false
-        khungTrinhDuyet.addSubview(manHinhTrinhDuyetNhung.view)
-        manHinhTrinhDuyetNhung.didMove(toParent: self)
-
-        NSLayoutConstraint.activate([
-            khungTrinhDuyet.topAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor),
-            khungTrinhDuyet.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            khungTrinhDuyet.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            khungTrinhDuyet.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-            manHinhTrinhDuyetNhung.view.topAnchor.constraint(equalTo: khungTrinhDuyet.topAnchor),
-            manHinhTrinhDuyetNhung.view.leadingAnchor.constraint(equalTo: khungTrinhDuyet.leadingAnchor),
-            manHinhTrinhDuyetNhung.view.trailingAnchor.constraint(equalTo: khungTrinhDuyet.trailingAnchor),
-            manHinhTrinhDuyetNhung.view.bottomAnchor.constraint(equalTo: khungTrinhDuyet.bottomAnchor)
-        ])
+        ganKhungChuaCoBan(khungTrinhDuyet)
     }
 
     private func taoKhungTruyenThong() {
-        khungTruyenThong.backgroundColor = BangMauBCTD.nenTrang
-        khungTruyenThong.isHidden = true
-        khungTruyenThong.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(khungTruyenThong)
-
-        addChild(manHinhTruyenThongNhung)
-        manHinhTruyenThongNhung.view.translatesAutoresizingMaskIntoConstraints = false
-        khungTruyenThong.addSubview(manHinhTruyenThongNhung.view)
-        manHinhTruyenThongNhung.didMove(toParent: self)
-
-        NSLayoutConstraint.activate([
-            khungTruyenThong.topAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor),
-            khungTruyenThong.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            khungTruyenThong.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            khungTruyenThong.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-            manHinhTruyenThongNhung.view.topAnchor.constraint(equalTo: khungTruyenThong.topAnchor),
-            manHinhTruyenThongNhung.view.leadingAnchor.constraint(equalTo: khungTruyenThong.leadingAnchor),
-            manHinhTruyenThongNhung.view.trailingAnchor.constraint(equalTo: khungTruyenThong.trailingAnchor),
-            manHinhTruyenThongNhung.view.bottomAnchor.constraint(equalTo: khungTruyenThong.bottomAnchor)
-        ])
+        ganKhungChuaCoBan(khungTruyenThong)
     }
 
     private func taoKhungBanDoKhuVuc() {
-        khungBanDoKhuVuc.backgroundColor = BangMauBCTD.nenTrang
-        khungBanDoKhuVuc.isHidden = true
-        khungBanDoKhuVuc.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(khungBanDoKhuVuc)
-
-        addChild(manHinhBanDoKhuVucNhung)
-        manHinhBanDoKhuVucNhung.view.translatesAutoresizingMaskIntoConstraints = false
-        khungBanDoKhuVuc.addSubview(manHinhBanDoKhuVucNhung.view)
-        manHinhBanDoKhuVucNhung.didMove(toParent: self)
-
-        NSLayoutConstraint.activate([
-            khungBanDoKhuVuc.topAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor),
-            khungBanDoKhuVuc.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            khungBanDoKhuVuc.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            khungBanDoKhuVuc.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-            manHinhBanDoKhuVucNhung.view.topAnchor.constraint(equalTo: khungBanDoKhuVuc.topAnchor),
-            manHinhBanDoKhuVucNhung.view.leadingAnchor.constraint(equalTo: khungBanDoKhuVuc.leadingAnchor),
-            manHinhBanDoKhuVucNhung.view.trailingAnchor.constraint(equalTo: khungBanDoKhuVuc.trailingAnchor),
-            manHinhBanDoKhuVucNhung.view.bottomAnchor.constraint(equalTo: khungBanDoKhuVuc.bottomAnchor)
-        ])
+        ganKhungChuaCoBan(khungBanDoKhuVuc)
     }
 
     private func taoKhungMucMoRong() {
@@ -3093,7 +3043,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         view.addSubview(lopPhuTai)
 
         let hop = UIView()
-        hop.backgroundColor = .white
+        hop.backgroundColor = BangMauBCTD.nenThe
         hop.layer.cornerRadius = 16
         hop.translatesAutoresizingMaskIntoConstraints = false
         lopPhuTai.addSubview(hop)
@@ -3762,6 +3712,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
     private func capNhatTrangThaiMuc() {
         if mucMenuChinh == .doSoXemSo || mucMenuChinh == .nhanVien || mucMenuChinh == .tonKho { mucConDoSo = .xemSo }
+        damBaoDaNhungManHinhCon(cho: mucMenuChinh)
         menuBenTrai.capNhatTrangThai(mucChinh: mucMenuChinh, mucCon: mucConDoSo)
 
         let tieuDeNutMenu: String
@@ -3801,7 +3752,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             let dangChon = (nut.tag == mucConDoSo.rawValue)
             if dangChon {
                 nut.backgroundColor = BangMauBCTD.vangSang
-                nut.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
+                nut.setTitleColor(BangMauBCTD.chuTrenNenVang, for: .normal)
                 nut.layer.borderWidth = 1.2
                 nut.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
             } else {

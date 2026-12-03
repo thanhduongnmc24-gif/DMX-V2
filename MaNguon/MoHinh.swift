@@ -43,36 +43,36 @@ enum BangMauBCTD {
         UIColor { _ in BangMauBCTD.laToiNeon ? neon : sang }
     }
 
-    // Màu chủ đạo: Sáng (Xanh Dương ĐMX + Vàng Tươi) ↔ Tối Dịu (Xanh Tím Slate Dịu Mắt)
+    // Màu chủ đạo: Sáng (Xanh Dương ĐMX + Vàng Tươi) ↔ Tối Neon (Midnight Navy + Xanh Điện Cyan + Vàng ĐMX)
     static let nenMenuToi = mau(
         UIColor(red: 0.14, green: 0.39, blue: 0.92, alpha: 1.0),       // #2563EB
-        neon: UIColor(red: 0.20, green: 0.21, blue: 0.40, alpha: 1.0)  // #333666 Calm Dark Indigo
+        neon: UIColor(red: 0.078, green: 0.118, blue: 0.220, alpha: 1.0) // #141E38 Deep Navy Bar
     )
     static let nenDongChonMenu = mau(
         UIColor(red: 0.11, green: 0.31, blue: 0.85, alpha: 1.0),       // #1D4ED8
-        neon: UIColor(red: 0.27, green: 0.28, blue: 0.54, alpha: 1.0)  // #45478A Soft Slate-Violet
+        neon: UIColor(red: 0.118, green: 0.227, blue: 0.541, alpha: 1.0) // #1E3A8A Royal Navy Active
     )
     static let nenMenuCon = mau(
         UIColor(red: 0.93, green: 0.96, blue: 1.00, alpha: 1.0),       // #EFF6FF
-        neon: UIColor(red: 0.12, green: 0.14, blue: 0.25, alpha: 1.0)  // #1F2440
+        neon: UIColor(red: 0.082, green: 0.122, blue: 0.224, alpha: 1.0) // #151F39
     )
     static let nenHeaderBang = mau(
         UIColor(red: 0.15, green: 0.42, blue: 0.92, alpha: 1.0),       // #266BE9
-        neon: UIColor(red: 0.18, green: 0.20, blue: 0.38, alpha: 1.0)  // #2E3361 Soft Slate Header
+        neon: UIColor(red: 0.086, green: 0.133, blue: 0.259, alpha: 1.0) // #162242 Midnight Table Header
     )
 
     // Màu Sidebar
     static let nenSidebarSang = mau(
         UIColor.white,
-        neon: UIColor(red: 0.09, green: 0.10, blue: 0.18, alpha: 1.0)  // #171A2E
+        neon: UIColor(red: 0.055, green: 0.082, blue: 0.157, alpha: 1.0) // #0E1528
     )
     static let nenSidebarChon = mau(
         UIColor(red: 0.92, green: 0.96, blue: 1.00, alpha: 1.0),
-        neon: UIColor(red: 0.20, green: 0.22, blue: 0.39, alpha: 1.0)  // #333863
+        neon: UIColor(red: 0.106, green: 0.176, blue: 0.345, alpha: 1.0) // #1B2D58
     )
     static let nenSidebarCon = mau(
         UIColor(red: 0.96, green: 0.98, blue: 1.00, alpha: 1.0),
-        neon: UIColor(red: 0.12, green: 0.14, blue: 0.24, alpha: 1.0)  // #1F243D
+        neon: UIColor(red: 0.075, green: 0.110, blue: 0.208, alpha: 1.0) // #131C35
     )
 
     // Màu nhấn thương hiệu: Vàng Neon + Cyan Neon + Tím Điện
@@ -98,65 +98,65 @@ enum BangMauBCTD {
     )
     static let xanhChuDao = mau(
         UIColor(red: 0.14, green: 0.39, blue: 0.92, alpha: 1.0),       // #2563EB
-        neon: UIColor(red: 0.33, green: 0.34, blue: 0.64, alpha: 1.0)  // #5457A3 Soft Muted Violet
+        neon: UIColor(red: 0.18, green: 0.42, blue: 0.94, alpha: 1.0)  // #2E6BF0 Electric Cobalt Blue
     )
     static let xanhChuDaoDam = mau(
         UIColor(red: 0.11, green: 0.31, blue: 0.85, alpha: 1.0),       // #1D4ED8
-        neon: UIColor(red: 0.38, green: 0.78, blue: 0.92, alpha: 1.0)  // #61C7EB Soft Cyan
+        neon: UIColor(red: 0.22, green: 0.74, blue: 0.97, alpha: 1.0)  // #38BDF8 Neon Sky Cyan
     )
     static let vienXanhNhat = mau(
         UIColor(red: 0.75, green: 0.85, blue: 0.99, alpha: 1.0),       // #BFDBFE
-        neon: UIColor(red: 0.35, green: 0.62, blue: 0.82, alpha: 0.38) // Soft Border
+        neon: UIColor(red: 0.22, green: 0.74, blue: 0.97, alpha: 0.35) // Subtle Cyan Glow Border
     )
     static let xanhLaDam = mau(
         UIColor(red: 0.07, green: 0.49, blue: 0.23, alpha: 1.0),       // #127D3B
-        neon: UIColor(red: 0.24, green: 0.80, blue: 0.58, alpha: 1.0)  // #3DCC94 Soft Emerald
+        neon: UIColor(red: 0.20, green: 0.83, blue: 0.60, alpha: 1.0)  // #34D399 Neon Emerald
     )
     static let indigoChuDao = mau(
         UIColor(red: 0.15, green: 0.40, blue: 0.92, alpha: 1.0),
-        neon: UIColor(red: 0.35, green: 0.36, blue: 0.66, alpha: 1.0)  // #595CA8 Soft Indigo
+        neon: UIColor(red: 0.23, green: 0.51, blue: 0.96, alpha: 1.0)  // #3B82F6 Electric Blue
     )
     static let indigoDam = mau(
         UIColor(red: 0.11, green: 0.32, blue: 0.82, alpha: 1.0),
-        neon: UIColor(red: 0.40, green: 0.74, blue: 0.90, alpha: 1.0)  // Soft Cyan
+        neon: UIColor(red: 0.22, green: 0.74, blue: 0.97, alpha: 1.0)  // #38BDF8 Neon Cyan
     )
     static let indigoNhatNen = mau(
         UIColor(red: 0.92, green: 0.96, blue: 1.00, alpha: 1.0),
-        neon: UIColor(red: 0.16, green: 0.19, blue: 0.32, alpha: 1.0)  // #293052
+        neon: UIColor(red: 0.090, green: 0.145, blue: 0.267, alpha: 1.0) // #172544
     )
     static let indigoVien = mau(
         UIColor(red: 0.75, green: 0.85, blue: 0.99, alpha: 1.0),
-        neon: UIColor(red: 0.35, green: 0.58, blue: 0.78, alpha: 0.38)
+        neon: UIColor(red: 0.22, green: 0.74, blue: 0.97, alpha: 0.35)
     )
     static let xanhBienChuDao = mau(
         UIColor(red: 0.01, green: 0.52, blue: 0.78, alpha: 1.0),
-        neon: UIColor(red: 0.30, green: 0.76, blue: 0.88, alpha: 1.0)  // #4DC2E0 Soft Cyan
+        neon: UIColor(red: 0.13, green: 0.82, blue: 0.93, alpha: 1.0)  // #22D3EE Neon Cyan
     )
 
-    // Nền trang & thẻ: Sáng (#F5F8FC / #FFFFFF) ↔ Tối Dịu (#141729 / #1C2138 / #242945)
+    // Nền trang & thẻ: Sáng (#F5F8FC / #FFFFFF) ↔ Tối Neon (#0B1020 / #12192E / #18223C)
     static let nenTrang = mau(
-        UIColor(red: 0.96, green: 0.97, blue: 0.99, alpha: 1.0),       // #F5F8FC
-        neon: UIColor(red: 0.08, green: 0.09, blue: 0.16, alpha: 1.0)  // #141729 Calm Dark Slate
+        UIColor(red: 0.96, green: 0.97, blue: 0.99, alpha: 1.0),         // #F5F8FC
+        neon: UIColor(red: 0.043, green: 0.063, blue: 0.125, alpha: 1.0) // #0B1020 Midnight Obsidian
     )
     static let nenThe = mau(
         UIColor.white,
-        neon: UIColor(red: 0.11, green: 0.13, blue: 0.22, alpha: 1.0)  // #1C2138 Calm Dark Card
+        neon: UIColor(red: 0.071, green: 0.098, blue: 0.180, alpha: 1.0) // #12192E Elevated Dark Card
     )
     static let nenThePhu = mau(
-        UIColor(red: 0.97, green: 0.98, blue: 1.00, alpha: 1.0),       // #F8FAFC
-        neon: UIColor(red: 0.14, green: 0.16, blue: 0.27, alpha: 1.0)  // #242945
+        UIColor(red: 0.97, green: 0.98, blue: 1.00, alpha: 1.0),         // #F8FAFC
+        neon: UIColor(red: 0.094, green: 0.133, blue: 0.235, alpha: 1.0) // #18223C Nested Surface
     )
     static let nenHeaderPhu = mau(
-        UIColor(red: 0.93, green: 0.96, blue: 1.00, alpha: 1.0),       // #EFF6FF
-        neon: UIColor(red: 0.16, green: 0.19, blue: 0.31, alpha: 1.0)  // #29304F
+        UIColor(red: 0.93, green: 0.96, blue: 1.00, alpha: 1.0),         // #EFF6FF
+        neon: UIColor(red: 0.110, green: 0.157, blue: 0.278, alpha: 1.0) // #1C2847 Subtle Blue Highlight
     )
     static let vienThe = mau(
-        UIColor(red: 0.86, green: 0.90, blue: 0.95, alpha: 1.0),       // #DCE5F2
-        neon: UIColor(red: 0.21, green: 0.24, blue: 0.38, alpha: 1.0)  // #363D61
+        UIColor(red: 0.86, green: 0.90, blue: 0.95, alpha: 1.0),         // #DCE5F2
+        neon: UIColor(red: 0.145, green: 0.200, blue: 0.337, alpha: 1.0) // #253356 Crisp Hairline Border
     )
     static let vienDam = mau(
-        UIColor(red: 0.78, green: 0.83, blue: 0.90, alpha: 1.0),       // #C7D4E6
-        neon: UIColor(red: 0.28, green: 0.32, blue: 0.49, alpha: 1.0)  // #47527D
+        UIColor(red: 0.78, green: 0.83, blue: 0.90, alpha: 1.0),         // #C7D4E6
+        neon: UIColor(red: 0.200, green: 0.278, blue: 0.459, alpha: 1.0) // #334775 Control Border
     )
 
     // Chữ phân cấp độ tương phản cao
