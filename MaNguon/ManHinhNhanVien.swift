@@ -2171,12 +2171,13 @@ final class TheChiSoSucKhoeView: UIControl {
         chuoiPhu: String? = nil,
         trangThai: TrangThaiThe,
         laXuatAnh: Bool = false,
+        laCotHep: Bool = false,
         khiBam: (() -> Void)? = nil
     ) {
         self.xuLyBam = khiBam
         super.init(frame: .zero)
         backgroundColor = laXuatAnh ? .white : BangMauBCTD.nenThe
-        layer.cornerRadius = 10
+        layer.cornerRadius = 8
         layer.borderWidth = 1
         layer.borderColor = (laXuatAnh ? UIColor(red: 0.89, green: 0.92, blue: 0.96, alpha: 1) : BangMauBCTD.vienThe).cgColor
         clipsToBounds = true
@@ -2194,34 +2195,34 @@ final class TheChiSoSucKhoeView: UIControl {
         addSubview(vachTrai)
 
         nhanTieuDe.text = tieuDe.uppercased()
-        nhanTieuDe.font = .systemFont(ofSize: 10.0, weight: .bold)
+        nhanTieuDe.font = .systemFont(ofSize: laCotHep ? 9.0 : 9.5, weight: .bold)
         nhanTieuDe.textColor = laXuatAnh ? UIColor(red: 0.35, green: 0.42, blue: 0.52, alpha: 1) : BangMauBCTD.chuPhu
         nhanTieuDe.numberOfLines = 1
         nhanTieuDe.lineBreakMode = .byTruncatingTail
         nhanTieuDe.adjustsFontSizeToFitWidth = true
-        nhanTieuDe.minimumScaleFactor = 0.82
+        nhanTieuDe.minimumScaleFactor = 0.76
         nhanTieuDe.isUserInteractionEnabled = false
 
         nhanGiaTri.text = giaTri
-        nhanGiaTri.font = .monospacedDigitSystemFont(ofSize: 17.0, weight: .heavy)
+        nhanGiaTri.font = .monospacedDigitSystemFont(ofSize: laCotHep ? 13.5 : 14.5, weight: .heavy)
         nhanGiaTri.textColor = trangThai == .chuaCoSo
             ? (laXuatAnh ? UIColor(red: 0.45, green: 0.51, blue: 0.60, alpha: 1) : BangMauBCTD.chuMo)
             : (laXuatAnh ? UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1) : BangMauBCTD.chuChinh)
-        nhanGiaTri.textAlignment = .left
+        nhanGiaTri.textAlignment = laCotHep ? .left : .right
         nhanGiaTri.numberOfLines = 1
         nhanGiaTri.lineBreakMode = .byTruncatingTail
         nhanGiaTri.adjustsFontSizeToFitWidth = true
         nhanGiaTri.minimumScaleFactor = 0.72
         nhanGiaTri.isUserInteractionEnabled = false
 
-        nhanTB.font = .systemFont(ofSize: 10.0, weight: .bold)
-        nhanTB.layer.cornerRadius = 5
+        nhanTB.font = .systemFont(ofSize: laCotHep ? 8.5 : 9.0, weight: .bold)
+        nhanTB.layer.cornerRadius = 4
         nhanTB.clipsToBounds = true
         nhanTB.textAlignment = .center
         nhanTB.numberOfLines = 1
         nhanTB.lineBreakMode = .byTruncatingTail
         nhanTB.adjustsFontSizeToFitWidth = true
-        nhanTB.minimumScaleFactor = 0.82
+        nhanTB.minimumScaleFactor = 0.78
         nhanTB.isUserInteractionEnabled = false
         switch trangThai {
         case .dat:
@@ -2240,10 +2241,10 @@ final class TheChiSoSucKhoeView: UIControl {
         nhanTB.setContentHuggingPriority(.required, for: .horizontal)
         nhanTB.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
-        nhanPhu.font = .systemFont(ofSize: 9.5, weight: .semibold)
+        nhanPhu.font = .systemFont(ofSize: 8.5, weight: .semibold)
         nhanPhu.backgroundColor = laXuatAnh ? UIColor(red: 0.94, green: 0.96, blue: 0.98, alpha: 1) : BangMauBCTD.nenThePhu
         nhanPhu.textColor = laXuatAnh ? UIColor(red: 0.38, green: 0.44, blue: 0.54, alpha: 1) : BangMauBCTD.chuPhu
-        nhanPhu.layer.cornerRadius = 5
+        nhanPhu.layer.cornerRadius = 4
         nhanPhu.clipsToBounds = true
         nhanPhu.textAlignment = .center
         nhanPhu.numberOfLines = 1
@@ -2255,16 +2256,34 @@ final class TheChiSoSucKhoeView: UIControl {
             nhanPhu.isHidden = true
         }
         nhanPhu.setContentHuggingPriority(.required, for: .horizontal)
+        nhanPhu.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        let hangBadge = UIStackView(arrangedSubviews: [nhanTB, nhanPhu, UIView()])
-        hangBadge.axis = .horizontal
-        hangBadge.spacing = 4
-        hangBadge.alignment = .center
-        hangBadge.isUserInteractionEnabled = false
+        let hangTren = UIStackView(arrangedSubviews: [nhanTieuDe, nhanPhu])
+        hangTren.axis = .horizontal
+        hangTren.spacing = 4
+        hangTren.alignment = .center
+        hangTren.isUserInteractionEnabled = false
 
-        let ngan = UIStackView(arrangedSubviews: [nhanTieuDe, nhanGiaTri, hangBadge])
+        let ngan: UIStackView
+        if laCotHep {
+            let hangTB = UIStackView(arrangedSubviews: [nhanTB, UIView()])
+            hangTB.axis = .horizontal
+            hangTB.alignment = .center
+            hangTB.isUserInteractionEnabled = false
+            ngan = UIStackView(arrangedSubviews: [hangTren, nhanGiaTri, hangTB])
+            ngan.spacing = 2
+        } else {
+            nhanGiaTri.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            nhanGiaTri.setContentCompressionResistancePriority(.required, for: .horizontal)
+            let hangDuoi = UIStackView(arrangedSubviews: [nhanTB, nhanGiaTri])
+            hangDuoi.axis = .horizontal
+            hangDuoi.spacing = 4
+            hangDuoi.alignment = .center
+            hangDuoi.isUserInteractionEnabled = false
+            ngan = UIStackView(arrangedSubviews: [hangTren, hangDuoi])
+            ngan.spacing = 3
+        }
         ngan.axis = .vertical
-        ngan.spacing = 4
         ngan.isUserInteractionEnabled = false
         ngan.translatesAutoresizingMaskIntoConstraints = false
         addSubview(ngan)
@@ -2273,15 +2292,15 @@ final class TheChiSoSucKhoeView: UIControl {
             vachTrai.leadingAnchor.constraint(equalTo: leadingAnchor),
             vachTrai.topAnchor.constraint(equalTo: topAnchor),
             vachTrai.bottomAnchor.constraint(equalTo: bottomAnchor),
-            vachTrai.widthAnchor.constraint(equalToConstant: 3.5),
+            vachTrai.widthAnchor.constraint(equalToConstant: 3.0),
 
-            nhanTB.heightAnchor.constraint(equalToConstant: 18),
-            nhanPhu.heightAnchor.constraint(equalToConstant: 18),
+            nhanTB.heightAnchor.constraint(equalToConstant: 16),
+            nhanPhu.heightAnchor.constraint(equalToConstant: 15),
 
-            ngan.topAnchor.constraint(equalTo: topAnchor, constant: 8),
-            ngan.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
-            ngan.leadingAnchor.constraint(equalTo: vachTrai.trailingAnchor, constant: 8),
-            ngan.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8)
+            ngan.topAnchor.constraint(equalTo: topAnchor, constant: 5),
+            ngan.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -5),
+            ngan.leadingAnchor.constraint(equalTo: vachTrai.trailingAnchor, constant: 6),
+            ngan.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6)
         ])
 
         if khiBam != nil {
@@ -2804,7 +2823,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         backgroundColor = laCheDoXuatAnhRong ? .white : BangMauBCTD.nenThe
         layer.cornerRadius = laCheDoXuatAnhRong ? 0 : 12
         nganChinh.axis = .vertical
-        nganChinh.spacing = 8
+        nganChinh.spacing = 6
         nganChinh.translatesAutoresizingMaskIntoConstraints = false
         addSubview(nganChinh)
         let le: CGFloat = laCheDoXuatAnhRong ? 12 : 8
@@ -2999,15 +3018,25 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         let khungDoanhThu6Muc = taoKhungDoanhThu6Muc(sk: skNV, dsTatCaNV: dsTatCaNV)
         nganChinh.addArrangedSubview(khungDoanhThu6Muc)
 
-        // ==================== 1B-2. KHỐI GIỜ CÔNG LŨY KẾ (2 MỤC: GIỜ CÔNG TẠI ST LÀM VIỆC & GIỜ CÔNG HỖ TRỢ ST KHÁC) ====================
-        if cheDo == .luyKe || tongHop.gioCongTaiST > 0.001 || tongHop.gioCongHoTro > 0.001 {
+        // ==================== 1B-2 & 1C. KHỐI GIỜ CÔNG + NĂNG SUẤT GỌN GÀNG ====================
+        let hienGioCong = cheDo == .luyKe || tongHop.gioCongTaiST > 0.001 || tongHop.gioCongHoTro > 0.001
+        if laCheDoXuatAnhRong && hienGioCong {
             let khungGioCong2Muc = taoKhungGioCong2Muc(sk: skNV, dsTatCaNV: dsTatCaNV)
-            nganChinh.addArrangedSubview(khungGioCong2Muc)
+            let khungNangSuat3Muc = taoKhungNangSuat3Muc(sk: skNV)
+            let hangGCNS = UIStackView(arrangedSubviews: [khungGioCong2Muc, khungNangSuat3Muc])
+            hangGCNS.axis = .horizontal
+            hangGCNS.spacing = 8
+            hangGCNS.alignment = .fill
+            khungGioCong2Muc.widthAnchor.constraint(equalTo: hangGCNS.widthAnchor, multiplier: 0.41).isActive = true
+            nganChinh.addArrangedSubview(hangGCNS)
+        } else {
+            if hienGioCong {
+                let khungGioCong2Muc = taoKhungGioCong2Muc(sk: skNV, dsTatCaNV: dsTatCaNV)
+                nganChinh.addArrangedSubview(khungGioCong2Muc)
+            }
+            let khungNangSuat3Muc = taoKhungNangSuat3Muc(sk: skNV)
+            nganChinh.addArrangedSubview(khungNangSuat3Muc)
         }
-
-        // ==================== 1C. KHỐI NĂNG SUẤT (3 MỤC · CÓ TÙY CHỌN HIỂN THỊ HOẶC ĐỂ DẤU *) ====================
-        let khungNangSuat3Muc = taoKhungNangSuat3Muc(sk: skNV)
-        nganChinh.addArrangedSubview(khungNangSuat3Muc)
 
         // ==================== 2. TỔNG HỢP NHANH KẾT QUẢ THI ĐUA CÁ NHÂN ====================
         let tongMon = tongHop.tongMonGiao
@@ -3547,17 +3576,17 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
 
         let nganLuoi = UIStackView()
         nganLuoi.axis = .vertical
-        nganLuoi.spacing = 6
+        nganLuoi.spacing = 5
 
         if laCheDoXuatAnhRong {
             let hang1 = UIStackView(arrangedSubviews: [the1, the2, the3])
             hang1.axis = .horizontal
-            hang1.spacing = 8
+            hang1.spacing = 6
             hang1.distribution = .fillEqually
 
             let hang2 = UIStackView(arrangedSubviews: [the4, the5, the6])
             hang2.axis = .horizontal
-            hang2.spacing = 8
+            hang2.spacing = 6
             hang2.distribution = .fillEqually
 
             nganLuoi.addArrangedSubview(hang1)
@@ -3566,7 +3595,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             for cap in [[the1, the2], [the3, the4], [the5, the6]] {
                 let h = UIStackView(arrangedSubviews: cap)
                 h.axis = .horizontal
-                h.spacing = 6
+                h.spacing = 5
                 h.distribution = .fillEqually
                 nganLuoi.addArrangedSubview(h)
             }
@@ -3574,15 +3603,15 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
 
         let ngan = UIStackView(arrangedSubviews: [hangDau, nganLuoi])
         ngan.axis = .vertical
-        ngan.spacing = 8
+        ngan.spacing = 5
         ngan.translatesAutoresizingMaskIntoConstraints = false
         khung.addSubview(ngan)
 
         NSLayoutConstraint.activate([
-            ngan.topAnchor.constraint(equalTo: khung.topAnchor, constant: 10),
-            ngan.bottomAnchor.constraint(equalTo: khung.bottomAnchor, constant: -10),
-            ngan.leadingAnchor.constraint(equalTo: khung.leadingAnchor, constant: 10),
-            ngan.trailingAnchor.constraint(equalTo: khung.trailingAnchor, constant: -10)
+            ngan.topAnchor.constraint(equalTo: khung.topAnchor, constant: 7),
+            ngan.bottomAnchor.constraint(equalTo: khung.bottomAnchor, constant: -7),
+            ngan.leadingAnchor.constraint(equalTo: khung.leadingAnchor, constant: 8),
+            ngan.trailingAnchor.constraint(equalTo: khung.trailingAnchor, constant: -8)
         ])
         return khung
     }
@@ -3664,20 +3693,20 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
 
         let hangThe = UIStackView(arrangedSubviews: [the1, the2])
         hangThe.axis = .horizontal
-        hangThe.spacing = laCheDoXuatAnhRong ? 8 : 6
+        hangThe.spacing = 5
         hangThe.distribution = .fillEqually
 
         let ngan = UIStackView(arrangedSubviews: [hangDau, hangThe])
         ngan.axis = .vertical
-        ngan.spacing = 8
+        ngan.spacing = 5
         ngan.translatesAutoresizingMaskIntoConstraints = false
         khung.addSubview(ngan)
 
         NSLayoutConstraint.activate([
-            ngan.topAnchor.constraint(equalTo: khung.topAnchor, constant: 10),
-            ngan.bottomAnchor.constraint(equalTo: khung.bottomAnchor, constant: -10),
-            ngan.leadingAnchor.constraint(equalTo: khung.leadingAnchor, constant: 10),
-            ngan.trailingAnchor.constraint(equalTo: khung.trailingAnchor, constant: -10)
+            ngan.topAnchor.constraint(equalTo: khung.topAnchor, constant: 7),
+            ngan.bottomAnchor.constraint(equalTo: khung.bottomAnchor, constant: -7),
+            ngan.leadingAnchor.constraint(equalTo: khung.leadingAnchor, constant: 8),
+            ngan.trailingAnchor.constraint(equalTo: khung.trailingAnchor, constant: -8)
         ])
         return khung
     }
@@ -3755,39 +3784,42 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             giaTri: hienThiNS ? erp.chuoiSoNguyenVN : "*",
             chuoiTB: hienThiNS ? (tbErp != nil ? "TB \(tbErp!.chuoiSoNguyenVN)" : "TB 0") : "TB *",
             trangThai: tt1,
-            laXuatAnh: laCheDoXuatAnhRong
+            laXuatAnh: laCheDoXuatAnhRong,
+            laCotHep: !laCheDoXuatAnhRong
         )
         let the2 = TheChiSoSucKhoeView(
             tieuDe: "ĐIỂM / GIỜ",
             giaTri: hienThiNS ? erpGC.chuoiSoNguyenVN : "*",
             chuoiTB: hienThiNS ? (tbErpGC != nil ? "TB \(tbErpGC!.chuoiSoNguyenVN)" : "TB 0") : "TB *",
             trangThai: tt2,
-            laXuatAnh: laCheDoXuatAnhRong
+            laXuatAnh: laCheDoXuatAnhRong,
+            laCotHep: !laCheDoXuatAnhRong
         )
         let the3 = TheChiSoSucKhoeView(
             tieuDe: "DTQĐ / GIỜ",
             giaTri: hienThiNS ? dtGC.chuoiSoVN : "*",
             chuoiTB: hienThiNS ? (tbDtGC != nil ? "TB \(tbDtGC!.chuoiSoVN)" : "TB 0") : "TB *",
             trangThai: tt3,
-            laXuatAnh: laCheDoXuatAnhRong
+            laXuatAnh: laCheDoXuatAnhRong,
+            laCotHep: !laCheDoXuatAnhRong
         )
 
         let hangThe = UIStackView(arrangedSubviews: [the1, the2, the3])
         hangThe.axis = .horizontal
-        hangThe.spacing = laCheDoXuatAnhRong ? 8 : 6
+        hangThe.spacing = 5
         hangThe.distribution = .fillEqually
 
         let ngan = UIStackView(arrangedSubviews: [hangDau, hangThe])
         ngan.axis = .vertical
-        ngan.spacing = 8
+        ngan.spacing = 5
         ngan.translatesAutoresizingMaskIntoConstraints = false
         khung.addSubview(ngan)
 
         NSLayoutConstraint.activate([
-            ngan.topAnchor.constraint(equalTo: khung.topAnchor, constant: 10),
-            ngan.bottomAnchor.constraint(equalTo: khung.bottomAnchor, constant: -10),
-            ngan.leadingAnchor.constraint(equalTo: khung.leadingAnchor, constant: 10),
-            ngan.trailingAnchor.constraint(equalTo: khung.trailingAnchor, constant: -10)
+            ngan.topAnchor.constraint(equalTo: khung.topAnchor, constant: 7),
+            ngan.bottomAnchor.constraint(equalTo: khung.bottomAnchor, constant: -7),
+            ngan.leadingAnchor.constraint(equalTo: khung.leadingAnchor, constant: 8),
+            ngan.trailingAnchor.constraint(equalTo: khung.trailingAnchor, constant: -8)
         ])
         return khung
     }
@@ -3914,15 +3946,14 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         let tongCaoBang = caoHeaderBang + cacCaoDong.reduce(0, +)
 
         let hienKhungGioCong = (cheDo == .luyKe || tongHop.gioCongTaiST > 0.001 || tongHop.gioCongHoTro > 0.001)
-        let caoHeader: CGFloat = 48
-        let caoTienDo: CGFloat = 46
-        let caoKhungDT: CGFloat = 196
-        let caoKhungGC: CGFloat = hienKhungGioCong ? 116 : 0
-        let caoKhungNS: CGFloat = 120
-        let caoHangKPI: CGFloat = 76
-        let khoangCach: CGFloat = 10
+        let caoHeader: CGFloat = 44
+        let caoTienDo: CGFloat = 40
+        let caoKhungDT: CGFloat = 138
+        let caoHangGCNS: CGFloat = 86
+        let caoHangKPI: CGFloat = 68
+        let khoangCach: CGFloat = 8
 
-        let caoAnh = le + caoHeader + khoangCach + caoTienDo + khoangCach + caoKhungDT + (hienKhungGioCong ? (khoangCach + caoKhungGC) : 0) + khoangCach + caoKhungNS + khoangCach + caoHangKPI + khoangCach + tongCaoBang + le
+        let caoAnh = le + caoHeader + khoangCach + caoTienDo + khoangCach + caoKhungDT + khoangCach + caoHangGCNS + khoangCach + caoHangKPI + khoangCach + tongCaoBang + le
 
         let pLeft = NSMutableParagraphStyle()
         pLeft.alignment = .left
@@ -3943,10 +3974,11 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             giaTri: String,
             chuoiTB: String,
             chuoiPhu: String?,
-            trangThai: TheChiSoSucKhoeView.TrangThaiThe
+            trangThai: TheChiSoSucKhoeView.TrangThaiThe,
+            gonNho: Bool = false
         ) {
             cg.saveGState()
-            let path = UIBezierPath(roundedRect: rect, cornerRadius: 10)
+            let path = UIBezierPath(roundedRect: rect, cornerRadius: 8)
             UIColor.white.setFill()
             path.fill()
             UIColor(red: 0.90, green: 0.93, blue: 0.96, alpha: 1).setStroke()
@@ -3961,42 +3993,68 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             switch trangThai {
             case .dat:
                 mauVach = UIColor(red: 0.06, green: 0.65, blue: 0.38, alpha: 1)
-                chuTB = " ↑ \(chuoiTB) "
+                chuTB = "↑ \(chuoiTB)"
                 mauNenTB = UIColor(red: 0.84, green: 0.97, blue: 0.90, alpha: 1)
                 mauChuTB = UIColor(red: 0.05, green: 0.48, blue: 0.28, alpha: 1)
             case .chuaDat:
                 mauVach = UIColor(red: 0.86, green: 0.16, blue: 0.16, alpha: 1)
-                chuTB = " ↓ \(chuoiTB) "
+                chuTB = "↓ \(chuoiTB)"
                 mauNenTB = UIColor(red: 0.99, green: 0.88, blue: 0.88, alpha: 1)
                 mauChuTB = UIColor(red: 0.74, green: 0.12, blue: 0.12, alpha: 1)
             case .chuaCoSo:
                 mauVach = UIColor(red: 0.75, green: 0.80, blue: 0.86, alpha: 1)
-                chuTB = " \(chuoiTB) "
+                chuTB = chuoiTB
                 mauNenTB = UIColor(red: 0.94, green: 0.96, blue: 0.98, alpha: 1)
                 mauChuTB = UIColor(red: 0.42, green: 0.48, blue: 0.58, alpha: 1)
             }
 
             mauVach.setFill()
-            cg.fill(CGRect(x: rect.minX, y: rect.minY, width: 4, height: rect.height))
+            cg.fill(CGRect(x: rect.minX, y: rect.minY, width: 3.5, height: rect.height))
 
-            let fontTD = UIFont.systemFont(ofSize: 10.5, weight: .bold)
+            let padL: CGFloat = gonNho ? 8 : 10
+            let padR: CGFloat = gonNho ? 7 : 9
+
+            var wPhuUsed: CGFloat = 0
+            if let phu = chuoiPhu, !phu.isEmpty {
+                let chuPhu = " \(phu) "
+                let fontPhu = UIFont.systemFont(ofSize: 8.5, weight: .semibold)
+                let sizePhu = (chuPhu as NSString).size(withAttributes: [.font: fontPhu])
+                let wPhu = min(rect.width * 0.48, ceil(sizePhu.width) + 6)
+                let rPhu = CGRect(x: rect.maxX - padR - wPhu, y: rect.minY + 5, width: wPhu, height: 15)
+                UIColor(red: 0.94, green: 0.96, blue: 0.98, alpha: 1).setFill()
+                UIBezierPath(roundedRect: rPhu, cornerRadius: 4).fill()
+                (chuPhu as NSString).draw(
+                    in: CGRect(x: rPhu.minX, y: rPhu.minY + 2, width: rPhu.width, height: 12),
+                    withAttributes: [
+                        .font: fontPhu,
+                        .foregroundColor: UIColor(red: 0.38, green: 0.44, blue: 0.54, alpha: 1),
+                        .paragraphStyle: pCenter
+                    ]
+                )
+                wPhuUsed = wPhu + 4
+            }
+
+            let fontTD = UIFont.systemFont(ofSize: gonNho ? 9.0 : 9.8, weight: .bold)
+            let pTitle = NSMutableParagraphStyle()
+            pTitle.alignment = .left
+            pTitle.lineBreakMode = .byTruncatingTail
             (tieuDe as NSString).draw(
-                in: CGRect(x: rect.minX + 12, y: rect.minY + 9, width: rect.width - 20, height: 24),
+                in: CGRect(x: rect.minX + padL, y: rect.minY + 6, width: max(20, rect.width - padL - padR - wPhuUsed), height: 14),
                 withAttributes: [
                     .font: fontTD,
                     .foregroundColor: UIColor(red: 0.35, green: 0.42, blue: 0.52, alpha: 1),
-                    .paragraphStyle: pLeft
+                    .paragraphStyle: pTitle
                 ]
             )
 
-            let fontTB = UIFont.systemFont(ofSize: 10.0, weight: .bold)
+            let fontTB = UIFont.systemFont(ofSize: gonNho ? 8.5 : 9.2, weight: .bold)
             let sizeTB = (chuTB as NSString).size(withAttributes: [.font: fontTB])
-            let wTB = min(rect.width * 0.56, ceil(sizeTB.width) + 8)
-            let rTB = CGRect(x: rect.minX + 12, y: rect.maxY - 28, width: wTB, height: 20)
+            let wTB = min(rect.width * (gonNho ? 0.52 : 0.50), ceil(sizeTB.width) + 10)
+            let rTB = CGRect(x: rect.minX + padL, y: rect.maxY - 22, width: wTB, height: 17)
             mauNenTB.setFill()
-            UIBezierPath(roundedRect: rTB, cornerRadius: 5).fill()
+            UIBezierPath(roundedRect: rTB, cornerRadius: 4).fill()
             (chuTB as NSString).draw(
-                in: CGRect(x: rTB.minX, y: rTB.minY + 4, width: rTB.width, height: 14),
+                in: CGRect(x: rTB.minX, y: rTB.minY + 2.5, width: rTB.width, height: 13),
                 withAttributes: [
                     .font: fontTB,
                     .foregroundColor: mauChuTB,
@@ -4004,30 +4062,14 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
                 ]
             )
 
-            if let phu = chuoiPhu, !phu.isEmpty {
-                let chuPhu = " \(phu) "
-                let fontPhu = UIFont.systemFont(ofSize: 9.5, weight: .semibold)
-                let sizePhu = (chuPhu as NSString).size(withAttributes: [.font: fontPhu])
-                let wPhu = ceil(sizePhu.width) + 6
-                let rPhu = CGRect(x: rTB.maxX + 4, y: rect.maxY - 28, width: wPhu, height: 20)
-                UIColor(red: 0.94, green: 0.96, blue: 0.98, alpha: 1).setFill()
-                UIBezierPath(roundedRect: rPhu, cornerRadius: 5).fill()
-                (chuPhu as NSString).draw(
-                    in: CGRect(x: rPhu.minX, y: rPhu.minY + 4, width: rPhu.width, height: 14),
-                    withAttributes: [
-                        .font: fontPhu,
-                        .foregroundColor: UIColor(red: 0.38, green: 0.44, blue: 0.54, alpha: 1),
-                        .paragraphStyle: pCenter
-                    ]
-                )
-            }
-
-            let fontGT = UIFont.monospacedDigitSystemFont(ofSize: 17.5, weight: .heavy)
+            let fontGT = UIFont.monospacedDigitSystemFont(ofSize: gonNho ? 13.5 : 15.5, weight: .heavy)
             let mauGT = trangThai == .chuaCoSo
                 ? UIColor(red: 0.45, green: 0.51, blue: 0.60, alpha: 1)
                 : UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1)
+            let xGT = rTB.maxX + 4
+            let wGT = max(24, rect.maxX - padR - xGT)
             (giaTri as NSString).draw(
-                in: CGRect(x: rect.minX + 80, y: rect.maxY - 31, width: rect.width - 90, height: 24),
+                in: CGRect(x: xGT, y: rect.maxY - (gonNho ? 23 : 25), width: wGT, height: 21),
                 withAttributes: [
                     .font: fontGT,
                     .foregroundColor: mauGT,
@@ -4149,9 +4191,9 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
 
             let chuTieuDeChinh = "SỨC KHỎE CHI TIẾT: \(tongHop.nhanVien.hoTen.uppercased())"
             (chuTieuDeChinh as NSString).draw(
-                in: CGRect(x: le, y: y + 23, width: rongNoiDung, height: 25),
+                in: CGRect(x: le, y: y + 20, width: rongNoiDung, height: 24),
                 withAttributes: [
-                    .font: UIFont.systemFont(ofSize: 19.0, weight: .heavy),
+                    .font: UIFont.systemFont(ofSize: 18.5, weight: .heavy),
                     .foregroundColor: UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1),
                     .paragraphStyle: pLeft
                 ]
@@ -4160,7 +4202,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
 
             // ==================== 1A. THANH TIẾN ĐỘ THÁNG ====================
             let rTienDo = CGRect(x: le, y: y, width: rongNoiDung, height: caoTienDo)
-            let pathTD = UIBezierPath(roundedRect: rTienDo, cornerRadius: 10)
+            let pathTD = UIBezierPath(roundedRect: rTienDo, cornerRadius: 9)
             UIColor.white.setFill()
             pathTD.fill()
             UIColor(red: 0.86, green: 0.89, blue: 0.94, alpha: 1).setStroke()
@@ -4170,30 +4212,30 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             let attrTD = NSMutableAttributedString(
                 string: "Tiến độ tháng   ",
                 attributes: [
-                    .font: UIFont.systemFont(ofSize: 12.0, weight: .semibold),
+                    .font: UIFont.systemFont(ofSize: 11.5, weight: .semibold),
                     .foregroundColor: UIColor(red: 0.35, green: 0.42, blue: 0.52, alpha: 1)
                 ]
             )
             attrTD.append(NSAttributedString(
                 string: "Ngày \(soNgayQua) / \(tongNgayThang)",
                 attributes: [
-                    .font: UIFont.systemFont(ofSize: 12.0, weight: .heavy),
+                    .font: UIFont.systemFont(ofSize: 11.5, weight: .heavy),
                     .foregroundColor: UIColor(red: 0.08, green: 0.12, blue: 0.20, alpha: 1)
                 ]
             ))
-            attrTD.draw(in: CGRect(x: rTienDo.minX + 12, y: rTienDo.minY + 8, width: 320, height: 18))
+            attrTD.draw(in: CGRect(x: rTienDo.minX + 12, y: rTienDo.minY + 6, width: 320, height: 17))
 
             let chuPTTD = String(format: "%.1f%%", ptTienDo)
             (chuPTTD as NSString).draw(
-                in: CGRect(x: rTienDo.maxX - 112, y: rTienDo.minY + 8, width: 100, height: 18),
+                in: CGRect(x: rTienDo.maxX - 112, y: rTienDo.minY + 6, width: 100, height: 17),
                 withAttributes: [
-                    .font: UIFont.monospacedDigitSystemFont(ofSize: 12.0, weight: .heavy),
+                    .font: UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .heavy),
                     .foregroundColor: UIColor(red: 0.08, green: 0.12, blue: 0.20, alpha: 1),
                     .paragraphStyle: pRight
                 ]
             )
 
-            let rTrackTD = CGRect(x: rTienDo.minX + 12, y: rTienDo.minY + 31, width: rTienDo.width - 24, height: 6)
+            let rTrackTD = CGRect(x: rTienDo.minX + 12, y: rTienDo.minY + 27, width: rTienDo.width - 24, height: 6)
             UIColor(red: 0.91, green: 0.93, blue: 0.97, alpha: 1).setFill()
             UIBezierPath(roundedRect: rTrackTD, cornerRadius: 3).fill()
 
@@ -4289,20 +4331,20 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             let soMucDatDT = [ttDT1, ttDT2, ttDT3, ttDT4, ttDT5, ttDT6].filter { $0 == .dat }.count
 
             ("DOANH THU (\(cheDo.tieuDe.uppercased()))" as NSString).draw(
-                in: CGRect(x: rKhungDT.minX + 10, y: rKhungDT.minY + 11, width: 170, height: 18),
+                in: CGRect(x: rKhungDT.minX + 10, y: rKhungDT.minY + 8, width: 162, height: 16),
                 withAttributes: [
-                    .font: UIFont.systemFont(ofSize: 12.0, weight: .heavy),
+                    .font: UIFont.systemFont(ofSize: 11.0, weight: .heavy),
                     .foregroundColor: UIColor(red: 0.08, green: 0.32, blue: 0.78, alpha: 1),
                     .paragraphStyle: pLeft
                 ]
             )
-            let rDemDT = CGRect(x: rKhungDT.minX + 184, y: rKhungDT.minY + 10, width: 32, height: 18)
+            let rDemDT = CGRect(x: rKhungDT.minX + 174, y: rKhungDT.minY + 7, width: 32, height: 17)
             UIColor.white.setFill()
-            UIBezierPath(roundedRect: rDemDT, cornerRadius: 6).fill()
+            UIBezierPath(roundedRect: rDemDT, cornerRadius: 5).fill()
             ("\(soMucDatDT)/6" as NSString).draw(
-                in: CGRect(x: rDemDT.minX, y: rDemDT.minY + 2, width: rDemDT.width, height: 15),
+                in: CGRect(x: rDemDT.minX, y: rDemDT.minY + 2, width: rDemDT.width, height: 14),
                 withAttributes: [
-                    .font: UIFont.monospacedDigitSystemFont(ofSize: 11.0, weight: .heavy),
+                    .font: UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .heavy),
                     .foregroundColor: UIColor(red: 0.08, green: 0.32, blue: 0.78, alpha: 1),
                     .paragraphStyle: pCenter
                 ]
@@ -4310,26 +4352,26 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             if mtQD > 0.0001 {
                 let chuTargetHeader = "🎯 Target: \(mtQD.chuoiSoMotLeVN) tr"
                 (chuTargetHeader as NSString).draw(
-                    in: CGRect(x: rDemDT.maxX + 8, y: rKhungDT.minY + 11, width: rKhungDT.maxX - rDemDT.maxX - 18, height: 18),
+                    in: CGRect(x: rDemDT.maxX + 8, y: rKhungDT.minY + 8, width: rKhungDT.maxX - rDemDT.maxX - 18, height: 16),
                     withAttributes: [
-                        .font: UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .bold),
+                        .font: UIFont.monospacedDigitSystemFont(ofSize: 11.0, weight: .bold),
                         .foregroundColor: UIColor(red: 0.08, green: 0.32, blue: 0.78, alpha: 1),
                         .paragraphStyle: pRight
                     ]
                 )
             }
 
-            let gapThe: CGFloat = 8
-            let rongThe3 = (rKhungDT.width - 20 - gapThe * 2) / 3.0
-            let caoTheChiSo: CGFloat = 68
-            let yHangDT1 = rKhungDT.minY + 34
-            let yHangDT2 = yHangDT1 + caoTheChiSo + 8
+            let gapThe: CGFloat = 6
+            let rongThe3 = (rKhungDT.width - 16 - gapThe * 2) / 3.0
+            let caoTheChiSo: CGFloat = 48
+            let yHangDT1 = rKhungDT.minY + 28
+            let yHangDT2 = yHangDT1 + caoTheChiSo + 6
 
             let phuKhoanVay: String? = abs(tongHop.dtQDKhoanVay) > 0.001 ? "Vay: \(tongHop.dtQDKhoanVay.chuoiSoMotLeVN) tr" : nil
             let dsTheDT: [(String, String, String, String?, TheChiSoSucKhoeView.TrangThaiThe)] = [
                 ("DOANH THU QĐ", "\(dtQD.chuoiSoMotLeVN) tr", tbDTQD != nil ? "TB \(tbDTQD!.chuoiSoMotLeVN) tr" : "TB 0 tr", phuKhoanVay, ttDT1),
                 ("% TARGET", Self.dinhDangPhanTramSucKhoe(ptTarget), tbTarget != nil ? "TB \(Self.dinhDangPhanTramSucKhoe(tbTarget!))" : "TB 0%", mtQD > 0 ? "MT \(mtQD.chuoiSoMotLeVN) tr" : nil, ttDT2),
-                ("SỐ LƯỢT BILL BÁN HÀNG", soBill.chuoiSoNguyenVN, tbBill != nil ? "TB \(tbBill!.chuoiSoNguyenVN)" : "TB 0", nil, ttDT3),
+                ("SỐ LƯỢT BILL", soBill.chuoiSoNguyenVN, tbBill != nil ? "TB \(tbBill!.chuoiSoNguyenVN)" : "TB 0", nil, ttDT3),
                 ("% TỈ TRỌNG / QĐ", Self.dinhDangPhanTramSucKhoe(ptQuyDoi), tbQuyDoi != nil ? "TB \(Self.dinhDangPhanTramSucKhoe(tbQuyDoi!))" : "TB 0%", nil, ttDT4),
                 ("% TRẢ CHẬM", Self.dinhDangPhanTramSucKhoe(ptTraCham), tbTraCham != nil ? "TB \(Self.dinhDangPhanTramSucKhoe(tbTraCham!))" : "TB 0%", nil, ttDT5),
                 ("% BÁN KÈM", Self.dinhDangPhanTramSucKhoe(ptBanKem), tbBanKem != nil ? "TB \(Self.dinhDangPhanTramSucKhoe(tbBanKem!))" : "TB 0%", nil, ttDT6)
@@ -4338,7 +4380,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             for (idx, item) in dsTheDT.enumerated() {
                 let cot = idx % 3
                 let hang = idx / 3
-                let xThe = rKhungDT.minX + 10 + CGFloat(cot) * (rongThe3 + gapThe)
+                let xThe = rKhungDT.minX + 8 + CGFloat(cot) * (rongThe3 + gapThe)
                 let yThe = hang == 0 ? yHangDT1 : yHangDT2
                 veTheChiSo(
                     in: cg,
@@ -4353,7 +4395,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
 
             y += caoKhungDT + khoangCach
 
-            // ==================== 1B-2. KHỐI GIỜ CÔNG 2 MỤC (GIỜ CÔNG TẠI ST LÀM VIỆC & GIỜ CÔNG HỖ TRỢ ST KHÁC) ====================
+            // ==================== 1B-2 & 1C. GIỜ CÔNG + NĂNG SUẤT GỌN GÀNG TRÊN CÙNG 1 HÀNG ====================
             let gcTaiST: Double = {
                 if tongHop.gioCongTaiST > 0.0001 { return tongHop.gioCongTaiST }
                 if let v = sk?.gioCongTaiST, v > 0.0001 { return v }
@@ -4366,9 +4408,15 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
                 if let v = tongHop.doanhThuCaNhan?.gioCongHoTro, v > 0.0001 { return v }
                 return 0
             }()
+
+            let gapBoxGCNS: CGFloat = 8
+            let rongKhungGC: CGFloat = hienKhungGioCong ? round((rongNoiDung - gapBoxGCNS) * 0.41) : 0
+            let rongKhungNS: CGFloat = hienKhungGioCong ? (rongNoiDung - gapBoxGCNS - rongKhungGC) : rongNoiDung
+            let xKhungNS: CGFloat = hienKhungGioCong ? (le + rongKhungGC + gapBoxGCNS) : le
+
             if hienKhungGioCong {
-                let rKhungGC = CGRect(x: le, y: y, width: rongNoiDung, height: caoKhungGC)
-                let pathGC = UIBezierPath(roundedRect: rKhungGC, cornerRadius: 12)
+                let rKhungGC = CGRect(x: le, y: y, width: rongKhungGC, height: caoHangGCNS)
+                let pathGC = UIBezierPath(roundedRect: rKhungGC, cornerRadius: 10)
                 UIColor(red: 0.94, green: 0.96, blue: 1.0, alpha: 1).setFill()
                 pathGC.fill()
                 UIColor(red: 0.80, green: 0.86, blue: 0.98, alpha: 1).setStroke()
@@ -4393,22 +4441,22 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
                 }()
                 let ttGC2: TheChiSoSucKhoeView.TrangThaiThe = gcHoTro > 0.001 ? .dat : .chuaCoSo
 
-                ("⏱️ GIỜ CÔNG (\(cheDo.tieuDe.uppercased()))" as NSString).draw(
-                    in: CGRect(x: rKhungGC.minX + 10, y: rKhungGC.minY + 11, width: 175, height: 18),
+                ("⏱️ GIỜ CÔNG" as NSString).draw(
+                    in: CGRect(x: rKhungGC.minX + 8, y: rKhungGC.minY + 8, width: 110, height: 16),
                     withAttributes: [
-                        .font: UIFont.systemFont(ofSize: 12.0, weight: .heavy),
+                        .font: UIFont.systemFont(ofSize: 11.0, weight: .heavy),
                         .foregroundColor: UIColor(red: 0.14, green: 0.30, blue: 0.76, alpha: 1),
                         .paragraphStyle: pLeft
                     ]
                 )
-                let chuTongGC = " Tổng: \(tongGC.chuoiSoMotLeVN) giờ "
-                let fontTongGC = UIFont.monospacedDigitSystemFont(ofSize: 11.0, weight: .heavy)
-                let wTongGC = ceil((chuTongGC as NSString).size(withAttributes: [.font: fontTongGC]).width) + 10
-                let rDemGC = CGRect(x: rKhungGC.minX + 188, y: rKhungGC.minY + 10, width: wTongGC, height: 18)
+                let chuTongGC = "Tổng: \(tongGC.chuoiSoMotLeVN)h"
+                let fontTongGC = UIFont.monospacedDigitSystemFont(ofSize: 10.0, weight: .heavy)
+                let wTongGC = ceil((chuTongGC as NSString).size(withAttributes: [.font: fontTongGC]).width) + 12
+                let rDemGC = CGRect(x: rKhungGC.maxX - 8 - wTongGC, y: rKhungGC.minY + 7, width: wTongGC, height: 17)
                 UIColor.white.setFill()
-                UIBezierPath(roundedRect: rDemGC, cornerRadius: 6).fill()
+                UIBezierPath(roundedRect: rDemGC, cornerRadius: 5).fill()
                 (chuTongGC as NSString).draw(
-                    in: CGRect(x: rDemGC.minX, y: rDemGC.minY + 2, width: rDemGC.width, height: 15),
+                    in: CGRect(x: rDemGC.minX, y: rDemGC.minY + 2, width: rDemGC.width, height: 14),
                     withAttributes: [
                         .font: fontTongGC,
                         .foregroundColor: UIColor(red: 0.14, green: 0.30, blue: 0.76, alpha: 1),
@@ -4416,33 +4464,32 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
                     ]
                 )
 
-                let rongThe2 = (rKhungGC.width - 20 - gapThe) / 2.0
-                let yHangGC = rKhungGC.minY + 36
+                let rongTheGC = (rKhungGC.width - 16 - gapThe) / 2.0
+                let yHangGC = rKhungGC.minY + 29
                 veTheChiSo(
                     in: cg,
-                    rect: CGRect(x: rKhungGC.minX + 10, y: yHangGC, width: rongThe2, height: caoTheChiSo),
-                    tieuDe: "GIỜ CÔNG TẠI ST LÀM VIỆC",
-                    giaTri: "\(gcTaiST.chuoiSoMotLeVN) giờ",
+                    rect: CGRect(x: rKhungGC.minX + 8, y: yHangGC, width: rongTheGC, height: caoTheChiSo),
+                    tieuDe: "TẠI ST LÀM VIỆC",
+                    giaTri: "\(gcTaiST.chuoiSoMotLeVN)h",
                     chuoiTB: tbGCTaiST != nil ? "TB \(tbGCTaiST!.chuoiSoMotLeVN)h" : "TB 0,0h",
-                    chuoiPhu: "ST làm việc",
-                    trangThai: ttGC1
+                    chuoiPhu: nil,
+                    trangThai: ttGC1,
+                    gonNho: true
                 )
                 veTheChiSo(
                     in: cg,
-                    rect: CGRect(x: rKhungGC.minX + 10 + rongThe2 + gapThe, y: yHangGC, width: rongThe2, height: caoTheChiSo),
-                    tieuDe: "GIỜ CÔNG HỖ TRỢ ST KHÁC",
-                    giaTri: "\(gcHoTro.chuoiSoMotLeVN) giờ",
+                    rect: CGRect(x: rKhungGC.minX + 8 + rongTheGC + gapThe, y: yHangGC, width: rongTheGC, height: caoTheChiSo),
+                    tieuDe: "HỖ TRỢ ST KHÁC",
+                    giaTri: "\(gcHoTro.chuoiSoMotLeVN)h",
                     chuoiTB: tbGCHoTro != nil ? "TB \(tbGCHoTro!.chuoiSoMotLeVN)h" : "TB 0,0h",
-                    chuoiPhu: "Tổng: \(tongGC.chuoiSoMotLeVN)h",
-                    trangThai: ttGC2
+                    chuoiPhu: nil,
+                    trangThai: ttGC2,
+                    gonNho: true
                 )
-
-                y += caoKhungGC + khoangCach
             }
 
-            // ==================== 1C. KHỐI NĂNG SUẤT 3 MỤC ====================
-            let rKhungNS = CGRect(x: le, y: y, width: rongNoiDung, height: caoKhungNS)
-            let pathNS = UIBezierPath(roundedRect: rKhungNS, cornerRadius: 12)
+            let rKhungNS = CGRect(x: xKhungNS, y: y, width: rongKhungNS, height: caoHangGCNS)
+            let pathNS = UIBezierPath(roundedRect: rKhungNS, cornerRadius: 10)
             UIColor(red: 0.93, green: 0.98, blue: 0.96, alpha: 1).setFill()
             pathNS.fill()
             UIColor(red: 0.78, green: 0.92, blue: 0.85, alpha: 1).setStroke()
@@ -4476,52 +4523,54 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             let soDatNS = [ttNS1, ttNS2, ttNS3].filter { $0 == .dat }.count
 
             ("NĂNG SUẤT" as NSString).draw(
-                in: CGRect(x: rKhungNS.minX + 10, y: rKhungNS.minY + 11, width: 78, height: 18),
+                in: CGRect(x: rKhungNS.minX + 8, y: rKhungNS.minY + 8, width: 78, height: 16),
                 withAttributes: [
-                    .font: UIFont.systemFont(ofSize: 12.0, weight: .heavy),
+                    .font: UIFont.systemFont(ofSize: 11.0, weight: .heavy),
                     .foregroundColor: UIColor(red: 0.05, green: 0.48, blue: 0.28, alpha: 1),
                     .paragraphStyle: pLeft
                 ]
             )
-            let rDemNS = CGRect(x: rKhungNS.minX + 90, y: rKhungNS.minY + 10, width: 32, height: 18)
+            let rDemNS = CGRect(x: rKhungNS.minX + 86, y: rKhungNS.minY + 7, width: 32, height: 17)
             UIColor.white.setFill()
-            UIBezierPath(roundedRect: rDemNS, cornerRadius: 6).fill()
+            UIBezierPath(roundedRect: rDemNS, cornerRadius: 5).fill()
             ((hienThiNS ? "\(soDatNS)/3" : "*") as NSString).draw(
-                in: CGRect(x: rDemNS.minX, y: rDemNS.minY + 2, width: rDemNS.width, height: 15),
+                in: CGRect(x: rDemNS.minX, y: rDemNS.minY + 2, width: rDemNS.width, height: 14),
                 withAttributes: [
-                    .font: UIFont.monospacedDigitSystemFont(ofSize: 11.0, weight: .heavy),
+                    .font: UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .heavy),
                     .foregroundColor: UIColor(red: 0.05, green: 0.48, blue: 0.28, alpha: 1),
                     .paragraphStyle: pCenter
                 ]
             )
 
             let dsTheNS: [(String, String, String, TheChiSoSucKhoeView.TrangThaiThe)] = [
-                ("ĐIỂM THƯỞNG ERP", hienThiNS ? erp.chuoiSoNguyenVN : "*", hienThiNS ? (tbErp != nil ? "TB \(tbErp!.chuoiSoNguyenVN)" : "TB 0") : "TB *", ttNS1),
-                ("ĐIỂM THƯỞNG / GIỜ CÔNG", hienThiNS ? erpGC.chuoiSoNguyenVN : "*", hienThiNS ? (tbErpGC != nil ? "TB \(tbErpGC!.chuoiSoNguyenVN)" : "TB 0") : "TB *", ttNS2),
-                ("DTQĐ / GIỜ CÔNG", hienThiNS ? dtGC.chuoiSoVN : "*", hienThiNS ? (tbDtGC != nil ? "TB \(tbDtGC!.chuoiSoVN)" : "TB 0") : "TB *", ttNS3)
+                ("ĐIỂM ERP", hienThiNS ? erp.chuoiSoNguyenVN : "*", hienThiNS ? (tbErp != nil ? "TB \(tbErp!.chuoiSoNguyenVN)" : "TB 0") : "TB *", ttNS1),
+                ("ĐIỂM / GIỜ", hienThiNS ? erpGC.chuoiSoNguyenVN : "*", hienThiNS ? (tbErpGC != nil ? "TB \(tbErpGC!.chuoiSoNguyenVN)" : "TB 0") : "TB *", ttNS2),
+                ("DTQĐ / GIỜ", hienThiNS ? dtGC.chuoiSoVN : "*", hienThiNS ? (tbDtGC != nil ? "TB \(tbDtGC!.chuoiSoVN)" : "TB 0") : "TB *", ttNS3)
             ]
 
-            let yHangNS = rKhungNS.minY + 36
+            let rongTheNS = (rKhungNS.width - 16 - gapThe * 2) / 3.0
+            let yHangNS = rKhungNS.minY + 29
             for (idx, item) in dsTheNS.enumerated() {
-                let xThe = rKhungNS.minX + 10 + CGFloat(idx) * (rongThe3 + gapThe)
+                let xThe = rKhungNS.minX + 8 + CGFloat(idx) * (rongTheNS + gapThe)
                 veTheChiSo(
                     in: cg,
-                    rect: CGRect(x: xThe, y: yHangNS, width: rongThe3, height: caoTheChiSo),
+                    rect: CGRect(x: xThe, y: yHangNS, width: rongTheNS, height: caoTheChiSo),
                     tieuDe: item.0,
                     giaTri: item.1,
                     chuoiTB: item.2,
                     chuoiPhu: nil,
-                    trangThai: item.3
+                    trangThai: item.3,
+                    gonNho: hienKhungGioCong
                 )
             }
 
-            y += caoKhungNS + khoangCach
+            y += caoHangGCNS + khoangCach
 
             // ==================== 2. HAI THẺ KPI THI ĐUA ====================
             let tongMon = tongHop.tongMonGiao
             let soMonDat = tongHop.soMonDat
-            let soMonChua = max(0, tongMon - soMonDat)
             let soMonGanDat = tongHop.cacMonGiao.filter { !$0.daDat && $0.phanTramHT >= 70.0 }.count
+            let soMonChua = max(0, tongMon - soMonDat - soMonGanDat)
             let tyLeMon = tongMon > 0 ? Int(round(Double(soMonDat) / Double(tongMon) * 100.0)) : 0
 
             let rongKPI = (rongNoiDung - 8) / 2.0
@@ -4751,7 +4800,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
 
 // MARK: - 4. Màn hình Chi tiết Sức khoẻ Cá nhân Nhân viên (Tích hợp Bảng Thông Số Sức Khỏe 27 điểm + Chuyển nhanh NV)
 
-final class ManHinhChiTietNhanVien: UIViewController, PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
+final class ManHinhChiTietNhanVien: UIViewController {
     private var tongHop: TongHopNhanVien
     private let ngay: Date
     private var cheDo: LoaiCheDoDoanhThu
@@ -4760,7 +4809,6 @@ final class ManHinhChiTietNhanVien: UIViewController, PHPickerViewControllerDele
     private let nutNVTruoc = UIButton(type: .system)
     private let nutNVSau = UIButton(type: .system)
     private let chonCheDo = UISegmentedControl(items: ["Lũy kế", "Realtime"])
-    private let nutUploadAnhNV = UIButton(type: .system)
     private let nutXoaDuLieuNV = UIButton(type: .system)
     private let cuonDoc = UIScrollView()
     private var bangThongSoView: BangThongSoSucKhoeNhanVienView!
@@ -4786,13 +4834,7 @@ final class ManHinhChiTietNhanVien: UIViewController, PHPickerViewControllerDele
             target: self,
             action: #selector(bamChiaSeAnhSucKhoe)
         )
-        let nutQuetAnh = UIBarButtonItem(
-            image: UIImage(systemName: "camera.viewfinder"),
-            style: .plain,
-            target: self,
-            action: #selector(bamQuetAnhSucKhoeNV)
-        )
-        navigationItem.rightBarButtonItems = [nutChiaSe, nutQuetAnh]
+        navigationItem.rightBarButtonItems = [nutChiaSe]
         taoGiaoDien()
     }
 
@@ -4836,27 +4878,12 @@ final class ManHinhChiTietNhanVien: UIViewController, PHPickerViewControllerDele
         chonCheDo.setTitleTextAttributes([.foregroundColor: UIColor.white, .font: UIFont.systemFont(ofSize: 11.5, weight: .bold)], for: .selected)
         chonCheDo.setTitleTextAttributes([.foregroundColor: BangMauBCTD.chuPhu, .font: UIFont.systemFont(ofSize: 11.5, weight: .semibold)], for: .normal)
         chonCheDo.addTarget(self, action: #selector(doiCheDo), for: .valueChanged)
-        chonCheDo.widthAnchor.constraint(equalToConstant: 132).isActive = true
 
         chonCheDo.isHidden = false
         let hangTren = UIStackView(arrangedSubviews: [nutNVTruoc, nutChonNV, nutNVSau])
         hangTren.axis = .horizontal
         hangTren.spacing = 6
         hangTren.alignment = .center
-
-        nutUploadAnhNV.setImage(UIImage(systemName: "photo.badge.plus"), for: .normal)
-        nutUploadAnhNV.setTitle(" Nhập ảnh NV", for: .normal)
-        nutUploadAnhNV.titleLabel?.font = .systemFont(ofSize: 12.0, weight: .bold)
-        nutUploadAnhNV.titleLabel?.numberOfLines = 1
-        nutUploadAnhNV.titleLabel?.lineBreakMode = .byTruncatingTail
-        nutUploadAnhNV.titleLabel?.adjustsFontSizeToFitWidth = true
-        nutUploadAnhNV.titleLabel?.minimumScaleFactor = 0.75
-        nutUploadAnhNV.backgroundColor = BangMauBCTD.xanhChuDao
-        nutUploadAnhNV.tintColor = .white
-        nutUploadAnhNV.setTitleColor(.white, for: .normal)
-        nutUploadAnhNV.layer.cornerRadius = 8
-        nutUploadAnhNV.contentEdgeInsets = UIEdgeInsets(top: 7, left: 10, bottom: 7, right: 10)
-        nutUploadAnhNV.addTarget(self, action: #selector(bamQuetAnhSucKhoeNV), for: .touchUpInside)
 
         nutXoaDuLieuNV.setImage(UIImage(systemName: "trash.fill"), for: .normal)
         nutXoaDuLieuNV.setTitle(" Xoá", for: .normal)
@@ -4867,17 +4894,17 @@ final class ManHinhChiTietNhanVien: UIViewController, PHPickerViewControllerDele
         nutXoaDuLieuNV.layer.cornerRadius = 8
         nutXoaDuLieuNV.layer.borderWidth = 1
         nutXoaDuLieuNV.layer.borderColor = BangMauBCTD.doYeuVach.withAlphaComponent(0.35).cgColor
-        nutXoaDuLieuNV.contentEdgeInsets = UIEdgeInsets(top: 7, left: 10, bottom: 7, right: 10)
+        nutXoaDuLieuNV.contentEdgeInsets = UIEdgeInsets(top: 7, left: 12, bottom: 7, right: 12)
         nutXoaDuLieuNV.setContentHuggingPriority(.required, for: .horizontal)
         nutXoaDuLieuNV.setContentCompressionResistancePriority(.required, for: .horizontal)
         nutXoaDuLieuNV.addTarget(self, action: #selector(bamXoaDuLieuCuaNV), for: .touchUpInside)
 
-        let hangNutUpload = UIStackView(arrangedSubviews: [chonCheDo, nutUploadAnhNV, nutXoaDuLieuNV])
-        hangNutUpload.axis = .horizontal
-        hangNutUpload.spacing = 6
-        hangNutUpload.alignment = .fill
+        let hangCheDoVaXoa = UIStackView(arrangedSubviews: [chonCheDo, nutXoaDuLieuNV])
+        hangCheDoVaXoa.axis = .horizontal
+        hangCheDoVaXoa.spacing = 6
+        hangCheDoVaXoa.alignment = .fill
 
-        let nganDieuKhien = UIStackView(arrangedSubviews: [hangTren, hangNutUpload])
+        let nganDieuKhien = UIStackView(arrangedSubviews: [hangTren, hangCheDoVaXoa])
         nganDieuKhien.axis = .vertical
         nganDieuKhien.spacing = 6
         nganDieuKhien.translatesAutoresizingMaskIntoConstraints = false
@@ -5014,211 +5041,11 @@ final class ManHinhChiTietNhanVien: UIViewController, PHPickerViewControllerDele
         )
     }
 
-    @objc private func bamQuetAnhSucKhoeNV() {
-        hienMenuChon(
-            tieuDe: "Nhập ảnh Sức khỏe & Thi đua NV",
-            cacMuc: [
-                MucChonDMX(tieuDe: "🖼️ Chọn ảnh từ Thư viện Ảnh") { [weak self] in
-                    guard let self else { return }
-                    var cauHinh = PHPickerConfiguration()
-                    cauHinh.filter = .images
-                    cauHinh.selectionLimit = 50
-                    if #available(iOS 15.0, *) {
-                        cauHinh.selection = .ordered
-                    }
-                    let picker = PHPickerViewController(configuration: cauHinh)
-                    picker.delegate = self
-                    self.present(picker, animated: true)
-                },
-                MucChonDMX(tieuDe: "📁 Nhập ảnh từ Tệp (Files)") { [weak self] in
-                    guard let self else { return }
-                    let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.image], asCopy: true)
-                    picker.delegate = self
-                    picker.allowsMultipleSelection = true
-                    self.present(picker, animated: true)
-                },
-                MucChonDMX(tieuDe: "Đóng", kieu: .huy)
-            ]
-        )
-    }
-
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        controller.dismiss(animated: true)
-        guard !urls.isEmpty else { return }
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            var cacAnh: [UIImage] = []
-            for url in urls {
-                let ok = url.startAccessingSecurityScopedResource()
-                defer { if ok { url.stopAccessingSecurityScopedResource() } }
-                if let d = try? Data(contentsOf: url), let img = UIImage(data: d) {
-                    cacAnh.append(img)
-                } else if let img = UIImage(contentsOfFile: url.path) {
-                    cacAnh.append(img)
-                }
-            }
-            DispatchQueue.main.async {
-                guard let self = self, !cacAnh.isEmpty else { return }
-                self.thucHienQuetAnhSucKhoe(cacAnh)
-            }
-        }
-    }
-
-    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-        picker.dismiss(animated: true)
-        guard !results.isEmpty else { return }
-
-        let nhom = DispatchGroup()
-        let khoaAnh = NSLock()
-        var danhSach = Array<UIImage?>(repeating: nil, count: results.count)
-        for (i, r) in results.enumerated() {
-            guard r.itemProvider.canLoadObject(ofClass: UIImage.self) else { continue }
-            nhom.enter()
-            r.itemProvider.loadObject(ofClass: UIImage.self) { obj, _ in
-                if let img = obj as? UIImage {
-                    khoaAnh.lock()
-                    danhSach[i] = img
-                    khoaAnh.unlock()
-                }
-                nhom.leave()
-            }
-        }
-        nhom.notify(queue: .main) { [weak self] in
-            guard let self else { return }
-            let cacAnh = danhSach.compactMap { $0 }
-            self.thucHienQuetAnhSucKhoe(cacAnh)
-        }
-    }
-
-    private func thucHienQuetAnhSucKhoe(_ cacAnh: [UIImage]) {
-        guard !cacAnh.isEmpty else { return }
-        var skQuetDuoc: [String: DuLieuSucKhoeBoSungNV] = [:]
-        DichVuDocAnh.dungChung.quetAnhDoanhThuNhanVien(
-            danhSachAnh: cacAnh,
-            cheDo: cheDo,
-            uuTienPhieuSucKhoe: true,
-            tienTrinh: nil,
-            hoanTatSucKhoe: { bangSK in
-                skQuetDuoc = bangSK
-            },
-            hoanTat: { [weak self] dsQuet in
-                guard let self else { return }
-                var dl = KhoDuLieu.dungChung.duLieu(cho: self.ngay)
-                let dsQuanLy = KhoDuLieu.dungChung.caiDat.danhSachNhanVien
-                let chiLaAnhGioCong = !dsQuet.isEmpty && dsQuet.allSatisfy {
-                    abs($0.doanhThuQD) < 0.0001 && abs($0.soLuong) < 0.0001 && ($0.gioCong > 0.0001 || $0.gioCongHoTro > 0.0001)
-                }
-                if chiLaAnhGioCong {
-                    KhoDuLieu.dungChung.apDungGioCongNhanVienQuetDuoc(
-                        dsQuet,
-                        vao: &dl,
-                        ngay: self.ngay,
-                        cheDo: self.cheDo
-                    )
-                } else if !dsQuet.isEmpty {
-                    var mapDTNV: [String: DoanhThuNhanVienItem] = [:]
-                    for item in KhoDuLieu.locSachDanhSachDTNV(dl.doanhThuNhanVien(theo: self.cheDo)) {
-                        let ma = KhoDuLieu.chuanHoaMaNV(item.maNV)
-                        if !ma.isEmpty { mapDTNV[ma] = item }
-                    }
-                    var daQuetTrongDot = Set<String>()
-                    for item in dsQuet {
-                        let ma: String
-                        let ten: String
-                        if !dsQuanLy.isEmpty {
-                            guard let nvKhop = KhoDuLieu.khopNhanVienQuetVoiQuanLy(maQuet: item.maNV, tenQuet: item.hoTen, dsQuanLy: dsQuanLy) else { continue }
-                            ma = nvKhop.maNV
-                            ten = nvKhop.hoTen
-                        } else {
-                            ma = KhoDuLieu.chuanHoaMaNV(item.maNV)
-                            ten = item.hoTen
-                        }
-                        guard !ma.isEmpty else { continue }
-                        var capNhat = item
-                        capNhat.maNV = ma
-                        capNhat.hoTen = ten
-                        if daQuetTrongDot.contains(ma), let daCo = mapDTNV[ma] {
-                            if abs(daCo.doanhThuQD) > abs(capNhat.doanhThuQD) { continue }
-                        }
-                        daQuetTrongDot.insert(ma)
-                        mapDTNV[ma] = capNhat
-                        if self.cheDo == .luyKe {
-                            var skNV = dl.sucKhoeBoSungNhanVien[ma] ?? DuLieuSucKhoeBoSungNV()
-                            skNV.doanhThuQDSucKhoe = capNhat.doanhThuQD
-                            skNV.soLuotBillBanHang = capNhat.soLuong
-                            if abs(capNhat.phanTramQuyDoi) > 0.0001 {
-                                skNV.phanTramQuyDoi = capNhat.phanTramQuyDoi
-                            }
-                            dl.sucKhoeBoSungNhanVien[ma] = skNV
-                        }
-                    }
-                    dl.ganDoanhThuNhanVien(Array(mapDTNV.values), theo: self.cheDo)
-                }
-                if !skQuetDuoc.isEmpty {
-                    let maDangXem = self.tongHop.nhanVien.maNV
-                    if cacAnh.count == 1, skQuetDuoc[maDangXem] == nil, let skDau = skQuetDuoc.values.first {
-                        skQuetDuoc[maDangXem] = skDau
-                    }
-                    KhoDuLieu.dungChung.apDungSucKhoeNhanVienQuetDuoc(
-                        skQuetDuoc,
-                        vao: &dl,
-                        ngay: self.ngay,
-                        cheDo: self.cheDo
-                    )
-                }
-                KhoDuLieu.dungChung.luu(dl)
-                self.napLaiDuLieuHienTai()
-
-                guard dsQuet.isEmpty || cacAnh.count > 1 else { return }
-                var skThiDua: [String: DuLieuSucKhoeBoSungNV] = [:]
-                DichVuDocAnh.dungChung.quetAnhThiDuaNhanVien(
-                    danhSachAnh: cacAnh,
-                    tenNganhGoiY: nil,
-                    maNVGoiY: self.tongHop.nhanVien.maNV,
-                    tienTrinh: nil,
-                    hoanTatSucKhoe: { bangSK in
-                        skThiDua = bangSK
-                    },
-                    hoanTat: { [weak self] cacKhoi in
-                        guard let self else { return }
-                        var dl2 = KhoDuLieu.dungChung.duLieu(cho: self.ngay)
-                        if !cacKhoi.isEmpty {
-                            KhoDuLieu.dungChung.boSungDanhSachThiDuaTuKhoiNhanVien(
-                                mangKhoiNV: cacKhoi,
-                                vao: &dl2,
-                                cheDo: self.cheDo
-                            )
-                            let bangNVMoi = KhoDuLieu.dungChung.gopKetQuaThiDuaNhanVien(
-                                hienTai: dl2.thiDuaNhanVien(theo: self.cheDo),
-                                mangKhoiNV: cacKhoi,
-                                ngay: self.ngay,
-                                cheDo: self.cheDo
-                            )
-                            dl2.ganThiDuaNhanVien(bangNVMoi, theo: self.cheDo)
-                        }
-                        if !skThiDua.isEmpty {
-                            KhoDuLieu.dungChung.apDungSucKhoeNhanVienQuetDuoc(
-                                skThiDua,
-                                vao: &dl2,
-                                ngay: self.ngay,
-                                cheDo: self.cheDo
-                            )
-                        }
-                        KhoDuLieu.dungChung.luu(dl2)
-                        self.napLaiDuLieuHienTai()
-                    }
-                )
-            }
-        )
-    }
-
     @objc private func bamChiaSeAnhSucKhoe() {
         let dsNV = KhoDuLieu.dungChung.tongHopNhanVien(den: ngay, sapXep: .tenAZ, cheDo: cheDo)
         let hienNS = KhoDuLieu.dungChung.caiDat.hienThiNangSuatNhanVien
 
         var cacMuc: [MucChonDMX] = [
-            MucChonDMX(tieuDe: "📷 Quét ảnh Phiếu Sức khỏe / Thi đua NV") { [weak self] in
-                self?.bamQuetAnhSucKhoeNV()
-            },
             MucChonDMX(tieuDe: hienNS ? "☑️ Năng suất: Đang hiện số (Chạm để ẩn *)" : "⬜ Năng suất: Đang ẩn * (Chạm để hiện số)", dangChon: hienNS) { [weak self] in
                 guard let self else { return }
                 var cd = KhoDuLieu.dungChung.caiDat

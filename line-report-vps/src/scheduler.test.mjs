@@ -818,3 +818,58 @@ test("renderEmployeeRankingReport (Lũy kế & Realtime) mirrors iOS Staff tab: 
   assert.match(rt.svg, /BOTTOM/);
   assert.match(rt.svg, /#F9D3D2/);
 });
+
+test("renderSingleEmployeeHealth (sk_<maNV>) mirrors compact iOS app detail layout with 8-column competition table", () => {
+  const dataset = {
+    empty: false,
+    ngay: "2026-12-04",
+    updatedAt: "2026-12-04T09:30:00Z",
+    capNhatLuc: "16:30 04/12",
+    donVi: "ĐMX SIÊU THỊ MẶC ĐỊNH",
+    caiDat: {
+      phanTramTargetLuyKe: 120,
+      hienThiNangSuatNhanVien: false,
+      danhSachNhanVien: [
+        { maNV: "65255", hoTen: "Nguyễn Thị Thu Thảo" },
+        { maNV: "23986", hoTen: "Nguyễn Ngọc Đẩu" },
+      ],
+      danhSachCumTuLocBo: [],
+    },
+    duLieu: {
+      doanhThu: { targetQuyDoi: 2000, doanhThuQuyDoi: 934, soNgayDaQua: 4, tongSoNgay: 31 },
+      danhSachThiDua: [
+        { tenNganhHang: "Hút bụi / Máy Lọc KK / Hút Ẩm", tenNganhHangGoc: "Hút bụi / Máy Lọc KK / Hút Ẩm", loaiChiTieu: "DT", thucHien: 81.84, target: 414.51 },
+        { tenNganhHang: "Đèn NLMT", tenNganhHangGoc: "Đèn NLMT", loaiChiTieu: "SL", thucHien: 2, target: 27.5 },
+        { tenNganhHang: "CE Samsung", tenNganhHangGoc: "CE Samsung", loaiChiTieu: "DT", thucHien: 87.97, target: 865 },
+      ],
+      thiDuaNhanVien: {
+        "Hút bụi / Máy Lọc KK / Hút Ẩm": { __target_ca_nhan__: 24.38, "65255": 41.72, "23986": 10 },
+        "Đèn NLMT": { __target_ca_nhan__: 1.62, "65255": 1.0, "23986": 0 },
+        "CE Samsung": { __target_ca_nhan__: 50.88, "65255": 31.2, "23986": 15 },
+      },
+      doanhThuNhanVien: [
+        { maNV: "65255", hoTen: "Nguyễn Thị Thu Thảo", doanhThuQD: 138, soLuong: 6, phanTramQuyDoi: 14, gioCong: 14, gioCongHoTro: 2 },
+        { maNV: "23986", hoTen: "Nguyễn Ngọc Đẩu", doanhThuQD: 97, soLuong: 10, phanTramQuyDoi: 9.8, gioCong: 20, gioCongHoTro: 0 },
+      ],
+    },
+    monthDays: [],
+  };
+
+  const sk = renderReportSvg("sk_65255", dataset);
+  assert.ok(sk?.svg);
+  assert.match(sk.svg, /SỨC KHỎE CHI TIẾT: NGUYỄN THỊ THU THẢO/);
+  assert.match(sk.svg, /Hạng 1\/2 • Lũy kế/);
+  assert.match(sk.svg, /Ngày 4 \/ 31/);
+  assert.match(sk.svg, /DOANH THU \(LŨY KẾ\)/);
+  assert.match(sk.svg, /GIỜ CÔNG \(LŨY KẾ\)/);
+  assert.match(sk.svg, /NĂNG SUẤT/);
+  assert.match(sk.svg, /TB \*/); // hienThiNangSuatNhanVien = false
+  assert.match(sk.svg, /MÔN THI ĐUA HOÀN THÀNH/);
+  assert.match(sk.svg, /% HT THI ĐUA TRUNG BÌNH/);
+  assert.match(sk.svg, /% HT ST/);
+  assert.match(sk.svg, /CÒN LẠI/);
+  assert.match(sk.svg, /TIẾN ĐỘ/);
+  assert.match(sk.svg, /\(DTLK\)/);
+  assert.match(sk.svg, /\(SLLK\)/);
+  assert.match(sk.svg, /\+17,34/); // 41.72 - 24.38 exceeded -> green +17,34
+});
