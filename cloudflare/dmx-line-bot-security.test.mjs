@@ -599,3 +599,82 @@ test("OA Bot msnv/sk commands compute non-zero employee health for T12 space-pre
     globalThis.fetch = oldFetch;
   }
 });
+
+test("OA Bot appends pending-render notice when R2 image is older than latest Supabase sync", async () => {
+  const replies = [];
+  const oldFetch = globalThis.fetch;
+  const secret = "line-channel-secret-test";
+  const todayVN = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const dataTs = new Date().toISOString();
+  const staleImgTs = new Date(Date.now() - 120_000).toISOString();
+  const freshImgTs = new Date(Date.now() + 5_000).toISOString();
+  let currentImgTs = staleImgTs;
+
+  globalThis.fetch = async (input, options = {}) => {
+    const url = new URL(input);
+    if (url.hostname === "api.line.me" && url.pathname.endsWith("/reply")) {
+      replies.push(JSON.parse(options.body));
+      return Response.json({});
+    }
+    if (url.pathname.endsWith("/dmx_line_lien_ket")) return Response.json({ nguoi_dung_id: userId });
+    if (url.pathname.endsWith("/dmx_ho_so")) return Response.json({ sieu_thi_dang_chon: storeId });
+    if (url.pathname.endsWith("/dmx_sieu_thi")) {
+      return Response.json({ id: storeId, ngay_cap_nhat: staleImgTs, cai_dat: { danhSachNhanVien: [{ maNV: "65255", hoTen: "Thảo" }] } });
+    }
+    if (url.pathname.endsWith("/dmx_du_lieu_ngay")) {
+      return Response.json([
+        {
+          ngay: todayVN,
+          ngay_cap_nhat: dataTs,
+          du_lieu: { doanhThu: { targetQuyDoi: 2000 }, doanhThuNhanVien: [{ maNV: "65255", hoTen: "Thảo", doanhThuQD: 138 }] },
+        },
+      ]);
+    }
+    if (url.pathname.endsWith("/dmx_line_anh_bao_cao")) {
+      return Response.json({
+        ngay: todayVN,
+        nha_cung_cap: "google_drive",
+        url_ben_ngoai: `https://dmx-line-bot.example/r2/img/bot-anh/${userId}/${storeId}/xep_hang_nv_luyke-1.jpg`,
+        ngay_cap_nhat: currentImgTs,
+      });
+    }
+    throw new Error(`Unexpected fetch: ${url.toString()}`);
+  };
+
+  async function sendCmd(replyToken) {
+    const payload = JSON.stringify({
+      events: [{ type: "message", replyToken, source: { type: "user", userId: "U_DUONG" }, message: { type: "text", text: "nhanvien" } }],
+    });
+    const tasks = [];
+    const res = await worker.fetch(
+      new Request("https://dmx-line-bot.example/webhook", {
+        method: "POST",
+        headers: { "x-line-signature": await signLineBody(payload, secret) },
+        body: payload,
+      }),
+      { LINE_CHANNEL_SECRET: secret, LINE_CHANNEL_ACCESS_TOKEN: "tok", SUPABASE_SECRET_KEY: "sb_secret_test" },
+      { waitUntil: p => tasks.push(p) },
+    );
+    assert.equal(res.status, 200);
+    await Promise.all(tasks);
+  }
+
+  try {
+    await sendCmd("reply-stale");
+    assert.equal(replies.length, 1);
+    assert.equal(replies[0].messages[0].type, "image");
+    assert.match(replies[0].messages[1].text, /VPS đang dựng ảnh mới/);
+
+    currentImgTs = freshImgTs;
+    await sendCmd("reply-fresh");
+    assert.equal(replies.length, 2);
+    assert.doesNotMatch(replies[1].messages[1].text, /VPS đang dựng ảnh mới/);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});

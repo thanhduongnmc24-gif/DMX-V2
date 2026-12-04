@@ -283,7 +283,8 @@ async function loadStoreDataset(userId, sieuThiId) {
   return dataset;
 }
 
-const RENDERER_VERSION = "v4";
+const RENDERER_VERSION = "v5";
+const R2_UPLOAD_CONCURRENCY = 4;
 
 function buildDatasetFingerprint(dataset) {
   if (!dataset || dataset.empty) return "";
@@ -313,81 +314,166 @@ function buildDatasetFingerprint(dataset) {
 
 let r2SyncInFlight = false;
 
+async function renderAndUploadBatch(types, { userId, sieuThiId, storeKey, dataset }) {
+  let uploaded = 0;
+  for (let i = 0; i < types.length; i += R2_UPLOAD_CONCURRENCY) {
+    const chunk = types.slice(i, i + R2_UPLOAD_CONCURRENCY);
+    const renderedItems = [];
+    // Dựng tuần tự theo lô nhỏ để tránh tăng đột biến RAM, sau đó tải R2 song song
+    for (const loai of chunk) {
+      try {
+        const rendered = await renderReportJpeg(loai, dataset);
+        if (rendered?.buffer) renderedItems.push(rendered);
+      } catch (err) {
+        console.error(`R2_RENDER_FAILED=${storeKey}:${loai}`, err);
+      }
+    }
+    if (renderedItems.length === 0) continue;
+    const results = await Promise.allSettled(
+      renderedItems.map((rendered) =>
+        uploadRenderedImageToR2({
+          userId,
+          sieuThiId,
+          loai: rendered.reportType,
+          ngay: rendered.date,
+          jpegBuffer: rendered.buffer,
+        })
+      )
+    );
+    results.forEach((res, idx) => {
+      if (res.status === "fulfilled") {
+        uploaded += 1;
+      } else {
+        console.error(`R2_RENDER_UPLOAD_FAILED=${storeKey}:${renderedItems[idx]?.reportType}`, res.reason);
+      }
+    });
+  }
+  return uploaded;
+}
+
 /**
  * Tự động phát hiện siêu thị vừa có dữ liệu mới trên Supabase -> dựng toàn bộ 7 ảnh báo cáo + ảnh từng NV
  * ngay trên VPS và đẩy lên Cloudflare R2 để Bot OA trả lời lệnh luôn có ảnh mới nhất (không cần app upload).
- * Chạy bất đồng bộ nền (single-flight) để KHÔNG BAO GIỜ chặn vòng lặp quét LINE 10 giây.
+ * Chạy bất đồng bộ nền mỗi 10s (single-flight), ưu tiên siêu thị vừa quét gần nhất & dựng 7 ảnh chính trước
+ * để Bot OA nhận ảnh mới chỉ sau ~5-15 giây thay vì chờ 60-80 giây.
  */
-async function syncUpdatedStoresToR2() {
+async function syncUpdatedStoresToR2({ fullSweep = false } = {}) {
   if (!isVpsR2UploadConfigured() || r2SyncInFlight) return;
   r2SyncInFlight = true;
   try {
     let stores;
+    let recentDays;
     try {
-      stores = await sbRest("dmx_sieu_thi", {
-        query: {
-          select: "id,nguoi_dung_id,ma_sieu_thi,ten_sieu_thi,ngay_cap_nhat",
-          order: "ngay_cap_nhat.desc",
-          limit: "20",
-        },
-      });
+      [stores, recentDays] = await Promise.all([
+        sbRest("dmx_sieu_thi", {
+          query: {
+            select: "id,nguoi_dung_id,ma_sieu_thi,ten_sieu_thi,ngay_cap_nhat",
+            order: "ngay_cap_nhat.desc",
+            limit: "100",
+          },
+        }),
+        sbRest("dmx_du_lieu_ngay", {
+          query: {
+            select: "nguoi_dung_id,sieu_thi_id,ngay,ngay_cap_nhat",
+            order: "ngay_cap_nhat.desc",
+            limit: "60",
+          },
+        }),
+      ]);
     } catch (error) {
       console.error("R2_SYNC_STORES_FAILED", error);
       return;
     }
     if (!Array.isArray(stores) || stores.length === 0) return;
 
+    const latestDayByStore = new Map();
+    for (const row of Array.isArray(recentDays) ? recentDays : []) {
+      const uid = String(row?.nguoi_dung_id || "").trim();
+      const sid = String(row?.sieu_thi_id || "").trim();
+      if (!uid || !sid || !row?.ngay) continue;
+      const key = `${uid}:${sid}`;
+      if (!latestDayByStore.has(key)) {
+        latestDayByStore.set(key, {
+          ngay: String(row.ngay),
+          ngay_cap_nhat: String(row.ngay_cap_nhat || ""),
+        });
+      }
+    }
+
+    const candidates = [];
     for (const store of stores) {
       const userId = String(store?.nguoi_dung_id || "").trim();
       const sieuThiId = String(store?.id || "").trim();
       if (!userId || !sieuThiId) continue;
+      const storeKey = `${userId}:${sieuThiId}`;
 
+      let latestDay = latestDayByStore.get(storeKey) || null;
+      if (!latestDay && fullSweep) {
+        try {
+          latestDay = await sbRest("dmx_du_lieu_ngay", {
+            query: {
+              select: "ngay,ngay_cap_nhat",
+              nguoi_dung_id: `eq.${userId}`,
+              sieu_thi_id: `eq.${sieuThiId}`,
+              order: "ngay_cap_nhat.desc",
+              limit: "1",
+            },
+            single: true,
+          });
+        } catch (error) {
+          console.error(`R2_SYNC_LATEST_DAY_ERROR=${storeKey}`, error);
+          continue;
+        }
+      }
+      if (!latestDay?.ngay) continue;
+
+      const quickStamp = `${RENDERER_VERSION}|${latestDay.ngay}|${latestDay.ngay_cap_nhat || ""}|${store.ngay_cap_nhat || ""}`;
+      if (state.renderedVersions?.[storeKey] === quickStamp) continue;
+
+      const priorityTs = Math.max(
+        Date.parse(latestDay.ngay_cap_nhat || "") || 0,
+        Date.parse(store.ngay_cap_nhat || "") || 0
+      );
+      candidates.push({ userId, sieuThiId, storeKey, quickStamp, priorityTs });
+    }
+
+    if (candidates.length === 0) return;
+    candidates.sort((a, b) => b.priorityTs - a.priorityTs);
+
+    const priorityOrder = [
+      "xep_hang_nv_luyke",
+      "xep_hang_nv_realtime",
+      "luyke_du_kien",
+      "doanhthu_thidua_luyke",
+      "doanhthu_thidua_realtime",
+      "bieu_do_suc_khoe_nv",
+      "bieu_do_realtime_thang",
+    ];
+    const coreTypes = [
+      ...priorityOrder.filter((t) => CORE_REPORT_TYPES.includes(t)),
+      ...CORE_REPORT_TYPES.filter((t) => !priorityOrder.includes(t)),
+    ];
+
+    for (const item of candidates) {
+      const { userId, sieuThiId, storeKey, quickStamp } = item;
       try {
-        const latestDay = await sbRest("dmx_du_lieu_ngay", {
-          query: {
-            select: "ngay,ngay_cap_nhat",
-            nguoi_dung_id: `eq.${userId}`,
-            sieu_thi_id: `eq.${sieuThiId}`,
-            order: "ngay_cap_nhat.desc",
-            limit: "1",
-          },
-          single: true,
-        });
-        if (!latestDay?.ngay) continue;
-
-        const storeKey = `${userId}:${sieuThiId}`;
-        const quickStamp = `${RENDERER_VERSION}|${latestDay.ngay}|${latestDay.ngay_cap_nhat || ""}|${store.ngay_cap_nhat || ""}`;
-        if (state.renderedVersions?.[storeKey] === quickStamp) continue;
-
         const dataset = await loadStoreDataset(userId, sieuThiId);
         if (dataset.empty) continue;
 
-        const reportTypes = [...CORE_REPORT_TYPES, ...listEmployeeHealthTypes(dataset)];
-        let uploaded = 0;
-        for (const loai of reportTypes) {
-          try {
-            const rendered = await renderReportJpeg(loai, dataset);
-            if (!rendered?.buffer) continue;
-            await uploadRenderedImageToR2({
-              userId,
-              sieuThiId,
-              loai: rendered.reportType,
-              ngay: rendered.date,
-              jpegBuffer: rendered.buffer,
-            });
-            uploaded += 1;
-          } catch (err) {
-            console.error(`R2_RENDER_UPLOAD_FAILED=${storeKey}:${loai}`, err);
-          }
-        }
+        const skTypes = listEmployeeHealthTypes(dataset);
+        const total = coreTypes.length + skTypes.length;
+        const uploadedCore = await renderAndUploadBatch(coreTypes, { userId, sieuThiId, storeKey, dataset });
+        const uploadedSk = await renderAndUploadBatch(skTypes, { userId, sieuThiId, storeKey, dataset });
+        const uploaded = uploadedCore + uploadedSk;
+
         if (uploaded > 0) {
           if (!state.renderedVersions) state.renderedVersions = {};
           state.renderedVersions[storeKey] = quickStamp;
           await saveBotState(state).catch(() => {});
-          console.log(`VPS_RENDER_SYNCED_R2=${storeKey} count=${uploaded}/${reportTypes.length} ngay=${dataset.ngay}`);
+          console.log(`VPS_RENDER_SYNCED_R2=${storeKey} count=${uploaded}/${total} ngay=${dataset.ngay}`);
         }
       } catch (error) {
-        console.error(`R2_SYNC_STORE_ERROR=${userId}:${sieuThiId}`, error);
+        console.error(`R2_SYNC_STORE_ERROR=${storeKey}`, error);
       }
     }
   } finally {
@@ -985,9 +1071,10 @@ async function runSingleTick() {
     }
   }
 
-  // 4. Tự động dựng & cập nhật ảnh mới nhất lên Cloudflare R2 cho Bot OA mỗi 60s (chạy nền không chặn vòng 10s)
-  if (DAEMON_MODE && (tickCount === 1 || tickCount % 6 === 0)) {
-    syncUpdatedStoresToR2().catch((err) => console.error("R2_SYNC_UNCAUGHT", err));
+  // 4. Tự động dựng & cập nhật ảnh mới nhất lên Cloudflare R2 cho Bot OA mỗi 10s (chạy nền không chặn vòng quét LINE)
+  if (DAEMON_MODE) {
+    const fullSweep = tickCount === 1 || tickCount % 12 === 0;
+    syncUpdatedStoresToR2({ fullSweep }).catch((err) => console.error("R2_SYNC_UNCAUGHT", err));
   }
 
   if (stateChangedRef.dirty) {

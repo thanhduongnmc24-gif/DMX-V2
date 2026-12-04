@@ -951,12 +951,15 @@ function thongKeSucKhoe(duLieu, caiDat) {
 }
 
 async function taoBaoCaoBot(env, loai, userId, sieuThiId, maNV = "") {
-  const { ngay, duLieu } = await docDuLieuNgay(env, userId, sieuThiId);
+  const { ngay, duLieu, ngayCapNhat } = await docDuLieuNgay(env, userId, sieuThiId);
   const sieuThi = await sbRest(env, "dmx_sieu_thi", {
-    query: { select: "cai_dat", id: `eq.${sieuThiId}`, nguoi_dung_id: `eq.${userId}` },
+    query: { select: "cai_dat,ngay_cap_nhat", id: `eq.${sieuThiId}`, nguoi_dung_id: `eq.${userId}` },
     single: true,
   });
   const caiDat = doiTuong(sieuThi?.cai_dat);
+  const dayMs = Date.parse(ngayCapNhat || "") || 0;
+  const storeMs = Date.parse(sieuThi?.ngay_cap_nhat || "") || 0;
+  const dataUpdatedAt = storeMs > dayMs ? String(sieuThi?.ngay_cap_nhat || "") : String(ngayCapNhat || "");
   const ngayHienThi = hienThiNgay(ngay);
   const capNhatLuc = chuoi(duLieu.capNhatLuc, new Date().toISOString());
   const donVi = chuoi(duLieu.thongTinDonVi).trim() || "ĐIỆN MÁY XANH";
@@ -996,7 +999,7 @@ async function taoBaoCaoBot(env, loai, userId, sieuThiId, maNV = "") {
           ? "DOANH THU LŨY KẾ"
           : "TỔNG QUAN DOANH THU";
 
-    return { loai, ngay, ngayHienThi, capNhatLuc, tieuDe, noiDung };
+    return { loai, ngay, ngayHienThi, capNhatLuc, dataUpdatedAt, tieuDe, noiDung };
   }
 
   if (["suckhoe", "sk", "msnv", "bieu_do_suc_khoe_nv", "chi_tiet_nhan_vien"].includes(loai)) {
@@ -1023,6 +1026,7 @@ async function taoBaoCaoBot(env, loai, userId, sieuThiId, maNV = "") {
         ngay,
         ngayHienThi,
         capNhatLuc,
+        dataUpdatedAt,
         maNV: item.maNV,
         tieuDe: `SỨC KHỎE ${item.hoTen.toUpperCase()} (${item.maNV})`,
         noiDung: [
@@ -1043,6 +1047,7 @@ async function taoBaoCaoBot(env, loai, userId, sieuThiId, maNV = "") {
       ngay,
       ngayHienThi,
       capNhatLuc,
+      dataUpdatedAt,
       tieuDe: "SỨC KHỎE ĐỘI NGŨ",
       noiDung: [
         `SỨC KHỎE ĐỘI NGŨ ${ngayHienThi}`,
@@ -1067,6 +1072,7 @@ async function taoBaoCaoBot(env, loai, userId, sieuThiId, maNV = "") {
       ngay,
       ngayHienThi,
       capNhatLuc,
+      dataUpdatedAt,
       tieuDe: `XẾP HẠNG NHÂN VIÊN ${laRealtime ? "REALTIME" : "LŨY KẾ"}`,
       noiDung: [
         `XẾP HẠNG NHÂN VIÊN ${laRealtime ? "REALTIME" : "LŨY KẾ"} ${ngayHienThi}`,
@@ -1093,6 +1099,7 @@ async function taoBaoCaoBot(env, loai, userId, sieuThiId, maNV = "") {
     ngay,
     ngayHienThi,
     capNhatLuc,
+    dataUpdatedAt,
     tieuDe: chiLuyKe ? "DOANH THU & THI ĐUA LŨY KẾ" : chiRealtime ? "DOANH THU & THI ĐUA REALTIME" : "BẢNG THI ĐUA NGÀNH HÀNG",
     noiDung: [
       `THI ĐUA NGÀNH HÀNG ${ngayHienThi}`,
@@ -1117,7 +1124,16 @@ async function loadDmxReport(env, reportType, lineUserId = "", dmxUserId = "", m
     const anhDaTao = await layAnhBaoCaoDaTaoSan(env, userId, loai, sieuThiId, baoCao.ngay, baoCao.maNV || maNV);
     const urlAnhCuoi = anhDaTao?.url || "";
     const ngayHienThiCuoi = anhDaTao?.ngay ? hienThiNgay(anhDaTao.ngay) : baoCao.ngayHienThi;
-    const shortTitle = `${baoCao.tieuDe} ngày ${ngayHienThiCuoi}`;
+    const imgMs = Date.parse(anhDaTao?.ngayCapNhat || "") || 0;
+    const dataMs = Date.parse(baoCao.dataUpdatedAt || "") || 0;
+    const anhCuHonDuLieu = Boolean(
+      urlAnhCuoi &&
+      ((imgMs > 0 && dataMs > 0 && (dataMs - imgMs) > 5000) ||
+        (anhDaTao?.ngay && baoCao.ngay && anhDaTao.ngay < baoCao.ngay))
+    );
+    const shortTitle = anhCuHonDuLieu
+      ? `${baoCao.tieuDe} ngày ${ngayHienThiCuoi}\n⏳ Dữ liệu mới vừa đồng bộ — VPS đang dựng ảnh mới, thử gõ lại sau ~15 giây.`
+      : `${baoCao.tieuDe} ngày ${ngayHienThiCuoi}`;
     const fullText = baoCao.noiDung || shortTitle;
     const reportDate = String(anhDaTao?.ngay || baoCao.ngay || "");
     const updatedAt = String(anhDaTao?.ngayCapNhat || baoCao.capNhatLuc || "");
