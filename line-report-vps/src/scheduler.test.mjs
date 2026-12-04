@@ -727,3 +727,94 @@ test("computeEmployeeHealth & SVG preserve verbatim prefixes when danhSachCumTuL
   assert.equal(byName(tuanLoc, "Hút bụi / Máy Lọc KK / Hút ẩm").thucHien, 40);
   assert.equal(byName(tuanLoc, "Điện tử").thucHien, 0);
 });
+
+test("renderEmployeeRankingReport (Lũy kế & Realtime) mirrors iOS Staff tab: Target DT, % HT Target DT pills, all columns, TOP 3 & BOTTOM 3 marks", () => {
+  const dsNV = [
+    { maNV: "1001", hoTen: "Nguyễn Thị Thu Thảo" },
+    { maNV: "1002", hoTen: "Nguyễn Ngọc Đầu" },
+    { maNV: "1003", hoTen: "Huỳnh Tấn Thành" },
+    { maNV: "1004", hoTen: "Lê Tuấn" },
+    { maNV: "1005", hoTen: "Nguyễn Hoàn Điện" },
+    { maNV: "1006", hoTen: "Phan Thương Vĩnh" },
+    { maNV: "1007", hoTen: "Hồ Ngọc Châu Ánh" },
+    { maNV: "1008", hoTen: "Võ Ngọc Vĩ" },
+  ];
+  const dataset = {
+    empty: false,
+    ngay: "2026-12-04",
+    updatedAt: "2026-12-04T09:00:00Z",
+    capNhatLuc: "16:00 04/12",
+    donVi: "ĐMX 275 QUANG TRUNG",
+    caiDat: {
+      phanTramTargetLuyKe: 100,
+      phanTramTargetRealtime: 120,
+      danhSachNhanVien: dsNV,
+      danhSachCumTuLocBo: [],
+    },
+    duLieu: {
+      doanhThu: { doanhThuQuyDoi: 640, targetQuyDoi: 800 }, // 800 / 8 NV = 100 tr/NV
+      doanhThuRealtime: { doanhThuQuyDoi: 80, targetQuyDoi: 100 }, // 100 * 1.2 / 8 = 15 tr/NV
+      danhSachThiDua: [
+        { tenNganhHang: "Tivi", tenNganhHangGoc: "Tivi", thucHien: 100, target: 80 },
+        { tenNganhHang: "Tủ lạnh", tenNganhHangGoc: "Tủ lạnh", thucHien: 80, target: 80 },
+      ],
+      thiDuaNhanVien: {
+        tivi: { "1001": 15, "1002": 12, "1003": 10, "1004": 8, "1005": 6, "1006": 4, "1007": 2, "1008": 0 },
+        tulanh: { "1001": 14, "1002": 12, "1003": 11, "1004": 9, "1005": 7, "1006": 3, "1007": 1, "1008": 0 },
+      },
+      doanhThuNhanVien: [
+        { maNV: "1001", hoTen: "Nguyễn Thị Thu Thảo", doanhThuQD: 138, soLuong: 12, gioCong: 48, gioCongHoTro: 4, dtQDKhoanVay: 22 },
+        { maNV: "1002", hoTen: "Nguyễn Ngọc Đầu", doanhThuQD: 105, soLuong: 10, gioCong: 44, gioCongHoTro: 0, dtQDKhoanVay: 15 },
+        { maNV: "1003", hoTen: "Huỳnh Tấn Thành", doanhThuQD: 89, soLuong: 11, gioCong: 40, gioCongHoTro: 2, dtQDKhoanVay: 0 },
+        { maNV: "1004", hoTen: "Lê Tuấn", doanhThuQD: 82, soLuong: 7, gioCong: 38, gioCongHoTro: 0, dtQDKhoanVay: 10 },
+        { maNV: "1005", hoTen: "Nguyễn Hoàn Điện", doanhThuQD: 74, soLuong: 6, gioCong: 36, gioCongHoTro: 0, dtQDKhoanVay: 0 },
+        { maNV: "1006", hoTen: "Phan Thương Vĩnh", doanhThuQD: 54, soLuong: 5, gioCong: 32, gioCongHoTro: 0, dtQDKhoanVay: 0 },
+        { maNV: "1007", hoTen: "Hồ Ngọc Châu Ánh", doanhThuQD: 28, soLuong: 3, gioCong: 24, gioCongHoTro: 0, dtQDKhoanVay: 0 },
+        // 1008 chưa có dòng DT -> vẫn phải xuất hiện ở cuối bảng (0 DT, BOTTOM 3)
+      ],
+      doanhThuNhanVienRealtime: [
+        { maNV: "1001", hoTen: "Nguyễn Thị Thu Thảo", doanhThuQD: 18, soLuong: 3, dtQDKhoanVay: 5 },
+        { maNV: "1002", hoTen: "Nguyễn Ngọc Đầu", doanhThuQD: 13.5, soLuong: 2, dtQDKhoanVay: 0 },
+        { maNV: "1003", hoTen: "Huỳnh Tấn Thành", doanhThuQD: 11, soLuong: 2, dtQDKhoanVay: 0 },
+        { maNV: "1004", hoTen: "Lê Tuấn", doanhThuQD: 9, soLuong: 1, dtQDKhoanVay: 0 },
+        { maNV: "1005", hoTen: "Nguyễn Hoàn Điện", doanhThuQD: 6, soLuong: 1, dtQDKhoanVay: 0 },
+        { maNV: "1006", hoTen: "Phan Thương Vĩnh", doanhThuQD: 4, soLuong: 1, dtQDKhoanVay: 0 },
+        { maNV: "1007", hoTen: "Hồ Ngọc Châu Ánh", doanhThuQD: 2, soLuong: 1, dtQDKhoanVay: 0 },
+      ],
+    },
+    monthDays: [],
+  };
+
+  // 1. Lũy kế
+  const lk = renderReportSvg("xep_hang_nv_luyke", dataset);
+  assert.ok(lk?.svg);
+  assert.match(lk.svg, /Target doanh thu: 100 tr/);
+  assert.match(lk.svg, /% HOÀN THÀNH/);
+  assert.match(lk.svg, /SỐ MÔN ĐẠT/);
+  assert.match(lk.svg, /GIỜ CÔNG/);
+  assert.match(lk.svg, /TẠI SIÊU THỊ/);
+  assert.match(lk.svg, /HỖ TRỢ/);
+  assert.match(lk.svg, /KHOẢN VAY/);
+  assert.match(lk.svg, /138%/); // 138 / 100 = 138%
+  assert.match(lk.svg, /89%/);  // 89 / 100 = 89% (amber)
+  assert.match(lk.svg, /TOP 1/);
+  assert.match(lk.svg, /TOP 2/);
+  assert.match(lk.svg, /TOP 3/);
+  assert.match(lk.svg, /BOTTOM/);
+  assert.match(lk.svg, /#FCF9CE/); // Top 1 row bg
+  assert.match(lk.svg, /#F1F8F6/); // Top 2 row bg
+  assert.match(lk.svg, /#FCEFDC/); // Top 3 row bg
+  assert.match(lk.svg, /#FDF3F2/); // Bottom N-2 row bg
+  assert.match(lk.svg, /#FAE6E7/); // Bottom N-1 row bg
+  assert.match(lk.svg, /#F9D3D2/); // Bottom N row bg
+  assert.match(lk.svg, /Võ Ngọc Vĩ/); // NV có 0 DT vẫn nằm cuối bảng
+
+  // 2. Realtime (100 * 120% / 8 NV = 15 tr/NV; 18 / 15 = 120%)
+  const rt = renderReportSvg("xep_hang_nv_realtime", dataset);
+  assert.ok(rt?.svg);
+  assert.match(rt.svg, /Target doanh thu: 15 tr/);
+  assert.match(rt.svg, /120%/);
+  assert.match(rt.svg, /TOP 1/);
+  assert.match(rt.svg, /BOTTOM/);
+  assert.match(rt.svg, /#F9D3D2/);
+});

@@ -1058,6 +1058,10 @@ async function taoBaoCaoBot(env, loai, userId, sieuThiId, maNV = "") {
     const items = danhSach(laRealtime ? duLieu.doanhThuNhanVienRealtime : duLieu.doanhThuNhanVien);
     const cacDong = taoDongNhanVien(items);
     const tong = items.reduce((sum, item) => sum + so(item.doanhThuQD), 0);
+    const dtST = doiTuong(laRealtime ? duLieu.doanhThuRealtime : duLieu.doanhThu);
+    const targetST = (so(dtST.targetQuyDoi) || so(dtST.targetThuc)) * phanTramTarget(caiDat, laRealtime) / 100;
+    const soNV = danhSach(caiDat.danhSachNhanVien).length || items.length;
+    const targetMoiNV = soNV > 0 && targetST > 0 ? targetST / soNV : 0;
     return {
       loai,
       ngay,
@@ -1066,6 +1070,7 @@ async function taoBaoCaoBot(env, loai, userId, sieuThiId, maNV = "") {
       tieuDe: `XẾP HẠNG NHÂN VIÊN ${laRealtime ? "REALTIME" : "LŨY KẾ"}`,
       noiDung: [
         `XẾP HẠNG NHÂN VIÊN ${laRealtime ? "REALTIME" : "LŨY KẾ"} ${ngayHienThi}`,
+        ...(targetMoiNV > 0 ? [`Target doanh thu/NV: ${dinhDangSo(targetMoiNV, 1)} tr`] : []),
         `Tổng doanh thu quy đổi: ${dinhDangSo(tong)}`,
         ...cacDong.slice(0, 10).map((item, index) => `${index + 1}. ${item.ten}: ${item.giaTri} • ${item.chiTiet}`),
         `Cập nhật: ${capNhatLuc}`,
