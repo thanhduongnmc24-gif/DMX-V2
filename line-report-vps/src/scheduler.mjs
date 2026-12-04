@@ -283,17 +283,24 @@ async function loadStoreDataset(userId, sieuThiId) {
   return dataset;
 }
 
+const RENDERER_VERSION = "v4";
+
 function buildDatasetFingerprint(dataset) {
   if (!dataset || dataset.empty) return "";
   return createHash("sha256")
     .update(
       JSON.stringify({
+        rv: RENDERER_VERSION,
         ngay: dataset.ngay,
         updatedAt: dataset.updatedAt,
         storeUpdatedAt: dataset.storeUpdatedAt || "",
+        ptTargetLK: dataset.caiDat?.phanTramTargetLuyKe || 100,
+        ptTargetRT: dataset.caiDat?.phanTramTargetRealtime || 100,
         daysCount: dataset.monthDays?.length || 0,
         lk: dataset.duLieu?.doanhThu?.doanhThuQuyDoi || 0,
+        lkTarget: dataset.duLieu?.doanhThu?.targetQuyDoi || 0,
         rt: dataset.duLieu?.doanhThuRealtime?.doanhThuQuyDoi || 0,
+        rtTarget: dataset.duLieu?.doanhThuRealtime?.targetQuyDoi || 0,
         tdLK: Array.isArray(dataset.duLieu?.danhSachThiDua) ? dataset.duLieu.danhSachThiDua.length : 0,
         tdRT: Array.isArray(dataset.duLieu?.danhSachThiDuaRealtime) ? dataset.duLieu.danhSachThiDuaRealtime.length : 0,
         nvLK: Array.isArray(dataset.duLieu?.doanhThuNhanVien) ? dataset.duLieu.doanhThuNhanVien.length : 0,
@@ -304,7 +311,6 @@ function buildDatasetFingerprint(dataset) {
     .slice(0, 16);
 }
 
-const RENDERER_VERSION = "v3";
 let r2SyncInFlight = false;
 
 /**
