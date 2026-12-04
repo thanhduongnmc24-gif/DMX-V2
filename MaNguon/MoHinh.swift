@@ -3249,6 +3249,41 @@ final class KhoDuLieu {
     }
 
     /// Danh sách xếp hạng nhân viên cho 1 ngành hàng cụ thể (chia theo Lũy kế hoặc Realtime)
+    /// So khớp 2 khóa liền mạch thi đua, xử lý trường hợp tên môn trên bảng Siêu thị bị cắt ngắn cuối dòng
+    /// (VD: "Hút bụi / Máy Lọc KK / Hút Ẩm" ↔ "Hút bụi / Máy Lọc KK / Hút Ẩm / Tạo Ẩm",
+    /// "Trả chậm (Không tính HC) & Ví" ↔ "Trả chậm (Không tính HC) & Ví trả sau").
+    /// Yêu cầu khóa ngắn hơn dài >= 12 ký tự để tránh khớp nhầm môn ngắn ("Điện tử" vs "Điện tử Samsung").
+    static func khoaLienMachThiDuaKhop(_ a: String, _ b: String) -> Bool {
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        if a == b { return true }
+        let minLen = min(a.count, b.count)
+        guard minLen >= 12 else { return false }
+        return a.hasPrefix(b) || b.hasPrefix(a)
+    }
+
+    static func timBangThucHienNganh(
+        trong bangTong: [String: [String: Double]],
+        tenHienThi: String,
+        tenGoc: String
+    ) -> [String: Double] {
+        let k1 = chuanHoaKhoaSoSanh(tenHienThi)
+        let k2 = chuanHoaKhoaSoSanh(tenGoc)
+        let kLM1 = chuanHoaKhoaLienMachThiDua(tenHienThi)
+        let kLM2 = chuanHoaKhoaLienMachThiDua(tenGoc)
+        if let v = bangTong[k1] ?? bangTong[k2] ?? bangTong[kLM1] ?? bangTong[kLM2] {
+            return v
+        }
+        let cacKLM = [kLM2, kLM1].filter { $0.count >= 12 }
+        guard !cacKLM.isEmpty else { return [:] }
+        for (k, v) in bangTong {
+            let kLMKey = chuanHoaKhoaLienMachThiDua(k)
+            if cacKLM.contains(where: { khoaLienMachThiDuaKhop($0, kLMKey) }) {
+                return v
+            }
+        }
+        return [:]
+    }
+
     func danhSachXepHangNhanVien(cho dong: DongThiDua, den ngay: Date, cheDo: LoaiCheDoDoanhThu = .luyKe) -> [DongXepHangNhanVienNganh] {
         khoaTruyCap.lock()
         defer { khoaTruyCap.unlock() }
@@ -3257,9 +3292,8 @@ final class KhoDuLieu {
         let soNV = dsMaDuocChon.count
         guard soNV > 0 else { return [] }
 
-        let kLM = Self.chuanHoaKhoaLienMachThiDua(dong.tenNganhHangGoc)
         let bangAllTH = thucHienNhanVienTheoMatHangThang(den: ngay, cheDo: cheDo)
-        let bangTH = bangAllTH[khoaNganh] ?? bangAllTH[kLM] ?? [:]
+        let bangTH = Self.timBangThucHienNganh(trong: bangAllTH, tenHienThi: dong.tenNganhHang, tenGoc: dong.tenNganhHangGoc)
         let targetCaNhanChung = (bangTH["__target_ca_nhan__"] ?? 0) > 0.0001
             ? (bangTH["__target_ca_nhan__"] ?? 0)
             : (dong.target / Double(soNV))
@@ -3438,7 +3472,7 @@ final class KhoDuLieu {
             let k1 = Self.chuanHoaKhoaSoSanh(mh.tenNganhHang)
             let k2 = Self.chuanHoaKhoaSoSanh(mh.tenNganhHangGoc)
             let kLM = Self.chuanHoaKhoaLienMachThiDua(mh.tenNganhHangGoc)
-            let bangTHNganh = thucHienNganhSuDung[k1] ?? thucHienNganhSuDung[k2] ?? thucHienNganhSuDung[kLM] ?? [:]
+            let bangTHNganh = Self.timBangThucHienNganh(trong: thucHienNganhSuDung, tenHienThi: mh.tenNganhHang, tenGoc: mh.tenNganhHangGoc)
             let tapMa: Set<String>
             if let dsChon = bangChiaTarget[k1] ?? bangChiaTarget[k2] {
                 let giao = Set(dsChon).intersection(tatCaMaSet)
@@ -3706,7 +3740,7 @@ final class KhoDuLieu {
                 // Khi người dùng bấm trực tiếp vào 1 môn thi đua để nhập ảnh riêng của 1 môn, gắn vào môn đang mở
                 khoaNganh = macDinh
             } else if !khoaNganh.isEmpty {
-                // ƯU TIÊN 1: Khớp chính xác tuyệt đối theo khóa liền mạch (loại bỏ hoàn toàn lỗi "Điện tử" khớp nhầm sang "Điện tử Samsung" hoặc "Sim" sang "Sim ĐMX")
+                // ƯU TIÊN 1: Khớp chính xác tuyệt đối theo khóa liền mạch
                 if let khopChinhXac = matHangThang.first(where: {
                     let klm1 = Self.chuanHoaKhoaLienMachThiDua($0.tenNganhHang)
                     let klm2 = Self.chuanHoaKhoaLienMachThiDua($0.tenNganhHangGoc)
@@ -3719,6 +3753,13 @@ final class KhoDuLieu {
                     return k == khoaNganh || kGoc == khoaNganh
                 }) {
                     khoaNganh = Self.chuanHoaKhoaSoSanh(khop.tenNganhHang)
+                } else if kLMKhoi.count >= 12, let khopTienTo = matHangThang.first(where: {
+                    let klm1 = Self.chuanHoaKhoaLienMachThiDua($0.tenNganhHang)
+                    let klm2 = Self.chuanHoaKhoaLienMachThiDua($0.tenNganhHangGoc)
+                    return Self.khoaLienMachThiDuaKhop(klm1, kLMKhoi) || Self.khoaLienMachThiDuaKhop(klm2, kLMKhoi)
+                }) {
+                    // ƯU TIÊN 2: Khớp tiền tố dài (>= 12 ký tự) khi bảng Siêu thị bị cắt ngắn cuối tên môn
+                    khoaNganh = Self.chuanHoaKhoaSoSanh(khopTienTo.tenNganhHang)
                 }
             }
             guard !khoaNganh.isEmpty else { continue }
@@ -3849,7 +3890,7 @@ final class KhoDuLieu {
             let kSoSanh = Self.chuanHoaKhoaSoSanh(tenChuan)
             let kLM = Self.chuanHoaKhoaLienMachThiDua(tenChuan)
             if let idx = dsHienTai.firstIndex(where: {
-                (!kLM.isEmpty && (Self.chuanHoaKhoaLienMachThiDua($0.tenNganhHang) == kLM || Self.chuanHoaKhoaLienMachThiDua($0.tenNganhHangGoc) == kLM)) ||
+                (!kLM.isEmpty && (Self.khoaLienMachThiDuaKhop(Self.chuanHoaKhoaLienMachThiDua($0.tenNganhHang), kLM) || Self.khoaLienMachThiDuaKhop(Self.chuanHoaKhoaLienMachThiDua($0.tenNganhHangGoc), kLM))) ||
                 Self.chuanHoaKhoaSoSanh($0.tenNganhHang) == kSoSanh ||
                 Self.chuanHoaKhoaSoSanh($0.tenNganhHangGoc) == kSoSanh
             }) {
@@ -3888,11 +3929,15 @@ final class KhoDuLieu {
             }
         }
 
+        let tapKLMHopLe = dsMon.flatMap { [Self.chuanHoaKhoaLienMachThiDua($0.tenNganhHang), Self.chuanHoaKhoaLienMachThiDua($0.tenNganhHangGoc)] }.filter { !$0.isEmpty }
         func khopMonHopLe(_ khoa: String) -> Bool {
             guard !tapKhoaHopLe.isEmpty else { return false }
             let kS = Self.chuanHoaKhoaSoSanh(khoa)
             let kLM = Self.chuanHoaKhoaLienMachThiDua(khoa)
-            return tapKhoaHopLe.contains(khoa) || tapKhoaHopLe.contains(kS) || (!kLM.isEmpty && tapKhoaHopLe.contains(kLM))
+            if tapKhoaHopLe.contains(khoa) || tapKhoaHopLe.contains(kS) || (!kLM.isEmpty && tapKhoaHopLe.contains(kLM)) {
+                return true
+            }
+            return !kLM.isEmpty && tapKLMHopLe.contains(where: { Self.khoaLienMachThiDuaKhop($0, kLM) })
         }
 
         if cheDo == .realtime {
