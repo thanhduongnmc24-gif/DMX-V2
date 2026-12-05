@@ -32,7 +32,7 @@ final class BoDocExcelXLSX {
         }
     }
 
-    static func docTatCaSheet(tuData data: Data) throws -> [BangSheetExcel] {
+    static func docTatCaSheet(tuData data: Data, chiDocTenSheet: Set<String>? = nil) throws -> [BangSheetExcel] {
         guard data.count > 22 else {
             throw LoiDocExcel.khongDocDuocFile
         }
@@ -59,6 +59,15 @@ final class BoDocExcelXLSX {
 
         var ketQua: [BangSheetExcel] = []
         for sheet in danhSachSheet {
+            if let boLoc = chiDocTenSheet {
+                let tenNorm = sheet.ten
+                    .folding(options: [.diacriticInsensitive, .widthInsensitive, .caseInsensitive], locale: Locale(identifier: "vi_VN"))
+                    .replacingOccurrences(of: "đ", with: "d")
+                    .replacingOccurrences(of: "Đ", with: "d")
+                    .lowercased()
+                    .replacingOccurrences(of: " ", with: "")
+                if !boLoc.contains(tenNorm) { continue }
+            }
             guard let target = mapRel[sheet.rId] else { continue }
             let duongDan: String
             if target.hasPrefix("/") {

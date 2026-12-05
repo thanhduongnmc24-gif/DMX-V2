@@ -464,12 +464,15 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     private lazy var manHinhTruyenThongNhung = ManHinhTruyenThong()
     private let khungBanDoKhuVuc = UIView()
     private lazy var manHinhBanDoKhuVucNhung = ManHinhBanDoKhuVuc()
+    private let khungThiDuaTinh = UIView()
+    private lazy var manHinhThiDuaTinhNhung = ManHinhThiDuaTinh()
     private var daNhungBaoCao = false
     private var daNhungCaiDat = false
     private var daNhungQuanTri = false
     private var daNhungTrinhDuyet = false
     private var daNhungTruyenThong = false
     private var daNhungBanDoKhuVuc = false
+    private var daNhungThiDuaTinh = false
     private let khungMucMoRong = UIView()
     private let bangGuiBaoCao = BangGuiBaoCaoView()
     private let bieuTuongMucMoRong = UIImageView()
@@ -1315,6 +1318,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         taoKhungTrinhDuyet()
         taoKhungTruyenThong()
         taoKhungBanDoKhuVuc()
+        taoKhungThiDuaTinh()
         taoKhungMucMoRong()
         taoMenuTruotBenTrai()
         taoLopPhuTienTrinh()
@@ -2871,6 +2875,10 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             guard !daNhungBanDoKhuVuc else { return }
             daNhungBanDoKhuVuc = true
             nhungManHinhCon(manHinhBanDoKhuVucNhung, vao: khungBanDoKhuVuc)
+        case .thiDuaTinh:
+            guard !daNhungThiDuaTinh else { return }
+            daNhungThiDuaTinh = true
+            nhungManHinhCon(manHinhThiDuaTinhNhung, vao: khungThiDuaTinh)
         default:
             break
         }
@@ -2898,6 +2906,10 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
     private func taoKhungBanDoKhuVuc() {
         ganKhungChuaCoBan(khungBanDoKhuVuc)
+    }
+
+    private func taoKhungThiDuaTinh() {
+        ganKhungChuaCoBan(khungThiDuaTinh)
     }
 
     private func taoKhungMucMoRong() {
@@ -3705,6 +3717,9 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         case .banDoKhuVuc:
             break
 
+        case .thiDuaTinh:
+            break
+
         default:
             capNhatNoiDungMucMoRong(mucMenuChinh)
         }
@@ -3741,7 +3756,8 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         khungTrinhDuyet.isHidden = (mucMenuChinh != .trinhDuyet)
         khungTruyenThong.isHidden = (mucMenuChinh != .truyenThong)
         khungBanDoKhuVuc.isHidden = (mucMenuChinh != .banDoKhuVuc)
-        khungMucMoRong.isHidden = (mucMenuChinh == .doSoXemSo || laManHinhNhanVien || laManHinhTonKho || mucMenuChinh == .tongQuan || mucMenuChinh == .baoCao || laCaiDat || mucMenuChinh == .quanTri || mucMenuChinh == .trinhDuyet || mucMenuChinh == .truyenThong || mucMenuChinh == .banDoKhuVuc)
+        khungThiDuaTinh.isHidden = (mucMenuChinh != .thiDuaTinh)
+        khungMucMoRong.isHidden = (mucMenuChinh == .doSoXemSo || laManHinhNhanVien || laManHinhTonKho || mucMenuChinh == .tongQuan || mucMenuChinh == .baoCao || laCaiDat || mucMenuChinh == .quanTri || mucMenuChinh == .trinhDuyet || mucMenuChinh == .truyenThong || mucMenuChinh == .banDoKhuVuc || mucMenuChinh == .thiDuaTinh)
 
         guard mucMenuChinh == .doSoXemSo || laManHinhNhanVien || laManHinhTonKho else { return }
 
