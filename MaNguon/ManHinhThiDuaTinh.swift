@@ -1479,7 +1479,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
 
     // Thanh điều khiển: Chế độ + Gõ tỉnh + Chip tỉnh + 3 Tab con
     private let segCheDo = UISegmentedControl(items: ["📊 Lũy kế", "⚡ Realtime"])
-    private let oNhapTinh = UITextField()
+    private var tinhDangChon: String = "Quảng Ngãi"
     private let cuonChipTinh = UIScrollView()
     private let nganChipTinh = UIStackView()
     private let segTabCon = UISegmentedControl(items: ["1. VTB", "2. XH 7 Tỉnh", "3. Siêu thị", "4. Thi đua"])
@@ -1703,45 +1703,9 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         segCheDo.addTarget(self, action: #selector(doiCheDo), for: .valueChanged)
         stack.addArrangedSubview(segCheDo)
 
-        // Ô gõ tên Tỉnh
-        let khungTim = UIView()
-        khungTim.backgroundColor = BangMauBCTD.nenThePhu
-        khungTim.layer.cornerRadius = 10
-        khungTim.layer.borderWidth = 1.5
-        khungTim.layer.borderColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.55).cgColor
-        khungTim.heightAnchor.constraint(equalToConstant: 42).isActive = true
-
-        let icon = UIImageView(image: UIImage(systemName: "magnifyingglass", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .bold)))
-        icon.tintColor = BangMauBCTD.xanhChuDao
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        khungTim.addSubview(icon)
-
-        oNhapTinh.placeholder = "Gõ tên tỉnh (VD: Quảng Ngãi)..."
-        oNhapTinh.font = .systemFont(ofSize: 14.5, weight: .bold)
-        oNhapTinh.textColor = BangMauBCTD.chuChinh
-        oNhapTinh.clearButtonMode = .whileEditing
-        oNhapTinh.returnKeyType = .search
-        oNhapTinh.delegate = self
-        oNhapTinh.addTarget(self, action: #selector(tinhThayDoi), for: .editingChanged)
-        oNhapTinh.translatesAutoresizingMaskIntoConstraints = false
-        khungTim.addSubview(oNhapTinh)
-
-        NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: khungTim.leadingAnchor, constant: 12),
-            icon.centerYAnchor.constraint(equalTo: khungTim.centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 18),
-            icon.heightAnchor.constraint(equalToConstant: 18),
-
-            oNhapTinh.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
-            oNhapTinh.trailingAnchor.constraint(equalTo: khungTim.trailingAnchor, constant: -8),
-            oNhapTinh.topAnchor.constraint(equalTo: khungTim.topAnchor),
-            oNhapTinh.bottomAnchor.constraint(equalTo: khungTim.bottomAnchor)
-        ])
-        stack.addArrangedSubview(khungTim)
-
-        // Thanh chip chọn nhanh Tỉnh
+        // Thanh chip chọn nhanh Tỉnh (kéo qua kéo lại)
         cuonChipTinh.showsHorizontalScrollIndicator = false
-        cuonChipTinh.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        cuonChipTinh.heightAnchor.constraint(equalToConstant: 38).isActive = true
         nganChipTinh.axis = .horizontal
         nganChipTinh.spacing = 6
         nganChipTinh.translatesAutoresizingMaskIntoConstraints = false
@@ -1782,7 +1746,8 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     // MARK: - Nạp Dữ Liệu Đã Lưu
     private func napTrangThaiVaFileDaLuu() {
         let tinhLuu = UserDefaults.standard.string(forKey: Self.khoaTinhDaChon) ?? "Quảng Ngãi"
-        oNhapTinh.text = tinhLuu.isEmpty ? "Quảng Ngãi" : tinhLuu
+        tinhDangChon = tinhLuu.isEmpty ? "Quảng Ngãi" : tinhLuu
+        capNhatChipTinh()
         oLinkGSheetLK.text = UserDefaults.standard.string(forKey: Self.khoaLinkGSheetLK) ?? ""
         oLinkGSheetRT.text = UserDefaults.standard.string(forKey: Self.khoaLinkGSheetRT) ?? ""
 
@@ -1962,14 +1927,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         veNoiDungHienTai()
     }
 
-    @objc private func tinhThayDoi() {
-        let ten = (oNhapTinh.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !ten.isEmpty {
-            UserDefaults.standard.set(ten, forKey: Self.khoaTinhDaChon)
-        }
-        capNhatChipTinh()
-        veNoiDungHienTai()
-    }
+
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
         textField.resignFirstResponder()
@@ -1986,7 +1944,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     }
 
     private var tuKhoaTinhHienTai: String {
-        let t = (oNhapTinh.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = tinhDangChon.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? "Quảng Ngãi" : t
     }
 
@@ -2002,13 +1960,13 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             let laDangChon = BoPhanTichExcelThiDuaTinh.khopTinh(tinh, tuKhoa: dangChon)
             let btn = UIButton(type: .system)
             btn.setTitle(tinh, for: .normal)
-            btn.titleLabel?.font = .systemFont(ofSize: 12.5, weight: laDangChon ? .heavy : .semibold)
+            btn.titleLabel?.font = .systemFont(ofSize: 13.5, weight: laDangChon ? .heavy : .bold)
             btn.backgroundColor = laDangChon ? BangMauBCTD.xanhChuDao : BangMauBCTD.nenThePhu
             btn.setTitleColor(laDangChon ? .white : BangMauBCTD.chuChinh, for: .normal)
-            btn.layer.cornerRadius = 15
-            btn.layer.borderWidth = 1
+            btn.layer.cornerRadius = 18
+            btn.layer.borderWidth = 1.2
             btn.layer.borderColor = (laDangChon ? BangMauBCTD.xanhChuDao : BangMauBCTD.vienThe).cgColor
-            btn.contentEdgeInsets = UIEdgeInsets(top: 5, left: 12, bottom: 5, right: 12)
+            btn.contentEdgeInsets = UIEdgeInsets(top: 6, left: 14, bottom: 6, right: 14)
             btn.accessibilityLabel = tinh
             btn.addTarget(self, action: #selector(bamChipTinh(_:)), for: .touchUpInside)
             nganChipTinh.addArrangedSubview(btn)
@@ -2017,7 +1975,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
 
     @objc private func bamChipTinh(_ sender: UIButton) {
         guard let tinh = sender.accessibilityLabel else { return }
-        oNhapTinh.text = tinh
+        tinhDangChon = tinh
         UserDefaults.standard.set(tinh, forKey: Self.khoaTinhDaChon)
         view.endEditing(true)
         capNhatChipTinh()
@@ -2351,29 +2309,29 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
 
         let lbH1 = UILabel()
         lbH1.text = "HẠNG"
-        lbH1.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        lbH1.font = .systemFont(ofSize: 13, weight: .heavy)
         lbH1.textColor = .white
         lbH1.textAlignment = .center
-        lbH1.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        lbH1.widthAnchor.constraint(equalToConstant: 50).isActive = true
 
         let lbH2 = UILabel()
         lbH2.text = "TỈNH / TP (\(dl.cheDo.tenHienThi.uppercased()))"
-        lbH2.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        lbH2.font = .systemFont(ofSize: 13, weight: .heavy)
         lbH2.textColor = .white
 
         let lbH3 = UILabel()
         lbH3.text = "% HT THỰC"
-        lbH3.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        lbH3.font = .systemFont(ofSize: 13, weight: .heavy)
         lbH3.textColor = BangMauBCTD.vangSang
         lbH3.textAlignment = .right
-        lbH3.widthAnchor.constraint(equalToConstant: 74).isActive = true
+        lbH3.widthAnchor.constraint(equalToConstant: 82).isActive = true
 
         let lbH4 = UILabel()
         lbH4.text = "% HT QĐ"
-        lbH4.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        lbH4.font = .systemFont(ofSize: 13, weight: .heavy)
         lbH4.textColor = BangMauBCTD.vangSang
         lbH4.textAlignment = .right
-        lbH4.widthAnchor.constraint(equalToConstant: 70).isActive = true
+        lbH4.widthAnchor.constraint(equalToConstant: 76).isActive = true
 
         let hangH = UIStackView(arrangedSubviews: [lbH1, lbH2, lbH3, lbH4])
         hangH.axis = .horizontal
@@ -2402,30 +2360,32 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             else if idx == 1 { lbHang.text = "🥈 2" }
             else if idx == 2 { lbHang.text = "🥉 3" }
             else { lbHang.text = "#\(idx + 1)" }
-            lbHang.font = .systemFont(ofSize: 13, weight: .heavy)
+            lbHang.font = .systemFont(ofSize: 15.5, weight: .heavy)
             lbHang.textColor = idx < 3 ? BangMauBCTD.xanhChuDaoDam : BangMauBCTD.chuPhu
             lbHang.textAlignment = .center
-            lbHang.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            lbHang.widthAnchor.constraint(equalToConstant: 50).isActive = true
 
             let lbTinh = UILabel()
             lbTinh.text = laChon ? "\(d.tinh) 👈" : d.tinh
-            lbTinh.font = .systemFont(ofSize: 14, weight: laChon ? .heavy : .bold)
+            lbTinh.font = .systemFont(ofSize: 16.5, weight: laChon ? .heavy : .bold)
             lbTinh.textColor = laChon ? BangMauBCTD.xanhChuDaoDam : BangMauBCTD.chuChinh
             lbTinh.numberOfLines = 1
+            lbTinh.adjustsFontSizeToFitWidth = true
+            lbTinh.minimumScaleFactor = 0.85
 
             let lbThuc = UILabel()
             lbThuc.text = BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTThuc)
-            lbThuc.font = .systemFont(ofSize: 14.5, weight: .heavy)
+            lbThuc.font = .systemFont(ofSize: 17.5, weight: .heavy)
             lbThuc.textColor = d.dkHTThuc >= 1.0 ? BangMauBCTD.xanhDatChu : BangMauBCTD.doYeuChu
             lbThuc.textAlignment = .right
-            lbThuc.widthAnchor.constraint(equalToConstant: 74).isActive = true
+            lbThuc.widthAnchor.constraint(equalToConstant: 82).isActive = true
 
             let lbQD = UILabel()
             lbQD.text = BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTQD)
-            lbQD.font = .systemFont(ofSize: 14.5, weight: .heavy)
+            lbQD.font = .systemFont(ofSize: 17.5, weight: .heavy)
             lbQD.textColor = d.dkHTQD >= 1.0 ? BangMauBCTD.xanhDatChu : BangMauBCTD.doYeuChu
             lbQD.textAlignment = .right
-            lbQD.widthAnchor.constraint(equalToConstant: 70).isActive = true
+            lbQD.widthAnchor.constraint(equalToConstant: 76).isActive = true
 
             let hangTren = UIStackView(arrangedSubviews: [lbHang, lbTinh, lbThuc, lbQD])
             hangTren.axis = .horizontal
