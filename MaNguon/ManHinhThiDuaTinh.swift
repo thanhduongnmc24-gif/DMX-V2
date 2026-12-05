@@ -2500,8 +2500,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             let pQD = BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTQD)
             lines.append("#\(i + 1) \(d.tinh): HT Thực \(pThuc) | HT QĐ \(pQD)")
         }
-        UIPasteboard.general.string = lines.joined(separator: "
-")
+        UIPasteboard.general.string = lines.joined(separator: "\n")
         hienToast("✅ Đã copy bảng xếp hạng 7 tỉnh!")
     }
 
