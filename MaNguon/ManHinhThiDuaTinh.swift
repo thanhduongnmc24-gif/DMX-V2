@@ -1484,7 +1484,7 @@ enum BoVeAnhThiDuaTinh {
         }
     }
 
-    /// Vẽ ảnh bảng Xếp hạng 7 Tỉnh (CHỈ hiển thị % hoàn thành, KHÔNG hiển thị chi tiết số)
+    /// Vẽ ảnh bảng Xếp hạng 7 Tỉnh (Màu sắc chuẩn bảng Siêu thị: Top xanh lá + vạch trái, Giữa trắng, Cuối đỏ nhạt + vạch trái, không ghi chữ Top/Bottom)
     static func veAnhXepHang7Tinh(
         dsTinh: [DongVTBTinh],
         tinhDangChon: String,
@@ -1495,146 +1495,127 @@ enum BoVeAnhThiDuaTinh {
     ) -> UIImage {
         let width: CGFloat = 780
         let pad: CGFloat = 24
-        let headerH: CGFloat = 104
-        let tableHeaderH: CGFloat = 42
-        let rowH: CGFloat = 52
+        let headerH: CGFloat = 56
+        let colHeaderH: CGFloat = 38
+        let rowH: CGFloat = 54
         let footerH: CGFloat = 34
-        let boxH = tableHeaderH + CGFloat(dsTinh.count) * rowH
-        let tongH = headerH + 18 + boxH + footerH + 16
+        let boxH = headerH + colHeaderH + CGFloat(dsTinh.count) * rowH
+        let tongH = pad + boxH + footerH + 10
 
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2.0
         format.opaque = true
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: width, height: tongH), format: format)
 
+        let soTop = max(1, Int((Double(dsTinh.count) * 0.35).rounded(.down))) // 7 tỉnh -> 2 tỉnh đầu
+        let soBot = max(1, Int((Double(dsTinh.count) * 0.35).rounded(.down))) // 7 tỉnh -> 2 tỉnh cuối
+
         return renderer.image { context in
             let ctx = context.cgContext
             UIColor(red: 0.95, green: 0.97, blue: 1.0, alpha: 1.0).setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: width, height: tongH))
 
-            // Header Xanh ĐMX + Vạch vàng
-            UIColor(red: 0.0, green: 0.25, blue: 0.66, alpha: 1.0).setFill()
-            ctx.fill(CGRect(x: 0, y: 0, width: width, height: headerH))
-            UIColor(red: 1.0, green: 0.83, blue: 0.0, alpha: 1.0).setFill()
-            ctx.fill(CGRect(x: 0, y: headerH - 6, width: width, height: 6))
-
-            veChu(
-                "XẾP HẠNG \(dsTinh.count) TỈNH VTB — \(cheDo.tenHienThi.uppercased())",
-                trong: CGRect(x: pad, y: 18, width: width - pad * 2, height: 34),
-                font: .systemFont(ofSize: 23, weight: .heavy),
-                mau: UIColor(red: 1.0, green: 0.88, blue: 0.15, alpha: 1.0)
-            )
-            let tieuChi = xepTheoQD ? "% HT QĐ" : "% HT Thực"
-            veChu(
-                "Chỉ hiển thị % hoàn thành (Xếp theo \(tieuChi))  •  Cập nhật: \(thoiGian.isEmpty ? "Mới nhất" : thoiGian)",
-                trong: CGRect(x: pad, y: 56, width: width - pad * 2, height: 26),
-                font: .systemFont(ofSize: 14.5, weight: .semibold),
-                mau: .white
-            )
-
-            let y = headerH + 18
+            let y = pad
             let boxRect = CGRect(x: pad, y: y, width: width - pad * 2, height: boxH)
-            let boxPath = UIBezierPath(roundedRect: boxRect, cornerRadius: 14)
+            let boxPath = UIBezierPath(roundedRect: boxRect, cornerRadius: 16)
             UIColor.white.setFill()
             boxPath.fill()
 
             ctx.saveGState()
             boxPath.addClip()
 
-            // Header bảng
-            UIColor(red: 0.04, green: 0.31, blue: 0.72, alpha: 1.0).setFill()
-            ctx.fill(CGRect(x: pad, y: y, width: width - pad * 2, height: tableHeaderH))
+            // Header Xanh ĐMX + Chữ Vàng
+            UIColor(red: 0.04, green: 0.34, blue: 0.80, alpha: 1.0).setFill()
+            ctx.fill(CGRect(x: pad, y: y, width: width - pad * 2, height: headerH))
 
-            let colX_Hang: CGFloat = pad + 14
-            let colW_Hang: CGFloat = 78
-            let colX_Tinh: CGFloat = colX_Hang + colW_Hang + 8
-            let colW_Tinh: CGFloat = 290
+            veChu(
+                "XẾP HẠNG \(dsTinh.count) TỈNH VTB — \(cheDo.tenHienThi.uppercased())",
+                trong: CGRect(x: pad + 18, y: y, width: 460, height: headerH),
+                font: .systemFont(ofSize: 19, weight: .heavy),
+                mau: UIColor(red: 1.0, green: 0.86, blue: 0.15, alpha: 1.0),
+                canLe: .left
+            )
+            let tieuChi = xepTheoQD ? "% HT QĐ" : "% HT Thực"
+            veChu(
+                thoiGian.isEmpty ? "Xếp theo \(tieuChi)" : thoiGian,
+                trong: CGRect(x: width - pad - 240, y: y, width: 222, height: headerH),
+                font: .systemFont(ofSize: 14, weight: .bold),
+                mau: .white,
+                canLe: .right
+            )
+
+            // Subheader xám nhạt
+            let hy = y + headerH
+            UIColor(red: 0.95, green: 0.96, blue: 0.98, alpha: 1.0).setFill()
+            ctx.fill(CGRect(x: pad, y: hy, width: width - pad * 2, height: colHeaderH))
+
+            let colX_Hang: CGFloat = pad + 16
+            let colW_Hang: CGFloat = 76
+            let colX_Tinh: CGFloat = colX_Hang + colW_Hang + 10
+            let colW_Tinh: CGFloat = 310
             let colX_Thuc: CGFloat = colX_Tinh + colW_Tinh + 10
-            let colW_Thuc: CGFloat = 155
+            let colW_Thuc: CGFloat = 140
             let colX_QD: CGFloat = colX_Thuc + colW_Thuc + 10
-            let colW_QD: CGFloat = 155
+            let colW_QD: CGFloat = 140
 
             let hFont = UIFont.systemFont(ofSize: 13.5, weight: .heavy)
-            veChu("HẠNG", trong: CGRect(x: colX_Hang, y: y, width: colW_Hang, height: tableHeaderH), font: hFont, mau: .white, canLe: .center)
-            veChu("TỈNH / TP", trong: CGRect(x: colX_Tinh, y: y, width: colW_Tinh, height: tableHeaderH), font: hFont, mau: .white, canLe: .left)
-            veChu("% HT THỰC", trong: CGRect(x: colX_Thuc, y: y, width: colW_Thuc, height: tableHeaderH), font: hFont, mau: UIColor(red: 1.0, green: 0.92, blue: 0.45, alpha: 1), canLe: .center)
-            veChu("% HT QĐ", trong: CGRect(x: colX_QD, y: y, width: colW_QD, height: tableHeaderH), font: hFont, mau: UIColor(red: 1.0, green: 0.92, blue: 0.45, alpha: 1), canLe: .center)
+            let hColor = UIColor(red: 0.34, green: 0.40, blue: 0.50, alpha: 1.0)
+            veChu("HẠNG", trong: CGRect(x: colX_Hang, y: hy, width: colW_Hang, height: colHeaderH), font: hFont, mau: hColor, canLe: .center)
+            veChu("TỈNH / TP", trong: CGRect(x: colX_Tinh, y: hy, width: colW_Tinh, height: colHeaderH), font: hFont, mau: hColor, canLe: .left)
+            veChu("% HT THỰC", trong: CGRect(x: colX_Thuc, y: hy, width: colW_Thuc, height: colHeaderH), font: hFont, mau: hColor, canLe: .right)
+            veChu("% HT QĐ", trong: CGRect(x: colX_QD, y: hy, width: colW_QD, height: colHeaderH), font: hFont, mau: hColor, canLe: .right)
+
+            let xanhChu = UIColor(red: 0.08, green: 0.53, blue: 0.24, alpha: 1.0)
+            let xanhNen = UIColor(red: 0.91, green: 0.98, blue: 0.93, alpha: 1.0)
+            let doChu = UIColor(red: 0.78, green: 0.14, blue: 0.16, alpha: 1.0)
+            let doNen = UIColor(red: 1.0, green: 0.93, blue: 0.93, alpha: 1.0)
+            let chuThuong = UIColor(red: 0.12, green: 0.16, blue: 0.24, alpha: 1.0)
 
             for (i, d) in dsTinh.enumerated() {
-                let ry = y + tableHeaderH + CGFloat(i) * rowH
+                let ry = hy + colHeaderH + CGFloat(i) * rowH
+                let laTop = (i < soTop)
+                let laBot = (i >= dsTinh.count - soBot) && !laTop
                 let laChon = BoPhanTichExcelThiDuaTinh.khopTinh(d.tinh, tuKhoa: tinhDangChon)
+
                 let bg: UIColor
-                if laChon {
-                    bg = UIColor(red: 1.0, green: 0.97, blue: 0.84, alpha: 1.0)
+                let mauNhan: UIColor
+                if laTop {
+                    bg = xanhNen
+                    mauNhan = xanhChu
+                } else if laBot {
+                    bg = doNen
+                    mauNhan = doChu
                 } else {
-                    bg = (i % 2 == 0) ? .white : UIColor(red: 0.975, green: 0.985, blue: 1.0, alpha: 1.0)
+                    bg = (i % 2 == 0) ? .white : UIColor(red: 0.98, green: 0.985, blue: 0.995, alpha: 1.0)
+                    mauNhan = chuThuong
                 }
                 bg.setFill()
                 ctx.fill(CGRect(x: pad, y: ry, width: width - pad * 2, height: rowH))
 
-                if laChon {
-                    UIColor(red: 0.0, green: 0.31, blue: 0.72, alpha: 1.0).setFill()
+                // Vạch màu bên trái 6pt cho nhóm đầu (xanh lá) và nhóm cuối (đỏ)
+                if laTop || laBot {
+                    mauNhan.setFill()
                     ctx.fill(CGRect(x: pad, y: ry, width: 6, height: rowH))
                 }
 
-                UIColor(red: 0.88, green: 0.91, blue: 0.95, alpha: 1.0).setFill()
+                // Đường kẻ ngang mờ
+                UIColor(red: 0.89, green: 0.91, blue: 0.95, alpha: 1.0).setFill()
                 ctx.fill(CGRect(x: pad, y: ry + rowH - 1, width: width - pad * 2, height: 1))
 
-                let mauHang: UIColor
-                switch i {
-                case 0: mauHang = UIColor(red: 0.85, green: 0.55, blue: 0.0, alpha: 1.0)
-                case 1: mauHang = UIColor(red: 0.35, green: 0.44, blue: 0.56, alpha: 1.0)
-                case 2: mauHang = UIColor(red: 0.68, green: 0.38, blue: 0.12, alpha: 1.0)
-                default: mauHang = UIColor(red: 0.25, green: 0.32, blue: 0.42, alpha: 1.0)
-                }
-                vePill(
-                    ctx,
-                    text: "#\(i + 1)",
-                    rect: CGRect(x: colX_Hang + 14, y: ry + 12, width: colW_Hang - 28, height: 28),
-                    mauNen: i < 3 ? mauHang : UIColor(red: 0.90, green: 0.93, blue: 0.97, alpha: 1.0),
-                    mauChu: i < 3 ? .white : mauHang,
-                    font: .systemFont(ofSize: 14, weight: .heavy)
-                )
-
-                veChu(
-                    laChon ? "\(d.tinh) ★" : d.tinh,
-                    trong: CGRect(x: colX_Tinh, y: ry, width: colW_Tinh, height: rowH),
-                    font: .systemFont(ofSize: 16.5, weight: laChon ? .heavy : .bold),
-                    mau: laChon ? UIColor(red: 0.0, green: 0.25, blue: 0.66, alpha: 1.0) : UIColor(red: 0.10, green: 0.14, blue: 0.22, alpha: 1.0),
-                    canLe: .left
-                )
-
-                let mauThuc = d.dkHTThuc >= 1.0 ? UIColor(red: 0.07, green: 0.56, blue: 0.25, alpha: 1) : UIColor(red: 0.82, green: 0.16, blue: 0.18, alpha: 1)
-                let nenThuc = d.dkHTThuc >= 1.0 ? UIColor(red: 0.88, green: 0.97, blue: 0.91, alpha: 1) : UIColor(red: 0.99, green: 0.90, blue: 0.90, alpha: 1)
-                vePill(
-                    ctx,
-                    text: BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTThuc),
-                    rect: CGRect(x: colX_Thuc + 26, y: ry + 11, width: colW_Thuc - 52, height: 30),
-                    mauNen: nenThuc,
-                    mauChu: mauThuc,
-                    font: .systemFont(ofSize: 16, weight: .heavy)
-                )
-
-                let mauQD = d.dkHTQD >= 1.0 ? UIColor(red: 0.07, green: 0.56, blue: 0.25, alpha: 1) : UIColor(red: 0.82, green: 0.16, blue: 0.18, alpha: 1)
-                let nenQD = d.dkHTQD >= 1.0 ? UIColor(red: 0.88, green: 0.97, blue: 0.91, alpha: 1) : UIColor(red: 0.99, green: 0.90, blue: 0.90, alpha: 1)
-                vePill(
-                    ctx,
-                    text: BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTQD),
-                    rect: CGRect(x: colX_QD + 26, y: ry + 11, width: colW_QD - 52, height: 30),
-                    mauNen: nenQD,
-                    mauChu: mauQD,
-                    font: .systemFont(ofSize: 16, weight: .heavy)
-                )
+                veChu("\(i + 1)/\(dsTinh.count)", trong: CGRect(x: colX_Hang, y: ry, width: colW_Hang, height: rowH), font: .systemFont(ofSize: 16, weight: .heavy), mau: mauNhan, canLe: .center)
+                veChu(laChon ? "\(d.tinh) ★" : d.tinh, trong: CGRect(x: colX_Tinh, y: ry, width: colW_Tinh, height: rowH), font: .systemFont(ofSize: 16.5, weight: laChon ? .heavy : .bold), mau: chuThuong, canLe: .left)
+                veChu(BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTThuc), trong: CGRect(x: colX_Thuc, y: ry, width: colW_Thuc, height: rowH), font: .systemFont(ofSize: 17, weight: .heavy), mau: mauNhan, canLe: .right)
+                veChu(BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTQD), trong: CGRect(x: colX_QD, y: ry, width: colW_QD, height: rowH), font: .systemFont(ofSize: 17, weight: .heavy), mau: mauNhan, canLe: .right)
             }
             ctx.restoreGState()
 
-            UIColor(red: 0.78, green: 0.84, blue: 0.93, alpha: 1.0).setStroke()
+            UIColor(red: 0.82, green: 0.86, blue: 0.92, alpha: 1.0).setStroke()
             boxPath.lineWidth = 1.5
             boxPath.stroke()
 
             veChu(
-                "Xếp hạng % hoàn thành 7 Tỉnh VTB • DMX V2",
-                trong: CGRect(x: pad, y: tongH - footerH, width: width - pad * 2, height: 22),
+                "Xếp hạng % hoàn thành \(dsTinh.count) Tỉnh VTB • DMX V2",
+                trong: CGRect(x: pad, y: tongH - footerH + 4, width: width - pad * 2, height: 22),
                 font: .systemFont(ofSize: 12, weight: .semibold),
                 mau: UIColor(red: 0.45, green: 0.52, blue: 0.62, alpha: 1.0),
                 canLe: .center
@@ -2640,7 +2621,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         segTieuChi.addTarget(self, action: #selector(doiTieuChiXH7Tinh(_:)), for: .valueChanged)
         nganNoiDung.addArrangedSubview(segTieuChi)
 
-        // Bảng xếp hạng 7 tỉnh (chỉ % hoàn thành)
+        // Bảng xếp hạng 7 tỉnh (màu sắc chuẩn bảng Siêu thị: Top xanh lá + vạch trái, Giữa trắng, Cuối đỏ nhạt + vạch trái, không ghi Top/Bottom)
         let the = UIView()
         the.backgroundColor = BangMauBCTD.nenThe
         the.layer.cornerRadius = 14
@@ -2660,33 +2641,62 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             st.bottomAnchor.constraint(equalTo: the.bottomAnchor)
         ])
 
-        // Header bảng
+        // Header xanh ĐMX + tiêu đề vàng tươi (y hệt bảng Kênh TGD)
+        let headerBar = UIView()
+        headerBar.backgroundColor = BangMauBCTD.xanhChuDao
+
+        let lbTitleBar = UILabel()
+        lbTitleBar.text = "XẾP HẠNG \(dsSapXep.count) TỈNH — \(dl.cheDo.tenHienThi.uppercased())"
+        lbTitleBar.font = .systemFont(ofSize: 13.5, weight: .heavy)
+        lbTitleBar.textColor = BangMauBCTD.vangSang
+
+        let lbSubBar = UILabel()
+        lbSubBar.text = dl.thoiGianBaoCao.isEmpty ? (xepHang7TinhTheoQD ? "Theo % QĐ" : "Theo % Thực") : dl.thoiGianBaoCao
+        lbSubBar.font = .systemFont(ofSize: 12, weight: .bold)
+        lbSubBar.textColor = .white
+        lbSubBar.setContentHuggingPriority(.required, for: .horizontal)
+
+        let hangBar = UIStackView(arrangedSubviews: [lbTitleBar, lbSubBar])
+        hangBar.axis = .horizontal
+        hangBar.spacing = 8
+        hangBar.alignment = .center
+        hangBar.translatesAutoresizingMaskIntoConstraints = false
+        headerBar.addSubview(hangBar)
+        NSLayoutConstraint.activate([
+            hangBar.topAnchor.constraint(equalTo: headerBar.topAnchor, constant: 10),
+            hangBar.leadingAnchor.constraint(equalTo: headerBar.leadingAnchor, constant: 12),
+            hangBar.trailingAnchor.constraint(equalTo: headerBar.trailingAnchor, constant: -12),
+            hangBar.bottomAnchor.constraint(equalTo: headerBar.bottomAnchor, constant: -10)
+        ])
+        st.addArrangedSubview(headerBar)
+
+        // Subheader cột nền xám nhạt
         let header = UIView()
-        header.backgroundColor = BangMauBCTD.xanhChuDao
+        header.backgroundColor = BangMauBCTD.nenThePhu
 
         let lbH1 = UILabel()
-        lbH1.text = "HẠNG"
+        lbH1.text = "XH"
         lbH1.font = .systemFont(ofSize: 11.5, weight: .heavy)
-        lbH1.textColor = .white
+        lbH1.textColor = BangMauBCTD.chuPhu
         lbH1.textAlignment = .center
         lbH1.widthAnchor.constraint(equalToConstant: 44).isActive = true
 
         let lbH2 = UILabel()
-        lbH2.text = "TỈNH / TP (\(dl.cheDo.tenHienThi.uppercased()))"
+        lbH2.text = "TỈNH / TP"
         lbH2.font = .systemFont(ofSize: 11.5, weight: .heavy)
-        lbH2.textColor = .white
+        lbH2.textColor = BangMauBCTD.chuPhu
 
         let lbH3 = UILabel()
         lbH3.text = "% HT THỰC"
         lbH3.font = .systemFont(ofSize: 11.5, weight: .heavy)
-        lbH3.textColor = BangMauBCTD.vangSang
+        lbH3.textColor = BangMauBCTD.chuPhu
         lbH3.textAlignment = .right
         lbH3.widthAnchor.constraint(equalToConstant: 74).isActive = true
 
         let lbH4 = UILabel()
         lbH4.text = "% HT QĐ"
         lbH4.font = .systemFont(ofSize: 11.5, weight: .heavy)
-        lbH4.textColor = BangMauBCTD.vangSang
+        lbH4.textColor = BangMauBCTD.chuPhu
         lbH4.textAlignment = .right
         lbH4.widthAnchor.constraint(equalToConstant: 70).isActive = true
 
@@ -2697,81 +2707,85 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         hangH.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(hangH)
         NSLayoutConstraint.activate([
-            hangH.topAnchor.constraint(equalTo: header.topAnchor, constant: 10),
+            hangH.topAnchor.constraint(equalTo: header.topAnchor, constant: 7),
             hangH.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 10),
             hangH.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -10),
-            hangH.bottomAnchor.constraint(equalTo: header.bottomAnchor, constant: -10)
+            hangH.bottomAnchor.constraint(equalTo: header.bottomAnchor, constant: -7)
         ])
         st.addArrangedSubview(header)
 
         let tuKhoa = tuKhoaTinhHienTai
-        let maxPct = max(1.0, dsSapXep.map { xepHang7TinhTheoQD ? $0.dkHTQD : $0.dkHTThuc }.max() ?? 1.0)
+        let soTop = max(1, Int((Double(dsSapXep.count) * 0.35).rounded(.down))) // 7 tỉnh -> 2 tỉnh đầu xanh lá
+        let soBot = max(1, Int((Double(dsSapXep.count) * 0.35).rounded(.down))) // 7 tỉnh -> 2 tỉnh cuối đỏ nhạt
 
         for (idx, d) in dsSapXep.enumerated() {
+            let laTop = (idx < soTop)
+            let laBot = (idx >= dsSapXep.count - soBot) && !laTop
             let laChon = BoPhanTichExcelThiDuaTinh.khopTinh(d.tinh, tuKhoa: tuKhoa)
+
+            let mauNen: UIColor
+            let mauNhan: UIColor
+            if laTop {
+                mauNen = BangMauBCTD.xanhDatNenDong
+                mauNhan = BangMauBCTD.xanhDatChu
+            } else if laBot {
+                mauNen = BangMauBCTD.doYeuNenDong
+                mauNhan = BangMauBCTD.doYeuChu
+            } else {
+                mauNen = (idx % 2 == 0) ? BangMauBCTD.nenThe : BangMauBCTD.nenThePhu
+                mauNhan = BangMauBCTD.chuChinh
+            }
+
             let dong = UIView()
-            dong.backgroundColor = laChon ? BangMauBCTD.vangKhaNenDong : (idx % 2 == 0 ? BangMauBCTD.nenThe : BangMauBCTD.nenThePhu)
+            dong.backgroundColor = mauNen
+
+            // Vạch màu bên trái 4pt cho nhóm đầu & nhóm cuối (y hệt bảng Siêu thị, không ghi chữ Top/Bottom)
+            if laTop || laBot {
+                let vach = UIView()
+                vach.backgroundColor = mauNhan
+                vach.translatesAutoresizingMaskIntoConstraints = false
+                dong.addSubview(vach)
+                NSLayoutConstraint.activate([
+                    vach.topAnchor.constraint(equalTo: dong.topAnchor),
+                    vach.bottomAnchor.constraint(equalTo: dong.bottomAnchor),
+                    vach.leadingAnchor.constraint(equalTo: dong.leadingAnchor),
+                    vach.widthAnchor.constraint(equalToConstant: 4)
+                ])
+            }
 
             let lbHang = UILabel()
-            if idx == 0 { lbHang.text = "🥇 1" }
-            else if idx == 1 { lbHang.text = "🥈 2" }
-            else if idx == 2 { lbHang.text = "🥉 3" }
-            else { lbHang.text = "#\(idx + 1)" }
+            lbHang.text = "\(idx + 1)/\(dsSapXep.count)"
             lbHang.font = .systemFont(ofSize: 13, weight: .heavy)
-            lbHang.textColor = idx < 3 ? BangMauBCTD.xanhChuDaoDam : BangMauBCTD.chuPhu
+            lbHang.textColor = mauNhan
             lbHang.textAlignment = .center
             lbHang.widthAnchor.constraint(equalToConstant: 44).isActive = true
 
             let lbTinh = UILabel()
             lbTinh.text = laChon ? "\(d.tinh) 👈" : d.tinh
             lbTinh.font = .systemFont(ofSize: 14, weight: laChon ? .heavy : .bold)
-            lbTinh.textColor = laChon ? BangMauBCTD.xanhChuDaoDam : BangMauBCTD.chuChinh
+            lbTinh.textColor = BangMauBCTD.chuChinh
             lbTinh.numberOfLines = 1
 
             let lbThuc = UILabel()
             lbThuc.text = BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTThuc)
             lbThuc.font = .systemFont(ofSize: 14.5, weight: .heavy)
-            lbThuc.textColor = d.dkHTThuc >= 1.0 ? BangMauBCTD.xanhDatChu : BangMauBCTD.doYeuChu
+            lbThuc.textColor = mauNhan
             lbThuc.textAlignment = .right
             lbThuc.widthAnchor.constraint(equalToConstant: 74).isActive = true
 
             let lbQD = UILabel()
             lbQD.text = BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTQD)
             lbQD.font = .systemFont(ofSize: 14.5, weight: .heavy)
-            lbQD.textColor = d.dkHTQD >= 1.0 ? BangMauBCTD.xanhDatChu : BangMauBCTD.doYeuChu
+            lbQD.textColor = mauNhan
             lbQD.textAlignment = .right
             lbQD.widthAnchor.constraint(equalToConstant: 70).isActive = true
 
-            let hangTren = UIStackView(arrangedSubviews: [lbHang, lbTinh, lbThuc, lbQD])
-            hangTren.axis = .horizontal
-            hangTren.spacing = 6
-            hangTren.alignment = .center
-
-            // Thanh tiến độ trực quan theo tiêu chí xếp hạng
-            let giaTriThanh = xepHang7TinhTheoQD ? d.dkHTQD : d.dkHTThuc
-            let thanhNen = UIView()
-            thanhNen.backgroundColor = UIColor.black.withAlphaComponent(0.07)
-            thanhNen.layer.cornerRadius = 3
-            thanhNen.heightAnchor.constraint(equalToConstant: 5).isActive = true
-
-            let thanhDay = UIView()
-            thanhDay.backgroundColor = giaTriThanh >= 1.0 ? BangMauBCTD.xanhDatChu : BangMauBCTD.doYeuChu
-            thanhDay.layer.cornerRadius = 3
-            thanhDay.translatesAutoresizingMaskIntoConstraints = false
-            thanhNen.addSubview(thanhDay)
-            let ratio = CGFloat(min(1.0, max(0.02, giaTriThanh / maxPct)))
-            NSLayoutConstraint.activate([
-                thanhDay.topAnchor.constraint(equalTo: thanhNen.topAnchor),
-                thanhDay.bottomAnchor.constraint(equalTo: thanhNen.bottomAnchor),
-                thanhDay.leadingAnchor.constraint(equalTo: thanhNen.leadingAnchor),
-                thanhDay.widthAnchor.constraint(equalTo: thanhNen.widthAnchor, multiplier: ratio)
-            ])
-
-            let cot = UIStackView(arrangedSubviews: [hangTren, thanhNen])
-            cot.axis = .vertical
-            cot.spacing = 6
-            cot.translatesAutoresizingMaskIntoConstraints = false
-            dong.addSubview(cot)
+            let hangDong = UIStackView(arrangedSubviews: [lbHang, lbTinh, lbThuc, lbQD])
+            hangDong.axis = .horizontal
+            hangDong.spacing = 6
+            hangDong.alignment = .center
+            hangDong.translatesAutoresizingMaskIntoConstraints = false
+            dong.addSubview(hangDong)
 
             let ke = UIView()
             ke.backgroundColor = BangMauBCTD.vienThe
@@ -2779,10 +2793,10 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             dong.addSubview(ke)
 
             NSLayoutConstraint.activate([
-                cot.topAnchor.constraint(equalTo: dong.topAnchor, constant: 10),
-                cot.leadingAnchor.constraint(equalTo: dong.leadingAnchor, constant: 10),
-                cot.trailingAnchor.constraint(equalTo: dong.trailingAnchor, constant: -10),
-                cot.bottomAnchor.constraint(equalTo: dong.bottomAnchor, constant: -10),
+                hangDong.topAnchor.constraint(equalTo: dong.topAnchor, constant: 12),
+                hangDong.leadingAnchor.constraint(equalTo: dong.leadingAnchor, constant: 10),
+                hangDong.trailingAnchor.constraint(equalTo: dong.trailingAnchor, constant: -10),
+                hangDong.bottomAnchor.constraint(equalTo: dong.bottomAnchor, constant: -12),
 
                 ke.leadingAnchor.constraint(equalTo: dong.leadingAnchor),
                 ke.trailingAnchor.constraint(equalTo: dong.trailingAnchor),
