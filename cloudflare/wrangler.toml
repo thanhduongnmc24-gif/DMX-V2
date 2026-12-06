@@ -2,8 +2,10 @@ name = "dmx-line-bot"
 main = "dmx-line-bot.js"
 compatibility_date = "2026-11-01"
 
-[vars]
-SUPABASE_URL = "https://isxrxeaxytyiydxiwvuc.supabase.co"
+[[d1_databases]]
+binding = "DB"
+database_name = "dmx-v2-db"
+database_id = "7b8b9538-65da-426d-b6c7-35997b0455a0"
 
 [[r2_buckets]]
 binding = "R2_IMAGES"
@@ -12,6 +14,6 @@ bucket_name = "dmx-anh-bao-cao"
 [triggers]
 crons = ["0 * * * *"]
 
-# Secrets configured in Cloudflare Dashboard (or via deploy-worker-with-secret.ps1):
-# Required: LINE_CHANNEL_SECRET, LINE_CHANNEL_ACCESS_TOKEN, SUPABASE_SECRET_KEY (sb_secret_...)
-# Optional: DMX_BOT_USERNAME, SUPABASE_PUBLISHABLE_KEY
+# Secrets configured in Cloudflare Dashboard (or via `npx wrangler secret put`):
+# Required: JWT_SECRET, LINE_CHANNEL_SECRET, LINE_CHANNEL_ACCESS_TOKEN, VPS_R2_UPLOAD_SECRET
+# Optional: DMX_ADMIN_INIT_PASS (bootstrap duongnt on empty D1), DMX_BOT_USERNAME, DMX_SYNC_SECRET, DMX275_URL

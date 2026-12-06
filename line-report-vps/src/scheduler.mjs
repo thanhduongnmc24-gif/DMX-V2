@@ -1,8 +1,15 @@
 import { createHash } from "node:crypto";
 import {
   isVpsR2UploadConfigured,
-  sbRest,
   uploadRenderedImageToR2,
+  vpsBindGroup,
+  vpsCheckScheduleActive,
+  vpsCheckSentImage,
+  vpsFetchSchedulesAndReminders,
+  vpsFetchSyncCandidates,
+  vpsLoadStoreDataset,
+  vpsMarkScheduleSent,
+  vpsMarkSentImage,
 } from "./api.mjs";
 import { createLineClient } from "./client.mjs";
 import {
@@ -27,7 +34,6 @@ import {
 
 const CUSTOM_TEXT_PREFIX = "dmx_text_v1:";
 const ALLOWED_IMAGE_HOST_SUFFIXES = [
-  ".supabase.co",
   ".workers.dev",
   ".googleusercontent.com",
   "drive.google.com",
@@ -128,152 +134,62 @@ function dinhDangPhanTram(value) {
 }
 
 async function stillActive(id) {
-  const data = await sbRest("dmx_line_lich_gui", {
-    query: {
-      select: "id,dmx_line_nhom!inner(dang_hoat_dong)",
-      id: `eq.${id}`,
-      dang_hoat_dong: "eq.true",
-      "dmx_line_nhom.dang_hoat_dong": "eq.true",
-    },
-    single: true,
-  });
-  return Boolean(data?.id);
+  return await vpsCheckScheduleActive(id);
 }
 
 async function mark(id) {
-  await sbRest("dmx_line_lich_gui", {
-    method: "PATCH",
-    query: { id: `eq.${id}` },
-    body: { lan_gui_cuoi: new Date().toISOString() },
-  });
+  await vpsMarkScheduleSent(id);
 }
 
 async function ganNhom(ma, lineGroupId, tenNhom) {
-  const maGan = await sbRest("dmx_line_ma_gan_nhom", {
-    query: {
-      select: "nguoi_dung_id",
-      ma_hash: `eq.${bamMa(ma)}`,
-      het_han: `gt.${new Date().toISOString()}`,
-    },
-    single: true,
+  return await vpsBindGroup({
+    maHash: bamMa(ma),
+    lineGroupId,
+    tenNhom,
   });
-  if (!maGan?.nguoi_dung_id) throw new Error("Mã gắn nhóm không đúng hoặc đã hết hạn.");
-  await sbRest("dmx_line_nhom", {
-    method: "POST",
-    query: { on_conflict: "line_group_id,nguoi_dung_id" },
-    prefer: "resolution=merge-duplicates",
-    body: {
-      line_group_id: lineGroupId,
-      nguoi_dung_id: maGan.nguoi_dung_id,
-      ten_nhom: String(tenNhom || "Nhóm LINE").slice(0, 120),
-      dang_hoat_dong: true,
-      ngay_cap_nhat: new Date().toISOString(),
-    },
-  });
-  await sbRest("dmx_line_ma_gan_nhom", {
-    method: "DELETE",
-    query: { ma_hash: `eq.${bamMa(ma)}` },
-  });
-  return { nguoiDungId: String(maGan.nguoi_dung_id) };
 }
 
-async function layLichDenHan() {
+function locLichDenHan(allSchedules) {
   const { thu, gio, ngay } = layGioVietNam();
-  const data = await sbRest("dmx_line_lich_gui", {
-    query: {
-      select: "id,line_group_id,nguoi_dung_id,sieu_thi_id,gio,cac_thu,cac_noi_dung,kieu_gui,lan_gui_cuoi,dmx_line_nhom!inner(dang_hoat_dong,ten_nhom)",
-      dang_hoat_dong: "eq.true",
-      "dmx_line_nhom.dang_hoat_dong": "eq.true",
-      cac_thu: `cs.{${thu}}`,
-    },
-  });
   const phutHienTai = soPhut(gio);
-  return (data || []).filter((item) => {
+  return (Array.isArray(allSchedules) ? allSchedules : []).filter((item) => {
     if (!isVpsLineGroupId(item.line_group_id)) return false;
+    const cacThu = Array.isArray(item.cac_thu) ? item.cac_thu.map(Number) : [];
+    if (cacThu.length > 0 && !cacThu.includes(thu)) return false;
     if (soPhut(item.gio) > phutHienTai) return false;
     return !item.lan_gui_cuoi || ngayVietNam(item.lan_gui_cuoi) !== ngay;
   });
 }
 
 /**
- * Đọc cấu hình nhắc phản hồi (bật/tắt & số phút chờ) từ bảng dmx_line_cau_hinh_nhac trên Supabase.
+ * Chuyển danh sách cấu hình nhắc phản hồi (từ Cloudflare D1) thành Map theo groupId.
  */
-async function layCauHinhNhacMap() {
+function buildCauHinhNhacMap(rows) {
   const map = new Map();
-  try {
-    const rows = await sbRest("dmx_line_cau_hinh_nhac", {
-      query: {
-        select: "line_group_id,bat_nhac_phan_hoi,so_phut_cho",
-        bat_nhac_phan_hoi: "eq.true",
-      },
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const rawGid = String(r?.line_group_id || "").trim();
+    if (!isVpsLineGroupId(rawGid)) continue;
+    map.set(rawGid.toLowerCase(), {
+      bat: Boolean(r.bat_nhac_phan_hoi),
+      soPhutCho: Math.max(1, Math.min(1440, Number(r.so_phut_cho || 30))),
     });
-    for (const r of Array.isArray(rows) ? rows : []) {
-      const rawGid = String(r?.line_group_id || "").trim();
-      if (!isVpsLineGroupId(rawGid)) continue;
-      map.set(rawGid.toLowerCase(), {
-        bat: Boolean(r.bat_nhac_phan_hoi),
-        soPhutCho: Math.max(1, Math.min(1440, Number(r.so_phut_cho || 30))),
-      });
-    }
-  } catch {
-    // Không làm gián đoạn luồng gửi lịch nếu chưa có cấu hình nhắc
   }
   return map;
 }
 
 async function kiemTraAnhMoi(lineGroupId, nguoiDungId, sieuThiId, loai, phienBanAnh) {
-  const data = await sbRest("dmx_line_anh_da_gui", {
-    query: {
-      select: "phien_ban_anh,ngay_gui",
-      line_group_id: `eq.${lineGroupId}`,
-      nguoi_dung_id: `eq.${nguoiDungId}`,
-      sieu_thi_id: `eq.${sieuThiId}`,
-      loai: `eq.${loai}`,
-    },
-    single: true,
-  });
+  const data = await vpsCheckSentImage({ lineGroupId, nguoiDungId, sieuThiId, loai });
   const ngayHienTai = layGioVietNam().ngay;
   const daGuiHomNay = Boolean(data?.ngay_gui) && ngayVietNam(data.ngay_gui) === ngayHienTai;
   return !(daGuiHomNay && data?.phien_ban_anh === phienBanAnh);
 }
 
 async function danhDauAnhDaGui(lineGroupId, nguoiDungId, sieuThiId, loai, phienBanAnh) {
-  await sbRest("dmx_line_anh_da_gui", {
-    method: "POST",
-    query: { on_conflict: "line_group_id,nguoi_dung_id,sieu_thi_id,loai" },
-    prefer: "resolution=merge-duplicates",
-    body: {
-      line_group_id: lineGroupId,
-      nguoi_dung_id: nguoiDungId,
-      sieu_thi_id: sieuThiId,
-      loai,
-      phien_ban_anh: phienBanAnh,
-      ngay_gui: new Date().toISOString(),
-    },
-  });
+  await vpsMarkSentImage({ lineGroupId, nguoiDungId, sieuThiId, loai, phienBanAnh });
 }
 
 async function loadStoreDataset(userId, sieuThiId) {
-  const [storeRow, dayRows] = await Promise.all([
-    sbRest("dmx_sieu_thi", {
-      query: {
-        select: "id,nguoi_dung_id,ma_sieu_thi,ten_sieu_thi,cai_dat,ngay_cap_nhat",
-        id: `eq.${sieuThiId}`,
-        nguoi_dung_id: `eq.${userId}`,
-        limit: "1",
-      },
-      single: true,
-    }).catch(() => null),
-    sbRest("dmx_du_lieu_ngay", {
-      query: {
-        select: "ngay,du_lieu,ngay_cap_nhat",
-        nguoi_dung_id: `eq.${userId}`,
-        sieu_thi_id: `eq.${sieuThiId}`,
-        order: "ngay.desc",
-        limit: "31",
-      },
-    }),
-  ]);
+  const { store: storeRow, days: dayRows } = await vpsLoadStoreDataset(userId, sieuThiId);
   const todayVN = layGioVietNam().ngay;
   const dataset = mergeMonthDataset(dayRows, storeRow || {}, {
     targetMonth: todayVN.slice(0, 7),
@@ -352,87 +268,39 @@ async function renderAndUploadBatch(types, { userId, sieuThiId, storeKey, datase
 }
 
 /**
- * Tự động phát hiện siêu thị vừa có dữ liệu mới trên Supabase -> dựng toàn bộ 7 ảnh báo cáo + ảnh từng NV
+ * Tự động phát hiện siêu thị vừa có dữ liệu mới trên Cloudflare D1 -> dựng toàn bộ 7 ảnh báo cáo + ảnh từng NV
  * ngay trên VPS và đẩy lên Cloudflare R2 để Bot OA trả lời lệnh luôn có ảnh mới nhất (không cần app upload).
- * Chạy bất đồng bộ nền mỗi 10s (single-flight), ưu tiên siêu thị vừa quét gần nhất & dựng 7 ảnh chính trước
- * để Bot OA nhận ảnh mới chỉ sau ~5-15 giây thay vì chờ 60-80 giây.
+ * Chạy bất đồng bộ nền mỗi 10s (single-flight), chỉ tốn đúng 1 truy vấn /api/vps/sync-candidates.
  */
-async function syncUpdatedStoresToR2({ fullSweep = false } = {}) {
+async function syncUpdatedStoresToR2() {
   if (!isVpsR2UploadConfigured() || r2SyncInFlight) return;
   r2SyncInFlight = true;
   try {
-    let stores;
-    let recentDays;
+    let rows;
     try {
-      [stores, recentDays] = await Promise.all([
-        sbRest("dmx_sieu_thi", {
-          query: {
-            select: "id,nguoi_dung_id,ma_sieu_thi,ten_sieu_thi,ngay_cap_nhat",
-            order: "ngay_cap_nhat.desc",
-            limit: "100",
-          },
-        }),
-        sbRest("dmx_du_lieu_ngay", {
-          query: {
-            select: "nguoi_dung_id,sieu_thi_id,ngay,ngay_cap_nhat",
-            order: "ngay_cap_nhat.desc",
-            limit: "60",
-          },
-        }),
-      ]);
+      rows = await vpsFetchSyncCandidates();
     } catch (error) {
       console.error("R2_SYNC_STORES_FAILED", error);
       return;
     }
-    if (!Array.isArray(stores) || stores.length === 0) return;
-
-    const latestDayByStore = new Map();
-    for (const row of Array.isArray(recentDays) ? recentDays : []) {
-      const uid = String(row?.nguoi_dung_id || "").trim();
-      const sid = String(row?.sieu_thi_id || "").trim();
-      if (!uid || !sid || !row?.ngay) continue;
-      const key = `${uid}:${sid}`;
-      if (!latestDayByStore.has(key)) {
-        latestDayByStore.set(key, {
-          ngay: String(row.ngay),
-          ngay_cap_nhat: String(row.ngay_cap_nhat || ""),
-        });
-      }
-    }
+    if (!Array.isArray(rows) || rows.length === 0) return;
 
     const candidates = [];
-    for (const store of stores) {
-      const userId = String(store?.nguoi_dung_id || "").trim();
-      const sieuThiId = String(store?.id || "").trim();
-      if (!userId || !sieuThiId) continue;
+    for (const row of rows) {
+      const userId = String(row?.nguoi_dung_id || "").trim();
+      const sieuThiId = String(row?.id || "").trim();
+      const latestNgay = String(row?.latest_ngay || "").trim();
+      if (!userId || !sieuThiId || !latestNgay) continue;
       const storeKey = `${userId}:${sieuThiId}`;
 
-      let latestDay = latestDayByStore.get(storeKey) || null;
-      if (!latestDay && fullSweep) {
-        try {
-          latestDay = await sbRest("dmx_du_lieu_ngay", {
-            query: {
-              select: "ngay,ngay_cap_nhat",
-              nguoi_dung_id: `eq.${userId}`,
-              sieu_thi_id: `eq.${sieuThiId}`,
-              order: "ngay_cap_nhat.desc",
-              limit: "1",
-            },
-            single: true,
-          });
-        } catch (error) {
-          console.error(`R2_SYNC_LATEST_DAY_ERROR=${storeKey}`, error);
-          continue;
-        }
-      }
-      if (!latestDay?.ngay) continue;
-
-      const quickStamp = `${RENDERER_VERSION}|${latestDay.ngay}|${latestDay.ngay_cap_nhat || ""}|${store.ngay_cap_nhat || ""}`;
+      const dayUpdatedAt = String(row?.day_updated_at || "");
+      const storeUpdatedAt = String(row?.store_updated_at || "");
+      const quickStamp = `${RENDERER_VERSION}|${latestNgay}|${dayUpdatedAt}|${storeUpdatedAt}`;
       if (state.renderedVersions?.[storeKey] === quickStamp) continue;
 
       const priorityTs = Math.max(
-        Date.parse(latestDay.ngay_cap_nhat || "") || 0,
-        Date.parse(store.ngay_cap_nhat || "") || 0
+        Date.parse(dayUpdatedAt) || 0,
+        Date.parse(storeUpdatedAt) || 0
       );
       candidates.push({ userId, sieuThiId, storeKey, quickStamp, priorityTs });
     }
@@ -955,7 +823,8 @@ async function runSingleTick() {
   const stateChangedRef = { dirty: false };
 
   const chats = await refreshChatsIfNeeded(tickCount === 1);
-  const reminderConfigs = await layCauHinhNhacMap();
+  const { schedules: allSchedules, reminders: reminderRows } = await vpsFetchSchedulesAndReminders();
+  const reminderConfigs = buildCauHinhNhacMap(reminderRows);
   const chatByMid = new Map(chats.map((chat) => [chat.mid.toLowerCase(), chat]));
 
   // 1. Quét tin nhắn mọi nhóm mỗi 10s để nhận /gannhom, /chuatraloi và theo dõi @tag tức thì
@@ -972,7 +841,7 @@ async function runSingleTick() {
   await processDueMentionReports(chatByMid, stateChangedRef);
 
   // 3. Kiểm tra & gửi các lịch hẹn báo cáo ảnh (dựng trực tiếp trên VPS!) hoặc văn bản (hỗ trợ @all & @Tên)
-  const dueList = await layLichDenHan();
+  const dueList = locLichDenHan(allSchedules);
   if (!Array.isArray(dueList) || dueList.length === 0) {
     if (!DAEMON_MODE) console.log("NO_DUE_REPORTS");
   } else {
@@ -1012,7 +881,7 @@ async function runSingleTick() {
             datasetCache.set(storeCacheKey, dataset);
           }
           if (dataset.empty) {
-            throw new Error("Chưa có dữ liệu DMX trên Supabase để dựng ảnh báo cáo trên VPS.");
+            throw new Error("Chưa có dữ liệu DMX trên Cloudflare D1 để dựng ảnh báo cáo trên VPS.");
           }
 
           const version = [type, dataset.ngay, buildDatasetFingerprint(dataset)].join("|");
@@ -1073,8 +942,7 @@ async function runSingleTick() {
 
   // 4. Tự động dựng & cập nhật ảnh mới nhất lên Cloudflare R2 cho Bot OA mỗi 10s (chạy nền không chặn vòng quét LINE)
   if (DAEMON_MODE) {
-    const fullSweep = tickCount === 1 || tickCount % 12 === 0;
-    syncUpdatedStoresToR2({ fullSweep }).catch((err) => console.error("R2_SYNC_UNCAUGHT", err));
+    syncUpdatedStoresToR2().catch((err) => console.error("R2_SYNC_UNCAUGHT", err));
   }
 
   if (stateChangedRef.dirty) {

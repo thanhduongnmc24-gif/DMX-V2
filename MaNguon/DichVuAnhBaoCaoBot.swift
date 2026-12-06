@@ -190,9 +190,9 @@ final class DichVuAnhBaoCaoBot {
                                 switch ketQuaDuPhong {
                                 case .success(let khoDuPhong):
                                     hoanTat?(.success("\(khoDuPhong) dự phòng — ImgBB lỗi: \(loiImgBB.localizedDescription)"))
-                                case .failure(let loiSupabase):
+                                case .failure(let loiR2):
                                     hoanTat?(.failure(NSError.dmx(
-                                        "ImgBB lỗi: \(loiImgBB.localizedDescription). Supabase dự phòng cũng lỗi: \(loiSupabase.localizedDescription)"
+                                        "ImgBB lỗi: \(loiImgBB.localizedDescription). Cloudflare R2 dự phòng cũng lỗi: \(loiR2.localizedDescription)"
                                     )))
                                 }
                             }
@@ -247,16 +247,13 @@ final class DichVuAnhBaoCaoBot {
         ngay: String,
         hoanTat: ((Result<String, Error>) -> Void)?
     ) {
-        // Ưu tiên tải lên Cloudflare R2 (miễn phí 10GB + 0đ băng thông tải ra),
-        // tự động dự phòng sang Supabase Storage nếu R2 chưa sẵn sàng.
+        // Lưu ảnh báo cáo trực tiếp trên Cloudflare R2 (miễn phí 10GB + 0đ băng thông tải ra).
         DichVuDongBo.dungChung.taiAnhLenCloudflareR2(jpeg: jpeg, loai: loai, ngay: ngay) { kqR2 in
             switch kqR2 {
             case .success:
                 hoanTat?(.success("Cloudflare R2"))
-            case .failure:
-                DichVuDongBo.dungChung.taiAnhTrucTiepLenStorageSupabase(jpeg: jpeg, loai: loai, ngay: ngay) { kq in
-                    hoanTat?(kq.map { "Supabase" })
-                }
+            case .failure(let loi):
+                hoanTat?(.failure(loi))
             }
         }
     }

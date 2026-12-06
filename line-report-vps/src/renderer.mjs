@@ -509,7 +509,7 @@ export function computeEmployeeHealth(duLieu, caiDat) {
         const thucHienSTGoiY = thTuMaTranNV > 0.0001 ? thTuMaTranNV : num(item.thucHien);
         const phanTramSieuThi = targetSTGoiY > 0.0001
           ? (thucHienSTGoiY / targetSTGoiY) * 100
-          : tinhPhanTram(num(item.thucHien), num(item.target), item.phanTramHTGoc);
+          : calcPct(num(item.thucHien), num(item.target), item.phanTramHTGoc);
         const maThe = str(item.loaiChiTieu || "DT").toUpperCase().includes("SL") ? "SLLK" : "DTLK";
         const rec = {
           ten,
@@ -2227,7 +2227,7 @@ export function renderReportSvg(rawType, dataset) {
 }
 
 /**
- * Dựng trực tiếp ảnh JPEG sắc nét từ dữ liệu Supabase bằng Resvg + Sharp ngay trên VPS.
+ * Dựng trực tiếp ảnh JPEG sắc nét từ dữ liệu Cloudflare D1 bằng Resvg + Sharp ngay trên VPS.
  */
 export async function renderReportJpeg(rawType, dataset, { scale = 1.25, quality = 86 } = {}) {
   const built = renderReportSvg(rawType, dataset);

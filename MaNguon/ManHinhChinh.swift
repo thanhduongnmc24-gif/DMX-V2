@@ -3294,7 +3294,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         guard DichVuDongBo.dungChung.daDangNhap else {
             let tb = UIAlertController(
                 title: "Chưa đăng nhập Server",
-                message: "Vui lòng đăng nhập tài khoản đồng bộ trước khi xuất tất cả ảnh lên Server (Supabase).",
+                message: "Vui lòng đăng nhập tài khoản đồng bộ trước khi xuất tất cả ảnh lên Server (Cloudflare R2).",
                 preferredStyle: .alert
             )
             tb.addAction(UIAlertAction(title: "Đóng", style: .default))
@@ -3902,7 +3902,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
         case .ketNoi:
             let tk = DichVuDongBo.dungChung.tenDangNhap.isEmpty ? "Chưa đăng nhập" : DichVuDongBo.dungChung.tenDangNhap
-            nhanMoTaMucMoRong.text = "Trạng thái kết nối đồng bộ đám mây trực tiếp qua Supabase & Cloudflare Bot.\nTài khoản hiện tại: \(tk)."
+            nhanMoTaMucMoRong.text = "Trạng thái kết nối đồng bộ đám mây trực tiếp qua Cloudflare D1 & R2.\nTài khoản hiện tại: \(tk)."
             nganHanhDongMucMoRong.addArrangedSubview(taoNutHanhDongMoRong("🔄 Đồng bộ dữ liệu đám mây ngay", action: #selector(dongBoDamMayTuMucMoRong)))
 
         default:

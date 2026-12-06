@@ -93,19 +93,24 @@ test("scheduled custom text with @all and @member sends MENTION metadata without
       process.on("exit", () => appendFileSync(process.env.DMX_TEST_OUT, JSON.stringify({ marked }) + "\\n"));
       export function isVpsR2UploadConfigured() { return false; }
       export async function uploadRenderedImageToR2() { return { ok: false, skipped: true }; }
-      export async function sbRest(path, options = {}) {
-        if (path === "dmx_line_cau_hinh_nhac") return [];
-        if (path === "dmx_line_lich_gui" && options.method === "PATCH") { marked++; return null; }
-        if (path === "dmx_line_lich_gui" && options.single) return { id: "schedule-1" };
-        if (path === "dmx_line_lich_gui") return [{
-          id: "schedule-1", line_group_id: "c-test", nguoi_dung_id: "user-1", sieu_thi_id: "store-1",
-          gio: "00:00", lan_gui_cuoi: null, kieu_gui: "text",
-          cac_noi_dung: ["dmx_text_v1:" + process.env.DMX_TEST_TEXT],
-          dmx_line_nhom: { ten_nhom: "Test" }
-        }];
-        throw new Error("Unexpected report data request: " + path);
+      export async function vpsFetchSchedulesAndReminders() {
+        return {
+          reminders: [],
+          schedules: [{
+            id: "schedule-1", line_group_id: "c-test", nguoi_dung_id: "user-1", sieu_thi_id: "store-1",
+            gio: "00:00", cac_thu: [1,2,3,4,5,6,7], lan_gui_cuoi: null, kieu_gui: "text",
+            cac_noi_dung: ["dmx_text_v1:" + process.env.DMX_TEST_TEXT],
+            dmx_line_nhom: { ten_nhom: "Test" }
+          }]
+        };
       }
-      export async function sbStorageSign() { throw new Error("Storage should not be used"); }
+      export async function vpsCheckScheduleActive() { return true; }
+      export async function vpsMarkScheduleSent() { marked++; }
+      export async function vpsBindGroup() { throw new Error("Unexpected"); }
+      export async function vpsCheckSentImage() { throw new Error("Unexpected"); }
+      export async function vpsMarkSentImage() { throw new Error("Unexpected"); }
+      export async function vpsLoadStoreDataset() { throw new Error("Unexpected report data request"); }
+      export async function vpsFetchSyncCandidates() { return []; }
     `);
     await writeFile(join(folder, "client.mjs"), `
       import { appendFileSync } from "node:fs";
@@ -185,14 +190,19 @@ test("overdue mention reminder is sent ONLY via private DM to the account that b
     await writeFile(join(folder, "api.mjs"), `
       export function isVpsR2UploadConfigured() { return false; }
       export async function uploadRenderedImageToR2() { return { ok: false, skipped: true }; }
-      export async function sbRest(path) {
-        if (path === "dmx_line_cau_hinh_nhac") {
-          return [{ line_group_id: "c-grp", bat_nhac_phan_hoi: true, so_phut_cho: 10 }];
-        }
-        if (path === "dmx_line_lich_gui") return [];
-        return [];
+      export async function vpsFetchSchedulesAndReminders() {
+        return {
+          reminders: [{ line_group_id: "c-grp", bat_nhac_phan_hoi: true, so_phut_cho: 10 }],
+          schedules: [],
+        };
       }
-      export async function sbStorageSign() { return ""; }
+      export async function vpsCheckScheduleActive() { return false; }
+      export async function vpsMarkScheduleSent() {}
+      export async function vpsBindGroup() { throw new Error("Unexpected"); }
+      export async function vpsCheckSentImage() { return null; }
+      export async function vpsMarkSentImage() {}
+      export async function vpsLoadStoreDataset() { return { store: null, days: [] }; }
+      export async function vpsFetchSyncCandidates() { return []; }
     `);
 
     await writeFile(join(folder, "client.mjs"), `
@@ -284,27 +294,32 @@ test("VPS scheduler ignores legacy OA C... schedules and excludes botMid when re
     await writeFile(join(folder, "api.mjs"), `
       export function isVpsR2UploadConfigured() { return false; }
       export async function uploadRenderedImageToR2() { return { ok: false, skipped: true }; }
-      export async function sbRest(path, options = {}) {
-        if (path === "dmx_line_cau_hinh_nhac") return [];
-        if (path === "dmx_line_lich_gui" && options.method === "PATCH") return null;
-        if (path === "dmx_line_lich_gui" && options.single) return { id: "vps-1" };
-        if (path === "dmx_line_lich_gui") return [
-          {
-            id: "oa-legacy", line_group_id: "Cb38e46aef1a5d6ea3022ec2d327fafd2", nguoi_dung_id: "u1", sieu_thi_id: "s1",
-            gio: "00:00", lan_gui_cuoi: null, kieu_gui: "text",
-            cac_noi_dung: ["dmx_text_v1:Should be ignored by VPS"],
-            dmx_line_nhom: { ten_nhom: "Test bot OA" }
-          },
-          {
-            id: "vps-1", line_group_id: "c13c9aba029c5142d0f414b0c22a888d9", nguoi_dung_id: "u1", sieu_thi_id: "s1",
-            gio: "00:00", lan_gui_cuoi: null, kieu_gui: "text",
-            cac_noi_dung: ["dmx_text_v1:Test tag @BOT nhé"],
-            dmx_line_nhom: { ten_nhom: "Test bot" }
-          }
-        ];
-        return [];
+      export async function vpsFetchSchedulesAndReminders() {
+        return {
+          reminders: [],
+          schedules: [
+            {
+              id: "oa-legacy", line_group_id: "Cb38e46aef1a5d6ea3022ec2d327fafd2", nguoi_dung_id: "u1", sieu_thi_id: "s1",
+              gio: "00:00", cac_thu: [1,2,3,4,5,6,7], lan_gui_cuoi: null, kieu_gui: "text",
+              cac_noi_dung: ["dmx_text_v1:Should be ignored by VPS"],
+              dmx_line_nhom: { ten_nhom: "Test bot OA" }
+            },
+            {
+              id: "vps-1", line_group_id: "c13c9aba029c5142d0f414b0c22a888d9", nguoi_dung_id: "u1", sieu_thi_id: "s1",
+              gio: "00:00", cac_thu: [1,2,3,4,5,6,7], lan_gui_cuoi: null, kieu_gui: "text",
+              cac_noi_dung: ["dmx_text_v1:Test tag @BOT nhé"],
+              dmx_line_nhom: { ten_nhom: "Test bot" }
+            }
+          ]
+        };
       }
-      export async function sbStorageSign() { return ""; }
+      export async function vpsCheckScheduleActive() { return true; }
+      export async function vpsMarkScheduleSent() {}
+      export async function vpsBindGroup() { throw new Error("Unexpected"); }
+      export async function vpsCheckSentImage() { return null; }
+      export async function vpsMarkSentImage() {}
+      export async function vpsLoadStoreDataset() { return { store: null, days: [] }; }
+      export async function vpsFetchSyncCandidates() { return []; }
     `);
     await writeFile(join(folder, "client.mjs"), `
       import { appendFileSync } from "node:fs";
@@ -385,20 +400,25 @@ test("VPS LINE account itself can bind a group with /gannhom and receive overdue
       let codeUsed = false;
       export function isVpsR2UploadConfigured() { return false; }
       export async function uploadRenderedImageToR2() { return { ok: false, skipped: true }; }
-      export async function sbRest(path, options = {}) {
-        if (path === "dmx_line_ma_gan_nhom" && options.method === "DELETE") { codeUsed = true; return null; }
-        if (path === "dmx_line_ma_gan_nhom" && options.single) {
-          if (!codeUsed && options.query?.ma_hash === "eq." + validHash) return { nguoi_dung_id: "user-1" };
-          return null;
-        }
-        if (path === "dmx_line_nhom" && options.method === "POST") return null;
-        if (path === "dmx_line_cau_hinh_nhac") {
-          return [{ line_group_id: "c-work", bat_nhac_phan_hoi: true, so_phut_cho: 10 }];
-        }
-        if (path === "dmx_line_lich_gui") return [];
-        return [];
+      export async function vpsFetchSchedulesAndReminders() {
+        return {
+          reminders: [{ line_group_id: "c-work", bat_nhac_phan_hoi: true, so_phut_cho: 10 }],
+          schedules: [],
+        };
       }
-      export async function sbStorageSign() { return ""; }
+      export async function vpsBindGroup({ maHash }) {
+        if (!codeUsed && maHash === validHash) {
+          codeUsed = true;
+          return { nguoiDungId: "user-1" };
+        }
+        throw new Error("Mã gắn nhóm không đúng hoặc đã hết hạn.");
+      }
+      export async function vpsCheckScheduleActive() { return false; }
+      export async function vpsMarkScheduleSent() {}
+      export async function vpsCheckSentImage() { return null; }
+      export async function vpsMarkSentImage() {}
+      export async function vpsLoadStoreDataset() { return { store: null, days: [] }; }
+      export async function vpsFetchSyncCandidates() { return []; }
     `);
 
     await writeFile(join(folder, "client.mjs"), `
@@ -488,32 +508,37 @@ test("VPS scheduler renders JPEG report images natively on VPS (without any pre-
     await writeFile(join(folder, "api.mjs"), `
       export function isVpsR2UploadConfigured() { return false; }
       export async function uploadRenderedImageToR2() { return { ok: false, skipped: true }; }
-      export async function sbRest(path, options = {}) {
-        if (path === "dmx_line_cau_hinh_nhac") return [];
-        if (path === "dmx_line_lich_gui" && options.method === "PATCH") return null;
-        if (path === "dmx_line_lich_gui" && options.single) return { id: "img-sched-1" };
-        if (path === "dmx_line_lich_gui") return [{
-          id: "img-sched-1", line_group_id: "c-render", nguoi_dung_id: "u1", sieu_thi_id: "s1",
-          gio: "00:00", lan_gui_cuoi: null, kieu_gui: "anh",
-          cac_noi_dung: ["luyke_du_kien"],
-          dmx_line_nhom: { ten_nhom: "Test Render" }
-        }];
-        if (path === "dmx_line_anh_da_gui" && options.single) return null;
-        if (path === "dmx_line_anh_da_gui" && options.method === "POST") return null;
-        if (path === "dmx_sieu_thi") return { id: "s1", nguoi_dung_id: "u1", ma_sieu_thi: "275", ten_sieu_thi: "275 Quang Trung", cai_dat: { soCotXuatAnh: 3 } };
-        if (path === "dmx_du_lieu_ngay") return [{
-          ngay: "2026-12-03",
-          ngay_cap_nhat: "2026-12-03T00:10:00Z",
-          du_lieu: {
-            thongTinDonVi: "ĐMX 275 QUANG TRUNG",
-            doanhThu: { doanhThuThuc: 420, doanhThuQuyDoi: 510, targetThuc: 400, targetQuyDoi: 500, duKienQuyDoi: 5200, phanTramTraGop: 35 },
-            danhSachThiDua: [{ tenNganhHang: "Tivi", thucHien: 10, target: 8, phanTramDuBaoGoc: 125, duKienGoc: 10 }]
-          }
-        }];
-        if (path === "dmx_line_anh_bao_cao") throw new Error("VPS must render directly without needing app-uploaded dmx_line_anh_bao_cao!");
-        return [];
+      export async function vpsFetchSchedulesAndReminders() {
+        return {
+          reminders: [],
+          schedules: [{
+            id: "img-sched-1", line_group_id: "c-render", nguoi_dung_id: "u1", sieu_thi_id: "s1",
+            gio: "00:00", cac_thu: [1,2,3,4,5,6,7], lan_gui_cuoi: null, kieu_gui: "anh",
+            cac_noi_dung: ["luyke_du_kien"],
+            dmx_line_nhom: { ten_nhom: "Test Render" }
+          }]
+        };
       }
-      export async function sbStorageSign() { throw new Error("Should not sign Supabase Storage URL"); }
+      export async function vpsCheckScheduleActive() { return true; }
+      export async function vpsMarkScheduleSent() {}
+      export async function vpsBindGroup() { throw new Error("Unexpected"); }
+      export async function vpsCheckSentImage() { return null; }
+      export async function vpsMarkSentImage() {}
+      export async function vpsLoadStoreDataset() {
+        return {
+          store: { id: "s1", nguoi_dung_id: "u1", ma_sieu_thi: "275", ten_sieu_thi: "275 Quang Trung", cai_dat: { soCotXuatAnh: 3 } },
+          days: [{
+            ngay: "2026-12-03",
+            ngay_cap_nhat: "2026-12-03T00:10:00Z",
+            du_lieu: {
+              thongTinDonVi: "ĐMX 275 QUANG TRUNG",
+              doanhThu: { doanhThuThuc: 420, doanhThuQuyDoi: 510, targetThuc: 400, targetQuyDoi: 500, duKienQuyDoi: 5200, phanTramTraGop: 35 },
+              danhSachThiDua: [{ tenNganhHang: "Tivi", thucHien: 10, target: 8, phanTramDuBaoGoc: 125, duKienGoc: 10 }]
+            }
+          }]
+        };
+      }
+      export async function vpsFetchSyncCandidates() { return []; }
     `);
     await writeFile(join(folder, "client.mjs"), `
       import { appendFileSync } from "node:fs";

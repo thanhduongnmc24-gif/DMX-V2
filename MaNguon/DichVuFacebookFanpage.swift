@@ -1059,7 +1059,7 @@ final class ManHinhQuanLyFacebookFanpage: UIViewController {
         let nhanTK = taoNhan("Tài khoản DMX đang đăng nhập: \(tenTK)", dam: true)
         nhanTK.textColor = BangMauBCTD.xanhChuDaoDam
         stackBaoMat.addArrangedSubview(nhanTK)
-        stackBaoMat.addArrangedSubview(taoNhan("• Khóa Facebook chỉ lưu trong iOS Keychain phần cứng của riêng máy này (WhenUnlockedThisDeviceOnly).\n• Tách biệt hoàn toàn theo từng tài khoản DMX — tài khoản khác đăng nhập sẽ không thấy khóa này.\n• Tuyệt đối KHÔNG lưu ra thư mục Tệp (Documents) và KHÔNG đẩy lên đám mây / Supabase.\n• Sau khi lưu, app không bao giờ hiển thị lại chuỗi token gốc."))
+        stackBaoMat.addArrangedSubview(taoNhan("• Khóa Facebook chỉ lưu trong iOS Keychain phần cứng của riêng máy này (WhenUnlockedThisDeviceOnly).\n• Tách biệt hoàn toàn theo từng tài khoản DMX — tài khoản khác đăng nhập sẽ không thấy khóa này.\n• Tuyệt đối KHÔNG lưu ra thư mục Tệp (Documents) và KHÔNG đẩy lên đám mây / Cloudflare.\n• Sau khi lưu, app không bao giờ hiển thị lại chuỗi token gốc."))
         ngan.addArrangedSubview(theBaoMat)
 
         // 2. Thẻ thêm / cập nhật Fanpage
