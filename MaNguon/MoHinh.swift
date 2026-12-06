@@ -461,9 +461,10 @@ enum MucMenuChinh: Int, CaseIterable {
     case truyenThong = 18
     case banDoKhuVuc = 19
     case thiDuaTinh = 20
+    case donHangDiaChi = 21
 
     static var allCases: [MucMenuChinh] {
-        [.tongQuan, .doSoXemSo, .nhanVien, .tonKho, .thiDuaTinh, .guiBaoCao, .truyenThong, .banDoKhuVuc, .xuatFileBaoCao, .caiDat, .quanTri]
+        [.tongQuan, .doSoXemSo, .nhanVien, .tonKho, .thiDuaTinh, .donHangDiaChi, .guiBaoCao, .truyenThong, .banDoKhuVuc, .xuatFileBaoCao, .caiDat, .quanTri]
     }
 
     var tieuDe: String {
@@ -489,6 +490,7 @@ enum MucMenuChinh: Int, CaseIterable {
         case .truyenThong: return "Truyền thông"
         case .banDoKhuVuc: return "Bản đồ khu vực"
         case .thiDuaTinh: return "Thi đua Tỉnh (VTB)"
+        case .donHangDiaChi: return "Đơn hàng theo Xã"
         }
     }
 
@@ -515,6 +517,7 @@ enum MucMenuChinh: Int, CaseIterable {
         case .truyenThong: return "megaphone.fill"
         case .banDoKhuVuc: return "map.fill"
         case .thiDuaTinh: return "chart.bar.doc.horizontal.fill"
+        case .donHangDiaChi: return "mappin.and.ellipse"
         }
     }
 

@@ -466,6 +466,8 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     private lazy var manHinhBanDoKhuVucNhung = ManHinhBanDoKhuVuc()
     private let khungThiDuaTinh = UIView()
     private lazy var manHinhThiDuaTinhNhung = ManHinhThiDuaTinh()
+    private let khungDonHangDiaChi = UIView()
+    private lazy var manHinhDonHangDiaChiNhung = ManHinhDonHangDiaChi()
     private var daNhungBaoCao = false
     private var daNhungCaiDat = false
     private var daNhungQuanTri = false
@@ -473,6 +475,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     private var daNhungTruyenThong = false
     private var daNhungBanDoKhuVuc = false
     private var daNhungThiDuaTinh = false
+    private var daNhungDonHangDiaChi = false
     private let khungMucMoRong = UIView()
     private let bangGuiBaoCao = BangGuiBaoCaoView()
     private let bieuTuongMucMoRong = UIImageView()
@@ -1319,6 +1322,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         taoKhungTruyenThong()
         taoKhungBanDoKhuVuc()
         taoKhungThiDuaTinh()
+        taoKhungDonHangDiaChi()
         taoKhungMucMoRong()
         taoMenuTruotBenTrai()
         taoLopPhuTienTrinh()
@@ -2879,6 +2883,10 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             guard !daNhungThiDuaTinh else { return }
             daNhungThiDuaTinh = true
             nhungManHinhCon(manHinhThiDuaTinhNhung, vao: khungThiDuaTinh)
+        case .donHangDiaChi:
+            guard !daNhungDonHangDiaChi else { return }
+            daNhungDonHangDiaChi = true
+            nhungManHinhCon(manHinhDonHangDiaChiNhung, vao: khungDonHangDiaChi)
         default:
             break
         }
@@ -2910,6 +2918,10 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
     private func taoKhungThiDuaTinh() {
         ganKhungChuaCoBan(khungThiDuaTinh)
+    }
+
+    private func taoKhungDonHangDiaChi() {
+        ganKhungChuaCoBan(khungDonHangDiaChi)
     }
 
     private func taoKhungMucMoRong() {
@@ -3294,7 +3306,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         guard DichVuDongBo.dungChung.daDangNhap else {
             let tb = UIAlertController(
                 title: "Chưa đăng nhập Server",
-                message: "Vui lòng đăng nhập tài khoản đồng bộ trước khi xuất tất cả ảnh lên Server (Cloudflare R2).",
+                message: "Vui lòng đăng nhập tài khoản đồng bộ trước khi xuất tất cả ảnh lên Server (Supabase).",
                 preferredStyle: .alert
             )
             tb.addAction(UIAlertAction(title: "Đóng", style: .default))
@@ -3720,6 +3732,9 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         case .thiDuaTinh:
             break
 
+        case .donHangDiaChi:
+            break
+
         default:
             capNhatNoiDungMucMoRong(mucMenuChinh)
         }
@@ -3757,7 +3772,8 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         khungTruyenThong.isHidden = (mucMenuChinh != .truyenThong)
         khungBanDoKhuVuc.isHidden = (mucMenuChinh != .banDoKhuVuc)
         khungThiDuaTinh.isHidden = (mucMenuChinh != .thiDuaTinh)
-        khungMucMoRong.isHidden = (mucMenuChinh == .doSoXemSo || laManHinhNhanVien || laManHinhTonKho || mucMenuChinh == .tongQuan || mucMenuChinh == .baoCao || laCaiDat || mucMenuChinh == .quanTri || mucMenuChinh == .trinhDuyet || mucMenuChinh == .truyenThong || mucMenuChinh == .banDoKhuVuc || mucMenuChinh == .thiDuaTinh)
+        khungDonHangDiaChi.isHidden = (mucMenuChinh != .donHangDiaChi)
+        khungMucMoRong.isHidden = (mucMenuChinh == .doSoXemSo || laManHinhNhanVien || laManHinhTonKho || mucMenuChinh == .tongQuan || mucMenuChinh == .baoCao || laCaiDat || mucMenuChinh == .quanTri || mucMenuChinh == .trinhDuyet || mucMenuChinh == .truyenThong || mucMenuChinh == .banDoKhuVuc || mucMenuChinh == .thiDuaTinh || mucMenuChinh == .donHangDiaChi)
 
         guard mucMenuChinh == .doSoXemSo || laManHinhNhanVien || laManHinhTonKho else { return }
 
@@ -3902,7 +3918,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
         case .ketNoi:
             let tk = DichVuDongBo.dungChung.tenDangNhap.isEmpty ? "Chưa đăng nhập" : DichVuDongBo.dungChung.tenDangNhap
-            nhanMoTaMucMoRong.text = "Trạng thái kết nối đồng bộ đám mây trực tiếp qua Cloudflare D1 & R2.\nTài khoản hiện tại: \(tk)."
+            nhanMoTaMucMoRong.text = "Trạng thái kết nối đồng bộ đám mây trực tiếp qua Supabase & Cloudflare Bot.\nTài khoản hiện tại: \(tk)."
             nganHanhDongMucMoRong.addArrangedSubview(taoNutHanhDongMoRong("🔄 Đồng bộ dữ liệu đám mây ngay", action: #selector(dongBoDamMayTuMucMoRong)))
 
         default:
