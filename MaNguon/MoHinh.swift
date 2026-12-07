@@ -1454,7 +1454,7 @@ enum PhuongPhapQuetThiDua: Int, Codable, CaseIterable {
 struct CaiDatDMX: Codable {
     static let khoaKhongChonMonThiDua = "__KHONG_CHON_MON_NAO__"
     static let geminiKeyMacDinh = ""
-    static let geminiModelMacDinh = "gemini-3.5-flash-lite"
+    static let geminiModelMacDinh = "gemini-3.5-flash"
 
     var kieuHienThi: KieuHienThiBaoCao = .bangChiTiet
     var phuongPhapQuetThiDua: PhuongPhapQuetThiDua = .bangDoc

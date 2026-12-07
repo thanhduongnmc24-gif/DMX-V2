@@ -180,19 +180,6 @@ async function verifyJwt(token, secret) {
   }
 }
 
-let _ensuredUserTabCols = false;
-async function ensureUserTabColumns(db) {
-  if (!db || _ensuredUserTabCols) return;
-  _ensuredUserTabCols = true;
-  for (const col of ["cho_xem_thi_dua_tinh", "cho_xem_don_hang_xa"]) {
-    try {
-      await db.prepare(`ALTER TABLE dmx_users ADD COLUMN ${col} INTEGER`).run();
-    } catch {
-      // Cột đã tồn tại
-    }
-  }
-}
-
 function isUserBotAllowed(userRow) {
   if (!userRow || Number(userRow.is_active ?? 1) !== 1) return false;
   const username = String(userRow.username || "").trim().toLowerCase();
@@ -463,7 +450,6 @@ async function clearLoginFailures(env, key) {
 
 async function ensureBootstrapRootAdmin(env) {
   const db = getDb(env);
-  await ensureUserTabColumns(db);
   const existing = await db.prepare("SELECT id FROM dmx_users LIMIT 1").first();
   if (existing?.id) return;
   const initPass = String(env.DMX_ADMIN_INIT_PASS || "").trim();
@@ -508,7 +494,6 @@ async function verifyDmxJwtUser(env, accessToken) {
   const payload = await verifyJwt(accessToken, secret);
   if (!payload || payload.typ !== "access" || !payload.sub) return null;
   const db = getDb(env);
-  await ensureUserTabColumns(db);
   const row = await db
     .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, is_active, token_version, created_at, last_sign_in_at FROM dmx_users WHERE id = ?")
     .bind(String(payload.sub))
@@ -2253,7 +2238,6 @@ async function handleDmxApi(request, env, url) {
       }
 
       const db = getDb(env);
-      await ensureUserTabColumns(db);
       const row = await db
         .prepare("SELECT id, username, email, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, is_active, token_version FROM dmx_users WHERE username = ? LIMIT 1")
         .bind(username)
@@ -2291,7 +2275,6 @@ async function handleDmxApi(request, env, url) {
         return jsonResponse({ loi: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại." }, 401);
       }
       const dbRefresh = getDb(env);
-      await ensureUserTabColumns(dbRefresh);
       const row = await dbRefresh
         .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, is_active, token_version FROM dmx_users WHERE id = ? LIMIT 1")
         .bind(String(payload.sub))

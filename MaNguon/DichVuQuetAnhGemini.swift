@@ -4,34 +4,37 @@ import UIKit
 final class DichVuQuetAnhGemini {
     static let dungChung = DichVuQuetAnhGemini()
     private let khoaModel404 = NSLock()
-    private var cacModelKhongHoTro = Set<String>()
+    /// Lưu khóa `"key|model"` trả về 404 theo từng key (tránh key mới báo 404 làm khóa luôn key cũ).
+    private var cacCapKhongHoTro = Set<String>()
     private init() {}
 
-    /// Ưu tiên các model Gemini Flash/Flash-Lite hợp lệ trên v1beta để không bị lỗi 404/400. Khi tất cả đều lỗi mới chuyển sang OCR.
-    private func danhSachModelHopLe() -> [(model: String, tatThinking: Bool)] {
-        let ungVien: [(model: String, tatThinking: Bool)] = [
-            ("gemini-2.5-flash", true),
-            ("gemini-2.5-flash-lite", false),
-            ("gemini-3.1-flash-lite-preview", true),
-            ("gemini-2.0-flash", false),
-            ("gemini-3.5-flash-lite", false),
-            ("gemini-3.1-flash-lite", false)
+    private enum CauHinhThinkingGemini {
+        case khongDat
+        case level(String)
+        case budget(Int)
+    }
+
+    /// Ưu tiên các model Gemini 3.5/3.6 Flash ổn định nhất trên v1beta (đã kiểm chứng thực tế HTTP 200 ~1.1s),
+    /// dùng `thinkingLevel` chuẩn cho dòng Gemini 3.x (tránh gửi `thinkingBudget: 0` gây HTTP 400 trên 3.5-flash-lite).
+    private func danhSachModelHopLe() -> [(model: String, thinking: CauHinhThinkingGemini)] {
+        [
+            ("gemini-3.5-flash", .level("minimal")),
+            ("gemini-3.6-flash", .level("minimal")),
+            ("gemini-3.5-flash-lite", .level("minimal")),
+            ("gemini-3.7-flash", .level("low")),
+            ("gemini-3.8-flash", .level("low")),
+            ("gemini-2.5-flash", .budget(0))
         ]
-        khoaModel404.lock()
-        let ds404 = cacModelKhongHoTro
-        khoaModel404.unlock()
-        let kq = ungVien.filter { !ds404.contains($0.model) }
-        return kq.isEmpty ? ungVien : kq
     }
 
     private struct CauHinhThuGemini {
         let key: String
         let model: String
-        let tatThinking: Bool
+        let thinking: CauHinhThinkingGemini
     }
 
-    /// Thử theo thứ tự model rồi đến key: 3.5 với tối đa 3 project, sau đó 3.1 với cùng các project.
-    private func taoDanhSachCapThu(chiSoAnh: Int, danhSachKey: [String], cacModel: [(model: String, tatThinking: Bool)]) -> [CauHinhThuGemini] {
+    /// Xoay vòng theo model rồi theo key (tối đa 3 project), bỏ qua các cặp (key, model) đã báo 404 trước đó.
+    private func taoDanhSachCapThu(chiSoAnh: Int, danhSachKey: [String], cacModel: [(model: String, thinking: CauHinhThinkingGemini)]) -> [CauHinhThuGemini] {
         guard !danhSachKey.isEmpty else { return [] }
         var keyXoayVong: [String] = []
         for offset in 0..<danhSachKey.count {
@@ -40,10 +43,24 @@ final class DichVuQuetAnhGemini {
                 keyXoayVong.append(k)
             }
         }
+        khoaModel404.lock()
+        let ds404 = cacCapKhongHoTro
+        khoaModel404.unlock()
+
         var cacCap: [CauHinhThuGemini] = []
         for model in cacModel {
             for key in keyXoayVong.prefix(3) {
-                cacCap.append(CauHinhThuGemini(key: key, model: model.model, tatThinking: model.tatThinking))
+                let khoaCap = "\(key)|\(model.model)"
+                if !ds404.contains(khoaCap) {
+                    cacCap.append(CauHinhThuGemini(key: key, model: model.model, thinking: model.thinking))
+                }
+            }
+        }
+        if cacCap.isEmpty {
+            for model in cacModel {
+                for key in keyXoayVong.prefix(3) {
+                    cacCap.append(CauHinhThuGemini(key: key, model: model.model, thinking: model.thinking))
+                }
             }
         }
         return cacCap
@@ -85,7 +102,7 @@ final class DichVuQuetAnhGemini {
             let tongAnh = cacMucAnh.count
             let soLuongKey = max(1, min(3, danhSachKey.count))
             DispatchQueue.main.async {
-                tienTrinh("⚡ Gemini 3.5 Flash-Lite đang quét đồng thời \(tongAnh) ảnh (\(soLuongKey) project · 0/\(tongAnh))...")
+                tienTrinh("⚡ Gemini Flash đang quét đồng thời \(tongAnh) ảnh (\(soLuongKey) project · 0/\(tongAnh))...")
             }
 
             let khoaKetQua = NSLock()
@@ -161,8 +178,8 @@ final class DichVuQuetAnhGemini {
                 }
             }
 
-            // Watchdog chống treo tuyệt đối sau 28 giây
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 28) {
+            // Watchdog chống treo tuyệt đối sau 45 giây (đủ thời gian chuyển model dự phòng khi nhiều ảnh)
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 45) {
                 ketThucNeuCan(doTimeout: true)
             }
 
@@ -278,7 +295,7 @@ final class DichVuQuetAnhGemini {
         }
     }
 
-    private func taoBodyData(imageData: Data, cheDo: LoaiCheDoDoanhThu, tatThinking: Bool, promptTuChon: String? = nil) -> Data? {
+    private func taoBodyData(imageData: Data, cheDo: LoaiCheDoDoanhThu, thinking: CauHinhThinkingGemini, promptTuChon: String? = nil) -> Data? {
         let parts: [[String: Any]] = [
             ["text": promptTuChon ?? prompt(cheDo: cheDo)],
             ["inline_data": ["mime_type": "image/jpeg", "data": imageData.base64EncodedString()]]
@@ -288,9 +305,13 @@ final class DichVuQuetAnhGemini {
             "maxOutputTokens": 8192,
             "responseMimeType": "application/json"
         ]
-        if tatThinking {
-            // Tắt thinking để ưu tiên tốc độ và tránh cắt cụt JSON.
-            genConfig["thinkingConfig"] = ["thinkingBudget": 0]
+        switch thinking {
+        case .khongDat:
+            break
+        case .level(let muc):
+            genConfig["thinkingConfig"] = ["thinkingLevel": muc]
+        case .budget(let nganSach):
+            genConfig["thinkingConfig"] = ["thinkingBudget": nganSach]
         }
         let body: [String: Any] = [
             "contents": [["parts": parts]],
@@ -318,7 +339,7 @@ final class DichVuQuetAnhGemini {
         }
         let cap = cacCap[chiSo]
         guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(cap.model):generateContent"),
-              let bodyData = taoBodyData(imageData: imageData, cheDo: cheDo, tatThinking: cap.tatThinking, promptTuChon: promptTuChon) else {
+              let bodyData = taoBodyData(imageData: imageData, cheDo: cheDo, thinking: cap.thinking, promptTuChon: promptTuChon) else {
             goiGeminiChoMotAnh(cacCap: cacCap, chiSo: chiSo + 1, cheDo: cheDo, imageData: imageData, promptTuChon: promptTuChon, luoiOTuChon: luoiOTuChon, hoanTat: hoanTat)
             return
         }
@@ -334,20 +355,22 @@ final class DichVuQuetAnhGemini {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status == 404 {
                 self.khoaModel404.lock()
-                self.cacModelKhongHoTro.insert(cap.model)
+                self.cacCapKhongHoTro.insert("\(cap.key)|\(cap.model)")
                 self.khoaModel404.unlock()
             }
             if error != nil || status != 200 {
                 if chiSo + 1 < cacCap.count {
-                    let delay: TimeInterval = (status == 429 || status == 503) ? 0.4 : 0.05
+                    // 503/500/502/504 là quá tải toàn model phía Google -> nhảy thẳng sang model tiếp theo (không tốn thời gian thử lại các key khác trên cùng model đang 503).
+                    // 429 là hết hạn mức RPM theo từng key -> xoay sang key tiếp theo.
+                    let delay: TimeInterval = (status == 429) ? 0.25 : 0.05
                     let chiSoTiep: Int
-                    if status == 404 {
+                    if status == 503 || status == 500 || status == 502 || status == 504 {
                         chiSoTiep = cacCap[(chiSo + 1)...].firstIndex(where: { $0.model != cap.model }) ?? cacCap.count
                     } else {
                         chiSoTiep = chiSo + 1
                     }
                     guard chiSoTiep < cacCap.count else {
-                        let loi = data.map { self.thongDiepLoi(tu: $0, status: status) } ?? (error?.localizedDescription ?? "Gemini Flash-Lite không phản hồi.")
+                        let loi = data.map { self.thongDiepLoi(tu: $0, status: status) } ?? (error?.localizedDescription ?? "Gemini Flash không phản hồi.")
                         hoanTat(.failure(NSError(domain: "GeminiVision", code: status, userInfo: [NSLocalizedDescriptionKey: loi])))
                         return
                     }
@@ -1157,7 +1180,7 @@ final class DichVuQuetAnhGemini {
             var daHoanTat = false
 
             DispatchQueue.main.async {
-                tienTrinh?("⚡ Gemini 3.5 Flash-Lite đang quét đồng thời \(tongAnh) ảnh Thi đua NV (\(soLuongKey) project · 0/\(tongAnh))...")
+                tienTrinh?("⚡ Gemini Flash đang quét đồng thời \(tongAnh) ảnh Thi đua NV (\(soLuongKey) project · 0/\(tongAnh))...")
             }
 
             func ketThucTDNVNeuCan(doTimeout: Bool = false) {
@@ -1181,8 +1204,8 @@ final class DichVuQuetAnhGemini {
                 }
             }
 
-            // Watchdog chống treo tuyệt đối sau 28 giây (không bao giờ kẹt ở 3/3)
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 28) {
+            // Watchdog chống treo tuyệt đối sau 45 giây
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 45) {
                 ketThucTDNVNeuCan(doTimeout: true)
             }
 
@@ -1833,7 +1856,7 @@ final class DichVuQuetAnhGemini {
                 }
             }
 
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 25) {
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 45) {
                 ketThucDTNVNeuCan(doTimeout: true)
             }
 
@@ -2107,7 +2130,7 @@ final class DichVuQuetAnhGemini {
                 }
             }
 
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 25) {
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 45) {
                 ketThucGCNVNeuCan(doTimeout: true)
             }
 

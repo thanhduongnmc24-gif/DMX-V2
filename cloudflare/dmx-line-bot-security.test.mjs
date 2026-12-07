@@ -1087,3 +1087,99 @@ test("Admin cho_dung_bot permission defaults OFF for regular users and enforces 
     globalThis.fetch = oldFetch;
   }
 });
+
+test("Admin cho_xem_thi_dua_tinh and cho_xem_don_hang_xa tab permissions default by role and update via PATCH", async () => {
+  const DB = createTestD1();
+  const env = { DB, JWT_SECRET, DMX_ADMIN_INIT_PASS: "Admin#2026" };
+  const admin = (await loginAs(env, "duongnt", "Admin#2026")).data;
+  assert.equal(admin.cho_xem_thi_dua_tinh, true);
+  assert.equal(admin.cho_xem_don_hang_xa, true);
+
+  // Root admin tabs cannot be turned off
+  const rootOffTd = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: admin.user_id, cho_xem_thi_dua_tinh: false }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(rootOffTd.status, 400);
+
+  const rootOffDh = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: admin.user_id, cho_xem_don_hang_xa: false }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(rootOffDh.status, 400);
+
+  // Create regular user -> both tabs default OFF
+  const createRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ ten_dang_nhap: "tabuser", mat_khau: "Staff#123", la_admin: false }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(createRes.status, 201);
+  const created = await createRes.json();
+  assert.equal(created.user.choXemThiDuaTinh, false);
+  assert.equal(created.user.choXemDonHangXa, false);
+
+  const uLogin = (await loginAs(env, "tabuser", "Staff#123")).data;
+  assert.equal(uLogin.cho_xem_thi_dua_tinh, false);
+  assert.equal(uLogin.cho_xem_don_hang_xa, false);
+
+  // Enable only Thi dua Tinh -> reflected in /api/dmx/auth/me and /api/dmx/admin/users
+  const patchTd = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: uLogin.user_id, cho_xem_thi_dua_tinh: true }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(patchTd.status, 200);
+
+  const me1 = await (await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/auth/me", {
+      headers: { Authorization: `Bearer ${uLogin.access_token}` },
+    }),
+    env,
+    {}
+  )).json();
+  assert.equal(me1.cho_xem_thi_dua_tinh, true);
+  assert.equal(me1.cho_xem_don_hang_xa, false);
+
+  // Enable Don hang theo Xa -> reflected on /api/dmx/auth/refresh too
+  const patchDh = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: uLogin.user_id, cho_xem_don_hang_xa: true }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(patchDh.status, 200);
+
+  const refreshed = await (await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: uLogin.refresh_token }),
+    }),
+    env,
+    {}
+  )).json();
+  assert.equal(refreshed.cho_xem_thi_dua_tinh, true);
+  assert.equal(refreshed.cho_xem_don_hang_xa, true);
+});

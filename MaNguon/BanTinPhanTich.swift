@@ -961,10 +961,13 @@ final class DichVuGeminiAI {
     /// Không nhúng sẵn API Key mặc định vào mã nguồn (người dùng tự nhập Key cá nhân trong Cài đặt).
     static let khoaMacDinh = ""
 
-    /// Ưu tiên Gemini 3.5 Flash-Lite; 3.1 Flash-Lite là model dự phòng.
+    /// Ưu tiên Gemini 3.5 / 3.6 Flash ổn định trên Free Tier, dự phòng 3.5 Flash-Lite, 3.7 Flash và 2.5 Flash.
     static let cacModelMienPhi: [(ma: String, ten: String)] = [
+        ("gemini-3.5-flash", "Gemini 3.5 Flash"),
+        ("gemini-3.6-flash", "Gemini 3.6 Flash"),
         ("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"),
-        ("gemini-3.1-flash-lite", "Gemini 3.1 Flash-Lite")
+        ("gemini-3.7-flash", "Gemini 3.7 Flash"),
+        ("gemini-2.5-flash", "Gemini 2.5 Flash")
     ]
 
     /// Các gợi ý yêu cầu nhanh để người dùng bấm 1 chạm khi xuất báo cáo / Excel / PowerPoint
@@ -994,7 +997,7 @@ final class DichVuGeminiAI {
     }
 
     var modelHienTai: String {
-        "gemini-3.5-flash-lite"
+        "gemini-3.5-flash"
     }
 
     /// Kiểm tra API Key trực tiếp với máy chủ Google Gemini (tự động thử model dự phòng miễn phí nếu model đầu bận)
@@ -1010,7 +1013,7 @@ final class DichVuGeminiAI {
             return
         }
 
-        let modelUuTien = "gemini-3.5-flash-lite"
+        let modelUuTien = "gemini-3.5-flash"
         var danhSachThu: [String] = [modelUuTien]
         for m in Self.cacModelMienPhi.map(\.ma) where !danhSachThu.contains(m) {
             danhSachThu.append(m)
@@ -1381,7 +1384,11 @@ final class DichVuGeminiAI {
             "temperature": 0.4,
             "maxOutputTokens": maxTokens
         ]
-        if model.hasPrefix("gemini-3") {
+        if model == "gemini-3.5-flash" || model == "gemini-3.6-flash" || model == "gemini-3.5-flash-lite" {
+            genConfig["thinkingConfig"] = ["thinkingLevel": "minimal"]
+        } else if model.hasPrefix("gemini-3") {
+            genConfig["thinkingConfig"] = ["thinkingLevel": "low"]
+        } else if model.hasPrefix("gemini-2.5") {
             genConfig["thinkingConfig"] = ["thinkingBudget": 0]
         }
         if epKieuJSON {
@@ -1423,7 +1430,9 @@ final class DichVuGeminiAI {
                let first = candidates.first,
                let content = first["content"] as? [String: Any],
                let parts = content["parts"] as? [[String: Any]] {
-                let gopText = parts.compactMap { $0["text"] as? String }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                let nonThought = parts.filter { ($0["thought"] as? Bool) != true }
+                let useParts = nonThought.isEmpty ? parts : nonThought
+                let gopText = useParts.compactMap { $0["text"] as? String }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
                 if !gopText.isEmpty {
                     hoanTat(.success((model, gopText)))
                     return
