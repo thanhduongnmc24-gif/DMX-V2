@@ -634,24 +634,34 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         nutNgay.contentEdgeInsets = UIEdgeInsets(top: 5, left: 8, bottom: 5, right: 8)
         nutNgay.addTarget(self, action: #selector(moLichSuNgay), for: .touchUpInside)
 
-        let cumTrai = UIStackView(arrangedSubviews: [nutMoMenu, nutNgay, nutCopyTongQuanNav, nutXuatNav, nutXoaNav, nutQuanLyNhanVienNav, nutXuatAnhTonKhoNav])
+        let cumTrai = UIStackView(arrangedSubviews: [nutMoMenu, nutNgay, nutCopyTongQuanNav, nutXoaNav, nutQuanLyNhanVienNav, nutXuatAnhTonKhoNav])
         cumTrai.axis = .horizontal
         cumTrai.spacing = 6
         cumTrai.alignment = .center
         cumTrai.translatesAutoresizingMaskIntoConstraints = false
 
+        let khoangTrongNav = UIView()
+        khoangTrongNav.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        khoangTrongNav.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let hangDieuHuong = UIStackView(arrangedSubviews: [cumTrai, khoangTrongNav, nutXuatNav])
+        hangDieuHuong.axis = .horizontal
+        hangDieuHuong.spacing = 6
+        hangDieuHuong.alignment = .center
+        hangDieuHuong.translatesAutoresizingMaskIntoConstraints = false
+
         khungThanhDieuHuong.backgroundColor = BangMauBCTD.nenTrang
         khungThanhDieuHuong.translatesAutoresizingMaskIntoConstraints = false
-        khungThanhDieuHuong.addSubview(cumTrai)
+        khungThanhDieuHuong.addSubview(hangDieuHuong)
         let vachNeonNav = UIView()
         vachNeonNav.backgroundColor = BangMauBCTD.laToiNeon ? BangMauBCTD.vangChuDao : .clear
         vachNeonNav.translatesAutoresizingMaskIntoConstraints = false
         khungThanhDieuHuong.addSubview(vachNeonNav)
         NSLayoutConstraint.activate([
-            cumTrai.topAnchor.constraint(equalTo: khungThanhDieuHuong.topAnchor, constant: 4),
-            cumTrai.bottomAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor, constant: BangMauBCTD.laToiNeon ? -6 : -4),
-            cumTrai.leadingAnchor.constraint(equalTo: khungThanhDieuHuong.leadingAnchor, constant: 8),
-            cumTrai.trailingAnchor.constraint(lessThanOrEqualTo: khungThanhDieuHuong.trailingAnchor, constant: -8),
+            hangDieuHuong.topAnchor.constraint(equalTo: khungThanhDieuHuong.topAnchor, constant: 4),
+            hangDieuHuong.bottomAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor, constant: BangMauBCTD.laToiNeon ? -6 : -4),
+            hangDieuHuong.leadingAnchor.constraint(equalTo: khungThanhDieuHuong.leadingAnchor, constant: 8),
+            hangDieuHuong.trailingAnchor.constraint(equalTo: khungThanhDieuHuong.trailingAnchor, constant: -8),
             vachNeonNav.leadingAnchor.constraint(equalTo: khungThanhDieuHuong.leadingAnchor),
             vachNeonNav.trailingAnchor.constraint(equalTo: khungThanhDieuHuong.trailingAnchor),
             vachNeonNav.bottomAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor),

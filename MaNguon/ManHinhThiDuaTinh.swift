@@ -246,7 +246,11 @@ enum BoPhanTichExcelThiDuaTinh {
         if laPhanTram {
             raw = String(raw.dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        raw = raw.replacingOccurrences(of: ",", with: "")
+        if laPhanTram && !raw.contains(".") && raw.contains(",") {
+            raw = raw.replacingOccurrences(of: ",", with: ".")
+        } else {
+            raw = raw.replacingOccurrences(of: ",", with: "")
+        }
         guard let v = Double(raw) else { return nil }
         return laPhanTram ? (v / 100.0) : v
     }
@@ -918,7 +922,8 @@ enum BoPhanTichExcelThiDuaTinh {
             for (c, val) in dong.enumerated() {
                 let norm = chuanHoaTimKiem(val)
                 if norm.isEmpty { continue }
-                if norm == "tinh" || norm == "khu vuc" || norm == "tinh/tp" { cTinh = c }
+                if norm == "tinh" || norm == "tinh/tp" { cTinh = c }
+                else if norm == "khu vuc" { if cTinh < 0 { cTinh = c } }
                 else if norm == "kenh" { cKenh = c }
                 else if norm == "boss" || norm == "qlst" || norm == "am" || norm.contains("quan ly") { cBoss = c }
                 else if norm == "ma kho" || norm == "ma st" || norm == "ma sieu thi" || norm.contains("ma chi nhanh") { cMa = c }
@@ -926,17 +931,17 @@ enum BoPhanTichExcelThiDuaTinh {
                 else if norm.contains("chuong trinh") || norm.contains("nganh hang") || norm.contains("mon thi dua") || norm == "mon" || norm.contains("ten mon") || norm.contains("nhom hang") || norm.contains("hang muc") || norm == "thi dua" || norm.contains("tieu chi") {
                     if cMon < 0 { cMon = c }
                 }
+                else if norm.contains("% ht du kien") || norm.contains("ht du kien") || norm.contains("dk % ht") || norm.contains("dk ht") || norm.contains("du kien % ht") || norm.contains("du kien hoan thanh") || norm.contains("du kien luy ke") {
+                    if cDK < 0 { cDK = c }
+                }
+                else if norm.contains("hoan thanh realtime") || norm == "% ht" || norm == "ht" || norm.contains("% hoan thanh") || norm.contains("ty le ht") || norm.contains("hoan thanh") {
+                    if cRT < 0 { cRT = c }
+                }
                 else if norm.contains("target") || norm.contains("chi tieu") || norm.contains("ke hoach") || norm.contains("muc tieu") {
                     if cTarget < 0 { cTarget = c }
                 }
                 else if norm.contains("thuc hien") || norm.contains("luy ke") || norm == "dt" || norm == "sl" || norm.contains("ket qua") || norm.contains("doanh thu") {
                     if cThucHien < 0 { cThucHien = c }
-                }
-                else if norm.contains("% ht du kien") || norm.contains("ht du kien") || norm.contains("dk % ht") || norm.contains("dk ht") || norm.contains("du kien % ht") || norm.contains("du kien hoan thanh") {
-                    if cDK < 0 { cDK = c }
-                }
-                else if norm.contains("hoan thanh realtime") || norm == "% ht" || norm == "ht" || norm.contains("% hoan thanh") || norm.contains("ty le ht") || norm.contains("hoan thanh") {
-                    if cRT < 0 { cRT = c }
                 }
                 else if norm.contains("xep hang") || norm == "xh" || norm.contains("top") || norm.contains("phan loai") {
                     if cXH < 0 { cXH = c }
@@ -977,6 +982,14 @@ enum BoPhanTichExcelThiDuaTinh {
         }
 
         guard colMon >= 0 else { return [] }
+
+        // Fallback cột J (index 9) cho % HT Dự kiến nếu tiêu đề cột bị viết tắt/khác chuẩn
+        if colDK < 0 && colRT < 0 {
+            let daDung: Set<Int> = [colTinh, colKenh, colBoss, colMaKho, colTenST, colMon, colTarget, colXH]
+            if !daDung.contains(9) {
+                colDK = 9
+            }
+        }
 
         var ketQua: [DongDataThiDuaMon] = []
         for r in (dongHeader + 1)..<cacDong.count {
@@ -2743,18 +2756,10 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
                 return ia < ib
             }
 
-        // Hàng nút Copy Text & Xuất Ảnh VTB
+        // Nút Copy Text VTB (Xuất ảnh đã gộp vào nút icon góc phải trên cùng)
         let nutCopy = taoNutChinh(tieuDe: "📋 Copy Text VTB", nen: BangMauBCTD.xanhChuDao, chu: .white)
         nutCopy.addTarget(self, action: #selector(bamCopyVTB), for: .touchUpInside)
-
-        let nutAnh = taoNutChinh(tieuDe: "🖼️ Xuất Ảnh VTB", nen: BangMauBCTD.vangSang, chu: BangMauBCTD.chuTrenNenVang)
-        nutAnh.addTarget(self, action: #selector(bamXuatAnhVTB), for: .touchUpInside)
-
-        let hangNut = UIStackView(arrangedSubviews: [nutCopy, nutAnh])
-        hangNut.axis = .horizontal
-        hangNut.spacing = 8
-        hangNut.distribution = .fillEqually
-        nganNoiDung.addArrangedSubview(hangNut)
+        nganNoiDung.addArrangedSubview(nutCopy)
 
         // Thẻ Tổng Tỉnh
         nganNoiDung.addArrangedSubview(taoTheVTB(
@@ -2975,18 +2980,10 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             return
         }
 
-        // Nút Copy & Xuất ảnh XH 7 tỉnh
+        // Nút Copy XH 7 tỉnh (Xuất ảnh đã gộp vào nút icon góc phải trên cùng)
         let nutCopy = taoNutChinh(tieuDe: "📋 Copy XH 7 Tỉnh", nen: BangMauBCTD.xanhChuDao, chu: .white)
         nutCopy.addTarget(self, action: #selector(bamCopyXH7Tinh), for: .touchUpInside)
-
-        let nutAnh = taoNutChinh(tieuDe: "🖼️ Xuất Ảnh XH 7 Tỉnh", nen: BangMauBCTD.vangSang, chu: BangMauBCTD.chuTrenNenVang)
-        nutAnh.addTarget(self, action: #selector(bamXuatAnhXH7Tinh), for: .touchUpInside)
-
-        let hangNut = UIStackView(arrangedSubviews: [nutCopy, nutAnh])
-        hangNut.axis = .horizontal
-        hangNut.spacing = 8
-        hangNut.distribution = .fillEqually
-        nganNoiDung.addArrangedSubview(hangNut)
+        nganNoiDung.addArrangedSubview(nutCopy)
 
         // Chọn tiêu chí xếp hạng (% HT Thực / % HT QĐ)
         let segTieuChi = UISegmentedControl(items: ["Xếp theo % HT Thực", "Xếp theo % HT QĐ"])
@@ -3842,18 +3839,10 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         let hang = info.hang
         let tongNhom = nhomSorted.count
 
-        // Nút Copy cảnh báo & Xuất ảnh Thi đua
+        // Nút Copy cảnh báo Thi đua (Xuất ảnh đã gộp vào nút icon góc phải trên cùng)
         let nutCopy = taoNutChinh(tieuDe: "📋 Copy Cảnh Báo Thi Đua", nen: BangMauBCTD.xanhChuDao, chu: .white)
         nutCopy.addTarget(self, action: #selector(bamCopyThiDua), for: .touchUpInside)
-
-        let nutAnh = taoNutChinh(tieuDe: "🖼️ Xuất Ảnh Thi Đua", nen: BangMauBCTD.vangSang, chu: BangMauBCTD.chuTrenNenVang)
-        nutAnh.addTarget(self, action: #selector(bamXuatAnhThiDua), for: .touchUpInside)
-
-        let hangNut = UIStackView(arrangedSubviews: [nutCopy, nutAnh])
-        hangNut.axis = .horizontal
-        hangNut.spacing = 8
-        hangNut.distribution = .fillEqually
-        nganNoiDung.addArrangedSubview(hangNut)
+        nganNoiDung.addArrangedSubview(nutCopy)
 
         // 1. Thẻ cảnh báo xếp hạng trong Nhóm
         let mauHang: UIColor
