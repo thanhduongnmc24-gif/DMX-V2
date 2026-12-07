@@ -5049,17 +5049,23 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
                 : dl.vtbTinh.first(where: { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoaTinhHienTai) })
             guard let row = d else { return nil }
             let kenh = dl.vtbKenh.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: row.tinh) }
-            return BoVeAnhThiDuaTinh.veAnhVTB(tinh: row, kenh: kenh, nhanCot: dl.nhanCotVTB, cheDo: dl.cheDo, thoiGian: dl.thoiGianBaoCao)
-        case .xepHangTinh:
-            let ds = danhSach7TinhSapXep(dl)
-            guard !ds.isEmpty else { return nil }
-            return BoVeAnhThiDuaTinh.veAnhXH7Tinh(
-                ds: ds,
-                tinhNoiBat: tuKhoaTinhHienTai,
-                xepTheoQD: xepHang7TinhTheoQD,
+            return BoVeAnhThiDuaTinh.veAnhVTBTinh(
+                dongTinh: row,
+                cacKenh: kenh,
                 nhanCot: dl.nhanCotVTB,
                 cheDo: dl.cheDo,
                 thoiGian: dl.thoiGianBaoCao
+            )
+        case .xepHangTinh:
+            let ds = danhSach7TinhSapXep(dl)
+            guard !ds.isEmpty else { return nil }
+            return BoVeAnhThiDuaTinh.veAnhXepHang7Tinh(
+                dsTinh: ds,
+                tinhDangChon: tuKhoaTinhHienTai,
+                nhanCot: dl.nhanCotVTB,
+                cheDo: dl.cheDo,
+                thoiGian: dl.thoiGianBaoCao,
+                xepTheoQD: xepHang7TinhTheoQD
             )
         case .sieuThi:
             if cheDoTabSieuThi == 1 {
@@ -5068,8 +5074,6 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
                 guard !loc.isEmpty else { return nil }
                 return BoVeAnhThiDuaTinh.veAnhBangXHSieuThiTinh(
                     tinh: dangChonTatCaTinh ? "Tất cả tỉnh" : data.tinh,
-                    cheDo: dl.cheDo,
-                    thoiGian: dl.thoiGianBaoCao,
                     cot3Header: data.cot3Header,
                     cot4Header: data.cot4Header,
                     cacDong: loc
@@ -5092,8 +5096,6 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
                 guard !data.cacDong.isEmpty else { return nil }
                 return BoVeAnhThiDuaTinh.veAnhBangXHSieuThiTinh(
                     tinh: dangChonTatCaTinh ? "Tất cả tỉnh" : data.tinh,
-                    cheDo: dl.cheDo,
-                    thoiGian: dl.thoiGianBaoCao,
                     cot3Header: data.cot3Header,
                     cot4Header: data.cot4Header,
                     cacDong: data.cacDong
