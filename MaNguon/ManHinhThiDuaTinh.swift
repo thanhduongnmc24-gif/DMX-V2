@@ -932,11 +932,11 @@ enum BoPhanTichExcelThiDuaTinh {
                 else if norm.contains("thuc hien") || norm.contains("luy ke") || norm == "dt" || norm == "sl" || norm.contains("ket qua") || norm.contains("doanh thu") {
                     if cThucHien < 0 { cThucHien = c }
                 }
-                else if norm.contains("% ht du kien") || norm.contains("ht du kien") || norm.contains("hoan thanh realtime") || norm == "% ht" || norm == "ht" || norm.contains("% hoan thanh") || norm.contains("ty le ht") || norm.contains("hoan thanh") {
-                    if cRT < 0 { cRT = c }
-                }
-                else if norm.contains("dk % ht") || norm.contains("dk ht") {
+                else if norm.contains("% ht du kien") || norm.contains("ht du kien") || norm.contains("dk % ht") || norm.contains("dk ht") || norm.contains("du kien % ht") || norm.contains("du kien hoan thanh") {
                     if cDK < 0 { cDK = c }
+                }
+                else if norm.contains("hoan thanh realtime") || norm == "% ht" || norm == "ht" || norm.contains("% hoan thanh") || norm.contains("ty le ht") || norm.contains("hoan thanh") {
+                    if cRT < 0 { cRT = c }
                 }
                 else if norm.contains("xep hang") || norm == "xh" || norm.contains("top") || norm.contains("phan loai") {
                     if cXH < 0 { cXH = c }
@@ -994,10 +994,11 @@ enum BoPhanTichExcelThiDuaTinh {
 
             let rawRT = colRT >= 0 ? docSo(oTai(dong, colRT)) : nil
             let rawDK = colDK >= 0 ? docSo(oTai(dong, colDK)) : nil
+            // Ưu tiên lấy cột Dự kiến hoàn thành (% HT Dự kiến Lũy kế + Realtime / DK % HT)
             let ht: Double
-            if let v = rawRT {
+            if let v = rawDK {
                 ht = v
-            } else if let v = rawDK {
+            } else if let v = rawRT {
                 ht = v
             } else if let tg = target, tg > 0, let th = thucHien {
                 ht = th / tg
@@ -2120,6 +2121,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
 
     // Khoá lưu trữ cục bộ
     private static let khoaTinhDaChon = "dmx.vtbTinh.tinhDangChon"
+    private static let nhanTatCaTinh = "Tất cả tỉnh"
     private static let khoaTenFileLK = "dmx.vtbTinh.tenFileLK"
     private static let khoaTenFileRT = "dmx.vtbTinh.tenFileRT"
     private static let khoaLinkGSheetLK = "dmx.vtbTinh.linkGSheetLK"
@@ -2132,6 +2134,8 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     private var cheDoHienTai: CheDoDuLieuVTB = .luyKe
     private var tabConHienTai: TabCon = .vtb
     private var boLocSTHienTai: BoLocSieuThi = .tatCa
+    private var cheDoTabSieuThi: Int = 0 // 0: XH Doanh thu, 1: XH Thi đua (Số môn đạt)
+    private var kenhSieuThiDangChon: String = "ALL" // "ALL", "DIEN_MAY", hoặc tên kênh cụ thể
     private var anhSieuThiHienTai: UIImage?
     private var danhSachSTDangHien: [DongSieuThiTinh] = []
     private var dangThuGonNguon: Bool = true
@@ -2652,15 +2656,34 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         return t.isEmpty ? "Quảng Ngãi" : t
     }
 
+    private var dangChonTatCaTinh: Bool {
+        tinhDangChon == Self.nhanTatCaTinh
+    }
+
     private func capNhatChipTinh() {
         let dsTinh = duLieuDangXem?.danhSachTinh ?? ["Quảng Ngãi", "Quảng Nam", "Đà Nẵng", "Bình Định", "Thành phố Huế", "Kon Tum", "Gia Lai"]
         let dangChon = tuKhoaTinhHienTai
-        nutComboTinh.setTitle("📍  Tỉnh: \(dangChon)   ⌄", for: .normal)
+        let tieuDeNut = dangChonTatCaTinh ? "🌐  Tất cả tỉnh   ⌄" : "📍  Tỉnh: \(dangChon)   ⌄"
+        nutComboTinh.setTitle(tieuDeNut, for: .normal)
 
-        let actions = dsTinh.map { tinh in
+        var actions: [UIAction] = [
             UIAction(
+                title: "🌐 Tất cả tỉnh",
+                state: dangChonTatCaTinh ? .on : .off
+            ) { [weak self] _ in
+                guard let self = self else { return }
+                self.tinhDangChon = Self.nhanTatCaTinh
+                UserDefaults.standard.set(Self.nhanTatCaTinh, forKey: Self.khoaTinhDaChon)
+                self.view.endEditing(true)
+                self.capNhatChipTinh()
+                self.veNoiDungHienTai()
+            }
+        ]
+
+        for tinh in dsTinh {
+            actions.append(UIAction(
                 title: tinh,
-                state: BoPhanTichExcelThiDuaTinh.khopTinh(tinh, tuKhoa: dangChon) ? .on : .off
+                state: !dangChonTatCaTinh && BoPhanTichExcelThiDuaTinh.khopTinh(tinh, tuKhoa: dangChon) ? .on : .off
             ) { [weak self] _ in
                 guard let self = self else { return }
                 self.tinhDangChon = tinh
@@ -2668,7 +2691,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
                 self.view.endEditing(true)
                 self.capNhatChipTinh()
                 self.veNoiDungHienTai()
-            }
+            })
         }
         nutComboTinh.menu = UIMenu(title: "Chọn tỉnh", children: actions)
     }
@@ -3202,11 +3225,221 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     }
 
     // MARK: - TAB 2: SHEET SIÊU THỊ (FULL ST THEO TỈNH -> 1 HÌNH TOP / BOTTOM THEO KÊNH)
+    private func veTabSieuThiSoMonThiDua(_ dl: DuLieuFileThiDuaTinh) {
+        let data = layDuLieuBangXHSTTinh(dl)
+        let cacKenhCo = BoVeAnhThiDuaTinh.sapXepTenKenh(Array(Set(data.cacDong.map { chuanTenKenhMon($0.kenh) })))
+        if kenhSieuThiDangChon != "ALL" && kenhSieuThiDangChon != "DIEN_MAY" && !cacKenhCo.contains(kenhSieuThiDangChon) {
+            kenhSieuThiDangChon = "ALL"
+        }
+        if !cacKenhCo.isEmpty {
+            nganNoiDung.addArrangedSubview(taoNutComboKenhSieuThi(cacKenh: cacKenhCo))
+        }
+
+        let dongLocKenh = data.cacDong.filter { khopBoLocKenhST($0.kenh) }
+        guard !dongLocKenh.isEmpty else {
+            nganNoiDung.addArrangedSubview(taoTheThongBao(
+                tieuDe: "Chưa có dữ liệu xếp hạng số môn thi đua",
+                noiDung: "Kiểm tra lại bộ lọc tỉnh/kênh hoặc nạp file Excel có sheet BOSS / DATA_THIDUA."
+            ))
+            return
+        }
+
+        let nhomTheoKenh = Dictionary(grouping: dongLocKenh, by: { chuanTenKenhMon($0.kenh) })
+        let cacKenh = BoVeAnhThiDuaTinh.sapXepTenKenh(Array(nhomTheoKenh.keys))
+
+        for kenh in cacKenh {
+            let dsKenh = nhomTheoKenh[kenh] ?? []
+            if dsKenh.isEmpty { continue }
+
+            let the = UIView()
+            the.backgroundColor = BangMauBCTD.nenThe
+            the.layer.cornerRadius = 14
+            the.layer.borderWidth = 1.2
+            the.layer.borderColor = BangMauBCTD.vienThe.cgColor
+            the.clipsToBounds = true
+
+            let st = UIStackView()
+            st.axis = .vertical
+            st.spacing = 0
+            st.translatesAutoresizingMaskIntoConstraints = false
+            the.addSubview(st)
+            NSLayoutConstraint.activate([
+                st.topAnchor.constraint(equalTo: the.topAnchor),
+                st.leadingAnchor.constraint(equalTo: the.leadingAnchor),
+                st.trailingAnchor.constraint(equalTo: the.trailingAnchor),
+                st.bottomAnchor.constraint(equalTo: the.bottomAnchor)
+            ])
+
+            let header = UIView()
+            header.backgroundColor = BangMauBCTD.xanhChuDao
+            let lbH = UILabel()
+            lbH.text = "🏆 KÊNH \(kenh.uppercased()) — \(dsKenh.count) ST • \(data.cot3Header) / \(data.cot4Header)"
+            lbH.font = .systemFont(ofSize: 12.5, weight: .heavy)
+            lbH.textColor = BangMauBCTD.vangSang
+            lbH.numberOfLines = 0
+            lbH.translatesAutoresizingMaskIntoConstraints = false
+            header.addSubview(lbH)
+            NSLayoutConstraint.activate([
+                lbH.topAnchor.constraint(equalTo: header.topAnchor, constant: 9),
+                lbH.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 12),
+                lbH.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -12),
+                lbH.bottomAnchor.constraint(equalTo: header.bottomAnchor, constant: -9)
+            ])
+            st.addArrangedSubview(header)
+
+            for (idx, item) in dsKenh.enumerated() {
+                let dong = UIView()
+                let mauNhan: UIColor = item.cot3Bang0 ? BangMauBCTD.doYeuChu : (idx < max(1, Int(round(Double(dsKenh.count) * 0.35))) ? BangMauBCTD.xanhDatChu : BangMauBCTD.chuChinh)
+                dong.backgroundColor = item.cot3Bang0 ? BangMauBCTD.doYeuNenDong : ((idx % 2 == 0) ? BangMauBCTD.nenThe : BangMauBCTD.nenThePhu)
+
+                let lbXH = UILabel()
+                lbXH.text = "#\(idx + 1)"
+                lbXH.font = .monospacedDigitSystemFont(ofSize: 12.5, weight: .heavy)
+                lbXH.textColor = mauNhan
+                lbXH.textAlignment = .center
+                lbXH.widthAnchor.constraint(equalToConstant: 32).isActive = true
+
+                let lbTen = UILabel()
+                lbTen.text = item.tenST
+                lbTen.font = .systemFont(ofSize: 13, weight: .bold)
+                lbTen.textColor = BangMauBCTD.chuChinh
+                lbTen.numberOfLines = 2
+
+                let lbMa = UILabel()
+                lbMa.text = item.maKho.isEmpty ? "" : "Mã \(item.maKho)"
+                lbMa.font = .systemFont(ofSize: 11, weight: .medium)
+                lbMa.textColor = BangMauBCTD.chuPhu
+
+                let cotTen = UIStackView(arrangedSubviews: item.maKho.isEmpty ? [lbTen] : [lbTen, lbMa])
+                cotTen.axis = .vertical
+                cotTen.spacing = 2
+
+                let lbC3 = UILabel()
+                lbC3.text = item.cot3
+                lbC3.font = .monospacedDigitSystemFont(ofSize: 13.5, weight: .heavy)
+                lbC3.textColor = mauNhan
+                lbC3.textAlignment = .right
+                lbC3.setContentHuggingPriority(.required, for: .horizontal)
+
+                let lbC4 = UILabel()
+                lbC4.text = item.cot4
+                lbC4.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)
+                lbC4.textColor = item.cot4Bang0 ? BangMauBCTD.doYeuChu : BangMauBCTD.chuPhu
+                lbC4.textAlignment = .right
+                lbC4.setContentHuggingPriority(.required, for: .horizontal)
+
+                let cotSo = UIStackView(arrangedSubviews: [lbC3, lbC4])
+                cotSo.axis = .vertical
+                cotSo.spacing = 2
+                cotSo.alignment = .trailing
+                cotSo.setContentHuggingPriority(.required, for: .horizontal)
+
+                let hang = UIStackView(arrangedSubviews: [lbXH, cotTen, cotSo])
+                hang.axis = .horizontal
+                hang.spacing = 8
+                hang.alignment = .center
+                hang.translatesAutoresizingMaskIntoConstraints = false
+                dong.addSubview(hang)
+                NSLayoutConstraint.activate([
+                    hang.topAnchor.constraint(equalTo: dong.topAnchor, constant: 8),
+                    hang.leadingAnchor.constraint(equalTo: dong.leadingAnchor, constant: 8),
+                    hang.trailingAnchor.constraint(equalTo: dong.trailingAnchor, constant: -10),
+                    hang.bottomAnchor.constraint(equalTo: dong.bottomAnchor, constant: -8)
+                ])
+
+                st.addArrangedSubview(dong)
+                if idx < dsKenh.count - 1 {
+                    let line = UIView()
+                    line.backgroundColor = BangMauBCTD.vienThe
+                    line.heightAnchor.constraint(equalToConstant: 0.5).isActive = true
+                    st.addArrangedSubview(line)
+                }
+            }
+
+            nganNoiDung.addArrangedSubview(the)
+        }
+    }
+
+    private func laKenhDienMay(_ kenh: String) -> Bool {
+        let up = BoPhanTichExcelThiDuaTinh.chuanHoaTimKiem(kenh)
+        return up.contains("dml") || up.contains("dmm") || up.contains("dms") || up.contains("dmx") || up.contains("dien may")
+    }
+
+    private func khopBoLocKenhST(_ kenh: String) -> Bool {
+        if kenhSieuThiDangChon == "ALL" { return true }
+        if kenhSieuThiDangChon == "DIEN_MAY" { return laKenhDienMay(kenh) }
+        return chuanTenKenhMon(kenh) == kenhSieuThiDangChon
+    }
+
+    private func taoNutComboKenhSieuThi(cacKenh: [String]) -> UIButton {
+        let nut = UIButton(type: .system)
+        nut.backgroundColor = BangMauBCTD.nenThe
+        nut.layer.cornerRadius = 10
+        nut.layer.borderWidth = 1.2
+        nut.layer.borderColor = BangMauBCTD.vienThe.cgColor
+        nut.contentHorizontalAlignment = .fill
+        nut.contentEdgeInsets = UIEdgeInsets(top: 9, left: 12, bottom: 9, right: 12)
+        nut.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
+        nut.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
+
+        let nhan: String
+        if kenhSieuThiDangChon == "ALL" {
+            nhan = "🏷️  Kênh: Tất cả kênh   ⌄"
+        } else if kenhSieuThiDangChon == "DIEN_MAY" {
+            nhan = "⚡  Kênh: Điện máy (ĐML • ĐMM • ĐMS)   ⌄"
+        } else {
+            nhan = "🏷️  Kênh: \(kenhSieuThiDangChon)   ⌄"
+        }
+        nut.setTitle(nhan, for: .normal)
+
+        var actions: [UIAction] = [
+            UIAction(title: "Tất cả kênh", state: kenhSieuThiDangChon == "ALL" ? .on : .off) { [weak self] _ in
+                self?.kenhSieuThiDangChon = "ALL"
+                self?.veNoiDungHienTai()
+            },
+            UIAction(title: "⚡ Kênh Điện máy (ĐML, ĐMM, ĐMS)", state: kenhSieuThiDangChon == "DIEN_MAY" ? .on : .off) { [weak self] _ in
+                self?.kenhSieuThiDangChon = "DIEN_MAY"
+                self?.veNoiDungHienTai()
+            }
+        ]
+        for k in cacKenh {
+            actions.append(UIAction(title: "Kênh \(k)", state: kenhSieuThiDangChon == k ? .on : .off) { [weak self] _ in
+                self?.kenhSieuThiDangChon = k
+                self?.veNoiDungHienTai()
+            })
+        }
+        nut.menu = UIMenu(title: "Chọn kênh siêu thị", children: actions)
+        nut.showsMenuAsPrimaryAction = true
+        return nut
+    }
+
+    @objc private func doiCheDoTabSieuThi(_ sender: UISegmentedControl) {
+        cheDoTabSieuThi = sender.selectedSegmentIndex
+        veNoiDungHienTai()
+    }
+
     private func veTabSieuThi(_ dl: DuLieuFileThiDuaTinh) {
         let tuKhoa = tuKhoaTinhHienTai
-        let dsFull = dl.sieuThi.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoa) }
 
-        guard !dsFull.isEmpty else {
+        // Chuyển nhanh: XH Doanh thu | XH Thi đua (Số môn hoàn thành)
+        let segModeST = UISegmentedControl(items: ["💰 XH Doanh thu", "🏆 XH Số môn thi đua"])
+        segModeST.selectedSegmentIndex = cheDoTabSieuThi
+        segModeST.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
+        segModeST.setTitleTextAttributes([.foregroundColor: UIColor.white, .font: UIFont.systemFont(ofSize: 12.5, weight: .bold)], for: .selected)
+        segModeST.setTitleTextAttributes([.foregroundColor: BangMauBCTD.chuChinh, .font: UIFont.systemFont(ofSize: 12.5, weight: .semibold)], for: .normal)
+        segModeST.addTarget(self, action: #selector(doiCheDoTabSieuThi(_:)), for: .valueChanged)
+        nganNoiDung.addArrangedSubview(segModeST)
+
+        if cheDoTabSieuThi == 1 {
+            veTabSieuThiSoMonThiDua(dl)
+            return
+        }
+
+        let dsTheoTinh = dangChonTatCaTinh
+            ? dl.sieuThi
+            : dl.sieuThi.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoa) }
+
+        guard !dsTheoTinh.isEmpty else {
             nganNoiDung.addArrangedSubview(taoTheThongBao(
                 tieuDe: "Không có dữ liệu siêu thị cho “\(tuKhoa)”",
                 noiDung: "Kiểm tra lại tên tỉnh hoặc file Excel có chứa sheet Sieuthi / RT_DTHU."
@@ -3214,7 +3447,14 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             return
         }
 
-        let tenTinhChuan = dsFull.first?.tinh ?? tuKhoa
+        let cacKenhCo = BoVeAnhThiDuaTinh.sapXepTenKenh(Array(Set(dsTheoTinh.map { chuanTenKenhMon($0.kenhXepHang) })))
+        if kenhSieuThiDangChon != "ALL" && kenhSieuThiDangChon != "DIEN_MAY" && !cacKenhCo.contains(kenhSieuThiDangChon) {
+            kenhSieuThiDangChon = "ALL"
+        }
+        nganNoiDung.addArrangedSubview(taoNutComboKenhSieuThi(cacKenh: cacKenhCo))
+
+        let dsFull = dsTheoTinh.filter { khopBoLocKenhST($0.kenhXepHang) }
+        let tenTinhChuan = dangChonTatCaTinh ? "Tất cả tỉnh" : (dsFull.first?.tinh ?? tuKhoa)
         let dsLoc: [DongSieuThiTinh]
         switch boLocSTHienTai {
         case .tatCa: dsLoc = dsFull
@@ -3234,19 +3474,6 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         segLoc.setTitleTextAttributes([.foregroundColor: BangMauBCTD.chuChinh, .font: UIFont.systemFont(ofSize: 12.5, weight: .semibold)], for: .normal)
         segLoc.addTarget(self, action: #selector(doiBoLocST(_:)), for: .valueChanged)
         nganNoiDung.addArrangedSubview(segLoc)
-
-        // Hàng nút Lưu ảnh & Chia sẻ ảnh (vẫn xuất được 1 hình tổng hợp khi cần)
-        let nutLuu = taoNutChinh(tieuDe: "💾 Lưu Ảnh Vào Máy", nen: BangMauBCTD.xanhChuDao, chu: .white)
-        nutLuu.addTarget(self, action: #selector(bamLuuAnhSieuThi), for: .touchUpInside)
-
-        let nutShare = taoNutChinh(tieuDe: "📤 Xuất / Chia Sẻ Ảnh", nen: BangMauBCTD.vangSang, chu: BangMauBCTD.chuTrenNenVang)
-        nutShare.addTarget(self, action: #selector(bamChiaSeAnhSieuThi), for: .touchUpInside)
-
-        let hangNut = UIStackView(arrangedSubviews: [nutLuu, nutShare])
-        hangNut.axis = .horizontal
-        hangNut.spacing = 8
-        hangNut.distribution = .fillEqually
-        nganNoiDung.addArrangedSubview(hangNut)
 
         // Thanh tóm tắt Top / Giữa / Bot
         let lbTomTat = UILabel()
@@ -3496,7 +3723,8 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
 
     private func taoAnhSieuThiHienTai() -> UIImage? {
         guard let dl = duLieuDangXem else { return nil }
-        let dsFull = dl.sieuThi.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoaTinhHienTai) }
+        let dsTheoTinh = dangChonTatCaTinh ? dl.sieuThi : dl.sieuThi.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoaTinhHienTai) }
+        let dsFull = dsTheoTinh.filter { khopBoLocKenhST($0.kenhXepHang) }
         guard !dsFull.isEmpty else { return nil }
         let dsLoc: [DongSieuThiTinh]
         switch boLocSTHienTai {
@@ -4062,7 +4290,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         let coNhieuTinh = cacTinhCo.count > 1
 
         let duLieuTheoPhamVi: [DongDataThiDuaMon]
-        if coNhieuTinh && !locMonTatCaTinh {
+        if coNhieuTinh && !dangChonTatCaTinh && !locMonTatCaTinh {
             let locTinh = tatCaBanGhi.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoaTinhHienTai) }
             duLieuTheoPhamVi = locTinh.isEmpty ? tatCaBanGhi : locTinh
         } else {
@@ -4196,7 +4424,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             stDK.addArrangedSubview(nutComboKenh)
         }
 
-        if coNhieuTinh {
+        if coNhieuTinh && !dangChonTatCaTinh {
             let segPhamVi = UISegmentedControl(items: ["📍 Tỉnh \(tuKhoaTinhHienTai)", "🌐 Tất cả siêu thị"])
             segPhamVi.selectedSegmentIndex = locMonTatCaTinh ? 1 : 0
             segPhamVi.selectedSegmentTintColor = BangMauBCTD.vangSang
@@ -4225,17 +4453,9 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         lbTomTat.numberOfLines = 0
         stDK.addArrangedSubview(lbTomTat)
 
-        let nutCopyMon = taoNutChinh(tieuDe: "📋 Copy XH Kênh", nen: BangMauBCTD.xanhChuDao, chu: .white)
+        let nutCopyMon = taoNutChinh(tieuDe: "📋 Copy Xếp Hạng Top/Bottom Theo Kênh", nen: BangMauBCTD.vangSang, chu: BangMauBCTD.chuTrenNenVang)
         nutCopyMon.addTarget(self, action: #selector(bamCopyXepHangMonThiDua), for: .touchUpInside)
-
-        let nutAnhMon = taoNutChinh(tieuDe: "🖼️ Xuất Ảnh Môn", nen: BangMauBCTD.vangSang, chu: BangMauBCTD.chuTrenNenVang)
-        nutAnhMon.addTarget(self, action: #selector(bamXuatAnhLocMonThiDua), for: .touchUpInside)
-
-        let hangNutMon = UIStackView(arrangedSubviews: [nutCopyMon, nutAnhMon])
-        hangNutMon.axis = .horizontal
-        hangNutMon.spacing = 8
-        hangNutMon.distribution = .fillEqually
-        stDK.addArrangedSubview(hangNutMon)
+        stDK.addArrangedSubview(nutCopyMon)
 
         nganNoiDung.addArrangedSubview(theDieuKhien)
 
@@ -4501,7 +4721,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         let tuKhoa = tuKhoaTinhHienTai
 
         // Ưu tiên dùng DATA_THIDUA (Realtime: đúng 4 cột Mã Kho | Tên Siêu Thị | % Hoàn thành Realtime | DK % HT)
-        let dsRT = dl.xhSieuThiRT.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoa) }
+        let dsRT = dangChonTatCaTinh ? dl.xhSieuThiRT : dl.xhSieuThiRT.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoa) }
         if !dsRT.isEmpty {
             let tenTinh = dsRT.first?.tinh ?? tuKhoa
             let sorted = dsRT.sorted { a, b in
@@ -4528,7 +4748,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         }
 
         // Nếu đang xem file Lũy kế -> dùng sheet BOSS (Mã ST | Tên Siêu Thị | Số NH Đạt | Tỷ lệ Đạt)
-        let dsBoss = dl.thiDuaSieuThi.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoa) }
+        let dsBoss = dangChonTatCaTinh ? dl.thiDuaSieuThi : dl.thiDuaSieuThi.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoa) }
         let tenTinh = dsBoss.first?.tinh ?? tuKhoa
         let sorted = dsBoss.sorted { a, b in
             let na = BoVeAnhThiDuaTinh.nhomKenhBangXH(a.kenh)
@@ -4563,17 +4783,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         }
 
         // Nút Lưu ảnh & Chia sẻ ảnh bảng theo kênh
-        let nutLuu = taoNutChinh(tieuDe: "💾 Lưu Ảnh Bảng", nen: BangMauBCTD.xanhChuDao, chu: .white)
-        nutLuu.addTarget(self, action: #selector(bamLuuAnhBangXHST), for: .touchUpInside)
-
-        let nutShare = taoNutChinh(tieuDe: "📤 Chia Sẻ Ảnh Bảng", nen: BangMauBCTD.vangSang, chu: BangMauBCTD.chuTrenNenVang)
-        nutShare.addTarget(self, action: #selector(bamChiaSeAnhBangXHST), for: .touchUpInside)
-
-        let hangNut = UIStackView(arrangedSubviews: [nutLuu, nutShare])
-        hangNut.axis = .horizontal
-        hangNut.spacing = 8
-        hangNut.distribution = .fillEqually
-        nganNoiDung.addArrangedSubview(hangNut)
+        // Nút Lưu / Chia sẻ ảnh đã gộp thành 1 nút icon trên thanh tiêu đề đầu tab
 
         // Phân theo từng kênh siêu thị (y hệt giao diện thẻ KÊNH TGD: top đầu xanh lá + vạch trái, giữa trắng, top cuối đỏ nhạt + vạch trái, không ghi Top/Bottom)
         let nhomTheoKenh = Dictionary(grouping: data.cacDong, by: { $0.kenh.isEmpty ? "KHÁC" : $0.kenh })
@@ -4806,6 +5016,137 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             st.bottomAnchor.constraint(equalTo: the.bottomAnchor, constant: -22)
         ])
         return the
+    }
+
+    // MARK: - Nút Icon Xuất / Chia Sẻ Ảnh Chung Trên Thanh Tiêu Đề Đầu Tab
+    func moMenuXuatAnhTrenThanhTieuDe(tu nut: UIView) {
+        guard let img = taoAnhChoTabHienTai() else {
+            hienToast("⚠️ Chưa có dữ liệu ở tab hiện tại để xuất ảnh.")
+            return
+        }
+        let alert = UIAlertController(title: "Xuất ảnh báo cáo", message: nil, preferredStyle: .actionSheet)
+        alert.addAction(UIAlertAction(title: "📤 Chia sẻ ảnh", style: .default) { [weak self] _ in
+            self?.chiaSeAnh(img)
+        })
+        alert.addAction(UIAlertAction(title: "💾 Lưu ảnh vào máy", style: .default) { [weak self] _ in
+            UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil)
+            self?.hienToast("✅ Đã lưu ảnh báo cáo vào Thư viện ảnh!")
+        })
+        alert.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        if let pop = alert.popoverPresentationController {
+            pop.sourceView = nut
+            pop.sourceRect = nut.bounds
+        }
+        present(alert, animated: true)
+    }
+
+    private func taoAnhChoTabHienTai() -> UIImage? {
+        guard let dl = duLieuDangXem else { return nil }
+        switch tabConHienTai {
+        case .vtb:
+            let d = dangChonTatCaTinh
+                ? dl.vtbTinh.first
+                : dl.vtbTinh.first(where: { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoaTinhHienTai) })
+            guard let row = d else { return nil }
+            let kenh = dl.vtbKenh.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: row.tinh) }
+            return BoVeAnhThiDuaTinh.veAnhVTB(tinh: row, kenh: kenh, nhanCot: dl.nhanCotVTB, cheDo: dl.cheDo, thoiGian: dl.thoiGianBaoCao)
+        case .xepHangTinh:
+            let ds = danhSach7TinhSapXep(dl)
+            guard !ds.isEmpty else { return nil }
+            return BoVeAnhThiDuaTinh.veAnhXH7Tinh(
+                ds: ds,
+                tinhNoiBat: tuKhoaTinhHienTai,
+                xepTheoQD: xepHang7TinhTheoQD,
+                nhanCot: dl.nhanCotVTB,
+                cheDo: dl.cheDo,
+                thoiGian: dl.thoiGianBaoCao
+            )
+        case .sieuThi:
+            if cheDoTabSieuThi == 1 {
+                let data = layDuLieuBangXHSTTinh(dl)
+                let loc = data.cacDong.filter { khopBoLocKenhST($0.kenh) }
+                guard !loc.isEmpty else { return nil }
+                return BoVeAnhThiDuaTinh.veAnhBangXHSieuThiTinh(
+                    tinh: dangChonTatCaTinh ? "Tất cả tỉnh" : data.tinh,
+                    cheDo: dl.cheDo,
+                    thoiGian: dl.thoiGianBaoCao,
+                    cot3Header: data.cot3Header,
+                    cot4Header: data.cot4Header,
+                    cacDong: loc
+                )
+            }
+            return taoAnhSieuThiHienTai()
+        case .thiDua:
+            switch cheDoTabThiDua {
+            case .thiDuaTinh:
+                guard let info = timThongTinThiDua(dl) else { return nil }
+                return BoVeAnhThiDuaTinh.veAnhThiDuaTinh(
+                    tinh: info.tinh,
+                    nhomXepHang: info.nhomSorted,
+                    hangTrongNhom: info.hang,
+                    cheDo: dl.cheDo,
+                    thoiGian: dl.thoiGianBaoCao
+                )
+            case .bangXHST:
+                let data = layDuLieuBangXHSTTinh(dl)
+                guard !data.cacDong.isEmpty else { return nil }
+                return BoVeAnhThiDuaTinh.veAnhBangXHSieuThiTinh(
+                    tinh: dangChonTatCaTinh ? "Tất cả tỉnh" : data.tinh,
+                    cheDo: dl.cheDo,
+                    thoiGian: dl.thoiGianBaoCao,
+                    cot3Header: data.cot3Header,
+                    cot4Header: data.cot4Header,
+                    cacDong: data.cacDong
+                )
+            case .locTheoMon:
+                return taoAnhLocMonThiDuaHienTai(dl)
+            }
+        }
+    }
+
+    private func taoAnhLocMonThiDuaHienTai(_ dl: DuLieuFileThiDuaTinh) -> UIImage? {
+        let tatCa = nguonDataThiDuaMon(dl)
+        let cacTinhCo = Set(tatCa.map { BoPhanTichExcelThiDuaTinh.chuanHoaTimKiem($0.tinh) }.filter { !$0.isEmpty })
+        let theoPhamVi = (cacTinhCo.count > 1 && !dangChonTatCaTinh && !locMonTatCaTinh)
+            ? tatCa.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoaTinhHienTai) }
+            : tatCa
+        let khoaMon = BoPhanTichExcelThiDuaTinh.chuanHoaTimKiem(monThiDuaDangChon)
+        let dsCuaMon = theoPhamVi.filter { BoPhanTichExcelThiDuaTinh.chuanHoaTimKiem($0.tenMon) == khoaMon }
+        let tatCaNhomKenh = nhomVaXepHangTheoKenh(dsCuaMon)
+        let nhomDangXem = kenhLocMonDangChon == "ALL"
+            ? tatCaNhomKenh
+            : tatCaNhomKenh.filter { $0.kenh == kenhLocMonDangChon }
+
+        let tieuDeLoc = boLocTopBotMon == 1 ? "TOP" : (boLocTopBotMon == 2 ? "BOTTOM" : "TOP & BOTTOM")
+        let phamViText = (cacTinhCo.count > 1 && !dangChonTatCaTinh && !locMonTatCaTinh) ? "Tỉnh \(tuKhoaTinhHienTai)" : "Tất cả siêu thị"
+
+        let duLieuAnh = nhomDangXem.map { nhom -> (kenh: String, tongST: Int, soTop: Int, soBot: Int, dsHienThi: [(hang: Int, item: DongDataThiDuaMon, loai: LoaiXepHangST)]) in
+            let dsHien: [(hang: Int, item: DongDataThiDuaMon, loai: LoaiXepHangST)]
+            if boLocTopBotMon == 1 {
+                dsHien = nhom.dsXepHang.filter { $0.loai == .top }
+            } else if boLocTopBotMon == 2 {
+                dsHien = nhom.dsXepHang.filter { $0.loai == .bottom }.reversed()
+            } else {
+                dsHien = nhom.dsXepHang
+            }
+            return (
+                kenh: nhom.kenh,
+                tongST: nhom.dsXepHang.count,
+                soTop: nhom.dsXepHang.filter { $0.loai == .top }.count,
+                soBot: nhom.dsXepHang.filter { $0.loai == .bottom }.count,
+                dsHienThi: dsHien
+            )
+        }.filter { !$0.dsHienThi.isEmpty }
+
+        guard !duLieuAnh.isEmpty else { return nil }
+        return BoVeAnhThiDuaTinh.veAnhLocMonThiDua(
+            tenMon: monThiDuaDangChon,
+            phamVi: phamViText,
+            cheDo: dl.cheDo,
+            thoiGian: dl.thoiGianBaoCao,
+            tieuDeLoc: tieuDeLoc,
+            cacNhomKenh: duLieuAnh
+        )
     }
 
     private func chiaSeAnh(_ image: UIImage) {

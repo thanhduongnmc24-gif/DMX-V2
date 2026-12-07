@@ -3752,7 +3752,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         let hienNutTrenNav = (mucMenuChinh == .doSoXemSo || mucMenuChinh == .tongQuan || mucMenuChinh == .nhanVien || mucMenuChinh == .baoCao || mucMenuChinh == .lichDoSo)
         nutNgay.isHidden = !hienNutTrenNav
         nutNhapTatCa.isHidden = (mucMenuChinh != .doSoXemSo)
-        nutXuatNav.isHidden = (mucMenuChinh != .doSoXemSo && mucMenuChinh != .nhanVien)
+        nutXuatNav.isHidden = (mucMenuChinh != .doSoXemSo && mucMenuChinh != .nhanVien && mucMenuChinh != .thiDuaTinh)
         // Tab Nhân viên đã có nút xoá riêng theo đúng ngữ cảnh dữ liệu,
         // không hiện thêm nút xoá tổng trên thanh điều hướng.
         nutXoaNav.isHidden = (mucMenuChinh != .doSoXemSo)
@@ -5481,6 +5481,10 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     }
 
     @objc private func moMenuXuatBaoCao() {
+        if mucMenuChinh == .thiDuaTinh {
+            manHinhThiDuaTinhNhung.moMenuXuatAnhTrenThanhTieuDe(tu: nutXuatNav)
+            return
+        }
         if mucMenuChinh == .nhanVien || (mucMenuChinh == .doSoXemSo && mucConDoSo == .xemSo && tabXemSo == .nhanVien) {
             moMenuChiaSeAnhNhanVien()
             return
