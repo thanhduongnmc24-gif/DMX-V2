@@ -845,7 +845,7 @@ enum BoPhanTichExcelThiDuaTinh {
             }
         }
 
-        guard dongHeader >= 0, colMaKho >= 0, colTenST >= 0 else { return [] }
+        guard dongHeader >= 0, colMaKho >= 0, colTenST >= 0, (colRT >= 0 || colDK >= 0) else { return [] }
 
         var thuTuKhoa: [String] = []
         var mapInfo: [String: (tinh: String, kenh: String, maKho: String, tenST: String, rt: Int, dk: Int)] = [:]
@@ -923,7 +923,7 @@ enum BoPhanTichExcelThiDuaTinh {
                 else if norm == "boss" || norm == "qlst" || norm == "am" || norm.contains("quan ly") { cBoss = c }
                 else if norm == "ma kho" || norm == "ma st" || norm == "ma sieu thi" || norm.contains("ma chi nhanh") { cMa = c }
                 else if norm.contains("ten sieu thi") || norm == "sieu thi" || norm.contains("ten st") || norm == "ten kho" { cTen = c }
-                else if norm.contains("nganh hang") || norm.contains("mon thi dua") || norm == "mon" || norm.contains("ten mon") || norm.contains("nhom hang") || norm.contains("hang muc") || norm == "thi dua" || norm.contains("tieu chi") || norm == "nhom" {
+                else if norm.contains("chuong trinh") || norm.contains("nganh hang") || norm.contains("mon thi dua") || norm == "mon" || norm.contains("ten mon") || norm.contains("nhom hang") || norm.contains("hang muc") || norm == "thi dua" || norm.contains("tieu chi") {
                     if cMon < 0 { cMon = c }
                 }
                 else if norm.contains("target") || norm.contains("chi tieu") || norm.contains("ke hoach") || norm.contains("muc tieu") {
@@ -932,11 +932,11 @@ enum BoPhanTichExcelThiDuaTinh {
                 else if norm.contains("thuc hien") || norm.contains("luy ke") || norm == "dt" || norm == "sl" || norm.contains("ket qua") || norm.contains("doanh thu") {
                     if cThucHien < 0 { cThucHien = c }
                 }
-                else if norm.contains("dk % ht") || norm.contains("dk ht") || norm.contains("du kien") {
-                    if cDK < 0 { cDK = c }
-                }
-                else if norm.contains("hoan thanh realtime") || norm == "% ht" || norm == "ht" || norm.contains("% hoan thanh") || norm.contains("ty le ht") || norm.contains("hoan thanh") {
+                else if norm.contains("% ht du kien") || norm.contains("ht du kien") || norm.contains("hoan thanh realtime") || norm == "% ht" || norm == "ht" || norm.contains("% hoan thanh") || norm.contains("ty le ht") || norm.contains("hoan thanh") {
                     if cRT < 0 { cRT = c }
+                }
+                else if norm.contains("dk % ht") || norm.contains("dk ht") {
+                    if cDK < 0 { cDK = c }
                 }
                 else if norm.contains("xep hang") || norm == "xh" || norm.contains("top") || norm.contains("phan loai") {
                     if cXH < 0 { cXH = c }
