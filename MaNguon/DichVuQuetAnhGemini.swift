@@ -389,8 +389,8 @@ final class DichVuQuetAnhGemini {
                     ketThucNeuCan(doTimeout: false)
                     return
                 }
-                // Chỉ phân tích lưới ma trận 13 cột cho ảnh ngang rộng (bỏ qua hoàn toàn với ảnh dọc điện thoại để tiết kiệm CPU/RAM)
-                let luoiO: ThongTinLuoiMaTranAnh? = (anh.size.width > anh.size.height * 1.1) ? self.phanTichLuoiOAnhMaTran(anh) : nil
+                // Chỉ bỏ qua phân tích lưới ma trận 13 cột với ảnh dọc điện thoại rõ rệt (tỉ lệ rộng/cao < 0.85) để không bao giờ bỏ sót bảng ma trận vuông/ngang
+                let luoiO: ThongTinLuoiMaTranAnh? = (anh.size.width >= anh.size.height * 0.85) ? self.phanTichLuoiOAnhMaTran(anh) : nil
                 let luoiMaTran13: ThongTinLuoiMaTranAnh? = (luoiO?.soCotDuLieu == 13) ? luoiO : nil
                 let promptMaTran: String? = (luoiMaTran13 != nil) ? self.taoPromptThiDuaNhanVien(luoiO: luoiMaTran13) : nil
 
@@ -429,7 +429,7 @@ final class DichVuQuetAnhGemini {
         }
     }
 
-    /// Thu gọn ảnh thông minh theo tỉ lệ khung hình (giữ nét tối đa cho bảng ngang 13 cột & ảnh cuộn dọc dài, thu gọn nhanh ảnh chụp điện thoại),
+    /// Thu gọn ảnh giữ nguyên độ sắc nét chuẩn (1800px / JPEG 0.82; bảng ngang 4 dải 2200px / 0.85; ảnh cuộn siêu dài giữ ngang >= 720px),
     /// sau đó xóa sạch watermark chữ chìm rồi mới nén JPEG gửi Gemini.
     private func duLieuAnhGon(_ anh: UIImage) -> Data? {
         return autoreleasepool {
@@ -437,10 +437,10 @@ final class DichVuQuetAnhGemini {
             let w = anh.size.width * tyLeAnh
             let h = anh.size.height * tyLeAnh
             guard w > 10, h > 10 else {
-                return DichVuDocAnh.xoaWatermarkChuChim(anh).jpegData(compressionQuality: 0.78)
+                return DichVuDocAnh.xoaWatermarkChuChim(anh).jpegData(compressionQuality: 0.84)
             }
 
-            // Nếu là ảnh Bảng ngang siêu rộng của Siêu thị (width > height * 11.5): cắt thành 4 dải ngang có chồng lấp 3% và xếp dọc trên 1 khung ảnh
+            // Nếu là ảnh Bảng ngang siêu rộng của Siêu thị (width > height * 11.5): cắt thành 4 dải ngang có chồng lấp 3% và xếp dọc trên 1 khung ảnh rộng 2200px
             if w > h * 11.5, let cg = anh.cgImage {
                 let cw = CGFloat(cg.width)
                 let ch = CGFloat(cg.height)
@@ -450,7 +450,7 @@ final class DichVuQuetAnhGemini {
                     (0.49, 0.77),
                     (0.74, 1.00)
                 ]
-                let rongDich: CGFloat = min(2000, max(1500, cw * 0.28))
+                let rongDich: CGFloat = min(2200, max(1600, cw * 0.28))
                 let demDoc: CGFloat = 20
                 var cacAnhDai: [(img: CGImage, caoVe: CGFloat)] = []
                 for (x0, x1) in cacDai {
@@ -483,26 +483,16 @@ final class DichVuQuetAnhGemini {
                         }
                     }
                     let anhSach = DichVuDocAnh.xoaWatermarkChuChim(anhGhep)
-                    return anhSach.jpegData(compressionQuality: 0.80)
+                    return anhSach.jpegData(compressionQuality: 0.85)
                 }
             }
 
-            // Chọn ngưỡng kích thước thông minh để vừa truyền nhanh vừa giữ 100% độ sắc nét chữ số nhỏ:
-            // - Ảnh cuộn dọc siêu dài (h > w * 2.6): giữ chiều ngang >= 720px (tối đa 2200px)
-            // - Ảnh bảng ngang rộng nhiều cột (w > h * 1.4): giữ 1800px cho 13 cột ma trận
-            // - Ảnh chụp màn hình chuẩn điện thoại: thu gọn về 1536px (~40-60% nhẹ hơn, số vẫn cực nét)
-            let gioiHan: CGFloat
-            if h > w * 2.6 {
-                gioiHan = min(2200, max(1536, (h / w) * 720))
-            } else if w > h * 1.4 {
-                gioiHan = 1800
-            } else {
-                gioiHan = 1536
-            }
+            // Giữ nguyên độ sắc nét 1800px / JPEG 0.82 như bản chuẩn (ảnh cuộn dọc siêu dài nâng tối đa 2200px để chữ số không bị mờ)
+            let gioiHan: CGFloat = (h > w * 2.6) ? min(2200, max(1800, (h / w) * 720)) : 1800
             let canhLon = max(w, h)
             if canhLon <= gioiHan {
                 let anhSach = DichVuDocAnh.xoaWatermarkChuChim(anh)
-                return anhSach.jpegData(compressionQuality: 0.78)
+                return anhSach.jpegData(compressionQuality: 0.82)
             }
             let tiLe = gioiHan / canhLon
             let kichThuoc = CGSize(width: (w * tiLe).rounded(), height: (h * tiLe).rounded())
@@ -514,7 +504,7 @@ final class DichVuQuetAnhGemini {
                 anh.draw(in: CGRect(origin: .zero, size: kichThuoc))
             }
             let anhSach = DichVuDocAnh.xoaWatermarkChuChim(anhGon)
-            return anhSach.jpegData(compressionQuality: 0.78)
+            return anhSach.jpegData(compressionQuality: 0.82)
         }
     }
 
@@ -864,7 +854,7 @@ final class DichVuQuetAnhGemini {
     private func prompt(cheDo: LoaiCheDoDoanhThu) -> String {
         """
         Bạn là hệ thống OCR chuyên dụng đọc bảng số liệu Điện Máy Xanh (ĐMX). Hãy đọc ảnh được gửi, bỏ qua hoàn toàn chữ chìm watermark nghiêng (ví dụ: "54453", "Dũng Nguyễn Thanh"), giữ nguyên dấu âm, số thập phân và phần trăm. Chế độ hiện tại: \(cheDo.tieuDe).
-        Trả về ĐÚNG MỘT đối tượng JSON nén 1 dòng (minified, không xuống dòng, không thụt lề, không khoảng trắng thừa, không giải thích). CHỈ xuất các khóa thực sự có dữ liệu trong ảnh, BỎ QUA hoàn toàn mọi khóa/mảng rỗng hoặc trường có giá trị 0 không xuất hiện trên ảnh (ví dụ ảnh chỉ có bảng thi đua thì chỉ xuất "nganhHang"):
+        Trả về ĐÚNG MỘT đối tượng JSON nén 1 dòng (minified, không xuống dòng, không thụt lề, không khoảng trắng thừa, không giải thích). Chỉ xuất các mục gốc thực sự có dữ liệu trong ảnh (bỏ qua các mảng/đối tượng gốc trống không xuất hiện trên ảnh như doanhThu/nganhHang/nhanVien/gioCongNhanVien/thiDuaNhanVien), nhưng BÊN TRONG mỗi dòng dữ liệu PHẢI giữ đầy đủ mọi cột và con số (kể cả số 0 như 0.00 và số âm):
         {"capNhatLuc":"","thongTinDonVi":"","doanhThu":{"doanhThuThuc":0,"targetThuc":0,"duKienThuc":0,"phanTramHTThuc":0,"doanhThuQuyDoi":0,"targetQuyDoi":0,"duKienQuyDoi":0,"phanTramHTQuyDoi":0},"nganhHang":[{"ten":"","loai":"DT hoặc SL","thucHien":0,"target":0,"phanTramHT":0,"duKien":0,"phanTramDuKien":0}],"nhanVien":[{"maNV":"","hoTen":"","soLuong":0,"doanhThuQD":0,"dtKhoanVay":0,"phanTramTiTrong":0,"gioCongTaiST":0,"gioCongHoTro":0}],"gioCongNhanVien":[{"maNV":"","hoTen":"","gioCongTaiST":0,"gioCongHoTro":0}],"thiDuaNhanVien":[{"tenNganhHang":"","danhSach":[{"maNV":"","hoTen":"","thucHien":0,"target":0}]}]}
 
         Quy tắc bắt buộc khi đọc Bảng Thi Đua (mảng "nganhHang"):
@@ -883,7 +873,7 @@ final class DichVuQuetAnhGemini {
            - ĐỊNH DẠNG C — LƯỚI THẺ LŨY KẾ (Lưới nhiều cột thẻ):
              + Đọc lần lượt tất cả các thẻ có trên ảnh từ trái sang phải, từ trên xuống dưới.
              + Trong mỗi thẻ: góc trên trái là tên môn (ví dụ "T12 - ..."), góc trên phải là huy hiệu "DT" hoặc "SL", con số % lớn ở giữa bên trái là "phanTramDuKien" (DỰ KIẾN HOÀN THÀNH), và 4 ô số ở nửa dưới thẻ gồm: "THỰC HIỆN" -> "thucHien", "TARGET" -> "target", "% HT THÁNG" -> "phanTramHT", "DT DỰ KIẾN" / "SL DỰ KIẾN" -> "duKien".
-           - ĐỊNH DẠNG D — BẢNG THI ĐUA THEO NGÀY / REALTIME (5 CỘT): [CHƯƠNG TRÌNH | THỰC HIỆN | TARGET NGÀY | % HT NGÀY | HẠNG VÙNG] -> đọc chính xác cột THỰC HIỆN vào "thucHien", TARGET NGÀY vào "target", con số phần trăm bên phải thanh tiến độ ở cột % HT NGÀY vào "phanTramHT" (bỏ qua "phanTramDuKien" và "duKien" cho gọn). ĐẶC BIỆT CHÚ Ý GIỮ NGUYÊN DẤU ÂM (-) của các số âm ở cả cột THỰC HIỆN và % HT NGÀY (ví dụ: thucHien: -0.94, target: 5.93, phanTramHT: -15.8).
+           - ĐỊNH DẠNG D — BẢNG THI ĐUA THEO NGÀY / REALTIME (5 CỘT): [CHƯƠNG TRÌNH | THỰC HIỆN | TARGET NGÀY | % HT NGÀY | HẠNG VÙNG] -> đọc chính xác cột THỰC HIỆN vào "thucHien", TARGET NGÀY vào "target", con số phần trăm bên phải thanh tiến độ ở cột % HT NGÀY vào "phanTramHT", đặt "phanTramDuKien": 0 và "duKien": 0. ĐẶC BIỆT CHÚ Ý GIỮ NGUYÊN DẤU ÂM (-) của các số âm ở cả cột THỰC HIỆN và % HT NGÀY (ví dụ: thucHien: -0.94, target: 5.93, phanTramHT: -15.8).
         2. Đọc ĐẦY ĐỦ TẤT CẢ các dòng môn thi đua từ trên xuống dưới và GIỮ NGUYÊN VĂN TÊN CHƯƠNG TRÌNH IN TRÊN ẢNH (ví dụ: "T12 - Điện thoại Vivo & Realme", "T12 - CE Samsung", "T12 - Bảo hiểm NCC", "T12 - Sim + VAS", "T12 - Máy giặt, Máy sấy, Máy rửa chén"...). Tuyệt đối KHÔNG tự đổi tên, KHÔNG cắt bớt thương hiệu, KHÔNG gộp hay tách môn; giữ nguyên số âm (như -0.94, -15.8%) và dòng có Thực hiện = 0, Target = 0. Không đưa nhãn DT, SL, CE, ICT, DV hay dấu + vào trong "ten".
         3. Với bảng Doanh thu Nhân viên (hỗ trợ cả bảng 6 cột [NHÂN VIÊN / NGÀNH HÀNG BI / NHÓM HÀNG BI | SỐ LƯỢNG | DOANH THU QĐ | DT QĐ KHOẢN VAY | % TỈ TRỌNG | % HIỆU QUẢ TRẢ GÓP] và bảng 5 cột): đọc ĐẦY ĐỦ TẤT CẢ các dòng nhân viên bắt đầu từ DÒNG NHÂN VIÊN ĐẦU TIÊN ngay sát dưới thanh tiêu đề bảng (tuyệt đối không bỏ sót nhân viên đầu tiên ở đầu bảng như Nguyễn Ngọc Đẩu id: 23986 hay Hồ Ngọc Châu Ánh id: 285681) đến dòng cuối cùng của ảnh; trích đúng "maNV" (bỏ tiền tố id:), "hoTen", "soLuong", "doanhThuQD", "dtKhoanVay", "phanTramTiTrong" vào mảng "nhanVien".
         4. Với bảng Thi đua Nhân viên (mảng "thiDuaNhanVien"), hỗ trợ cả 2 mẫu:
@@ -1198,15 +1188,11 @@ final class DichVuQuetAnhGemini {
     func phanTichLuoiOAnhMaTran(_ anh: UIImage) -> ThongTinLuoiMaTranAnh? {
         return autoreleasepool {
             guard let cgGoc = anh.cgImage else { return nil }
-            let rawW = cgGoc.width
-            let rawH = cgGoc.height
-            guard rawW >= 300, rawH >= 150 else { return nil }
-
-            // Giới hạn <= 1600px khi phân tích lưới để giảm ~4-8x RAM và thời gian CPU mà vẫn giữ nguyên vạch kẻ + pixel chữ số.
-            let canhMax = max(rawW, rawH)
-            let tiLeGiam: CGFloat = (canhMax > 1600) ? (1600.0 / CGFloat(canhMax)) : 1.0
-            let w0 = max(300, Int((CGFloat(rawW) * tiLeGiam).rounded()))
-            let h0 = max(150, Int((CGFloat(rawH) * tiLeGiam).rounded()))
+            // Giữ nguyên 100% độ phân giải gốc (không resize) để vạch kẻ bảng mảnh 1px và pixel chữ số chính xác tuyệt đối như bản cũ;
+            // chỉ tối ưu bằng mảng [UInt8] (giảm 8x RAM) và thoát vòng lặp sớm khi đủ pixel đậm.
+            let w0 = cgGoc.width
+            let h0 = cgGoc.height
+            guard w0 >= 300, h0 >= 150 else { return nil }
 
             let colorSpace = CGColorSpaceCreateDeviceRGB()
             var raw = [UInt8](repeating: 255, count: w0 * h0 * 4)
