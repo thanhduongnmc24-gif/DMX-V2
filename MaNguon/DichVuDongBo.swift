@@ -9,6 +9,8 @@ struct PhienDangNhapDMX: Codable {
     var tenDangNhap: String
     var laAdmin: Bool?
     var choDungBot: Bool?
+    var choXemThiDuaTinh: Bool?
+    var choXemDonHangXa: Bool?
 
     enum CodingKeys: String, CodingKey {
         case accessToken = "access_token"
@@ -18,6 +20,8 @@ struct PhienDangNhapDMX: Codable {
         case tenDangNhap = "ten_dang_nhap"
         case laAdmin = "la_admin"
         case choDungBot = "cho_dung_bot"
+        case choXemThiDuaTinh = "cho_xem_thi_dua_tinh"
+        case choXemDonHangXa = "cho_xem_don_hang_xa"
     }
 }
 
@@ -27,6 +31,8 @@ struct ThongTinTaiKhoanDMX: Codable, Hashable, Identifiable {
     var email: String
     var laAdmin: Bool
     var choDungBot: Bool?
+    var choXemThiDuaTinh: Bool?
+    var choXemDonHangXa: Bool?
     var ngayTao: String
     var dangNhapCuoi: String
 
@@ -36,6 +42,14 @@ struct ThongTinTaiKhoanDMX: Codable, Hashable, Identifiable {
 
     var duocDungBotLine: Bool {
         laAdminGoc || (choDungBot ?? laAdmin)
+    }
+
+    var duocXemThiDuaTinh: Bool {
+        laAdminGoc || (choXemThiDuaTinh ?? laAdmin)
+    }
+
+    var duocXemDonHangXa: Bool {
+        laAdminGoc || (choXemDonHangXa ?? laAdmin)
     }
 }
 
@@ -58,6 +72,8 @@ private struct ThongTinMeDMX: Decodable {
     var email: String?
     var laAdmin: Bool?
     var choDungBot: Bool?
+    var choXemThiDuaTinh: Bool?
+    var choXemDonHangXa: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -65,6 +81,8 @@ private struct ThongTinMeDMX: Decodable {
         case email
         case laAdmin = "la_admin"
         case choDungBot = "cho_dung_bot"
+        case choXemThiDuaTinh = "cho_xem_thi_dua_tinh"
+        case choXemDonHangXa = "cho_xem_don_hang_xa"
     }
 }
 
@@ -77,6 +95,8 @@ private struct PhanHoiDoiMatKhauDMX: Decodable {
     var tenDangNhap: String?
     var laAdmin: Bool?
     var choDungBot: Bool?
+    var choXemThiDuaTinh: Bool?
+    var choXemDonHangXa: Bool?
 
     enum CodingKeys: String, CodingKey {
         case ok
@@ -87,6 +107,8 @@ private struct PhanHoiDoiMatKhauDMX: Decodable {
         case tenDangNhap = "ten_dang_nhap"
         case laAdmin = "la_admin"
         case choDungBot = "cho_dung_bot"
+        case choXemThiDuaTinh = "cho_xem_thi_dua_tinh"
+        case choXemDonHangXa = "cho_xem_don_hang_xa"
     }
 }
 
@@ -226,12 +248,40 @@ final class DichVuDongBo {
         if ten == Self.taiKhoanAdminGoc { return true }
         return phien?.choDungBot == true
     }
+    var choXemThiDuaTinh: Bool {
+        guard daDangNhap else { return false }
+        let ten = tenDangNhap.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if ten == Self.taiKhoanAdminGoc { return true }
+        if let quyen = phien?.choXemThiDuaTinh { return quyen }
+        return laAdmin
+    }
+    var choXemDonHangXa: Bool {
+        guard daDangNhap else { return false }
+        let ten = tenDangNhap.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if ten == Self.taiKhoanAdminGoc { return true }
+        if let quyen = phien?.choXemDonHangXa { return quyen }
+        return laAdmin
+    }
+
+    func coQuyenMoMuc(_ muc: MucMenuChinh) -> Bool {
+        switch muc {
+        case .thiDuaTinh:
+            return choXemThiDuaTinh
+        case .donHangDiaChi:
+            return choXemDonHangXa
+        default:
+            return true
+        }
+    }
 
     private init() {
         phien = docKeychain()
-        if var p = phien, p.tenDangNhap.lowercased() == Self.taiKhoanAdminGoc, (p.laAdmin != true || p.choDungBot != true) {
+        if var p = phien, p.tenDangNhap.lowercased() == Self.taiKhoanAdminGoc,
+           (p.laAdmin != true || p.choDungBot != true || p.choXemThiDuaTinh != true || p.choXemDonHangXa != true) {
             p.laAdmin = true
             p.choDungBot = true
+            p.choXemThiDuaTinh = true
+            p.choXemDonHangXa = true
             phien = p
             luuKeychain(p)
         }
@@ -297,6 +347,8 @@ final class DichVuDongBo {
                 if phienMoi.tenDangNhap.lowercased() == Self.taiKhoanAdminGoc {
                     phienMoi.laAdmin = true
                     phienMoi.choDungBot = true
+                    phienMoi.choXemThiDuaTinh = true
+                    phienMoi.choXemDonHangXa = true
                 }
                 self.phien = phienMoi
                 self.luuKeychain(phienMoi)
@@ -445,7 +497,9 @@ final class DichVuDongBo {
                         userId: res.userId ?? self.phien?.userId,
                         tenDangNhap: res.tenDangNhap ?? self.tenDangNhap,
                         laAdmin: res.laAdmin ?? self.laAdmin,
-                        choDungBot: res.choDungBot ?? self.choDungBot
+                        choDungBot: res.choDungBot ?? self.choDungBot,
+                        choXemThiDuaTinh: res.choXemThiDuaTinh ?? self.choXemThiDuaTinh,
+                        choXemDonHangXa: res.choXemDonHangXa ?? self.choXemDonHangXa
                     )
                     self.phien = moi
                     self.luuKeychain(moi)
@@ -473,15 +527,24 @@ final class DichVuDongBo {
         ]
         guiWorkerDMXKhongCanDuLieu(path: "/api/dmx/admin/users", method: "PATCH", bodyDict: payload) { [weak self] kq in
             guard let self else { return }
+            var daDoiQuyenHienTai = false
             if case .success = kq,
                var p = self.phien,
                p.tenDangNhap.lowercased() == taiKhoan.tenDangNhap.lowercased() {
                 p.laAdmin = quyenMoi
                 if quyenMoi { p.choDungBot = true }
+                p.choXemThiDuaTinh = quyenMoi
+                p.choXemDonHangXa = quyenMoi
                 self.phien = p
                 self.luuKeychain(p)
+                daDoiQuyenHienTai = true
             }
-            DispatchQueue.main.async { hoanTat(kq) }
+            DispatchQueue.main.async {
+                if daDoiQuyenHienTai {
+                    NotificationCenter.default.post(name: .quyenTaiKhoanDMXDaThayDoi, object: nil)
+                }
+                hoanTat(kq)
+            }
         }
     }
 
@@ -509,6 +572,74 @@ final class DichVuDongBo {
                 self.luuKeychain(p)
             }
             DispatchQueue.main.async { hoanTat(kq) }
+        }
+    }
+
+    func adminDatQuyenThiDuaTinh(
+        taiKhoan: ThongTinTaiKhoanDMX,
+        choXemThiDuaTinh: Bool,
+        hoanTat: @escaping (Result<Void, Error>) -> Void
+    ) {
+        if taiKhoan.laAdminGoc && !choXemThiDuaTinh {
+            hoanTat(.failure(NSError.dmx("Tài khoản "\(Self.taiKhoanAdminGoc)" là Admin gốc, không thể tắt tab Thi đua Tỉnh (VTB).")))
+            return
+        }
+        let quyenMoi = taiKhoan.laAdminGoc ? true : choXemThiDuaTinh
+        let payload: [String: Any] = [
+            "user_id": taiKhoan.id,
+            "cho_xem_thi_dua_tinh": quyenMoi
+        ]
+        guiWorkerDMXKhongCanDuLieu(path: "/api/dmx/admin/users", method: "PATCH", bodyDict: payload) { [weak self] kq in
+            guard let self else { return }
+            var daDoiQuyenHienTai = false
+            if case .success = kq,
+               var p = self.phien,
+               p.tenDangNhap.lowercased() == taiKhoan.tenDangNhap.lowercased() {
+                p.choXemThiDuaTinh = quyenMoi
+                self.phien = p
+                self.luuKeychain(p)
+                daDoiQuyenHienTai = true
+            }
+            DispatchQueue.main.async {
+                if daDoiQuyenHienTai {
+                    NotificationCenter.default.post(name: .quyenTaiKhoanDMXDaThayDoi, object: nil)
+                }
+                hoanTat(kq)
+            }
+        }
+    }
+
+    func adminDatQuyenDonHangXa(
+        taiKhoan: ThongTinTaiKhoanDMX,
+        choXemDonHangXa: Bool,
+        hoanTat: @escaping (Result<Void, Error>) -> Void
+    ) {
+        if taiKhoan.laAdminGoc && !choXemDonHangXa {
+            hoanTat(.failure(NSError.dmx("Tài khoản "\(Self.taiKhoanAdminGoc)" là Admin gốc, không thể tắt tab Đơn hàng theo Xã.")))
+            return
+        }
+        let quyenMoi = taiKhoan.laAdminGoc ? true : choXemDonHangXa
+        let payload: [String: Any] = [
+            "user_id": taiKhoan.id,
+            "cho_xem_don_hang_xa": quyenMoi
+        ]
+        guiWorkerDMXKhongCanDuLieu(path: "/api/dmx/admin/users", method: "PATCH", bodyDict: payload) { [weak self] kq in
+            guard let self else { return }
+            var daDoiQuyenHienTai = false
+            if case .success = kq,
+               var p = self.phien,
+               p.tenDangNhap.lowercased() == taiKhoan.tenDangNhap.lowercased() {
+                p.choXemDonHangXa = quyenMoi
+                self.phien = p
+                self.luuKeychain(p)
+                daDoiQuyenHienTai = true
+            }
+            DispatchQueue.main.async {
+                if daDoiQuyenHienTai {
+                    NotificationCenter.default.post(name: .quyenTaiKhoanDMXDaThayDoi, object: nil)
+                }
+                hoanTat(kq)
+            }
         }
     }
 
@@ -1185,15 +1316,37 @@ final class DichVuDongBo {
                 if var p = self.phien {
                     p.userId = u.id
                     if let ten = u.tenDangNhap, !ten.isEmpty { p.tenDangNhap = ten }
+                    let laAdminCu = self.laAdmin
+                    let choBotCu = self.choDungBot
+                    let choThiDuaCu = self.choXemThiDuaTinh
+                    let choDonHangCu = self.choXemDonHangXa
+
                     let laGoc = p.tenDangNhap.lowercased() == Self.taiKhoanAdminGoc
                     p.laAdmin = laGoc || (u.laAdmin == true)
                     if laGoc {
                         p.choDungBot = true
-                    } else if let quyenBot = u.choDungBot {
-                        p.choDungBot = quyenBot
+                        p.choXemThiDuaTinh = true
+                        p.choXemDonHangXa = true
+                    } else {
+                        if let quyenBot = u.choDungBot {
+                            p.choDungBot = quyenBot
+                        }
+                        if let quyenThiDua = u.choXemThiDuaTinh {
+                            p.choXemThiDuaTinh = quyenThiDua
+                        }
+                        if let quyenDonHang = u.choXemDonHangXa {
+                            p.choXemDonHangXa = quyenDonHang
+                        }
                     }
                     self.phien = p
                     self.luuKeychain(p)
+
+                    if laAdminCu != self.laAdmin || choBotCu != self.choDungBot ||
+                       choThiDuaCu != self.choXemThiDuaTinh || choDonHangCu != self.choXemDonHangXa {
+                        DispatchQueue.main.async {
+                            NotificationCenter.default.post(name: .quyenTaiKhoanDMXDaThayDoi, object: nil)
+                        }
+                    }
                 }
                 hoanTat(u.id)
             } else {
@@ -1260,9 +1413,14 @@ final class DichVuDongBo {
                 if moi.tenDangNhap.lowercased() == Self.taiKhoanAdminGoc {
                     moi.laAdmin = true
                     moi.choDungBot = true
+                    moi.choXemThiDuaTinh = true
+                    moi.choXemDonHangXa = true
                 }
                 self.phien = moi
                 self.luuKeychain(moi)
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: .quyenTaiKhoanDMXDaThayDoi, object: nil)
+                }
                 hoanTat(true)
             } else {
                 hoanTat(false)
@@ -1455,6 +1613,7 @@ extension Notification.Name {
     static let yeuCauTaoLaiAnhBaoCaoBot = Notification.Name("yeuCauTaoLaiAnhBaoCaoBot")
     static let taiKhoanDMXBiDangXuat = Notification.Name("taiKhoanDMXBiDangXuat")
     static let sieuThiDMXDaThayDoi = Notification.Name("sieuThiDMXDaThayDoi")
+    static let quyenTaiKhoanDMXDaThayDoi = Notification.Name("quyenTaiKhoanDMXDaThayDoi")
 }
 
 extension NSError {

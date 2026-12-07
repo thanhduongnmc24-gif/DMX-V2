@@ -143,6 +143,7 @@ final class MenuDieuHuongBenTraiView: UIView {
         }
 
         for muc in MucMenuChinh.allCases {
+            if !DichVuDongBo.dungChung.coQuyenMoMuc(muc) { continue }
             let laMucDangChon = (muc == mucChinhDangChon)
             let dongChinh = taoDongMenuChinh(muc: muc, dangChon: laMucDangChon)
             nganDanhSach.addArrangedSubview(dongChinh)
@@ -503,7 +504,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     private let vongQuay = UIActivityIndicatorView(style: .large)
 
     init(mucMoDau: MucMenuChinh = .doSoXemSo) {
-        self.mucMenuChinh = mucMoDau
+        self.mucMenuChinh = DichVuDongBo.dungChung.coQuyenMoMuc(mucMoDau) ? mucMoDau : .doSoXemSo
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -523,6 +524,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         NotificationCenter.default.addObserver(self, selector: #selector(taoLaiAnhBaoCaoBot), name: .yeuCauTaoLaiAnhBaoCaoBot, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(taiKhoanBiDangXuat), name: .taiKhoanDMXBiDangXuat, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(duLieuDaDongBo), name: .sieuThiDMXDaThayDoi, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(quyenTaiKhoanDaThayDoi), name: .quyenTaiKhoanDMXDaThayDoi, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(ungDungTroLai), name: UIApplication.willEnterForegroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(ngayHeThongThayDoi), name: .NSCalendarDayChanged, object: nil)
         if !BoNhoSieuThiDMX.idDangChon.isEmpty {
@@ -579,6 +581,14 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         (UIApplication.shared.delegate as? UyQuyenUngDung)?.hienThiDangNhap()
     }
 
+    @objc private func quyenTaiKhoanDaThayDoi() {
+        if !DichVuDongBo.dungChung.coQuyenMoMuc(mucMenuChinh) {
+            mucMenuChinh = .doSoXemSo
+            mucConDoSo = .xemSo
+        }
+        capNhatTrangThaiMuc()
+    }
+
     private func capNhatNgayMoiNeuQuaNgay() {
         let homNayMoi = TienIchNgay.lich.startOfDay(for: Date())
         guard homNayMoi != ngayHomNayKhiMoApp else { return }
@@ -602,6 +612,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     @objc private func ungDungTroLai() {
         capNhatNgayMoiNeuQuaNgay()
         napDuLieu()
+        DichVuDongBo.dungChung.thucHienKhoiTaoAdminVaXoaTaiKhoanCuNeuCan(batBuoc: true)
         DichVuDongBo.dungChung.taiDuLieu()
     }
 
@@ -2890,11 +2901,11 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             daNhungBanDoKhuVuc = true
             nhungManHinhCon(manHinhBanDoKhuVucNhung, vao: khungBanDoKhuVuc)
         case .thiDuaTinh:
-            guard !daNhungThiDuaTinh else { return }
+            guard DichVuDongBo.dungChung.choXemThiDuaTinh, !daNhungThiDuaTinh else { return }
             daNhungThiDuaTinh = true
             nhungManHinhCon(manHinhThiDuaTinhNhung, vao: khungThiDuaTinh)
         case .donHangDiaChi:
-            guard !daNhungDonHangDiaChi else { return }
+            guard DichVuDongBo.dungChung.choXemDonHangXa, !daNhungDonHangDiaChi else { return }
             daNhungDonHangDiaChi = true
             nhungManHinhCon(manHinhDonHangDiaChiNhung, vao: khungDonHangDiaChi)
         default:
@@ -3039,6 +3050,10 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
         menuBenTrai.khiChonMucChinh = { [weak self] muc in
             guard let self = self else { return }
+            guard DichVuDongBo.dungChung.coQuyenMoMuc(muc) else {
+                self.anMenu(animated: true)
+                return
+            }
             self.mucMenuChinh = muc
             if muc == .doSoXemSo {
                 self.mucConDoSo = .xemSo
@@ -3751,6 +3766,10 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     }
 
     private func capNhatTrangThaiMuc() {
+        if !DichVuDongBo.dungChung.coQuyenMoMuc(mucMenuChinh) {
+            mucMenuChinh = .doSoXemSo
+            mucConDoSo = .xemSo
+        }
         if mucMenuChinh == .doSoXemSo || mucMenuChinh == .nhanVien || mucMenuChinh == .tonKho { mucConDoSo = .xemSo }
         damBaoDaNhungManHinhCon(cho: mucMenuChinh)
         menuBenTrai.capNhatTrangThai(mucChinh: mucMenuChinh, mucCon: mucConDoSo)
@@ -5491,7 +5510,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     }
 
     @objc private func moMenuXuatBaoCao() {
-        if mucMenuChinh == .thiDuaTinh {
+        if mucMenuChinh == .thiDuaTinh && DichVuDongBo.dungChung.choXemThiDuaTinh {
             manHinhThiDuaTinhNhung.moMenuXuatAnhTrenThanhTieuDe(tu: nutXuatNav)
             return
         }

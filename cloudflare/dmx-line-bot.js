@@ -180,11 +180,44 @@ async function verifyJwt(token, secret) {
   }
 }
 
+let _ensuredUserTabCols = false;
+async function ensureUserTabColumns(db) {
+  if (!db || _ensuredUserTabCols) return;
+  _ensuredUserTabCols = true;
+  for (const col of ["cho_xem_thi_dua_tinh", "cho_xem_don_hang_xa"]) {
+    try {
+      await db.prepare(`ALTER TABLE dmx_users ADD COLUMN ${col} INTEGER`).run();
+    } catch {
+      // Cột đã tồn tại
+    }
+  }
+}
+
 function isUserBotAllowed(userRow) {
   if (!userRow || Number(userRow.is_active ?? 1) !== 1) return false;
   const username = String(userRow.username || "").trim().toLowerCase();
   if (username === DMX_ROOT_ADMIN) return true;
   return Number(userRow.cho_dung_bot || 0) === 1;
+}
+
+function isUserThiDuaTinhAllowed(userRow) {
+  if (!userRow || Number(userRow.is_active ?? 1) !== 1) return false;
+  const username = String(userRow.username || "").trim().toLowerCase();
+  if (username === DMX_ROOT_ADMIN) return true;
+  if (userRow.cho_xem_thi_dua_tinh === null || userRow.cho_xem_thi_dua_tinh === undefined) {
+    return Number(userRow.la_admin || 0) === 1;
+  }
+  return Number(userRow.cho_xem_thi_dua_tinh) === 1;
+}
+
+function isUserDonHangXaAllowed(userRow) {
+  if (!userRow || Number(userRow.is_active ?? 1) !== 1) return false;
+  const username = String(userRow.username || "").trim().toLowerCase();
+  if (username === DMX_ROOT_ADMIN) return true;
+  if (userRow.cho_xem_don_hang_xa === null || userRow.cho_xem_don_hang_xa === undefined) {
+    return Number(userRow.la_admin || 0) === 1;
+  }
+  return Number(userRow.cho_xem_don_hang_xa) === 1;
 }
 
 async function checkUserBotPermission(db, userId) {
@@ -201,6 +234,8 @@ async function issueUserSession(env, userRow) {
   const username = String(userRow.username || "").trim().toLowerCase();
   const laAdmin = username === DMX_ROOT_ADMIN || Number(userRow.la_admin) === 1;
   const choDungBot = isUserBotAllowed(userRow);
+  const choXemThiDuaTinh = isUserThiDuaTinhAllowed(userRow);
+  const choXemDonHangXa = isUserDonHangXaAllowed(userRow);
   const tv = Number(userRow.token_version || 1);
   const access = await signJwt(
     { typ: "access", sub: userRow.id, un: username, adm: laAdmin, tv },
@@ -220,6 +255,8 @@ async function issueUserSession(env, userRow) {
     ten_dang_nhap: username,
     la_admin: laAdmin,
     cho_dung_bot: choDungBot,
+    cho_xem_thi_dua_tinh: choXemThiDuaTinh,
+    cho_xem_don_hang_xa: choXemDonHangXa,
   };
 }
 
@@ -426,6 +463,7 @@ async function clearLoginFailures(env, key) {
 
 async function ensureBootstrapRootAdmin(env) {
   const db = getDb(env);
+  await ensureUserTabColumns(db);
   const existing = await db.prepare("SELECT id FROM dmx_users LIMIT 1").first();
   if (existing?.id) return;
   const initPass = String(env.DMX_ADMIN_INIT_PASS || "").trim();
@@ -439,8 +477,8 @@ async function ensureBootstrapRootAdmin(env) {
   await db.batch([
     db
       .prepare(
-        `INSERT OR IGNORE INTO dmx_users (id, username, email, password_hash, salt, la_admin, cho_dung_bot, is_active, token_version, created_at, last_sign_in_at)
-         VALUES (?, ?, ?, ?, ?, 1, 1, 1, 1, ?, '')`
+        `INSERT OR IGNORE INTO dmx_users (id, username, email, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, is_active, token_version, created_at, last_sign_in_at)
+         VALUES (?, ?, ?, ?, ?, 1, 1, 1, 1, 1, 1, ?, '')`
       )
       .bind(userId, rootName, `${rootName}${DMX_EMAIL_SUFFIX}`, passwordHash, salt, nowIso),
     db
@@ -470,8 +508,9 @@ async function verifyDmxJwtUser(env, accessToken) {
   const payload = await verifyJwt(accessToken, secret);
   if (!payload || payload.typ !== "access" || !payload.sub) return null;
   const db = getDb(env);
+  await ensureUserTabColumns(db);
   const row = await db
-    .prepare("SELECT id, username, email, la_admin, cho_dung_bot, is_active, token_version, created_at, last_sign_in_at FROM dmx_users WHERE id = ?")
+    .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, is_active, token_version, created_at, last_sign_in_at FROM dmx_users WHERE id = ?")
     .bind(String(payload.sub))
     .first();
   if (!row || Number(row.is_active) !== 1) return null;
@@ -483,6 +522,8 @@ async function verifyDmxJwtUser(env, accessToken) {
     email: String(row.email || `${username}${DMX_EMAIL_SUFFIX}`),
     laAdmin: username === DMX_ROOT_ADMIN || Number(row.la_admin) === 1,
     choDungBot: isUserBotAllowed(row),
+    choXemThiDuaTinh: isUserThiDuaTinhAllowed(row),
+    choXemDonHangXa: isUserDonHangXaAllowed(row),
     createdAt: String(row.created_at || ""),
     lastSignInAt: String(row.last_sign_in_at || ""),
   };
@@ -2212,8 +2253,9 @@ async function handleDmxApi(request, env, url) {
       }
 
       const db = getDb(env);
+      await ensureUserTabColumns(db);
       const row = await db
-        .prepare("SELECT id, username, email, password_hash, salt, la_admin, cho_dung_bot, is_active, token_version FROM dmx_users WHERE username = ? LIMIT 1")
+        .prepare("SELECT id, username, email, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, is_active, token_version FROM dmx_users WHERE username = ? LIMIT 1")
         .bind(username)
         .first();
       if (!row || Number(row.is_active) !== 1) {
@@ -2248,8 +2290,10 @@ async function handleDmxApi(request, env, url) {
       if (!payload || payload.typ !== "refresh" || !payload.sub) {
         return jsonResponse({ loi: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại." }, 401);
       }
-      const row = await getDb(env)
-        .prepare("SELECT id, username, email, la_admin, cho_dung_bot, is_active, token_version FROM dmx_users WHERE id = ? LIMIT 1")
+      const dbRefresh = getDb(env);
+      await ensureUserTabColumns(dbRefresh);
+      const row = await dbRefresh
+        .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, is_active, token_version FROM dmx_users WHERE id = ? LIMIT 1")
         .bind(String(payload.sub))
         .first();
       if (!row || Number(row.is_active) !== 1 || Number(row.token_version ?? 1) !== Number(payload.tv ?? 1)) {
@@ -2275,6 +2319,8 @@ async function handleDmxApi(request, env, url) {
         email: user.email,
         la_admin: user.laAdmin,
         cho_dung_bot: user.choDungBot,
+        cho_xem_thi_dua_tinh: user.choXemThiDuaTinh,
+        cho_xem_don_hang_xa: user.choXemDonHangXa,
       });
     }
 
@@ -2292,7 +2338,7 @@ async function handleDmxApi(request, env, url) {
         .bind(hash, salt, user.id)
         .run();
       const updated = await db
-        .prepare("SELECT id, username, email, la_admin, cho_dung_bot, is_active, token_version FROM dmx_users WHERE id = ? LIMIT 1")
+        .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, is_active, token_version FROM dmx_users WHERE id = ? LIMIT 1")
         .bind(user.id)
         .first();
       const session = updated ? await issueUserSession(env, updated) : null;
@@ -2845,7 +2891,7 @@ async function handleDmxApi(request, env, url) {
 
       if (method === "GET" && path === "/api/dmx/admin/users") {
         const { results } = await db
-          .prepare("SELECT id, username, email, la_admin, cho_dung_bot, is_active, created_at, last_sign_in_at FROM dmx_users WHERE is_active = 1")
+          .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, is_active, created_at, last_sign_in_at FROM dmx_users WHERE is_active = 1")
           .all();
         const users = (results || [])
           .map(u => {
@@ -2856,6 +2902,8 @@ async function handleDmxApi(request, env, url) {
               email: String(u.email || `${ten}${DMX_EMAIL_SUFFIX}`),
               laAdmin: ten === DMX_ROOT_ADMIN || Number(u.la_admin) === 1,
               choDungBot: isUserBotAllowed(u),
+              choXemThiDuaTinh: isUserThiDuaTinhAllowed(u),
+              choXemDonHangXa: isUserDonHangXaAllowed(u),
               ngayTao: formatIsoDateVN(u.created_at),
               dangNhapCuoi: formatIsoDateVN(u.last_sign_in_at),
             };
@@ -2895,6 +2943,16 @@ async function handleDmxApi(request, env, url) {
           : typeof body?.cho_dung_bot === "boolean"
             ? body.cho_dung_bot
             : quyenAdmin;
+        const choXemThiDuaTinh = tenChuan === DMX_ROOT_ADMIN
+          ? true
+          : typeof body?.cho_xem_thi_dua_tinh === "boolean"
+            ? body.cho_xem_thi_dua_tinh
+            : quyenAdmin;
+        const choXemDonHangXa = tenChuan === DMX_ROOT_ADMIN
+          ? true
+          : typeof body?.cho_xem_don_hang_xa === "boolean"
+            ? body.cho_xem_don_hang_xa
+            : quyenAdmin;
         const newId = crypto.randomUUID();
         const storeId = crypto.randomUUID();
         const isoNow = new Date().toISOString();
@@ -2904,10 +2962,10 @@ async function handleDmxApi(request, env, url) {
         const batchStmts = [
           db
             .prepare(
-              `INSERT INTO dmx_users (id, username, email, password_hash, salt, la_admin, cho_dung_bot, is_active, token_version, created_at, last_sign_in_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?, '')`
+              `INSERT INTO dmx_users (id, username, email, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, is_active, token_version, created_at, last_sign_in_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, '')`
             )
-            .bind(newId, tenChuan, email, hash, salt, quyenAdmin ? 1 : 0, choDungBot ? 1 : 0, isoNow),
+            .bind(newId, tenChuan, email, hash, salt, quyenAdmin ? 1 : 0, choDungBot ? 1 : 0, choXemThiDuaTinh ? 1 : 0, choXemDonHangXa ? 1 : 0, isoNow),
           db
             .prepare(
               `INSERT INTO dmx_sieu_thi (id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_tao, ngay_cap_nhat)
@@ -2934,6 +2992,8 @@ async function handleDmxApi(request, env, url) {
               email,
               laAdmin: quyenAdmin,
               choDungBot,
+              choXemThiDuaTinh,
+              choXemDonHangXa,
               ngayTao: formatIsoDateVN(isoNow),
               dangNhapCuoi: "--",
             },
@@ -2949,7 +3009,7 @@ async function handleDmxApi(request, env, url) {
           return jsonResponse({ loi: "Mã tài khoản không hợp lệ." }, 400);
         }
         const existing = await db
-          .prepare("SELECT id, username, la_admin, cho_dung_bot FROM dmx_users WHERE id = ? LIMIT 1")
+          .prepare("SELECT id, username, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa FROM dmx_users WHERE id = ? LIMIT 1")
           .bind(targetId)
           .first();
         if (!existing?.id) {
@@ -2978,12 +3038,22 @@ async function handleDmxApi(request, env, url) {
             return jsonResponse({ loi: `Tài khoản "${DMX_ROOT_ADMIN}" là Admin gốc, không thể gỡ quyền Admin.` }, 400);
           }
           const quyenMoi = isTargetRoot ? 1 : body.la_admin ? 1 : 0;
+          const setCols = ["la_admin = ?"];
+          const setVals = [quyenMoi];
           if (quyenMoi === 1 && typeof body?.cho_dung_bot !== "boolean" && Number(existing.cho_dung_bot || 0) !== 1) {
-            await db.prepare("UPDATE dmx_users SET la_admin = 1, cho_dung_bot = 1 WHERE id = ?").bind(targetId).run();
+            setCols.push("cho_dung_bot = 1");
             botPermissionChanged = true;
-          } else {
-            await db.prepare("UPDATE dmx_users SET la_admin = ? WHERE id = ?").bind(quyenMoi, targetId).run();
           }
+          if (typeof body?.cho_xem_thi_dua_tinh !== "boolean") {
+            setCols.push("cho_xem_thi_dua_tinh = ?");
+            setVals.push(quyenMoi);
+          }
+          if (typeof body?.cho_xem_don_hang_xa !== "boolean") {
+            setCols.push("cho_xem_don_hang_xa = ?");
+            setVals.push(quyenMoi);
+          }
+          setVals.push(targetId);
+          await db.prepare(`UPDATE dmx_users SET ${setCols.join(", ")} WHERE id = ?`).bind(...setVals).run();
         }
         if (typeof body?.cho_dung_bot === "boolean") {
           if (isTargetRoot && !body.cho_dung_bot) {
@@ -2992,6 +3062,20 @@ async function handleDmxApi(request, env, url) {
           const botMoi = isTargetRoot ? 1 : body.cho_dung_bot ? 1 : 0;
           await db.prepare("UPDATE dmx_users SET cho_dung_bot = ? WHERE id = ?").bind(botMoi, targetId).run();
           botPermissionChanged = true;
+        }
+        if (typeof body?.cho_xem_thi_dua_tinh === "boolean") {
+          if (isTargetRoot && !body.cho_xem_thi_dua_tinh) {
+            return jsonResponse({ loi: `Tài khoản "${DMX_ROOT_ADMIN}" là Admin gốc, không thể tắt tab Thi đua Tỉnh (VTB).` }, 400);
+          }
+          const quyenThiDua = isTargetRoot ? 1 : body.cho_xem_thi_dua_tinh ? 1 : 0;
+          await db.prepare("UPDATE dmx_users SET cho_xem_thi_dua_tinh = ? WHERE id = ?").bind(quyenThiDua, targetId).run();
+        }
+        if (typeof body?.cho_xem_don_hang_xa === "boolean") {
+          if (isTargetRoot && !body.cho_xem_don_hang_xa) {
+            return jsonResponse({ loi: `Tài khoản "${DMX_ROOT_ADMIN}" là Admin gốc, không thể tắt tab Đơn hàng theo Xã.` }, 400);
+          }
+          const quyenDonHang = isTargetRoot ? 1 : body.cho_xem_don_hang_xa ? 1 : 0;
+          await db.prepare("UPDATE dmx_users SET cho_xem_don_hang_xa = ? WHERE id = ?").bind(quyenDonHang, targetId).run();
         }
         if (botPermissionChanged) {
           await bumpSyncMeta(db, { data: true, sched: true });

@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS dmx_users (
   salt TEXT NOT NULL,
   la_admin INTEGER NOT NULL DEFAULT 0,
   cho_dung_bot INTEGER NOT NULL DEFAULT 0,
+  cho_xem_thi_dua_tinh INTEGER,
+  cho_xem_don_hang_xa INTEGER,
   is_active INTEGER NOT NULL DEFAULT 1,
   token_version INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
