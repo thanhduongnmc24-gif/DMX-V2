@@ -581,7 +581,7 @@ final class DichVuDongBo {
         hoanTat: @escaping (Result<Void, Error>) -> Void
     ) {
         if taiKhoan.laAdminGoc && !choXemThiDuaTinh {
-            hoanTat(.failure(NSError.dmx("Tài khoản "\(Self.taiKhoanAdminGoc)" là Admin gốc, không thể tắt tab Thi đua Tỉnh (VTB).")))
+            hoanTat(.failure(NSError.dmx("Tài khoản \"\(Self.taiKhoanAdminGoc)\" là Admin gốc, không thể tắt tab Thi đua Tỉnh (VTB).")))
             return
         }
         let quyenMoi = taiKhoan.laAdminGoc ? true : choXemThiDuaTinh
@@ -615,7 +615,7 @@ final class DichVuDongBo {
         hoanTat: @escaping (Result<Void, Error>) -> Void
     ) {
         if taiKhoan.laAdminGoc && !choXemDonHangXa {
-            hoanTat(.failure(NSError.dmx("Tài khoản "\(Self.taiKhoanAdminGoc)" là Admin gốc, không thể tắt tab Đơn hàng theo Xã.")))
+            hoanTat(.failure(NSError.dmx("Tài khoản \"\(Self.taiKhoanAdminGoc)\" là Admin gốc, không thể tắt tab Đơn hàng theo Xã.")))
             return
         }
         let quyenMoi = taiKhoan.laAdminGoc ? true : choXemDonHangXa
