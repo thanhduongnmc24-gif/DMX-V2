@@ -5,6 +5,7 @@ const DEFAULT_DMX275_URL = "https://dmx275.pages.dev";
 const DMX_EMAIL_SUFFIX = "@dmx.internal.duongnt.io.vn";
 const DMX_ROOT_ADMIN = "duongnt";
 const THOI_HAN_MA_PHUT = 10;
+const BOT_LINE_FORBIDDEN_MSG = "Tài khoản của bạn chưa được Admin cấp quyền sử dụng Bot LINE (OA & VPS). Vui lòng liên hệ Admin bật quyền trong mục Quản trị.";
 
 const ACCESS_TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 ngày
 const REFRESH_TOKEN_TTL_SECONDS = 60 * 60 * 24 * 90; // 90 ngày
@@ -179,10 +180,27 @@ async function verifyJwt(token, secret) {
   }
 }
 
+function isUserBotAllowed(userRow) {
+  if (!userRow || Number(userRow.is_active ?? 1) !== 1) return false;
+  const username = String(userRow.username || "").trim().toLowerCase();
+  if (username === DMX_ROOT_ADMIN) return true;
+  return Number(userRow.cho_dung_bot || 0) === 1;
+}
+
+async function checkUserBotPermission(db, userId) {
+  if (!userId) return false;
+  const row = await db
+    .prepare("SELECT id, username, is_active, cho_dung_bot FROM dmx_users WHERE id = ? LIMIT 1")
+    .bind(userId)
+    .first();
+  return isUserBotAllowed(row);
+}
+
 async function issueUserSession(env, userRow) {
   const secret = getJwtSecret(env);
   const username = String(userRow.username || "").trim().toLowerCase();
   const laAdmin = username === DMX_ROOT_ADMIN || Number(userRow.la_admin) === 1;
+  const choDungBot = isUserBotAllowed(userRow);
   const tv = Number(userRow.token_version || 1);
   const access = await signJwt(
     { typ: "access", sub: userRow.id, un: username, adm: laAdmin, tv },
@@ -201,6 +219,7 @@ async function issueUserSession(env, userRow) {
     user_id: userRow.id,
     ten_dang_nhap: username,
     la_admin: laAdmin,
+    cho_dung_bot: choDungBot,
   };
 }
 
@@ -258,8 +277,11 @@ async function loadVpsSyncCandidates(db) {
                ORDER BY d.ngay_cap_nhat DESC, d.ngay DESC
                LIMIT 1) AS latest_day_pair
        FROM dmx_sieu_thi s
+       INNER JOIN dmx_users u ON u.id = s.nguoi_dung_id
+       WHERE u.is_active = 1 AND (u.cho_dung_bot = 1 OR u.username = ?)
        LIMIT 100`
     )
+    .bind(DMX_ROOT_ADMIN)
     .all();
   return (results || [])
     .map(row => {
@@ -293,11 +315,28 @@ async function loadVpsSchedulesAndReminders(db) {
          FROM dmx_line_lich_gui l
          INNER JOIN dmx_line_nhom n
            ON n.line_group_id = l.line_group_id AND n.nguoi_dung_id = l.nguoi_dung_id
-         WHERE l.dang_hoat_dong = 1 AND n.dang_hoat_dong = 1`
+         INNER JOIN dmx_users u
+           ON u.id = l.nguoi_dung_id
+         WHERE l.dang_hoat_dong = 1
+           AND n.dang_hoat_dong = 1
+           AND u.is_active = 1
+           AND (u.cho_dung_bot = 1 OR u.username = ?)`
       )
+      .bind(DMX_ROOT_ADMIN)
       .all(),
     db
-      .prepare("SELECT line_group_id, bat_nhac_phan_hoi, so_phut_cho FROM dmx_line_cau_hinh_nhac WHERE bat_nhac_phan_hoi = 1")
+      .prepare(
+        `SELECT DISTINCT c.line_group_id, c.bat_nhac_phan_hoi, c.so_phut_cho
+         FROM dmx_line_cau_hinh_nhac c
+         INNER JOIN dmx_line_nhom n
+           ON n.line_group_id = c.line_group_id AND n.dang_hoat_dong = 1
+         INNER JOIN dmx_users u
+           ON u.id = n.nguoi_dung_id
+         WHERE c.bat_nhac_phan_hoi = 1
+           AND u.is_active = 1
+           AND (u.cho_dung_bot = 1 OR u.username = ?)`
+      )
+      .bind(DMX_ROOT_ADMIN)
       .all(),
   ]);
   const schedules = (schedRes?.results || []).map(r => ({
@@ -400,8 +439,8 @@ async function ensureBootstrapRootAdmin(env) {
   await db.batch([
     db
       .prepare(
-        `INSERT OR IGNORE INTO dmx_users (id, username, email, password_hash, salt, la_admin, is_active, token_version, created_at, last_sign_in_at)
-         VALUES (?, ?, ?, ?, ?, 1, 1, 1, ?, '')`
+        `INSERT OR IGNORE INTO dmx_users (id, username, email, password_hash, salt, la_admin, cho_dung_bot, is_active, token_version, created_at, last_sign_in_at)
+         VALUES (?, ?, ?, ?, ?, 1, 1, 1, 1, ?, '')`
       )
       .bind(userId, rootName, `${rootName}${DMX_EMAIL_SUFFIX}`, passwordHash, salt, nowIso),
     db
@@ -432,7 +471,7 @@ async function verifyDmxJwtUser(env, accessToken) {
   if (!payload || payload.typ !== "access" || !payload.sub) return null;
   const db = getDb(env);
   const row = await db
-    .prepare("SELECT id, username, email, la_admin, is_active, token_version, created_at, last_sign_in_at FROM dmx_users WHERE id = ?")
+    .prepare("SELECT id, username, email, la_admin, cho_dung_bot, is_active, token_version, created_at, last_sign_in_at FROM dmx_users WHERE id = ?")
     .bind(String(payload.sub))
     .first();
   if (!row || Number(row.is_active) !== 1) return null;
@@ -443,6 +482,7 @@ async function verifyDmxJwtUser(env, accessToken) {
     username,
     email: String(row.email || `${username}${DMX_EMAIL_SUFFIX}`),
     laAdmin: username === DMX_ROOT_ADMIN || Number(row.la_admin) === 1,
+    choDungBot: isUserBotAllowed(row),
     createdAt: String(row.created_at || ""),
     lastSignInAt: String(row.last_sign_in_at || ""),
   };
@@ -1385,6 +1425,10 @@ async function loadDmxReport(env, reportType, lineUserId = "", dmxUserId = "", m
       : (lineUserId || lineGroupId)
         ? await layNguoiDungTheoLine(env, lineUserId, lineGroupId)
         : await layNguoiDungBot(env);
+    const botAllowed = await checkUserBotPermission(getDb(env), userId);
+    if (!botAllowed) {
+      return { text: `⛔ ${BOT_LINE_FORBIDDEN_MSG}` };
+    }
     const sieuThiId = await laySieuThiBaoCao(env, userId, storeId || sieuThiTrongLoai, lineGroupId);
     const baoCao = await taoBaoCaoBot(env, loai, userId, sieuThiId, maNV);
     const anhDaTao = await layAnhBaoCaoDaTaoSan(env, userId, loai, sieuThiId, baoCao.ngay, baoCao.maNV || maNV);
@@ -1436,6 +1480,10 @@ async function bindGroup(env, groupId, ma, tenNhom) {
       .first();
     if (!maGan?.nguoi_dung_id) {
       return { text: "Mã gắn nhóm không đúng hoặc đã hết hạn." };
+    }
+    const botAllowed = await checkUserBotPermission(db, maGan.nguoi_dung_id);
+    if (!botAllowed) {
+      return { text: `⛔ ${BOT_LINE_FORBIDDEN_MSG}` };
     }
     await db.batch([
       db
@@ -1508,7 +1556,7 @@ async function handleAccountCommand(env, command, lineUserId) {
         return { text: "LINE chưa kết nối tài khoản DMX. Gõ lienket để bắt đầu." };
       }
       const u = await db
-        .prepare("SELECT username FROM dmx_users WHERE id = ? LIMIT 1")
+        .prepare("SELECT username, is_active, cho_dung_bot FROM dmx_users WHERE id = ? LIMIT 1")
         .bind(lk.nguoi_dung_id)
         .first();
       const hoSo = u?.username
@@ -1517,7 +1565,10 @@ async function handleAccountCommand(env, command, lineUserId) {
             .prepare("SELECT ten_dang_nhap FROM dmx_ho_so WHERE nguoi_dung_id = ? LIMIT 1")
             .bind(lk.nguoi_dung_id)
             .first();
-      return { text: `LINE đang kết nối với tài khoản DMX: ${hoSo?.ten_dang_nhap || "đã xác nhận"}.` };
+      const duocDung = isUserBotAllowed(u);
+      return {
+        text: `LINE đang kết nối với tài khoản DMX: ${hoSo?.ten_dang_nhap || "đã xác nhận"}.\nQuyền dùng Bot LINE: ${duocDung ? "✅ Đang bật" : "⛔ Đang khóa (liên hệ Admin)"}.`,
+      };
     }
 
     await db.batch([
@@ -1797,6 +1848,9 @@ async function handleR2ImageUpload(request, env, url) {
     if (!user?.id) {
       return jsonResponse({ loi: "Phiên đăng nhập không hợp lệ." }, 401);
     }
+    if (!user.choDungBot) {
+      return jsonResponse({ loi: BOT_LINE_FORBIDDEN_MSG }, 403);
+    }
 
     const loai = String(url.searchParams.get("loai") || "").trim().toLowerCase();
     const ngay = String(url.searchParams.get("ngay") || "").trim();
@@ -1954,7 +2008,7 @@ async function handleVpsApi(request, env, url) {
       return jsonResponse({ schedules, reminders, ver: meta.schedVer });
     }
 
-    // 4. Kiểm tra lịch còn hoạt động ngay trước khi gửi
+    // 4. Kiểm tra lịch còn hoạt động ngay trước khi gửi (kèm kiểm tra quyền cho_dung_bot)
     if (method === "GET" && path === "/api/vps/schedule-active") {
       const id = String(url.searchParams.get("id") || "").trim();
       if (!id) return jsonResponse({ active: false });
@@ -1964,10 +2018,16 @@ async function handleVpsApi(request, env, url) {
            FROM dmx_line_lich_gui l
            INNER JOIN dmx_line_nhom n
              ON n.line_group_id = l.line_group_id AND n.nguoi_dung_id = l.nguoi_dung_id
-           WHERE l.id = ? AND l.dang_hoat_dong = 1 AND n.dang_hoat_dong = 1
+           INNER JOIN dmx_users u
+             ON u.id = l.nguoi_dung_id
+           WHERE l.id = ?
+             AND l.dang_hoat_dong = 1
+             AND n.dang_hoat_dong = 1
+             AND u.is_active = 1
+             AND (u.cho_dung_bot = 1 OR u.username = ?)
            LIMIT 1`
         )
-        .bind(id)
+        .bind(id, DMX_ROOT_ADMIN)
         .first();
       return jsonResponse({ active: Boolean(row?.id) });
     }
@@ -2001,6 +2061,10 @@ async function handleVpsApi(request, env, url) {
         .first();
       if (!maGan?.nguoi_dung_id) {
         return jsonResponse({ loi: "Mã gắn nhóm không đúng hoặc đã hết hạn." }, 400);
+      }
+      const botAllowed = await checkUserBotPermission(db, maGan.nguoi_dung_id);
+      if (!botAllowed) {
+        return jsonResponse({ loi: BOT_LINE_FORBIDDEN_MSG }, 403);
       }
       await db.batch([
         db
@@ -2149,7 +2213,7 @@ async function handleDmxApi(request, env, url) {
 
       const db = getDb(env);
       const row = await db
-        .prepare("SELECT id, username, email, password_hash, salt, la_admin, is_active, token_version FROM dmx_users WHERE username = ? LIMIT 1")
+        .prepare("SELECT id, username, email, password_hash, salt, la_admin, cho_dung_bot, is_active, token_version FROM dmx_users WHERE username = ? LIMIT 1")
         .bind(username)
         .first();
       if (!row || Number(row.is_active) !== 1) {
@@ -2185,7 +2249,7 @@ async function handleDmxApi(request, env, url) {
         return jsonResponse({ loi: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại." }, 401);
       }
       const row = await getDb(env)
-        .prepare("SELECT id, username, email, la_admin, is_active, token_version FROM dmx_users WHERE id = ? LIMIT 1")
+        .prepare("SELECT id, username, email, la_admin, cho_dung_bot, is_active, token_version FROM dmx_users WHERE id = ? LIMIT 1")
         .bind(String(payload.sub))
         .first();
       if (!row || Number(row.is_active) !== 1 || Number(row.token_version ?? 1) !== Number(payload.tv ?? 1)) {
@@ -2210,6 +2274,7 @@ async function handleDmxApi(request, env, url) {
         ten_dang_nhap: user.username,
         email: user.email,
         la_admin: user.laAdmin,
+        cho_dung_bot: user.choDungBot,
       });
     }
 
@@ -2227,7 +2292,7 @@ async function handleDmxApi(request, env, url) {
         .bind(hash, salt, user.id)
         .run();
       const updated = await db
-        .prepare("SELECT id, username, email, la_admin, is_active, token_version FROM dmx_users WHERE id = ? LIMIT 1")
+        .prepare("SELECT id, username, email, la_admin, cho_dung_bot, is_active, token_version FROM dmx_users WHERE id = ? LIMIT 1")
         .bind(user.id)
         .first();
       const session = updated ? await issueUserSession(env, updated) : null;
@@ -2379,15 +2444,20 @@ async function handleDmxApi(request, env, url) {
       }
 
       if (stmts.length > 0) {
-        stmts.push(prepareBumpSyncMetaStmt(db, { data: true, isoNow }));
+        if (user.choDungBot) {
+          stmts.push(prepareBumpSyncMetaStmt(db, { data: true, isoNow }));
+        }
         await db.batch(stmts);
       }
       return jsonResponse({ ok: true, updatedDays });
     }
 
-    // --- 2. LINE & BOT ROUTES (Mọi tài khoản DMX đã đăng nhập, giới hạn theo user.id) ---
+    // --- 2. LINE & BOT ROUTES (Yêu cầu tài khoản được Admin bật quyền cho_dung_bot) ---
 
     if (method === "POST" && path === "/api/dmx/line/link") {
+      if (!user.choDungBot) {
+        return jsonResponse({ loi: BOT_LINE_FORBIDDEN_MSG }, 403);
+      }
       const body = await request.json().catch(() => ({}));
       const maSach = String(body?.ma || "").replace(/\D/g, "");
       if (maSach.length !== 6) {
@@ -2420,6 +2490,9 @@ async function handleDmxApi(request, env, url) {
     }
 
     if (method === "POST" && path === "/api/dmx/line/group-code") {
+      if (!user.choDungBot) {
+        return jsonResponse({ loi: BOT_LINE_FORBIDDEN_MSG }, 403);
+      }
       const db = getDb(env);
       const soPhut = THOI_HAN_MA_PHUT;
       const ma = randomSixDigits();
@@ -2492,10 +2565,13 @@ async function handleDmxApi(request, env, url) {
           so_phut_cho: ch ? ch.phut : 30,
         };
       });
-      return jsonResponse({ nhom, lich: dsLichVps });
+      return jsonResponse({ nhom, lich: dsLichVps, cho_dung_bot: user.choDungBot });
     }
 
     if (method === "POST" && path === "/api/dmx/line/schedule") {
+      if (!user.choDungBot) {
+        return jsonResponse({ loi: BOT_LINE_FORBIDDEN_MSG }, 403);
+      }
       const body = await request.json().catch(() => ({}));
       const groupId = String(body?.line_group_id || "").trim();
       const gio = String(body?.gio || "").trim();
@@ -2574,6 +2650,9 @@ async function handleDmxApi(request, env, url) {
     }
 
     if (method === "DELETE" && path === "/api/dmx/line/schedule") {
+      if (!user.choDungBot) {
+        return jsonResponse({ loi: BOT_LINE_FORBIDDEN_MSG }, 403);
+      }
       const id = String(url.searchParams.get("id") || "").trim();
       if (!/^[0-9a-f-]{36}$/i.test(id)) {
         return jsonResponse({ loi: "Mã lịch không hợp lệ." }, 400);
@@ -2587,6 +2666,9 @@ async function handleDmxApi(request, env, url) {
     }
 
     if (method === "POST" && path === "/api/dmx/line/reminder") {
+      if (!user.choDungBot) {
+        return jsonResponse({ loi: BOT_LINE_FORBIDDEN_MSG }, 403);
+      }
       const body = await request.json().catch(() => ({}));
       const groupId = String(body?.line_group_id || "").trim();
       const bat = Boolean(body?.bat_nhac_phan_hoi);
@@ -2626,6 +2708,9 @@ async function handleDmxApi(request, env, url) {
     }
 
     if (method === "POST" && path === "/api/dmx/bot/image-meta") {
+      if (!user.choDungBot) {
+        return jsonResponse({ loi: BOT_LINE_FORBIDDEN_MSG }, 403);
+      }
       const body = await request.json().catch(() => ({}));
       const loai = String(body?.loai || "").trim().toLowerCase();
       const ngay = String(body?.ngay || "").trim();
@@ -2663,6 +2748,9 @@ async function handleDmxApi(request, env, url) {
 
     // Route dự phòng upload ảnh từ app cũ -> tự chuyển thẳng sang Cloudflare R2
     if (method === "POST" && path === "/api/dmx/bot/image-upload") {
+      if (!user.choDungBot) {
+        return jsonResponse({ loi: BOT_LINE_FORBIDDEN_MSG }, 403);
+      }
       if (!env.R2_IMAGES) {
         return jsonResponse({ loi: "Worker chưa gắn R2 bucket (R2_IMAGES)." }, 503);
       }
@@ -2757,7 +2845,7 @@ async function handleDmxApi(request, env, url) {
 
       if (method === "GET" && path === "/api/dmx/admin/users") {
         const { results } = await db
-          .prepare("SELECT id, username, email, la_admin, created_at, last_sign_in_at FROM dmx_users WHERE is_active = 1")
+          .prepare("SELECT id, username, email, la_admin, cho_dung_bot, is_active, created_at, last_sign_in_at FROM dmx_users WHERE is_active = 1")
           .all();
         const users = (results || [])
           .map(u => {
@@ -2767,6 +2855,7 @@ async function handleDmxApi(request, env, url) {
               tenDangNhap: ten,
               email: String(u.email || `${ten}${DMX_EMAIL_SUFFIX}`),
               laAdmin: ten === DMX_ROOT_ADMIN || Number(u.la_admin) === 1,
+              choDungBot: isUserBotAllowed(u),
               ngayTao: formatIsoDateVN(u.created_at),
               dangNhapCuoi: formatIsoDateVN(u.last_sign_in_at),
             };
@@ -2801,19 +2890,24 @@ async function handleDmxApi(request, env, url) {
         }
         const email = `${tenChuan}${DMX_EMAIL_SUFFIX}`;
         const quyenAdmin = tenChuan === DMX_ROOT_ADMIN ? true : Boolean(body?.la_admin);
+        const choDungBot = tenChuan === DMX_ROOT_ADMIN
+          ? true
+          : typeof body?.cho_dung_bot === "boolean"
+            ? body.cho_dung_bot
+            : quyenAdmin;
         const newId = crypto.randomUUID();
         const storeId = crypto.randomUUID();
         const isoNow = new Date().toISOString();
         const salt = generateSaltHex(16);
         const hash = await hashPassword(matKhau, salt);
 
-        await db.batch([
+        const batchStmts = [
           db
             .prepare(
-              `INSERT INTO dmx_users (id, username, email, password_hash, salt, la_admin, is_active, token_version, created_at, last_sign_in_at)
-               VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, '')`
+              `INSERT INTO dmx_users (id, username, email, password_hash, salt, la_admin, cho_dung_bot, is_active, token_version, created_at, last_sign_in_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?, '')`
             )
-            .bind(newId, tenChuan, email, hash, salt, quyenAdmin ? 1 : 0, isoNow),
+            .bind(newId, tenChuan, email, hash, salt, quyenAdmin ? 1 : 0, choDungBot ? 1 : 0, isoNow),
           db
             .prepare(
               `INSERT INTO dmx_sieu_thi (id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_tao, ngay_cap_nhat)
@@ -2826,8 +2920,11 @@ async function handleDmxApi(request, env, url) {
                VALUES (?, ?, '{}', ?, ?, ?)`
             )
             .bind(newId, tenChuan, storeId, isoNow, isoNow),
-          prepareBumpSyncMetaStmt(db, { data: true, isoNow }),
-        ]);
+        ];
+        if (choDungBot) {
+          batchStmts.push(prepareBumpSyncMetaStmt(db, { data: true, isoNow }));
+        }
+        await db.batch(batchStmts);
 
         return jsonResponse(
           {
@@ -2836,6 +2933,7 @@ async function handleDmxApi(request, env, url) {
               tenDangNhap: tenChuan,
               email,
               laAdmin: quyenAdmin,
+              choDungBot,
               ngayTao: formatIsoDateVN(isoNow),
               dangNhapCuoi: "--",
             },
@@ -2851,7 +2949,7 @@ async function handleDmxApi(request, env, url) {
           return jsonResponse({ loi: "Mã tài khoản không hợp lệ." }, 400);
         }
         const existing = await db
-          .prepare("SELECT id, username, la_admin FROM dmx_users WHERE id = ? LIMIT 1")
+          .prepare("SELECT id, username, la_admin, cho_dung_bot FROM dmx_users WHERE id = ? LIMIT 1")
           .bind(targetId)
           .first();
         if (!existing?.id) {
@@ -2874,12 +2972,29 @@ async function handleDmxApi(request, env, url) {
             .bind(hash, salt, targetId)
             .run();
         }
+        let botPermissionChanged = false;
         if (typeof body?.la_admin === "boolean") {
           if (isTargetRoot && !body.la_admin) {
             return jsonResponse({ loi: `Tài khoản "${DMX_ROOT_ADMIN}" là Admin gốc, không thể gỡ quyền Admin.` }, 400);
           }
           const quyenMoi = isTargetRoot ? 1 : body.la_admin ? 1 : 0;
-          await db.prepare("UPDATE dmx_users SET la_admin = ? WHERE id = ?").bind(quyenMoi, targetId).run();
+          if (quyenMoi === 1 && typeof body?.cho_dung_bot !== "boolean" && Number(existing.cho_dung_bot || 0) !== 1) {
+            await db.prepare("UPDATE dmx_users SET la_admin = 1, cho_dung_bot = 1 WHERE id = ?").bind(targetId).run();
+            botPermissionChanged = true;
+          } else {
+            await db.prepare("UPDATE dmx_users SET la_admin = ? WHERE id = ?").bind(quyenMoi, targetId).run();
+          }
+        }
+        if (typeof body?.cho_dung_bot === "boolean") {
+          if (isTargetRoot && !body.cho_dung_bot) {
+            return jsonResponse({ loi: `Tài khoản "${DMX_ROOT_ADMIN}" là Admin gốc, không thể tắt quyền dùng Bot LINE.` }, 400);
+          }
+          const botMoi = isTargetRoot ? 1 : body.cho_dung_bot ? 1 : 0;
+          await db.prepare("UPDATE dmx_users SET cho_dung_bot = ? WHERE id = ?").bind(botMoi, targetId).run();
+          botPermissionChanged = true;
+        }
+        if (botPermissionChanged) {
+          await bumpSyncMeta(db, { data: true, sched: true });
         }
         return jsonResponse({ ok: true });
       }

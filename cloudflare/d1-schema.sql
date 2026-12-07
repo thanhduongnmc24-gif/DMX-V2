@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS dmx_users (
   password_hash TEXT NOT NULL,
   salt TEXT NOT NULL,
   la_admin INTEGER NOT NULL DEFAULT 0,
+  cho_dung_bot INTEGER NOT NULL DEFAULT 0,
   is_active INTEGER NOT NULL DEFAULT 1,
   token_version INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,

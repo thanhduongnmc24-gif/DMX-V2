@@ -3,6 +3,10 @@ import UIKit
 final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
     private let ngan = UIStackView()
 
+    // Khối thông báo khi tài khoản chưa được Admin cấp quyền dùng Bot LINE (OA & VPS)
+    private let khungKhoaBotLine = UIView()
+    private let nhanKhoaBotLine = UILabel()
+
     // Khối gộp Siêu thị + Kết nối tài khoản LINE + Gắn nhóm / Mã nhóm + Tương tác nhắc tag (mặc định thu gọn)
     private let khungKetNoiNhom = UIView()
     private let nutDongMoKetNoi = UIControl()
@@ -13,6 +17,10 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
     private var dangMoKetNoiNhom = false
 
     private let nutChonSieuThi = UIButton(type: .system)
+    private var nutNhapMa6SoRef: UIButton?
+    private var nutTaoMaRef: UIButton?
+    private var nutLuuNhacRef: UIButton?
+    private var nutLuuLichRef: UIButton?
     private let nhanMa = UILabel()
     private let nutSaoChepLenhGanNhom = UIButton(type: .system)
     private let nutChonNhom = UIButton(type: .system)
@@ -72,6 +80,27 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
             ngan.trailingAnchor.constraint(equalTo: trailingAnchor),
             ngan.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
+
+        // 0. KHỐI CẢNH BÁO KHI CHƯA ĐƯỢC ADMIN CẤP QUYỀN DÙNG BOT LINE
+        khungKhoaBotLine.backgroundColor = BangMauBCTD.doYeuPill
+        khungKhoaBotLine.layer.cornerRadius = 11
+        khungKhoaBotLine.layer.borderWidth = 1
+        khungKhoaBotLine.layer.borderColor = BangMauBCTD.doYeuVach.withAlphaComponent(0.45).cgColor
+        khungKhoaBotLine.isHidden = true
+        nhanKhoaBotLine.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        nhanKhoaBotLine.textColor = BangMauBCTD.doYeuChu
+        nhanKhoaBotLine.numberOfLines = 0
+        nhanKhoaBotLine.lineBreakMode = .byWordWrapping
+        nhanKhoaBotLine.text = "🔒 Tài khoản của bạn chưa được Admin cấp quyền dùng Bot LINE (Bot OA & Bot VPS).\nVui lòng liên hệ Admin bật quyền trong mục Quản trị."
+        nhanKhoaBotLine.translatesAutoresizingMaskIntoConstraints = false
+        khungKhoaBotLine.addSubview(nhanKhoaBotLine)
+        NSLayoutConstraint.activate([
+            nhanKhoaBotLine.topAnchor.constraint(equalTo: khungKhoaBotLine.topAnchor, constant: 10),
+            nhanKhoaBotLine.leadingAnchor.constraint(equalTo: khungKhoaBotLine.leadingAnchor, constant: 12),
+            nhanKhoaBotLine.trailingAnchor.constraint(equalTo: khungKhoaBotLine.trailingAnchor, constant: -12),
+            nhanKhoaBotLine.bottomAnchor.constraint(equalTo: khungKhoaBotLine.bottomAnchor, constant: -10)
+        ])
+        ngan.addArrangedSubview(khungKhoaBotLine)
 
         // 1. KHỐI GỘP GỌN: SIÊU THỊ, KẾT NỐI LINE, MÃ GẮN NHÓM & TƯƠNG TÁC NHÓM (BẤM MỚI MỞ)
         taoKhoiKetNoiThuGon()
@@ -202,6 +231,7 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
         ngan.addArrangedSubview(nganNhapVanBan)
 
         let nutLuuLich = taoNut("Lưu lịch gửi", icon: "checkmark.circle.fill", action: #selector(luuLich))
+        nutLuuLichRef = nutLuuLich
         ngan.addArrangedSubview(nutLuuLich)
 
         nhanTrangThai.font = .systemFont(ofSize: 12, weight: .medium)
@@ -240,6 +270,18 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
         capNhatNutLuaChon()
         capNhatGiaoDienKieuGui()
         capNhatTomTatKetNoi()
+        capNhatTrangThaiQuyenBotLine()
+    }
+
+    private func capNhatTrangThaiQuyenBotLine() {
+        let choDung = DichVuDongBo.dungChung.choDungBot
+        khungKhoaBotLine.isHidden = choDung
+        let alpha: CGFloat = choDung ? 1.0 : 0.45
+        [nutNhapMa6SoRef, nutTaoMaRef, nutLuuNhacRef, nutLuuLichRef].forEach { nut in
+            nut?.isEnabled = choDung
+            nut?.alpha = alpha
+        }
+        congTacNhacPhanHoi.isEnabled = choDung
     }
 
     private func taoKhoiKetNoiThuGon() {
@@ -358,6 +400,7 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
         nganChiTietKetNoi.addArrangedSubview(taoNhanPhu("Chat riêng bot gửi /lienket rồi nhập mã 6 số bot trả về."))
         let nutCopyLienKet = taoNutPhu("Chép /lienket", icon: "doc.on.doc", action: #selector(saoChepLenhLienKet))
         let nutNhapMa6So = taoNut("Nhập mã 6 số", icon: "number.square", action: #selector(nhapMaLienKetTaiKhoan), chieuCao: 36)
+        nutNhapMa6SoRef = nutNhapMa6So
         let hangLienKetTK = UIStackView(arrangedSubviews: [nutCopyLienKet, nutNhapMa6So])
         hangLienKetTK.axis = .horizontal
         hangLienKetTK.spacing = 6
@@ -369,6 +412,7 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
         nganChiTietKetNoi.addArrangedSubview(taoNhanNhomNho("MÃ GẮN NHÓM LINE"))
         nganChiTietKetNoi.addArrangedSubview(taoNhanPhu("Tạo mã rồi gõ /gannhom MÃ trong nhóm LINE (hạn 10 phút)."))
         let nutTaoMa = taoNut("Tạo mã gắn nhóm", icon: "link.badge.plus", action: #selector(taoMa), chieuCao: 36)
+        nutTaoMaRef = nutTaoMa
         nganChiTietKetNoi.addArrangedSubview(nutTaoMa)
 
         nhanMa.font = .monospacedDigitSystemFont(ofSize: 20, weight: .heavy)
@@ -412,6 +456,7 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
         nutChonThoiGianNhac.setContentHuggingPriority(.defaultLow, for: .horizontal)
         capNhatMenuThoiGianNhac()
         let nutLuuNhac = taoNut("Lưu", icon: "checkmark", action: #selector(luuNhacPhanHoiNhom), chieuCao: 36)
+        nutLuuNhacRef = nutLuuNhac
         nutLuuNhac.setContentHuggingPriority(.required, for: .horizontal)
         nutLuuNhac.setContentCompressionResistancePriority(.required, for: .horizontal)
         nutLuuNhac.contentEdgeInsets = UIEdgeInsets(top: 7, left: 12, bottom: 7, right: 12)
@@ -472,6 +517,7 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
     }
 
     func napDuLieu() {
+        capNhatTrangThaiQuyenBotLine()
         nhanTrangThai.textColor = BangMauBCTD.chuPhu
         nhanTrangThai.text = "Đang tải cấu hình…"
         let dichVu = DichVuDongBo.dungChung
@@ -505,7 +551,11 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
                 self.capNhatCauHinhNhacTheoNhom()
                 self.veDanhSachLich()
                 self.capNhatTomTatKetNoi()
-                if self.danhSachNhom.isEmpty {
+                self.capNhatTrangThaiQuyenBotLine()
+                if !DichVuDongBo.dungChung.choDungBot {
+                    self.nhanTrangThai.textColor = BangMauBCTD.doYeuChu
+                    self.nhanTrangThai.text = "🔒 Tài khoản chưa được Admin cấp quyền dùng Bot LINE."
+                } else if self.danhSachNhom.isEmpty {
                     self.nhanTrangThai.textColor = BangMauBCTD.vangKhaChu
                     self.nhanTrangThai.text = "Chưa gắn nhóm LINE. Bấm \"Gắn nhóm, Mã nhóm & Tương tác LINE\" ở trên để thiết lập."
                 } else {

@@ -1160,7 +1160,8 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
                 self.danhSach = ds
                 let soAdmin = ds.filter(\.laAdmin).count
                 let soThuong = ds.count - soAdmin
-                self.nhanTomTat.text = "Tổng: \(ds.count) tài khoản (\(soAdmin) Admin, \(soThuong) tài khoản thường).\nChạm vào tài khoản bên dưới để Đổi mật khẩu, Set quyền Admin hoặc Xoá."
+                let soDungBot = ds.filter(\.duocDungBotLine).count
+                self.nhanTomTat.text = "Tổng: \(ds.count) tài khoản (\(soAdmin) Admin, \(soThuong) thường • \(soDungBot) được dùng Bot LINE).\nChạm vào tài khoản bên dưới để Bật/tắt Bot LINE, Đổi mật khẩu, Set quyền Admin hoặc Xoá."
                 self.bang.reloadData()
             case .failure(let loi):
                 self.hienThongBao(tieuDe: "Lỗi tải danh sách", noiDung: loi.localizedDescription)
@@ -1171,7 +1172,7 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
     @objc private func bamThemTaiKhoanMoi() {
         let hop = UIAlertController(
             title: "➕ Thêm tài khoản mới",
-            message: "Nhập tên đăng nhập (3–40 ký tự) và mật khẩu (tối thiểu 6 ký tự):",
+            message: "Nhập tên đăng nhập (3–40 ký tự) và mật khẩu (tối thiểu 6 ký tự).\nTài khoản thường mặc định khóa Bot LINE (bật riêng sau khi tạo); Admin mặc định được bật.",
             preferredStyle: .alert
         )
         hop.addTextField { tf in
@@ -1241,12 +1242,13 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
 
         let tk = danhSach[indexPath.row]
         let nhanVaiTro = tk.laAdmin ? "🛡️ ADMIN" : "👤 Tài khoản thường"
+        let nhanBot = tk.duocDungBotLine ? "🤖 Bot LINE: Đang bật" : "🔒 Bot LINE: Đã khóa"
 
         cell.textLabel?.text = "\(tk.tenDangNhap)   •   \(nhanVaiTro)"
         cell.textLabel?.font = .systemFont(ofSize: 15, weight: .bold)
         cell.textLabel?.textColor = tk.laAdmin ? BangMauBCTD.xanhChuDao : BangMauBCTD.chuChinh
 
-        cell.detailTextLabel?.text = "Tạo: \(tk.ngayTao)   •   Đăng nhập cuối: \(tk.dangNhapCuoi)"
+        cell.detailTextLabel?.text = "\(nhanBot)\nTạo: \(tk.ngayTao)   •   Đăng nhập cuối: \(tk.dangNhapCuoi)"
         cell.detailTextLabel?.font = .systemFont(ofSize: 12)
         cell.detailTextLabel?.textColor = BangMauBCTD.chuMo
         cell.accessoryType = .disclosureIndicator
@@ -1279,6 +1281,7 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
 
     private func moMenuTacVuChoTaiKhoan(_ tk: ThongTinTaiKhoanDMX) {
         let vaiTro = tk.laAdmin ? "Admin" : "Tài khoản thường"
+        let trangThaiBot = tk.duocDungBotLine ? "Đang bật" : "Đã khóa"
         var cacMuc: [MucChonDMX] = [
             MucChonDMX(tieuDe: "🔑 Đổi mật khẩu cho \"\(tk.tenDangNhap)\"") { [weak self] in
                 self?.moHopThoaiDoiMatKhau(cho: tk)
@@ -1286,6 +1289,16 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
         ]
 
         if !tk.laAdminGoc {
+            if tk.duocDungBotLine {
+                cacMuc.append(MucChonDMX(tieuDe: "🚫 Tắt quyền dùng Bot LINE (OA & VPS)") { [weak self] in
+                    self?.thucHienDoiQuyenBotLine(cho: tk, choDungBot: false)
+                })
+            } else {
+                cacMuc.append(MucChonDMX(tieuDe: "🤖 Cấp quyền dùng Bot LINE (OA & VPS)") { [weak self] in
+                    self?.thucHienDoiQuyenBotLine(cho: tk, choDungBot: true)
+                })
+            }
+
             if tk.laAdmin {
                 cacMuc.append(MucChonDMX(tieuDe: "👤 Gỡ quyền Admin (Chuyển về Tài khoản thường)") { [weak self] in
                     self?.thucHienDoiQuyenAdmin(cho: tk, laAdmin: false)
@@ -1304,7 +1317,7 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
 
         hienMenuChon(
             tieuDe: "Tài khoản: \(tk.tenDangNhap)",
-            thongDiep: "Quyền hiện tại: \(vaiTro)",
+            thongDiep: "Quyền: \(vaiTro)  •  Bot LINE: \(trangThaiBot)",
             cacMuc: cacMuc
         )
     }
@@ -1354,6 +1367,26 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
                 )
             case .failure(let loi):
                 self.hienThongBao(tieuDe: "Không thể đổi quyền", noiDung: loi.localizedDescription)
+            }
+        }
+    }
+
+    private func thucHienDoiQuyenBotLine(cho tk: ThongTinTaiKhoanDMX, choDungBot: Bool) {
+        vongQuay.startAnimating()
+        DichVuDongBo.dungChung.adminDatQuyenBotLine(taiKhoan: tk, choDungBot: choDungBot) { [weak self] kq in
+            guard let self else { return }
+            self.vongQuay.stopAnimating()
+            switch kq {
+            case .success:
+                self.taiDanhSach()
+                self.hienThongBao(
+                    tieuDe: choDungBot ? "✅ Đã bật Bot LINE" : "🔒 Đã khóa Bot LINE",
+                    noiDung: choDungBot
+                        ? "Tài khoản \"\(tk.tenDangNhap)\" đã được cấp quyền dùng Bot OA và Bot VPS (hiệu lực trong ~10 giây)."
+                        : "Đã tắt quyền dùng Bot OA và Bot VPS của tài khoản \"\(tk.tenDangNhap)\" (lịch gửi & nhắc @tag sẽ tự dừng trong ~10 giây)."
+                )
+            case .failure(let loi):
+                self.hienThongBao(tieuDe: "Không cập nhật được quyền Bot LINE", noiDung: loi.localizedDescription)
             }
         }
     }

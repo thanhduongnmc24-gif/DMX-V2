@@ -8,6 +8,7 @@ struct PhienDangNhapDMX: Codable {
     var userId: String?
     var tenDangNhap: String
     var laAdmin: Bool?
+    var choDungBot: Bool?
 
     enum CodingKeys: String, CodingKey {
         case accessToken = "access_token"
@@ -16,6 +17,7 @@ struct PhienDangNhapDMX: Codable {
         case userId = "user_id"
         case tenDangNhap = "ten_dang_nhap"
         case laAdmin = "la_admin"
+        case choDungBot = "cho_dung_bot"
     }
 }
 
@@ -24,11 +26,16 @@ struct ThongTinTaiKhoanDMX: Codable, Hashable, Identifiable {
     var tenDangNhap: String
     var email: String
     var laAdmin: Bool
+    var choDungBot: Bool?
     var ngayTao: String
     var dangNhapCuoi: String
 
     var laAdminGoc: Bool {
         tenDangNhap.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == DichVuDongBo.taiKhoanAdminGoc
+    }
+
+    var duocDungBotLine: Bool {
+        laAdminGoc || (choDungBot ?? laAdmin)
     }
 }
 
@@ -50,12 +57,14 @@ private struct ThongTinMeDMX: Decodable {
     var tenDangNhap: String?
     var email: String?
     var laAdmin: Bool?
+    var choDungBot: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id
         case tenDangNhap = "ten_dang_nhap"
         case email
         case laAdmin = "la_admin"
+        case choDungBot = "cho_dung_bot"
     }
 }
 
@@ -67,6 +76,7 @@ private struct PhanHoiDoiMatKhauDMX: Decodable {
     var userId: String?
     var tenDangNhap: String?
     var laAdmin: Bool?
+    var choDungBot: Bool?
 
     enum CodingKeys: String, CodingKey {
         case ok
@@ -76,6 +86,7 @@ private struct PhanHoiDoiMatKhauDMX: Decodable {
         case userId = "user_id"
         case tenDangNhap = "ten_dang_nhap"
         case laAdmin = "la_admin"
+        case choDungBot = "cho_dung_bot"
     }
 }
 
@@ -147,7 +158,16 @@ private struct YeuCauSieuThi: Codable {
 }
 
 private struct PhanHoiMaGanNhom: Codable { var ok: Bool?; var ma: String; var soPhut: Int }
-private struct PhanHoiDanhSachNhom: Codable { var nhom: [NhomLineDMX]; var lich: [LichGuiBaoCaoDMX] }
+private struct PhanHoiDanhSachNhom: Codable {
+    var nhom: [NhomLineDMX]
+    var lich: [LichGuiBaoCaoDMX]
+    var choDungBot: Bool?
+    enum CodingKeys: String, CodingKey {
+        case nhom
+        case lich
+        case choDungBot = "cho_dung_bot"
+    }
+}
 private struct PhanHoiThaoTacNhom: Codable { var ok: Bool?; var lich: LichGuiBaoCaoDMX? }
 
 struct PhienTaiAnhBaoCaoDMX {
@@ -200,11 +220,18 @@ final class DichVuDongBo {
         if ten == Self.taiKhoanAdminGoc { return true }
         return phien?.laAdmin == true
     }
+    var choDungBot: Bool {
+        guard daDangNhap else { return false }
+        let ten = tenDangNhap.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if ten == Self.taiKhoanAdminGoc { return true }
+        return phien?.choDungBot == true
+    }
 
     private init() {
         phien = docKeychain()
-        if var p = phien, p.tenDangNhap.lowercased() == Self.taiKhoanAdminGoc, p.laAdmin != true {
+        if var p = phien, p.tenDangNhap.lowercased() == Self.taiKhoanAdminGoc, (p.laAdmin != true || p.choDungBot != true) {
             p.laAdmin = true
+            p.choDungBot = true
             phien = p
             luuKeychain(p)
         }
@@ -269,6 +296,7 @@ final class DichVuDongBo {
                 var phienMoi = try JSONDecoder().decode(PhienDangNhapDMX.self, from: duLieu)
                 if phienMoi.tenDangNhap.lowercased() == Self.taiKhoanAdminGoc {
                     phienMoi.laAdmin = true
+                    phienMoi.choDungBot = true
                 }
                 self.phien = phienMoi
                 self.luuKeychain(phienMoi)
@@ -416,7 +444,8 @@ final class DichVuDongBo {
                         expiresAt: res.expiresAt ?? (Int(Date().timeIntervalSince1970) + 7 * 86400),
                         userId: res.userId ?? self.phien?.userId,
                         tenDangNhap: res.tenDangNhap ?? self.tenDangNhap,
-                        laAdmin: res.laAdmin ?? self.laAdmin
+                        laAdmin: res.laAdmin ?? self.laAdmin,
+                        choDungBot: res.choDungBot ?? self.choDungBot
                     )
                     self.phien = moi
                     self.luuKeychain(moi)
@@ -448,6 +477,34 @@ final class DichVuDongBo {
                var p = self.phien,
                p.tenDangNhap.lowercased() == taiKhoan.tenDangNhap.lowercased() {
                 p.laAdmin = quyenMoi
+                if quyenMoi { p.choDungBot = true }
+                self.phien = p
+                self.luuKeychain(p)
+            }
+            DispatchQueue.main.async { hoanTat(kq) }
+        }
+    }
+
+    func adminDatQuyenBotLine(
+        taiKhoan: ThongTinTaiKhoanDMX,
+        choDungBot: Bool,
+        hoanTat: @escaping (Result<Void, Error>) -> Void
+    ) {
+        if taiKhoan.laAdminGoc && !choDungBot {
+            hoanTat(.failure(NSError.dmx("Tài khoản \"\(Self.taiKhoanAdminGoc)\" là Admin gốc, không thể tắt quyền dùng Bot LINE.")))
+            return
+        }
+        let quyenMoi = taiKhoan.laAdminGoc ? true : choDungBot
+        let payload: [String: Any] = [
+            "user_id": taiKhoan.id,
+            "cho_dung_bot": quyenMoi
+        ]
+        guiWorkerDMXKhongCanDuLieu(path: "/api/dmx/admin/users", method: "PATCH", bodyDict: payload) { [weak self] kq in
+            guard let self else { return }
+            if case .success = kq,
+               var p = self.phien,
+               p.tenDangNhap.lowercased() == taiKhoan.tenDangNhap.lowercased() {
+                p.choDungBot = quyenMoi
                 self.phien = p
                 self.luuKeychain(p)
             }
@@ -786,10 +843,18 @@ final class DichVuDongBo {
                     queryItems: [URLQueryItem(name: "sid", value: sieuThiId)],
                     method: "GET",
                     sieuThiId: sieuThiId
-                ) { (kq: Result<PhanHoiDanhSachNhom, Error>) in
+                ) { [weak self] (kq: Result<PhanHoiDanhSachNhom, Error>) in
                     DispatchQueue.main.async {
                         switch kq {
                         case .success(let res):
+                            if let self, let quyenBot = res.choDungBot, var p = self.phien {
+                                let moi = (p.tenDangNhap.lowercased() == Self.taiKhoanAdminGoc) ? true : quyenBot
+                                if p.choDungBot != moi {
+                                    p.choDungBot = moi
+                                    self.phien = p
+                                    self.luuKeychain(p)
+                                }
+                            }
                             hoanTat(.success((res.nhom, res.lich)))
                         case .failure(let loi):
                             hoanTat(.failure(loi))
@@ -1120,7 +1185,13 @@ final class DichVuDongBo {
                 if var p = self.phien {
                     p.userId = u.id
                     if let ten = u.tenDangNhap, !ten.isEmpty { p.tenDangNhap = ten }
-                    p.laAdmin = (p.tenDangNhap.lowercased() == Self.taiKhoanAdminGoc) || (u.laAdmin == true)
+                    let laGoc = p.tenDangNhap.lowercased() == Self.taiKhoanAdminGoc
+                    p.laAdmin = laGoc || (u.laAdmin == true)
+                    if laGoc {
+                        p.choDungBot = true
+                    } else if let quyenBot = u.choDungBot {
+                        p.choDungBot = quyenBot
+                    }
                     self.phien = p
                     self.luuKeychain(p)
                 }
@@ -1188,6 +1259,7 @@ final class DichVuDongBo {
                !moi.accessToken.isEmpty {
                 if moi.tenDangNhap.lowercased() == Self.taiKhoanAdminGoc {
                     moi.laAdmin = true
+                    moi.choDungBot = true
                 }
                 self.phien = moi
                 self.luuKeychain(moi)

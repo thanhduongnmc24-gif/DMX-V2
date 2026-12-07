@@ -810,3 +810,280 @@ test("/api/vps/poll reads only 1 D1 meta row when idle and flips versions immedi
   assert.equal(pAfterDel.sched_changed, true);
   assert.equal(pAfterDel.schedules.length, 0);
 });
+
+test("Admin cho_dung_bot permission defaults OFF for regular users and enforces both Bot OA & Bot VPS end-to-end", async () => {
+  const DB = createTestD1();
+  const R2_IMAGES = createMemoryR2();
+  const env = {
+    DB,
+    R2_IMAGES,
+    JWT_SECRET,
+    VPS_R2_UPLOAD_SECRET: VPS_SECRET,
+    LINE_CHANNEL_SECRET: LINE_SECRET,
+    LINE_CHANNEL_ACCESS_TOKEN: "line-tok",
+    DMX_ADMIN_INIT_PASS: "Admin#2026",
+  };
+  const admin = (await loginAs(env, "duongnt", "Admin#2026")).data;
+  assert.equal(admin.cho_dung_bot, true);
+
+  // Root admin cannot have cho_dung_bot turned off
+  const rootOffRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: admin.user_id, cho_dung_bot: false }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(rootOffRes.status, 400);
+
+  // 1. Create regular staff user -> defaults to choDungBot = false
+  const createRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ ten_dang_nhap: "staffbot", mat_khau: "Staff#123", la_admin: false }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(createRes.status, 201);
+  const created = await createRes.json();
+  assert.equal(created.user.choDungBot, false);
+
+  const staff = (await loginAs(env, "staffbot", "Staff#123")).data;
+  assert.equal(staff.cho_dung_bot, false);
+  const staffStores = await (await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/stores", { headers: { Authorization: `Bearer ${staff.access_token}` } }),
+    env,
+    {}
+  )).json();
+  const staffStoreId = staffStores.sieuThiDangChon;
+
+  // Baseline VPS poll before staff syncs data
+  const poll0 = await (await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/vps/poll?data_ver=0&sched_ver=0", {
+      headers: { Authorization: `Bearer ${VPS_SECRET}` },
+    }),
+    env,
+    {}
+  )).json();
+  assert.equal(poll0.candidates.some(c => c.nguoi_dung_id === staff.user_id), false, "Locked user must be excluded from VPS R2 sync candidates");
+
+  // 2. Locked staff CAN still sync app data normally, and does NOT wake VPS poll
+  const pushData = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/data", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${staff.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sieu_thi_id: staffStoreId,
+        cac_ngay: { "2026-12-07": { doanhThu: { doanhThuQuyDoi: 120, targetQuyDoi: 200 } } },
+      }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(pushData.status, 200);
+  const pollIdle = await (await worker.fetch(
+    new Request(`https://dmx-line-bot.example/api/vps/poll?data_ver=${poll0.data_ver}&sched_ver=${poll0.sched_ver}`, {
+      headers: { Authorization: `Bearer ${VPS_SECRET}` },
+    }),
+    env,
+    {}
+  )).json();
+  assert.equal(pollIdle.data_changed, false);
+
+  // 3. Locked staff is blocked (403) from all Bot LINE actions, while GET /api/dmx/line/config returns cho_dung_bot: false
+  const cfgLocked = await (await worker.fetch(
+    new Request(`https://dmx-line-bot.example/api/dmx/line/config?sid=${staffStoreId}`, {
+      headers: { Authorization: `Bearer ${staff.access_token}` },
+    }),
+    env,
+    {}
+  )).json();
+  assert.equal(cfgLocked.cho_dung_bot, false);
+
+  const codeLocked = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/line/group-code", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${staff.access_token}` },
+    }),
+    env,
+    {}
+  );
+  assert.equal(codeLocked.status, 403);
+
+  const linkLocked = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/line/link", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${staff.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ ma: "123456" }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(linkLocked.status, 403);
+
+  // 4. Admin enables cho_dung_bot = true for staff -> bumps data_ver & sched_ver immediately
+  const enableRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: staff.user_id, cho_dung_bot: true }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(enableRes.status, 200);
+
+  const pollEnabled = await (await worker.fetch(
+    new Request(`https://dmx-line-bot.example/api/vps/poll?data_ver=${poll0.data_ver}&sched_ver=${poll0.sched_ver}`, {
+      headers: { Authorization: `Bearer ${VPS_SECRET}` },
+    }),
+    env,
+    {}
+  )).json();
+  assert.equal(pollEnabled.data_changed, true);
+  assert.equal(pollEnabled.sched_changed, true);
+  assert.equal(pollEnabled.candidates.some(c => c.nguoi_dung_id === staff.user_id), true);
+
+  // Staff can now generate group code, bind VPS group, create schedule & reminder
+  const codeOk = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/line/group-code", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${staff.access_token}` },
+    }),
+    env,
+    {}
+  );
+  assert.equal(codeOk.status, 200);
+  const { ma } = await codeOk.json();
+  const maHashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ma));
+  const maHash = Array.from(new Uint8Array(maHashBuf), b => b.toString(16).padStart(2, "0")).join("");
+
+  const bindRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/vps/group-bind", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${VPS_SECRET}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ ma_hash: maHash, line_group_id: "c_staff_group_1", ten_nhom: "Nhóm Staff" }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(bindRes.status, 200);
+
+  const schedRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/line/schedule", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${staff.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        line_group_id: "c_staff_group_1",
+        sieu_thi_id: staffStoreId,
+        gio: "08:30",
+        cac_thu: [1, 2, 3, 4, 5],
+        cac_noi_dung: ["luyke_du_kien"],
+        kieu_gui: "anh",
+      }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(schedRes.status, 200);
+  const schedId = (await schedRes.json()).lich.id;
+
+  const remRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/line/reminder", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${staff.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ line_group_id: "c_staff_group_1", bat_nhac_phan_hoi: true, so_phut_cho: 15 }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(remRes.status, 200);
+
+  // Link personal LINE account for OA testing
+  const nowIso = new Date().toISOString();
+  await DB.prepare("INSERT INTO dmx_line_lien_ket VALUES (?, ?, ?, ?)").bind("U_STAFF_LINE", staff.user_id, nowIso, nowIso).run();
+
+  // Verify VPS sees active schedule + reminder
+  const activeBefore = await (await worker.fetch(
+    new Request(`https://dmx-line-bot.example/api/vps/schedule-active?id=${schedId}`, {
+      headers: { Authorization: `Bearer ${VPS_SECRET}` },
+    }),
+    env,
+    {}
+  )).json();
+  assert.equal(activeBefore.active, true);
+
+  // 5. Admin revokes cho_dung_bot = false -> Bot VPS schedules/reminders/candidates AND Bot OA webhook block IMMEDIATELY
+  const disableRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: staff.user_id, cho_dung_bot: false }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(disableRes.status, 200);
+
+  const pollRevoked = await (await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/vps/poll?data_ver=0&sched_ver=0", {
+      headers: { Authorization: `Bearer ${VPS_SECRET}` },
+    }),
+    env,
+    {}
+  )).json();
+  assert.equal(pollRevoked.candidates.some(c => c.nguoi_dung_id === staff.user_id), false);
+  assert.equal(pollRevoked.schedules.some(s => s.id === schedId), false);
+  assert.equal(pollRevoked.reminders.some(r => r.line_group_id === "c_staff_group_1"), false);
+
+  const activeAfter = await (await worker.fetch(
+    new Request(`https://dmx-line-bot.example/api/vps/schedule-active?id=${schedId}`, {
+      headers: { Authorization: `Bearer ${VPS_SECRET}` },
+    }),
+    env,
+    {}
+  )).json();
+  assert.equal(activeAfter.active, false);
+
+  // Bot OA webhook must reply with permission-denied message
+  const replies = [];
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (input, options = {}) => {
+    const u = new URL(input);
+    if (u.hostname === "api.line.me" && u.pathname.endsWith("/reply")) {
+      replies.push(JSON.parse(options.body));
+      return Response.json({});
+    }
+    throw new Error(`Unexpected fetch: ${u.toString()}`);
+  };
+  try {
+    const body = JSON.stringify({
+      events: [
+        { type: "message", replyToken: "rt-deny", source: { type: "user", userId: "U_STAFF_LINE" }, message: { type: "text", text: "doanhthu" } },
+        { type: "message", replyToken: "rt-acc", source: { type: "user", userId: "U_STAFF_LINE" }, message: { type: "text", text: "taikhoan" } },
+      ],
+    });
+    const tasks = [];
+    const res = await worker.fetch(
+      new Request("https://dmx-line-bot.example/webhook", {
+        method: "POST",
+        headers: { "x-line-signature": await signLineBody(body, LINE_SECRET) },
+        body,
+      }),
+      env,
+      { waitUntil: p => tasks.push(p) }
+    );
+    assert.equal(res.status, 200);
+    await Promise.all(tasks);
+    const rDeny = replies.find(r => r.replyToken === "rt-deny");
+    const rAcc = replies.find(r => r.replyToken === "rt-acc");
+    assert.match(rDeny.messages[0].text, /chưa được Admin cấp quyền sử dụng Bot LINE/);
+    assert.match(rAcc.messages[0].text, /Đang khóa/);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
