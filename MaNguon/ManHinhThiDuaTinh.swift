@@ -3933,7 +3933,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         theDieuKhien.backgroundColor = BangMauBCTD.nenThe
         theDieuKhien.layer.cornerRadius = 14
         theDieuKhien.layer.borderWidth = 1
-        theDieuKhien.layer.borderColor = BangMauBCTD.vienNhe.cgColor
+        theDieuKhien.layer.borderColor = BangMauBCTD.vienThe.cgColor
 
         let stDK = UIStackView()
         stDK.axis = .vertical
@@ -4040,7 +4040,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         theBang.backgroundColor = BangMauBCTD.nenThe
         theBang.layer.cornerRadius = 14
         theBang.layer.borderWidth = 1
-        theBang.layer.borderColor = BangMauBCTD.vienNhe.cgColor
+        theBang.layer.borderColor = BangMauBCTD.vienThe.cgColor
         theBang.clipsToBounds = true
 
         let stBang = UIStackView()
@@ -4166,7 +4166,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             stBang.addArrangedSubview(dong)
             if idx < dsHienThi.count - 1 {
                 let line = UIView()
-                line.backgroundColor = BangMauBCTD.vienNhe
+                line.backgroundColor = BangMauBCTD.vienThe
                 line.heightAnchor.constraint(equalToConstant: 0.5).isActive = true
                 stBang.addArrangedSubview(line)
             }
@@ -4211,8 +4211,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         for r in botList {
             lines.append("  #\(r.hang) \(r.item.tenST): \(BoPhanTichExcelThiDuaTinh.dinhDangPhanTram1So(r.item.phanTramHT))")
         }
-        UIPasteboard.general.string = lines.joined(separator: "
-")
+        UIPasteboard.general.string = lines.joined(separator: "\n")
         hienToast("✅ Đã copy bảng Top/Bottom môn \(monThiDuaDangChon)!")
     }
 
