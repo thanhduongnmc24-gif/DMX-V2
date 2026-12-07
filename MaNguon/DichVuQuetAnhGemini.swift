@@ -6,7 +6,19 @@ final class DichVuQuetAnhGemini {
     private let khoaModel404 = NSLock()
     /// Lưu khóa `"key|model"` trả về 404 theo từng key (tránh key mới báo 404 làm khóa luôn key cũ).
     private var cacCapKhongHoTro = Set<String>()
-    private init() {}
+    /// Phiên mạng riêng tối ưu tốc độ: mở tối đa 12 kết nối song song tới Google, không lưu cache thừa, timeout nhanh 15s kết hợp hedge 7.5s.
+    private let phienMang: URLSession
+
+    private init() {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.httpMaximumConnectionsPerHost = 12
+        cfg.timeoutIntervalForRequest = 15
+        cfg.timeoutIntervalForResource = 38
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.urlCache = nil
+        cfg.waitsForConnectivity = false
+        self.phienMang = URLSession(configuration: cfg)
+    }
 
     private enum CauHinhThinkingGemini {
         case khongDat
@@ -14,7 +26,7 @@ final class DichVuQuetAnhGemini {
         case budget(Int)
     }
 
-    /// Ưu tiên các model Gemini 3.5/3.6 Flash ổn định nhất trên v1beta (đã kiểm chứng thực tế HTTP 200 ~1.1s),
+    /// Ưu tiên các model Gemini 3.5/3.6 Flash nhanh và ổn định nhất trên v1beta (đã kiểm chứng thực tế HTTP 200 ~3.7s với JSON nén),
     /// dùng `thinkingLevel` chuẩn cho dòng Gemini 3.x (tránh gửi `thinkingBudget: 0` gây HTTP 400 trên 3.5-flash-lite).
     private func danhSachModelHopLe() -> [(model: String, thinking: CauHinhThinkingGemini)] {
         [
@@ -33,7 +45,181 @@ final class DichVuQuetAnhGemini {
         let thinking: CauHinhThinkingGemini
     }
 
-    /// Xoay vòng theo model rồi theo key (tối đa 3 project), bỏ qua các cặp (key, model) đã báo 404 trước đó.
+    /// Quản lý vòng đời 1 ảnh (hỗ trợ bắn yêu cầu dự phòng song song "hedged request" sau 7.5s nếu node Google bị treo ngầm,
+    /// đảm bảo hoàn tất đúng 1 lần duy nhất và hủy ngay các kết nối còn lại khi đã có kết quả chuẩn).
+    private final class PhienGoiMotAnh {
+        private let khoa = NSLock()
+        private var daKetThuc = false
+        private var chiSoDangChay = 0
+        private var daGuiHedge = false
+        private var hedgeDangChay = false
+        private var chiSoHedgeDangChay: Int?
+        private var loiChuoiChinhChoHedge: Error?
+        private var cacTask: [URLSessionDataTask] = []
+        private var hedgeWorkItem: DispatchWorkItem?
+        private let hoanTatGoc: (Result<KetQuaQuetTatCaAnh, Error>) -> Void
+
+        init(hoanTat: @escaping (Result<KetQuaQuetTatCaAnh, Error>) -> Void) {
+            self.hoanTatGoc = hoanTat
+        }
+
+        var daXong: Bool {
+            khoa.lock()
+            let v = daKetThuc
+            khoa.unlock()
+            return v
+        }
+
+        func chiSoHedgeHienTai() -> Int? {
+            khoa.lock()
+            let v = chiSoHedgeDangChay
+            khoa.unlock()
+            return v
+        }
+
+        func batDauChiSoChinh(_ chiSo: Int) -> Bool {
+            khoa.lock()
+            guard !daKetThuc else {
+                khoa.unlock()
+                return false
+            }
+            chiSoDangChay = chiSo
+            hedgeWorkItem?.cancel()
+            hedgeWorkItem = nil
+            let coTheDatHedge = !daGuiHedge
+            khoa.unlock()
+            return coTheDatHedge
+        }
+
+        func datLichHedge(_ item: DispatchWorkItem) {
+            khoa.lock()
+            if daKetThuc || daGuiHedge {
+                khoa.unlock()
+                return
+            }
+            hedgeWorkItem?.cancel()
+            hedgeWorkItem = item
+            khoa.unlock()
+        }
+
+        func thuKichHoatHedge(choChiSoChinh chiSo: Int, chiSoHedge: Int) -> Bool {
+            khoa.lock()
+            guard !daKetThuc, !daGuiHedge, chiSoDangChay == chiSo else {
+                khoa.unlock()
+                return false
+            }
+            daGuiHedge = true
+            hedgeDangChay = true
+            chiSoHedgeDangChay = chiSoHedge
+            hedgeWorkItem = nil
+            khoa.unlock()
+            return true
+        }
+
+        func themTask(_ task: URLSessionDataTask) -> Bool {
+            khoa.lock()
+            if daKetThuc {
+                khoa.unlock()
+                task.cancel()
+                return false
+            }
+            cacTask.append(task)
+            khoa.unlock()
+            return true
+        }
+
+        /// Chuỗi thử chính đã hết ứng viên: nếu hedge dự phòng vẫn đang chạy thì chờ hedge xong trước khi báo lỗi.
+        func baoLoiChuoiChinh(_ error: Error) {
+            khoa.lock()
+            guard !daKetThuc else {
+                khoa.unlock()
+                return
+            }
+            if hedgeDangChay {
+                loiChuoiChinhChoHedge = error
+                khoa.unlock()
+                return
+            }
+            daKetThuc = true
+            let tasks = cacTask
+            cacTask.removeAll()
+            let work = hedgeWorkItem
+            hedgeWorkItem = nil
+            khoa.unlock()
+
+            work?.cancel()
+            for t in tasks {
+                t.cancel()
+            }
+            hoanTatGoc(.failure(error))
+        }
+
+        /// Hedge dự phòng kết thúc nhưng không có kết quả hợp lệ: chỉ báo lỗi nếu chuỗi chính cũng đã kết thúc hết ứng viên.
+        func ketThucHedgeKhongThanhCong() {
+            khoa.lock()
+            hedgeDangChay = false
+            guard !daKetThuc, let loiCho = loiChuoiChinhChoHedge else {
+                khoa.unlock()
+                return
+            }
+            daKetThuc = true
+            let tasks = cacTask
+            cacTask.removeAll()
+            let work = hedgeWorkItem
+            hedgeWorkItem = nil
+            khoa.unlock()
+
+            work?.cancel()
+            for t in tasks {
+                t.cancel()
+            }
+            hoanTatGoc(.failure(loiCho))
+        }
+
+        func hoanTatMotLan(_ ketQua: Result<KetQuaQuetTatCaAnh, Error>) {
+            khoa.lock()
+            guard !daKetThuc else {
+                khoa.unlock()
+                return
+            }
+            daKetThuc = true
+            hedgeDangChay = false
+            let tasks = cacTask
+            cacTask.removeAll()
+            let work = hedgeWorkItem
+            hedgeWorkItem = nil
+            khoa.unlock()
+
+            work?.cancel()
+            for t in tasks {
+                t.cancel()
+            }
+            hoanTatGoc(ketQua)
+        }
+
+        func huyNeuChuaXong() {
+            khoa.lock()
+            guard !daKetThuc else {
+                khoa.unlock()
+                return
+            }
+            daKetThuc = true
+            hedgeDangChay = false
+            let tasks = cacTask
+            cacTask.removeAll()
+            let work = hedgeWorkItem
+            hedgeWorkItem = nil
+            khoa.unlock()
+
+            work?.cancel()
+            for t in tasks {
+                t.cancel()
+            }
+        }
+    }
+
+    /// Phân làn thông minh theo cả 2 model nhanh nhất (3.5-flash & 3.6-flash) × tối đa 3 project key (= tối đa 6 làn độc lập tránh dồn RPM),
+    /// đồng thời bỏ qua các cặp (key, model) đã báo 404 trước đó.
     private func taoDanhSachCapThu(chiSoAnh: Int, danhSachKey: [String], cacModel: [(model: String, thinking: CauHinhThinkingGemini)]) -> [CauHinhThuGemini] {
         guard !danhSachKey.isEmpty else { return [] }
         var keyXoayVong: [String] = []
@@ -43,12 +229,24 @@ final class DichVuQuetAnhGemini {
                 keyXoayVong.append(k)
             }
         }
+        let soKeyHieuLuc = max(1, min(3, keyXoayVong.count))
+        var modelSapXep = cacModel
+        if modelSapXep.count >= 2 {
+            // Đảo xen kẽ 2 model chính ngang tốc độ (3.5-flash / 3.6-flash) sao cho tối đa 6 ảnh đầu đi vào 6 cặp (key, model) hoàn toàn tách biệt.
+            let daoModelChinh: Bool = (soKeyHieuLuc == 2)
+                ? (((chiSoAnh / 2) + chiSoAnh) % 2 == 1)
+                : (chiSoAnh % 2 == 1)
+            if daoModelChinh {
+                modelSapXep.swapAt(0, 1)
+            }
+        }
+
         khoaModel404.lock()
         let ds404 = cacCapKhongHoTro
         khoaModel404.unlock()
 
         var cacCap: [CauHinhThuGemini] = []
-        for model in cacModel {
+        for model in modelSapXep {
             for key in keyXoayVong.prefix(3) {
                 let khoaCap = "\(key)|\(model.model)"
                 if !ds404.contains(khoaCap) {
@@ -57,7 +255,7 @@ final class DichVuQuetAnhGemini {
             }
         }
         if cacCap.isEmpty {
-            for model in cacModel {
+            for model in modelSapXep {
                 for key in keyXoayVong.prefix(3) {
                     cacCap.append(CauHinhThuGemini(key: key, model: model.model, thinking: model.thinking))
                 }
@@ -84,151 +282,165 @@ final class DichVuQuetAnhGemini {
             return
         }
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            var cacMucAnh: [(data: Data, luoiO: ThongTinLuoiMaTranAnh?)] = []
-            for anh in danhSachAnh {
-                if let d = self.duLieuAnhGon(anh) {
-                    cacMucAnh.append((d, self.phanTichLuoiOAnhMaTran(anh)))
-                }
-            }
-            guard !cacMucAnh.isEmpty else {
-                DispatchQueue.main.async {
-                    hoanTat(.failure(NSError(domain: "GeminiVision", code: 400, userInfo: [NSLocalizedDescriptionKey: "Không thể đọc dữ liệu từ ảnh đã chọn."])))
-                }
+        let cacModel = self.danhSachModelHopLe()
+        let tongAnh = danhSachAnh.count
+        let soLuongKey = max(1, min(3, danhSachKey.count))
+        DispatchQueue.main.async {
+            tienTrinh("⚡ Gemini Flash đang quét đồng thời \(tongAnh) ảnh (\(soLuongKey) project · 0/\(tongAnh))...")
+        }
+
+        let khoaKetQua = NSLock()
+        var ketQuaTungAnh = Array<KetQuaQuetTatCaAnh?>(repeating: nil, count: tongAnh)
+        var cacPhienDangChay: [PhienGoiMotAnh] = []
+        var loiCuoiCung: Error?
+        var soAnhDaXong = 0
+        var daGoiHoanTat = false
+
+        func ketThucNeuCan(doTimeout: Bool = false) {
+            khoaKetQua.lock()
+            if daGoiHoanTat || (!doTimeout && soAnhDaXong < tongAnh) {
+                khoaKetQua.unlock()
                 return
             }
+            daGoiHoanTat = true
+            let cacKetQua = ketQuaTungAnh.compactMap { $0 }
+            let loi = loiCuoiCung
+            let phienCanHuy = doTimeout ? cacPhienDangChay : []
+            cacPhienDangChay.removeAll()
+            khoaKetQua.unlock()
 
-            let cacModel = self.danhSachModelHopLe()
-            let tongAnh = cacMucAnh.count
-            let soLuongKey = max(1, min(3, danhSachKey.count))
-            DispatchQueue.main.async {
-                tienTrinh("⚡ Gemini Flash đang quét đồng thời \(tongAnh) ảnh (\(soLuongKey) project · 0/\(tongAnh))...")
+            for p in phienCanHuy {
+                p.huyNeuChuaXong()
             }
 
-            let khoaKetQua = NSLock()
-            var ketQuaTungAnh = Array<KetQuaQuetTatCaAnh?>(repeating: nil, count: tongAnh)
-            var loiCuoiCung: Error?
-            var soAnhDaXong = 0
-            var daGoiHoanTat = false
+            var kqTong = KetQuaQuetTatCaAnh()
+            var dtGop = ThongTinDoanhThu()
+            let laRT = (cheDo == .realtime)
 
-            func ketThucNeuCan(doTimeout: Bool = false) {
-                khoaKetQua.lock()
-                if daGoiHoanTat || (!doTimeout && soAnhDaXong < tongAnh) {
+            for kq in cacKetQua {
+                if kqTong.capNhatLuc.isEmpty && !kq.capNhatLuc.isEmpty {
+                    kqTong.capNhatLuc = kq.capNhatLuc
+                }
+                if kqTong.thongTinDonVi.isEmpty && !kq.thongTinDonVi.isEmpty {
+                    kqTong.thongTinDonVi = kq.thongTinDonVi
+                }
+                if let dt = kq.doanhThu, dt.coDuLieu {
+                    dtGop = dtGop.gop(voi: dt, laRealtime: laRT)
+                    kqTong.soAnhDoanhThu += max(1, kq.soAnhDoanhThu)
+                }
+                if !kq.danhSachThiDua.isEmpty {
+                    kqTong.danhSachThiDua = KhoDuLieu.gopDanhSachThiDua(cu: kqTong.danhSachThiDua, moi: kq.danhSachThiDua)
+                    kqTong.soAnhThiDua += max(1, kq.soAnhThiDua)
+                }
+                if !kq.doanhThuNhanVien.isEmpty {
+                    kqTong.doanhThuNhanVien.append(contentsOf: kq.doanhThuNhanVien)
+                    kqTong.soAnhDoanhThuNV += max(1, kq.soAnhDoanhThuNV)
+                }
+                if !kq.thiDuaNhanVien.isEmpty {
+                    kqTong.thiDuaNhanVien = self.gopVaLamSachKhoiThiDuaNhanVien(kqTong.thiDuaNhanVien + kq.thiDuaNhanVien)
+                    kqTong.soAnhThiDuaNV += max(1, kq.soAnhThiDuaNV)
+                }
+                if !kq.sucKhoeNhanVien.isEmpty {
+                    for (ma, sk) in kq.sucKhoeNhanVien {
+                        if let cu = kqTong.sucKhoeNhanVien[ma] {
+                            kqTong.sucKhoeNhanVien[ma] = cu.gop(voi: sk)
+                        } else {
+                            kqTong.sucKhoeNhanVien[ma] = sk
+                        }
+                    }
+                    kqTong.soAnhSucKhoeNV += max(1, kq.soAnhSucKhoeNV)
+                }
+            }
+
+            if dtGop.coDuLieu {
+                kqTong.doanhThu = dtGop
+            }
+
+            DispatchQueue.main.async {
+                if kqTong.coDuLieu {
+                    hoanTat(.success(kqTong))
+                } else {
+                    hoanTat(.failure(loi ?? NSError(
+                        domain: "GeminiVision",
+                        code: 422,
+                        userInfo: [NSLocalizedDescriptionKey: "Gemini Flash không tìm thấy bảng số liệu hợp lệ trong ảnh."]
+                    )))
+                }
+            }
+        }
+
+        // Watchdog chống treo tuyệt đối sau 42 giây
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 42) {
+            ketThucNeuCan(doTimeout: true)
+        }
+
+        // Tiền xử lý + gửi song song từng ảnh ngay lập tức (không chờ nén hết cả lô ảnh mới bắt đầu gọi mạng)
+        for (idx, anh) in danhSachAnh.enumerated() {
+            let cacCapAnh = self.taoDanhSachCapThu(chiSoAnh: idx, danhSachKey: danhSachKey, cacModel: cacModel)
+            let doTreNhe: TimeInterval = (soLuongKey == 1) ? (Double(idx) * 0.08) : 0.0
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + doTreNhe) {
+                guard let imageData = self.duLieuAnhGon(anh) else {
+                    khoaKetQua.lock()
+                    soAnhDaXong += 1
+                    if loiCuoiCung == nil {
+                        loiCuoiCung = NSError(domain: "GeminiVision", code: 400, userInfo: [NSLocalizedDescriptionKey: "Không thể đọc dữ liệu từ ảnh đã chọn."])
+                    }
                     khoaKetQua.unlock()
+                    ketThucNeuCan(doTimeout: false)
                     return
                 }
-                daGoiHoanTat = true
-                let cacKetQua = ketQuaTungAnh.compactMap { $0 }
-                let loi = loiCuoiCung
-                khoaKetQua.unlock()
-
-                var kqTong = KetQuaQuetTatCaAnh()
-                var dtGop = ThongTinDoanhThu()
-                let laRT = (cheDo == .realtime)
-
-                for kq in cacKetQua {
-                    if kqTong.capNhatLuc.isEmpty && !kq.capNhatLuc.isEmpty {
-                        kqTong.capNhatLuc = kq.capNhatLuc
-                    }
-                    if kqTong.thongTinDonVi.isEmpty && !kq.thongTinDonVi.isEmpty {
-                        kqTong.thongTinDonVi = kq.thongTinDonVi
-                    }
-                    if let dt = kq.doanhThu, dt.coDuLieu {
-                        dtGop = dtGop.gop(voi: dt, laRealtime: laRT)
-                        kqTong.soAnhDoanhThu += max(1, kq.soAnhDoanhThu)
-                    }
-                    if !kq.danhSachThiDua.isEmpty {
-                        kqTong.danhSachThiDua = KhoDuLieu.gopDanhSachThiDua(cu: kqTong.danhSachThiDua, moi: kq.danhSachThiDua)
-                        kqTong.soAnhThiDua += max(1, kq.soAnhThiDua)
-                    }
-                    if !kq.doanhThuNhanVien.isEmpty {
-                        kqTong.doanhThuNhanVien.append(contentsOf: kq.doanhThuNhanVien)
-                        kqTong.soAnhDoanhThuNV += max(1, kq.soAnhDoanhThuNV)
-                    }
-                    if !kq.thiDuaNhanVien.isEmpty {
-                        kqTong.thiDuaNhanVien = self.gopVaLamSachKhoiThiDuaNhanVien(kqTong.thiDuaNhanVien + kq.thiDuaNhanVien)
-                        kqTong.soAnhThiDuaNV += max(1, kq.soAnhThiDuaNV)
-                    }
-                    if !kq.sucKhoeNhanVien.isEmpty {
-                        for (ma, sk) in kq.sucKhoeNhanVien {
-                            if let cu = kqTong.sucKhoeNhanVien[ma] {
-                                kqTong.sucKhoeNhanVien[ma] = cu.gop(voi: sk)
-                            } else {
-                                kqTong.sucKhoeNhanVien[ma] = sk
-                            }
-                        }
-                        kqTong.soAnhSucKhoeNV += max(1, kq.soAnhSucKhoeNV)
-                    }
-                }
-
-                if dtGop.coDuLieu {
-                    kqTong.doanhThu = dtGop
-                }
-
-                DispatchQueue.main.async {
-                    if kqTong.coDuLieu {
-                        hoanTat(.success(kqTong))
-                    } else {
-                        hoanTat(.failure(loi ?? NSError(
-                            domain: "GeminiVision",
-                            code: 422,
-                            userInfo: [NSLocalizedDescriptionKey: "Gemini Flash không tìm thấy bảng số liệu hợp lệ trong ảnh."]
-                        )))
-                    }
-                }
-            }
-
-            // Watchdog chống treo tuyệt đối sau 45 giây (đủ thời gian chuyển model dự phòng khi nhiều ảnh)
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 45) {
-                ketThucNeuCan(doTimeout: true)
-            }
-
-            // Gửi đồng thời tất cả các ảnh (phân bổ theo 1, 2 hoặc 3 Key đã nhập) để hoàn tất chỉ trong 3-5 giây
-            for (idx, muc) in cacMucAnh.enumerated() {
-                let cacCapAnh = self.taoDanhSachCapThu(chiSoAnh: idx, danhSachKey: danhSachKey, cacModel: cacModel)
-                let doTreNhe: TimeInterval = (soLuongKey == 1) ? (Double(idx) * 0.15) : 0.0
-                let luoiMaTran13: ThongTinLuoiMaTranAnh? = (muc.luoiO?.soCotDuLieu == 13) ? muc.luoiO : nil
+                // Chỉ phân tích lưới ma trận 13 cột cho ảnh ngang rộng (bỏ qua hoàn toàn với ảnh dọc điện thoại để tiết kiệm CPU/RAM)
+                let luoiO: ThongTinLuoiMaTranAnh? = (anh.size.width > anh.size.height * 1.1) ? self.phanTichLuoiOAnhMaTran(anh) : nil
+                let luoiMaTran13: ThongTinLuoiMaTranAnh? = (luoiO?.soCotDuLieu == 13) ? luoiO : nil
                 let promptMaTran: String? = (luoiMaTran13 != nil) ? self.taoPromptThiDuaNhanVien(luoiO: luoiMaTran13) : nil
-                DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + doTreNhe) {
-                    self.goiGeminiChoMotAnh(
-                        cacCap: cacCapAnh,
-                        chiSo: 0,
-                        cheDo: cheDo,
-                        imageData: muc.data,
-                        promptTuChon: promptMaTran,
-                        luoiOTuChon: luoiMaTran13
-                    ) { kqAnh in
-                        khoaKetQua.lock()
-                        soAnhDaXong += 1
-                        let xongHienTai = soAnhDaXong
-                        switch kqAnh {
-                        case .success(let kq):
-                            ketQuaTungAnh[idx] = kq
-                        case .failure(let err):
-                            loiCuoiCung = err
-                        }
-                        khoaKetQua.unlock()
 
-                        DispatchQueue.main.async {
-                            tienTrinh("⚡ Gemini Flash đã đọc xong \(xongHienTai)/\(tongAnh) ảnh (\(cheDo.tieuDe))...")
-                        }
-                        ketThucNeuCan(doTimeout: false)
+                let phien = self.goiGeminiChoMotAnh(
+                    cacCap: cacCapAnh,
+                    cheDo: cheDo,
+                    imageData: imageData,
+                    promptTuChon: promptMaTran,
+                    luoiOTuChon: luoiMaTran13
+                ) { kqAnh in
+                    khoaKetQua.lock()
+                    soAnhDaXong += 1
+                    let xongHienTai = soAnhDaXong
+                    switch kqAnh {
+                    case .success(let kq):
+                        ketQuaTungAnh[idx] = kq
+                    case .failure(let err):
+                        loiCuoiCung = err
                     }
+                    khoaKetQua.unlock()
+
+                    DispatchQueue.main.async {
+                        tienTrinh("⚡ Gemini Flash đã đọc xong \(xongHienTai)/\(tongAnh) ảnh (\(cheDo.tieuDe))...")
+                    }
+                    ketThucNeuCan(doTimeout: false)
+                }
+                khoaKetQua.lock()
+                if daGoiHoanTat {
+                    khoaKetQua.unlock()
+                    phien.huyNeuChuaXong()
+                } else {
+                    cacPhienDangChay.append(phien)
+                    khoaKetQua.unlock()
                 }
             }
         }
     }
 
-    /// Thu gọn ảnh trước để tiết kiệm RAM, sau đó xóa sạch watermark chữ chìm rồi mới nén JPEG gửi Gemini.
+    /// Thu gọn ảnh thông minh theo tỉ lệ khung hình (giữ nét tối đa cho bảng ngang 13 cột & ảnh cuộn dọc dài, thu gọn nhanh ảnh chụp điện thoại),
+    /// sau đó xóa sạch watermark chữ chìm rồi mới nén JPEG gửi Gemini.
     private func duLieuAnhGon(_ anh: UIImage) -> Data? {
         return autoreleasepool {
-            let w = anh.size.width
-            let h = anh.size.height
+            let tyLeAnh = max(1.0, anh.scale)
+            let w = anh.size.width * tyLeAnh
+            let h = anh.size.height * tyLeAnh
             guard w > 10, h > 10 else {
-                return DichVuDocAnh.xoaWatermarkChuChim(anh).jpegData(compressionQuality: 0.84)
+                return DichVuDocAnh.xoaWatermarkChuChim(anh).jpegData(compressionQuality: 0.78)
             }
 
-            // Nếu là ảnh Bảng ngang siêu rộng của Siêu thị (width > height * 11.5): cắt thành 4 dải ngang có chồng lấp 3% và xếp dọc trên 1 khung ảnh rộng 2200px
+            // Nếu là ảnh Bảng ngang siêu rộng của Siêu thị (width > height * 11.5): cắt thành 4 dải ngang có chồng lấp 3% và xếp dọc trên 1 khung ảnh
             if w > h * 11.5, let cg = anh.cgImage {
                 let cw = CGFloat(cg.width)
                 let ch = CGFloat(cg.height)
@@ -238,7 +450,7 @@ final class DichVuQuetAnhGemini {
                     (0.49, 0.77),
                     (0.74, 1.00)
                 ]
-                let rongDich: CGFloat = min(2200, max(1600, cw * 0.28))
+                let rongDich: CGFloat = min(2000, max(1500, cw * 0.28))
                 let demDoc: CGFloat = 20
                 var cacAnhDai: [(img: CGImage, caoVe: CGFloat)] = []
                 for (x0, x1) in cacDai {
@@ -271,15 +483,26 @@ final class DichVuQuetAnhGemini {
                         }
                     }
                     let anhSach = DichVuDocAnh.xoaWatermarkChuChim(anhGhep)
-                    return anhSach.jpegData(compressionQuality: 0.85)
+                    return anhSach.jpegData(compressionQuality: 0.80)
                 }
             }
 
-            let gioiHan: CGFloat = 1800
+            // Chọn ngưỡng kích thước thông minh để vừa truyền nhanh vừa giữ 100% độ sắc nét chữ số nhỏ:
+            // - Ảnh cuộn dọc siêu dài (h > w * 2.6): giữ chiều ngang >= 720px (tối đa 2200px)
+            // - Ảnh bảng ngang rộng nhiều cột (w > h * 1.4): giữ 1800px cho 13 cột ma trận
+            // - Ảnh chụp màn hình chuẩn điện thoại: thu gọn về 1536px (~40-60% nhẹ hơn, số vẫn cực nét)
+            let gioiHan: CGFloat
+            if h > w * 2.6 {
+                gioiHan = min(2200, max(1536, (h / w) * 720))
+            } else if w > h * 1.4 {
+                gioiHan = 1800
+            } else {
+                gioiHan = 1536
+            }
             let canhLon = max(w, h)
             if canhLon <= gioiHan {
                 let anhSach = DichVuDocAnh.xoaWatermarkChuChim(anh)
-                return anhSach.jpegData(compressionQuality: 0.82)
+                return anhSach.jpegData(compressionQuality: 0.78)
             }
             let tiLe = gioiHan / canhLon
             let kichThuoc = CGSize(width: (w * tiLe).rounded(), height: (h * tiLe).rounded())
@@ -291,14 +514,14 @@ final class DichVuQuetAnhGemini {
                 anh.draw(in: CGRect(origin: .zero, size: kichThuoc))
             }
             let anhSach = DichVuDocAnh.xoaWatermarkChuChim(anhGon)
-            return anhSach.jpegData(compressionQuality: 0.82)
+            return anhSach.jpegData(compressionQuality: 0.78)
         }
     }
 
-    private func taoBodyData(imageData: Data, cheDo: LoaiCheDoDoanhThu, thinking: CauHinhThinkingGemini, promptTuChon: String? = nil) -> Data? {
+    private func taoBodyData(base64Anh: String, noiDungPrompt: String, thinking: CauHinhThinkingGemini) -> Data? {
         let parts: [[String: Any]] = [
-            ["text": promptTuChon ?? prompt(cheDo: cheDo)],
-            ["inline_data": ["mime_type": "image/jpeg", "data": imageData.base64EncodedString()]]
+            ["text": noiDungPrompt],
+            ["inline_data": ["mime_type": "image/jpeg", "data": base64Anh]]
         ]
         var genConfig: [String: Any] = [
             "temperature": 0.0,
@@ -320,98 +543,226 @@ final class DichVuQuetAnhGemini {
         return try? JSONSerialization.data(withJSONObject: body)
     }
 
+    @discardableResult
     private func goiGeminiChoMotAnh(
         cacCap: [CauHinhThuGemini],
-        chiSo: Int,
         cheDo: LoaiCheDoDoanhThu,
         imageData: Data,
         promptTuChon: String? = nil,
         luoiOTuChon: ThongTinLuoiMaTranAnh? = nil,
         hoanTat: @escaping (Result<KetQuaQuetTatCaAnh, Error>) -> Void
+    ) -> PhienGoiMotAnh {
+        let phien = PhienGoiMotAnh(hoanTat: hoanTat)
+        let base64Anh = imageData.base64EncodedString()
+        let noiDungPrompt = promptTuChon ?? prompt(cheDo: cheDo)
+        chayMotLanThu(
+            cacCap: cacCap,
+            chiSo: 0,
+            cheDo: cheDo,
+            base64Anh: base64Anh,
+            noiDungPrompt: noiDungPrompt,
+            luoiOTuChon: luoiOTuChon,
+            phien: phien
+        )
+        return phien
+    }
+
+    private func chayMotLanThu(
+        cacCap: [CauHinhThuGemini],
+        chiSo: Int,
+        cheDo: LoaiCheDoDoanhThu,
+        base64Anh: String,
+        noiDungPrompt: String,
+        luoiOTuChon: ThongTinLuoiMaTranAnh?,
+        phien: PhienGoiMotAnh
     ) {
+        guard !phien.daXong else { return }
         guard chiSo < cacCap.count else {
-            hoanTat(.failure(NSError(
+            phien.baoLoiChuoiChinh(NSError(
                 domain: "GeminiVision",
                 code: 503,
                 userInfo: [NSLocalizedDescriptionKey: "Không kết nối được Gemini Flash. Hãy kiểm tra mạng hoặc API Key trong Cài đặt."]
-            )))
-            return
-        }
-        let cap = cacCap[chiSo]
-        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(cap.model):generateContent"),
-              let bodyData = taoBodyData(imageData: imageData, cheDo: cheDo, thinking: cap.thinking, promptTuChon: promptTuChon) else {
-            goiGeminiChoMotAnh(cacCap: cacCap, chiSo: chiSo + 1, cheDo: cheDo, imageData: imageData, promptTuChon: promptTuChon, luoiOTuChon: luoiOTuChon, hoanTat: hoanTat)
+            ))
             return
         }
 
-        var req = URLRequest(url: url, timeoutInterval: 20)
+        let coTheDatHedge = phien.batDauChiSoChinh(chiSo)
+        let cap = cacCap[chiSo]
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(cap.model):generateContent"),
+              let bodyData = taoBodyData(base64Anh: base64Anh, noiDungPrompt: noiDungPrompt, thinking: cap.thinking) else {
+            chayMotLanThu(cacCap: cacCap, chiSo: chiSo + 1, cheDo: cheDo, base64Anh: base64Anh, noiDungPrompt: noiDungPrompt, luoiOTuChon: luoiOTuChon, phien: phien)
+            return
+        }
+
+        var req = URLRequest(url: url, timeoutInterval: 15)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue(cap.key, forHTTPHeaderField: "x-goog-api-key")
         req.httpBody = bodyData
 
-        URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
-            guard let self else { return }
+        // Chống treo đuôi (tail latency 20-35s): nếu yêu cầu chính chưa xong sau 7.5s, tự động bắn thêm 1 yêu cầu dự phòng sang model & key khác.
+        if coTheDatHedge, chiSo + 1 < cacCap.count {
+            let chiSoHedge = cacCap[(chiSo + 1)...].firstIndex(where: { $0.model != cap.model && $0.key != cap.key })
+                ?? cacCap[(chiSo + 1)...].firstIndex(where: { $0.model != cap.model })
+            if let chiSoHedge {
+                let workHedge = DispatchWorkItem { [weak self] in
+                    guard let self, phien.thuKichHoatHedge(choChiSoChinh: chiSo, chiSoHedge: chiSoHedge) else { return }
+                    self.chayHedgeDuPhong(
+                        cap: cacCap[chiSoHedge],
+                        cheDo: cheDo,
+                        base64Anh: base64Anh,
+                        noiDungPrompt: noiDungPrompt,
+                        luoiOTuChon: luoiOTuChon,
+                        phien: phien
+                    )
+                }
+                phien.datLichHedge(workHedge)
+                DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 7.5, execute: workHedge)
+            }
+        }
+
+        let task = phienMang.dataTask(with: req) { [weak self] data, response, error in
+            guard let self, !phien.daXong else { return }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status == 404 {
                 self.khoaModel404.lock()
                 self.cacCapKhongHoTro.insert("\(cap.key)|\(cap.model)")
                 self.khoaModel404.unlock()
             }
+
+            func timChiSoKeTiep(nhayModelKhac: Bool) -> Int {
+                var idx: Int
+                if nhayModelKhac {
+                    idx = (chiSo + 1 < cacCap.count)
+                        ? (cacCap[(chiSo + 1)...].firstIndex(where: { $0.model != cap.model }) ?? cacCap.count)
+                        : cacCap.count
+                } else {
+                    idx = chiSo + 1
+                }
+                if let hIdx = phien.chiSoHedgeHienTai(), idx < cacCap.count {
+                    if nhayModelKhac && cacCap[idx].model == cacCap[hIdx].model {
+                        idx = (idx + 1 < cacCap.count)
+                            ? (cacCap[(idx + 1)...].firstIndex(where: { $0.model != cacCap[hIdx].model }) ?? cacCap.count)
+                            : cacCap.count
+                    } else if idx == hIdx {
+                        idx += 1
+                    }
+                }
+                return idx
+            }
+
             if error != nil || status != 200 {
                 if chiSo + 1 < cacCap.count {
-                    // 503/500/502/504 là quá tải toàn model phía Google -> nhảy thẳng sang model tiếp theo (không tốn thời gian thử lại các key khác trên cùng model đang 503).
+                    // 503/500/502/504 hoặc rớt/treo kết nối (status == 0) -> nhảy thẳng sang model khác.
                     // 429 là hết hạn mức RPM theo từng key -> xoay sang key tiếp theo.
-                    let delay: TimeInterval = (status == 429) ? 0.25 : 0.05
-                    let chiSoTiep: Int
-                    if status == 503 || status == 500 || status == 502 || status == 504 {
-                        chiSoTiep = cacCap[(chiSo + 1)...].firstIndex(where: { $0.model != cap.model }) ?? cacCap.count
-                    } else {
-                        chiSoTiep = chiSo + 1
-                    }
+                    let delay: TimeInterval = (status == 429) ? 0.20 : 0.05
+                    let nhayModel = (status == 0 || status == 503 || status == 500 || status == 502 || status == 504)
+                    let chiSoTiep = timChiSoKeTiep(nhayModelKhac: nhayModel)
                     guard chiSoTiep < cacCap.count else {
                         let loi = data.map { self.thongDiepLoi(tu: $0, status: status) } ?? (error?.localizedDescription ?? "Gemini Flash không phản hồi.")
-                        hoanTat(.failure(NSError(domain: "GeminiVision", code: status, userInfo: [NSLocalizedDescriptionKey: loi])))
+                        phien.baoLoiChuoiChinh(NSError(domain: "GeminiVision", code: status, userInfo: [NSLocalizedDescriptionKey: loi]))
                         return
                     }
                     DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + delay) {
-                        self.goiGeminiChoMotAnh(cacCap: cacCap, chiSo: chiSoTiep, cheDo: cheDo, imageData: imageData, promptTuChon: promptTuChon, luoiOTuChon: luoiOTuChon, hoanTat: hoanTat)
+                        self.chayMotLanThu(cacCap: cacCap, chiSo: chiSoTiep, cheDo: cheDo, base64Anh: base64Anh, noiDungPrompt: noiDungPrompt, luoiOTuChon: luoiOTuChon, phien: phien)
                     }
                     return
                 }
                 let loi = data.map { self.thongDiepLoi(tu: $0, status: status) } ?? (error?.localizedDescription ?? "Gemini Flash không phản hồi.")
-                hoanTat(.failure(NSError(domain: "GeminiVision", code: status, userInfo: [NSLocalizedDescriptionKey: loi])))
+                phien.baoLoiChuoiChinh(NSError(domain: "GeminiVision", code: status, userInfo: [NSLocalizedDescriptionKey: loi]))
                 return
             }
 
             guard let data, let json = self.layJSONKetQua(tu: data) else {
-                if chiSo + 1 < cacCap.count {
-                    self.goiGeminiChoMotAnh(cacCap: cacCap, chiSo: chiSo + 1, cheDo: cheDo, imageData: imageData, promptTuChon: promptTuChon, luoiOTuChon: luoiOTuChon, hoanTat: hoanTat)
+                let chiSoTiep = timChiSoKeTiep(nhayModelKhac: false)
+                if chiSoTiep < cacCap.count {
+                    self.chayMotLanThu(cacCap: cacCap, chiSo: chiSoTiep, cheDo: cheDo, base64Anh: base64Anh, noiDungPrompt: noiDungPrompt, luoiOTuChon: luoiOTuChon, phien: phien)
                     return
                 }
-                hoanTat(.failure(NSError(
+                phien.baoLoiChuoiChinh(NSError(
                     domain: "GeminiVision",
                     code: 422,
                     userInfo: [NSLocalizedDescriptionKey: "Gemini Flash đã phản hồi nhưng nội dung không đúng định dạng JSON số liệu."]
-                )))
+                ))
                 return
             }
 
             let ketQua = self.chuyen(json: json, cheDo: cheDo, luoiO: luoiOTuChon)
             guard ketQua.coDuLieu else {
-                if chiSo + 1 < cacCap.count {
-                    self.goiGeminiChoMotAnh(cacCap: cacCap, chiSo: chiSo + 1, cheDo: cheDo, imageData: imageData, promptTuChon: promptTuChon, luoiOTuChon: luoiOTuChon, hoanTat: hoanTat)
+                let chiSoTiep = timChiSoKeTiep(nhayModelKhac: false)
+                if chiSoTiep < cacCap.count {
+                    self.chayMotLanThu(cacCap: cacCap, chiSo: chiSoTiep, cheDo: cheDo, base64Anh: base64Anh, noiDungPrompt: noiDungPrompt, luoiOTuChon: luoiOTuChon, phien: phien)
                     return
                 }
-                hoanTat(.failure(NSError(
+                phien.baoLoiChuoiChinh(NSError(
                     domain: "GeminiVision",
                     code: 422,
                     userInfo: [NSLocalizedDescriptionKey: "Gemini Flash không tìm thấy bảng số liệu phù hợp trong ảnh."]
-                )))
+                ))
                 return
             }
-            hoanTat(.success(ketQua))
-        }.resume()
+            phien.hoanTatMotLan(.success(ketQua))
+        }
+        if phien.themTask(task) {
+            task.resume()
+        }
+    }
+
+    /// Yêu cầu dự phòng chạy song song (chỉ kích hoạt khi yêu cầu chính quá 7.5s chưa trả kết quả).
+    /// Nếu thành công trước thì lập tức trả kết quả và hủy yêu cầu chính bị treo; nếu lỗi thì im lặng để chuỗi chính xử lý tiếp.
+    private func chayHedgeDuPhong(
+        cap: CauHinhThuGemini,
+        cheDo: LoaiCheDoDoanhThu,
+        base64Anh: String,
+        noiDungPrompt: String,
+        luoiOTuChon: ThongTinLuoiMaTranAnh?,
+        phien: PhienGoiMotAnh
+    ) {
+        guard !phien.daXong else {
+            phien.ketThucHedgeKhongThanhCong()
+            return
+        }
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(cap.model):generateContent"),
+              let bodyData = taoBodyData(base64Anh: base64Anh, noiDungPrompt: noiDungPrompt, thinking: cap.thinking) else {
+            phien.ketThucHedgeKhongThanhCong()
+            return
+        }
+
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(cap.key, forHTTPHeaderField: "x-goog-api-key")
+        req.httpBody = bodyData
+
+        let task = phienMang.dataTask(with: req) { [weak self] data, response, error in
+            guard let self, !phien.daXong else {
+                phien.ketThucHedgeKhongThanhCong()
+                return
+            }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 404 {
+                self.khoaModel404.lock()
+                self.cacCapKhongHoTro.insert("\(cap.key)|\(cap.model)")
+                self.khoaModel404.unlock()
+            }
+            guard error == nil, status == 200,
+                  let data,
+                  let json = self.layJSONKetQua(tu: data) else {
+                phien.ketThucHedgeKhongThanhCong()
+                return
+            }
+            let ketQua = self.chuyen(json: json, cheDo: cheDo, luoiO: luoiOTuChon)
+            guard ketQua.coDuLieu else {
+                phien.ketThucHedgeKhongThanhCong()
+                return
+            }
+            phien.hoanTatMotLan(.success(ketQua))
+        }
+        if phien.themTask(task) {
+            task.resume()
+        } else {
+            phien.ketThucHedgeKhongThanhCong()
+        }
     }
 
     private func layJSONKetQua(tu data: Data) -> [String: Any]? {
@@ -513,7 +864,7 @@ final class DichVuQuetAnhGemini {
     private func prompt(cheDo: LoaiCheDoDoanhThu) -> String {
         """
         Bạn là hệ thống OCR chuyên dụng đọc bảng số liệu Điện Máy Xanh (ĐMX). Hãy đọc ảnh được gửi, bỏ qua hoàn toàn chữ chìm watermark nghiêng (ví dụ: "54453", "Dũng Nguyễn Thanh"), giữ nguyên dấu âm, số thập phân và phần trăm. Chế độ hiện tại: \(cheDo.tieuDe).
-        Trả về ĐÚNG MỘT đối tượng JSON theo cấu trúc sau, không giải thích thêm:
+        Trả về ĐÚNG MỘT đối tượng JSON nén 1 dòng (minified, không xuống dòng, không thụt lề, không khoảng trắng thừa, không giải thích). CHỈ xuất các khóa thực sự có dữ liệu trong ảnh, BỎ QUA hoàn toàn mọi khóa/mảng rỗng hoặc trường có giá trị 0 không xuất hiện trên ảnh (ví dụ ảnh chỉ có bảng thi đua thì chỉ xuất "nganhHang"):
         {"capNhatLuc":"","thongTinDonVi":"","doanhThu":{"doanhThuThuc":0,"targetThuc":0,"duKienThuc":0,"phanTramHTThuc":0,"doanhThuQuyDoi":0,"targetQuyDoi":0,"duKienQuyDoi":0,"phanTramHTQuyDoi":0},"nganhHang":[{"ten":"","loai":"DT hoặc SL","thucHien":0,"target":0,"phanTramHT":0,"duKien":0,"phanTramDuKien":0}],"nhanVien":[{"maNV":"","hoTen":"","soLuong":0,"doanhThuQD":0,"dtKhoanVay":0,"phanTramTiTrong":0,"gioCongTaiST":0,"gioCongHoTro":0}],"gioCongNhanVien":[{"maNV":"","hoTen":"","gioCongTaiST":0,"gioCongHoTro":0}],"thiDuaNhanVien":[{"tenNganhHang":"","danhSach":[{"maNV":"","hoTen":"","thucHien":0,"target":0}]}]}
 
         Quy tắc bắt buộc khi đọc Bảng Thi Đua (mảng "nganhHang"):
@@ -532,7 +883,7 @@ final class DichVuQuetAnhGemini {
            - ĐỊNH DẠNG C — LƯỚI THẺ LŨY KẾ (Lưới nhiều cột thẻ):
              + Đọc lần lượt tất cả các thẻ có trên ảnh từ trái sang phải, từ trên xuống dưới.
              + Trong mỗi thẻ: góc trên trái là tên môn (ví dụ "T12 - ..."), góc trên phải là huy hiệu "DT" hoặc "SL", con số % lớn ở giữa bên trái là "phanTramDuKien" (DỰ KIẾN HOÀN THÀNH), và 4 ô số ở nửa dưới thẻ gồm: "THỰC HIỆN" -> "thucHien", "TARGET" -> "target", "% HT THÁNG" -> "phanTramHT", "DT DỰ KIẾN" / "SL DỰ KIẾN" -> "duKien".
-           - ĐỊNH DẠNG D — BẢNG THI ĐUA THEO NGÀY / REALTIME (5 CỘT): [CHƯƠNG TRÌNH | THỰC HIỆN | TARGET NGÀY | % HT NGÀY | HẠNG VÙNG] -> đọc chính xác cột THỰC HIỆN vào "thucHien", TARGET NGÀY vào "target", con số phần trăm bên phải thanh tiến độ ở cột % HT NGÀY vào "phanTramHT", đặt "phanTramDuKien": 0 và "duKien": 0. ĐẶC BIỆT CHÚ Ý GIỮ NGUYÊN DẤU ÂM (-) của các số âm ở cả cột THỰC HIỆN và % HT NGÀY (ví dụ: thucHien: -0.94, target: 5.93, phanTramHT: -15.8).
+           - ĐỊNH DẠNG D — BẢNG THI ĐUA THEO NGÀY / REALTIME (5 CỘT): [CHƯƠNG TRÌNH | THỰC HIỆN | TARGET NGÀY | % HT NGÀY | HẠNG VÙNG] -> đọc chính xác cột THỰC HIỆN vào "thucHien", TARGET NGÀY vào "target", con số phần trăm bên phải thanh tiến độ ở cột % HT NGÀY vào "phanTramHT" (bỏ qua "phanTramDuKien" và "duKien" cho gọn). ĐẶC BIỆT CHÚ Ý GIỮ NGUYÊN DẤU ÂM (-) của các số âm ở cả cột THỰC HIỆN và % HT NGÀY (ví dụ: thucHien: -0.94, target: 5.93, phanTramHT: -15.8).
         2. Đọc ĐẦY ĐỦ TẤT CẢ các dòng môn thi đua từ trên xuống dưới và GIỮ NGUYÊN VĂN TÊN CHƯƠNG TRÌNH IN TRÊN ẢNH (ví dụ: "T12 - Điện thoại Vivo & Realme", "T12 - CE Samsung", "T12 - Bảo hiểm NCC", "T12 - Sim + VAS", "T12 - Máy giặt, Máy sấy, Máy rửa chén"...). Tuyệt đối KHÔNG tự đổi tên, KHÔNG cắt bớt thương hiệu, KHÔNG gộp hay tách môn; giữ nguyên số âm (như -0.94, -15.8%) và dòng có Thực hiện = 0, Target = 0. Không đưa nhãn DT, SL, CE, ICT, DV hay dấu + vào trong "ten".
         3. Với bảng Doanh thu Nhân viên (hỗ trợ cả bảng 6 cột [NHÂN VIÊN / NGÀNH HÀNG BI / NHÓM HÀNG BI | SỐ LƯỢNG | DOANH THU QĐ | DT QĐ KHOẢN VAY | % TỈ TRỌNG | % HIỆU QUẢ TRẢ GÓP] và bảng 5 cột): đọc ĐẦY ĐỦ TẤT CẢ các dòng nhân viên bắt đầu từ DÒNG NHÂN VIÊN ĐẦU TIÊN ngay sát dưới thanh tiêu đề bảng (tuyệt đối không bỏ sót nhân viên đầu tiên ở đầu bảng như Nguyễn Ngọc Đẩu id: 23986 hay Hồ Ngọc Châu Ánh id: 285681) đến dòng cuối cùng của ảnh; trích đúng "maNV" (bỏ tiền tố id:), "hoTen", "soLuong", "doanhThuQD", "dtKhoanVay", "phanTramTiTrong" vào mảng "nhanVien".
         4. Với bảng Thi đua Nhân viên (mảng "thiDuaNhanVien"), hỗ trợ cả 2 mẫu:
@@ -845,249 +1196,263 @@ final class DichVuQuetAnhGemini {
     /// - Chữ số thực tế trên bảng có độ xám < 165 (>= 4 pixel < 165).
     /// - Dấu gạch ngang "—" và chữ chìm watermark "54453 Dũng Nguyễn Thanh" có độ xám >= 170 (0 pixel < 165).
     func phanTichLuoiOAnhMaTran(_ anh: UIImage) -> ThongTinLuoiMaTranAnh? {
-        guard let cgGoc = anh.cgImage else { return nil }
-        let w0 = cgGoc.width
-        let h0 = cgGoc.height
-        guard w0 >= 300, h0 >= 150 else { return nil }
+        return autoreleasepool {
+            guard let cgGoc = anh.cgImage else { return nil }
+            let rawW = cgGoc.width
+            let rawH = cgGoc.height
+            guard rawW >= 300, rawH >= 150 else { return nil }
 
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        var raw = [UInt8](repeating: 255, count: w0 * h0 * 4)
-        guard let ctx = CGContext(
-            data: &raw,
-            width: w0,
-            height: h0,
-            bitsPerComponent: 8,
-            bytesPerRow: w0 * 4,
-            space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
+            // Giới hạn <= 1600px khi phân tích lưới để giảm ~4-8x RAM và thời gian CPU mà vẫn giữ nguyên vạch kẻ + pixel chữ số.
+            let canhMax = max(rawW, rawH)
+            let tiLeGiam: CGFloat = (canhMax > 1600) ? (1600.0 / CGFloat(canhMax)) : 1.0
+            let w0 = max(300, Int((CGFloat(rawW) * tiLeGiam).rounded()))
+            let h0 = max(150, Int((CGFloat(rawH) * tiLeGiam).rounded()))
 
-        ctx.draw(cgGoc, in: CGRect(x: 0, y: 0, width: w0, height: h0))
-        var gray = [Int](repeating: 255, count: w0 * h0)
-        for y in 0..<h0 {
-            let rOff = y * w0 * 4
-            let gOff = y * w0
+            let colorSpace = CGColorSpaceCreateDeviceRGB()
+            var raw = [UInt8](repeating: 255, count: w0 * h0 * 4)
+            guard let ctx = CGContext(
+                data: &raw,
+                width: w0,
+                height: h0,
+                bitsPerComponent: 8,
+                bytesPerRow: w0 * 4,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return nil }
+
+            ctx.draw(cgGoc, in: CGRect(x: 0, y: 0, width: w0, height: h0))
+            var gray = [UInt8](repeating: 255, count: w0 * h0)
+            for y in 0..<h0 {
+                let rOff = y * w0 * 4
+                let gOff = y * w0
+                for x in 0..<w0 {
+                    let p = rOff + x * 4
+                    gray[gOff + x] = UInt8((Int(raw[p]) + Int(raw[p + 1]) + Int(raw[p + 2])) / 3)
+                }
+            }
+
+            let ySample0 = max(0, Int(Double(h0) * 0.16))
+            let ySample1 = min(h0 - 1, Int(Double(h0) * 0.94))
+            let yStep = max(1, (ySample1 - ySample0) / 120)
+            var vRaw: [Int] = []
+            var valsV: [UInt8] = []
+            valsV.reserveCapacity(128)
             for x in 0..<w0 {
-                let p = rOff + x * 4
-                gray[gOff + x] = (Int(raw[p]) + Int(raw[p + 1]) + Int(raw[p + 2])) / 3
+                valsV.removeAll(keepingCapacity: true)
+                for y in stride(from: ySample0, through: ySample1, by: yStep) {
+                    valsV.append(gray[y * w0 + x])
+                }
+                valsV.sort()
+                let med = valsV[valsV.count / 2]
+                if med <= 251 {
+                    vRaw.append(x)
+                }
             }
-        }
 
-        let ySample0 = max(0, Int(Double(h0) * 0.16))
-        let ySample1 = min(h0 - 1, Int(Double(h0) * 0.94))
-        let yStep = max(1, (ySample1 - ySample0) / 120)
-        var vRaw: [Int] = []
-        for x in 0..<w0 {
-            var vals: [Int] = []
-            for y in stride(from: ySample0, through: ySample1, by: yStep) {
-                vals.append(gray[y * w0 + x])
+            var vCenters: [Int] = []
+            var vGroup: [Int] = []
+            for x in vRaw {
+                if let last = vGroup.last, x - last > 3 {
+                    vCenters.append(vGroup.reduce(0, +) / vGroup.count)
+                    vGroup = [x]
+                } else {
+                    vGroup.append(x)
+                }
             }
-            vals.sort()
-            let med = vals[vals.count / 2]
-            if med <= 251 {
-                vRaw.append(x)
-            }
-        }
-
-        var vCenters: [Int] = []
-        var vGroup: [Int] = []
-        for x in vRaw {
-            if let last = vGroup.last, x - last > 3 {
+            if !vGroup.isEmpty {
                 vCenters.append(vGroup.reduce(0, +) / vGroup.count)
-                vGroup = [x]
-            } else {
-                vGroup.append(x)
             }
-        }
-        if !vGroup.isEmpty {
-            vCenters.append(vGroup.reduce(0, +) / vGroup.count)
-        }
 
-        var colEdges: [Int] = []
-        let minColW = max(35, w0 / 25)
-        for c in vCenters {
-            if let last = colEdges.last {
-                if c - last >= minColW {
+            var colEdges: [Int] = []
+            let minColW = max(35, w0 / 25)
+            for c in vCenters {
+                if let last = colEdges.last {
+                    if c - last >= minColW {
+                        colEdges.append(c)
+                    }
+                } else {
                     colEdges.append(c)
                 }
-            } else {
-                colEdges.append(c)
             }
-        }
-        guard colEdges.count >= 4 else { return nil }
+            guard colEdges.count >= 4 else { return nil }
 
-        var colBounds: [(x0: Int, x1: Int)] = []
-        for i in 0..<(colEdges.count - 1) {
-            colBounds.append((colEdges[i], colEdges[i + 1]))
-        }
-        // Bỏ cột STT hẹp ở đầu nếu theo sau là cột NHÂN VIÊN rộng (> 18% chiều rộng ảnh)
-        if colBounds.count >= 5 && colBounds[0].x1 < Int(Double(w0) * 0.08) && (colBounds[1].x1 - colBounds[1].x0) > Int(Double(w0) * 0.18) {
-            colBounds.removeFirst()
-        } else if colBounds.count == 15 && colBounds[0].x1 < Int(Double(w0) * 0.075) {
-            colBounds.removeFirst()
-        }
-        if let xVachSTT = vCenters.first(where: { $0 >= colBounds[0].x0 + 16 && $0 <= min(colBounds[0].x1 - 50, Int(Double(w0) * 0.068)) }) {
-            colBounds[0].x0 = xVachSTT
-        }
-        if colBounds.count == 13 {
-            let dataWidths = colBounds.dropFirst().map { $0.x1 - $0.x0 }.sorted()
-            let medW = dataWidths[dataWidths.count / 2]
-            varach: for i in 1..<colBounds.count {
-                let wCol = colBounds[i].x1 - colBounds[i].x0
-                if Double(wCol) > Double(medW) * 1.65 {
-                    let mid = (colBounds[i].x0 + colBounds[i].x1) / 2
-                    let c1 = (colBounds[i].x0, mid)
-                    let c2 = (mid, colBounds[i].x1)
-                    colBounds.replaceSubrange(i...i, with: [c1, c2])
-                    break varach
-                }
+            var colBounds: [(x0: Int, x1: Int)] = []
+            for i in 0..<(colEdges.count - 1) {
+                colBounds.append((colEdges[i], colEdges[i + 1]))
             }
-        }
-        let soCotDuLieu = colBounds.count - 1
-        guard (soCotDuLieu >= 3 && soCotDuLieu <= 6) || soCotDuLieu == 13 else { return nil }
-        // Kiểm tra cột NHÂN VIÊN (colBounds[0]) đủ rộng (>= 22% chiều rộng ảnh) và các cột dữ liệu có bề rộng đồng đều
-        guard (colBounds[0].x1 - colBounds[0].x0) >= Int(Double(w0) * 0.22) else { return nil }
-
-        let xSample0 = max(0, colEdges.first! + 4)
-        let xSample1 = min(w0 - 1, colEdges.last! - 4)
-        let xStep = max(1, (xSample1 - xSample0) / 240)
-        var rowMed = [Int](repeating: 255, count: h0)
-        var rowP80 = [Int](repeating: 255, count: h0)
-        for y in 0..<h0 {
-            var vals: [Int] = []
-            let gOff = y * w0
-            for x in stride(from: xSample0, through: xSample1, by: xStep) {
-                vals.append(gray[gOff + x])
+            // Bỏ cột STT hẹp ở đầu nếu theo sau là cột NHÂN VIÊN rộng (> 18% chiều rộng ảnh)
+            if colBounds.count >= 5 && colBounds[0].x1 < Int(Double(w0) * 0.08) && (colBounds[1].x1 - colBounds[1].x0) > Int(Double(w0) * 0.18) {
+                colBounds.removeFirst()
+            } else if colBounds.count == 15 && colBounds[0].x1 < Int(Double(w0) * 0.075) {
+                colBounds.removeFirst()
             }
-            vals.sort()
-            rowMed[y] = vals[vals.count / 2]
-            rowP80[y] = vals[min(vals.count - 1, (vals.count * 80) / 100)]
-        }
-
-        var yHeaderTop = max(0, Int(Double(h0) * 0.06))
-        for y in max(0, Int(Double(h0) * 0.04))..<min(h0, Int(Double(h0) * 0.22)) {
-            if rowMed[y] <= 243 {
-                yHeaderTop = y
-                break
+            if let xVachSTT = vCenters.first(where: { $0 >= colBounds[0].x0 + 16 && $0 <= min(colBounds[0].x1 - 50, Int(Double(w0) * 0.068)) }) {
+                colBounds[0].x0 = xVachSTT
             }
-        }
-
-        // Yêu cầu 4 dòng liên tiếp >= 242 để không bị dừng sớm tại đường kẻ ngang mỏng giữa Nhóm CE/DV/ICT và tiêu đề cột
-        var yHeaderBot = min(h0 - 20, yHeaderTop + max(20, Int(Double(h0) * 0.06)))
-        for y in (yHeaderTop + 15)..<min(h0 - 4, Int(Double(h0) * 0.34)) {
-            if rowMed[y] >= 242 && rowMed[y + 1] >= 242 && rowMed[y + 2] >= 242 && rowMed[y + 3] >= 242 {
-                yHeaderBot = y
-                break
-            }
-        }
-
-        var yDataStart = min(h0 - 10, yHeaderBot + 15)
-        for y in (yHeaderBot + 8)..<min(h0 - 2, Int(Double(h0) * 0.40)) {
-            if rowP80[y] >= 251 && rowP80[y + 1] >= 251 {
-                yDataStart = y
-                break
-            }
-        }
-
-        var hRaw: [Int] = []
-        for y in yDataStart..<h0 {
-            if rowP80[y] <= 250 {
-                hRaw.append(y)
-            }
-        }
-        var hCenters: [Int] = []
-        var hGroup: [Int] = []
-        for y in hRaw {
-            if let last = hGroup.last, y - last > 3 {
-                hCenters.append(hGroup.reduce(0, +) / hGroup.count)
-                hGroup = [y]
-            } else {
-                hGroup.append(y)
-            }
-        }
-        if !hGroup.isEmpty {
-            hCenters.append(hGroup.reduce(0, +) / hGroup.count)
-        }
-
-        let minRowH = max(14, h0 / 45)
-        var rowEdges: [Int] = [yDataStart]
-        for y in hCenters {
-            if y - rowEdges.last! >= minRowH {
-                rowEdges.append(y)
-            }
-        }
-        if h0 - 2 - rowEdges.last! >= minRowH {
-            rowEdges.append(h0 - 2)
-        }
-        var rowBounds: [(y0: Int, y1: Int)] = []
-        if rowEdges.count >= 2 {
-            for i in 0..<(rowEdges.count - 1) {
-                rowBounds.append((rowEdges[i], rowEdges[i + 1]))
-            }
-        }
-        let nvX0 = max(0, colBounds[0].x0 + 4)
-        let nvX1 = min(w0 - 1, colBounds[0].x1 - 4)
-        if nvX1 > nvX0 {
-            rowBounds = rowBounds.filter { rb in
-                let ry0 = max(0, rb.y0 + 3)
-                let ry1 = min(h0 - 1, rb.y1 - 3)
-                guard ry1 > ry0 else { return false }
-                var dpNV = 0
-                for y in ry0...ry1 {
-                    let gOff = y * w0
-                    for x in nvX0...nvX1 {
-                        if gray[gOff + x] < 178 {
-                            dpNV += 1
-                        }
+            if colBounds.count == 13 {
+                let dataWidths = colBounds.dropFirst().map { $0.x1 - $0.x0 }.sorted()
+                let medW = dataWidths[dataWidths.count / 2]
+                varach: for i in 1..<colBounds.count {
+                    let wCol = colBounds[i].x1 - colBounds[i].x0
+                    if Double(wCol) > Double(medW) * 1.65 {
+                        let mid = (colBounds[i].x0 + colBounds[i].x1) / 2
+                        let c1 = (colBounds[i].x0, mid)
+                        let c2 = (mid, colBounds[i].x1)
+                        colBounds.replaceSubrange(i...i, with: [c1, c2])
+                        break varach
                     }
                 }
-                return dpNV >= 20
             }
-        }
-        guard rowBounds.count >= 10 else { return nil }
+            let soCotDuLieu = colBounds.count - 1
+            guard (soCotDuLieu >= 3 && soCotDuLieu <= 6) || soCotDuLieu == 13 else { return nil }
+            // Kiểm tra cột NHÂN VIÊN (colBounds[0]) đủ rộng (>= 22% chiều rộng ảnh) và các cột dữ liệu có bề rộng đồng đều
+            guard (colBounds[0].x1 - colBounds[0].x0) >= Int(Double(w0) * 0.22) else { return nil }
 
-        var coSoTheoCot: [[Bool]] = []
-        var soOActiveTheoCot: [Int] = []
-        for colIdx in 1..<colBounds.count {
-            let cb = colBounds[colIdx]
-            let rx0 = max(0, cb.x0 + 4)
-            let rx1 = min(w0 - 1, cb.x1 - 4)
-            var cotBool: [Bool] = []
-            var demActive = 0
-            for rb in rowBounds {
-                let ry0 = max(0, rb.y0 + 3)
-                let ry1 = min(h0 - 1, rb.y1 - 3)
-                var dp = 0
-                if rx1 > rx0 && ry1 > ry0 {
+            let xSample0 = max(0, colEdges.first! + 4)
+            let xSample1 = min(w0 - 1, colEdges.last! - 4)
+            let xStep = max(1, (xSample1 - xSample0) / 240)
+            var rowMed = [UInt8](repeating: 255, count: h0)
+            var rowP80 = [UInt8](repeating: 255, count: h0)
+            var valsH: [UInt8] = []
+            valsH.reserveCapacity(248)
+            for y in 0..<h0 {
+                valsH.removeAll(keepingCapacity: true)
+                let gOff = y * w0
+                for x in stride(from: xSample0, through: xSample1, by: xStep) {
+                    valsH.append(gray[gOff + x])
+                }
+                valsH.sort()
+                rowMed[y] = valsH[valsH.count / 2]
+                rowP80[y] = valsH[min(valsH.count - 1, (valsH.count * 80) / 100)]
+            }
+
+            var yHeaderTop = max(0, Int(Double(h0) * 0.06))
+            for y in max(0, Int(Double(h0) * 0.04))..<min(h0, Int(Double(h0) * 0.22)) {
+                if rowMed[y] <= 243 {
+                    yHeaderTop = y
+                    break
+                }
+            }
+
+            // Yêu cầu 4 dòng liên tiếp >= 242 để không bị dừng sớm tại đường kẻ ngang mỏng giữa Nhóm CE/DV/ICT và tiêu đề cột
+            var yHeaderBot = min(h0 - 20, yHeaderTop + max(20, Int(Double(h0) * 0.06)))
+            for y in (yHeaderTop + 15)..<min(h0 - 4, Int(Double(h0) * 0.34)) {
+                if rowMed[y] >= 242 && rowMed[y + 1] >= 242 && rowMed[y + 2] >= 242 && rowMed[y + 3] >= 242 {
+                    yHeaderBot = y
+                    break
+                }
+            }
+
+            var yDataStart = min(h0 - 10, yHeaderBot + 15)
+            for y in (yHeaderBot + 8)..<min(h0 - 2, Int(Double(h0) * 0.40)) {
+                if rowP80[y] >= 251 && rowP80[y + 1] >= 251 {
+                    yDataStart = y
+                    break
+                }
+            }
+
+            var hRaw: [Int] = []
+            for y in yDataStart..<h0 {
+                if rowP80[y] <= 250 {
+                    hRaw.append(y)
+                }
+            }
+            var hCenters: [Int] = []
+            var hGroup: [Int] = []
+            for y in hRaw {
+                if let last = hGroup.last, y - last > 3 {
+                    hCenters.append(hGroup.reduce(0, +) / hGroup.count)
+                    hGroup = [y]
+                } else {
+                    hGroup.append(y)
+                }
+            }
+            if !hGroup.isEmpty {
+                hCenters.append(hGroup.reduce(0, +) / hGroup.count)
+            }
+
+            let minRowH = max(14, h0 / 45)
+            var rowEdges: [Int] = [yDataStart]
+            for y in hCenters {
+                if y - rowEdges.last! >= minRowH {
+                    rowEdges.append(y)
+                }
+            }
+            if h0 - 2 - rowEdges.last! >= minRowH {
+                rowEdges.append(h0 - 2)
+            }
+            var rowBounds: [(y0: Int, y1: Int)] = []
+            if rowEdges.count >= 2 {
+                for i in 0..<(rowEdges.count - 1) {
+                    rowBounds.append((rowEdges[i], rowEdges[i + 1]))
+                }
+            }
+            let nvX0 = max(0, colBounds[0].x0 + 4)
+            let nvX1 = min(w0 - 1, colBounds[0].x1 - 4)
+            if nvX1 > nvX0 {
+                rowBounds = rowBounds.filter { rb in
+                    let ry0 = max(0, rb.y0 + 3)
+                    let ry1 = min(h0 - 1, rb.y1 - 3)
+                    guard ry1 > ry0 else { return false }
+                    var dpNV = 0
                     for y in ry0...ry1 {
                         let gOff = y * w0
-                        for x in rx0...rx1 {
-                            if gray[gOff + x] < 165 {
-                                dp += 1
+                        for x in nvX0...nvX1 {
+                            if gray[gOff + x] < 178 {
+                                dpNV += 1
+                                if dpNV >= 20 { return true }
                             }
                         }
                     }
+                    return dpNV >= 20
                 }
-                let coSo = (dp >= 4)
-                if coSo { demActive += 1 }
-                cotBool.append(coSo)
             }
-            coSoTheoCot.append(cotBool)
-            soOActiveTheoCot.append(demActive)
+            guard rowBounds.count >= 10 else { return nil }
+
+            var coSoTheoCot: [[Bool]] = []
+            var soOActiveTheoCot: [Int] = []
+            for colIdx in 1..<colBounds.count {
+                let cb = colBounds[colIdx]
+                let rx0 = max(0, cb.x0 + 4)
+                let rx1 = min(w0 - 1, cb.x1 - 4)
+                var cotBool: [Bool] = []
+                var demActive = 0
+                for rb in rowBounds {
+                    let ry0 = max(0, rb.y0 + 3)
+                    let ry1 = min(h0 - 1, rb.y1 - 3)
+                    var dp = 0
+                    if rx1 > rx0 && ry1 > ry0 {
+                        quetO: for y in ry0...ry1 {
+                            let gOff = y * w0
+                            for x in rx0...rx1 {
+                                if gray[gOff + x] < 165 {
+                                    dp += 1
+                                    if dp >= 4 { break quetO }
+                                }
+                            }
+                        }
+                    }
+                    let coSo = (dp >= 4)
+                    if coSo { demActive += 1 }
+                    cotBool.append(coSo)
+                }
+                coSoTheoCot.append(cotBool)
+                soOActiveTheoCot.append(demActive)
+            }
+
+            let chiSoBang7 = KhoDuLieu.nhanDienChiSoBang7MaTran(
+                soCot: coSoTheoCot.count,
+                soHangNV: rowBounds.count,
+                soOActiveTheoCot: soOActiveTheoCot
+            )
+
+            return ThongTinLuoiMaTranAnh(
+                soCotDuLieu: coSoTheoCot.count,
+                soHangNhanVien: rowBounds.count,
+                coSoTheoCot: coSoTheoCot,
+                chiSoBang7GoiY: chiSoBang7
+            )
         }
-
-        let chiSoBang7 = KhoDuLieu.nhanDienChiSoBang7MaTran(
-            soCot: coSoTheoCot.count,
-            soHangNV: rowBounds.count,
-            soOActiveTheoCot: soOActiveTheoCot
-        )
-
-        return ThongTinLuoiMaTranAnh(
-            soCotDuLieu: coSoTheoCot.count,
-            soHangNhanVien: rowBounds.count,
-            coSoTheoCot: coSoTheoCot,
-            chiSoBang7GoiY: chiSoBang7
-        )
     }
 
     /// Tạo câu lệnh chuyên biệt cho từng ảnh Ma trận Thi đua Nhân viên (hỗ trợ cả mẫu 7 ảnh 4..6 cột lẫn mẫu 3 ảnh 13 cột), đính kèm bản đồ tọa độ ô có số thực tế trên từng cột
@@ -1131,7 +1496,7 @@ final class DichVuQuetAnhGemini {
            - Phải đọc đầy đủ tất cả các hàng nhân viên từ STT 1 đến hết bảng.
            - Mỗi mảng `soLieu` của từng nhân viên phải có ĐÚNG \(soCot) PHẦN TỬ tương ứng với \(soCot) cột từ trái sang phải (`Cột 1` đến `Cột \(soCot)`).
            - Nếu ô chứa SỐ ÂM (ví dụ: -0.54, -1.20) thì BẮT BUỘC giữ nguyên dấu trừ (-) và giá trị âm, TUYỆT ĐỐI KHÔNG làm tròn hay đổi về 0. Chỉ ô chỉ có duy nhất dấu gạch ngang "—" hoặc "-" đứng một mình (không kèm chữ số), ô trống hoặc 0.00 mới ghi 0 tại đúng vị trí cột đó.\(goiYLuoi)
-        5. Trả về DUY NHẤT 1 đối tượng JSON theo đúng cấu trúc:
+        5. Trả về DUY NHẤT 1 đối tượng JSON nén 1 dòng (minified, không xuống dòng, không thụt lề, không khoảng trắng thừa) theo đúng cấu trúc:
         {"cotNganhHang":["Tên cột 1","Tên cột 2","..."],"hangTong":[0,0],"nhanVien":[{"stt":1,"maNV":"285688","hoTen":"Lê Tuấn","soLieu":[0,0]}]}
         """
     }
@@ -1140,7 +1505,7 @@ final class DichVuQuetAnhGemini {
         taoPromptThiDuaNhanVien(luoiO: nil)
     }
 
-    /// Quét danh sách ảnh Thi đua Nhân viên bằng Gemini Flash (1 key chạy 1 key, 2 key chạy 2 key, 3 key chạy 3 key song song)
+    /// Quét danh sách ảnh Thi đua Nhân viên bằng Gemini Flash (tiền xử lý + gửi song song theo tối đa 6 làn model × key)
     func quetThiDuaNhanVien(
         danhSachAnh: [UIImage],
         cheDo: LoaiCheDoDoanhThu = .luyKe,
@@ -1155,89 +1520,98 @@ final class DichVuQuetAnhGemini {
             return
         }
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            var cacMucAnh: [(data: Data, luoiO: ThongTinLuoiMaTranAnh?)] = []
-            for anh in danhSachAnh {
-                if let d = self.duLieuAnhGon(anh) {
-                    let luoi = self.phanTichLuoiOAnhMaTran(anh)
-                    cacMucAnh.append((d, luoi))
-                }
-            }
-            guard !cacMucAnh.isEmpty else {
-                DispatchQueue.main.async {
-                    hoanTat(.failure(NSError(domain: "GeminiVision", code: 400, userInfo: [NSLocalizedDescriptionKey: "Không đọc được dữ liệu ảnh."])))
-                }
+        let cacModel = self.danhSachModelHopLe()
+        let tongAnh = danhSachAnh.count
+        let soLuongKey = max(1, min(3, danhSachKey.count))
+        let khoa = NSLock()
+        var ketQuaTungAnh = Array<[KetQuaThiDuaNhanVienKhoi]>(repeating: [], count: tongAnh)
+        var cacPhienDangChay: [PhienGoiMotAnh] = []
+        var loiCuoi: Error?
+        var soAnhDaXong = 0
+        var daHoanTat = false
+
+        DispatchQueue.main.async {
+            tienTrinh?("⚡ Gemini Flash đang quét đồng thời \(tongAnh) ảnh Thi đua NV (\(soLuongKey) project · 0/\(tongAnh))...")
+        }
+
+        func ketThucTDNVNeuCan(doTimeout: Bool = false) {
+            khoa.lock()
+            if daHoanTat || (!doTimeout && soAnhDaXong < tongAnh) {
+                khoa.unlock()
                 return
             }
+            daHoanTat = true
+            let snapshotKhoi = ketQuaTungAnh.flatMap { $0 }
+            let snapshotLoi = loiCuoi
+            let phienCanHuy = doTimeout ? cacPhienDangChay : []
+            cacPhienDangChay.removeAll()
+            khoa.unlock()
 
-            let cacModel = self.danhSachModelHopLe()
-            let tongAnh = cacMucAnh.count
-            let soLuongKey = max(1, min(3, danhSachKey.count))
-            let khoa = NSLock()
-            var ketQuaTungAnh = Array<[KetQuaThiDuaNhanVienKhoi]>(repeating: [], count: tongAnh)
-            var loiCuoi: Error?
-            var soAnhDaXong = 0
-            var daHoanTat = false
-
-            DispatchQueue.main.async {
-                tienTrinh?("⚡ Gemini Flash đang quét đồng thời \(tongAnh) ảnh Thi đua NV (\(soLuongKey) project · 0/\(tongAnh))...")
+            for p in phienCanHuy {
+                p.huyNeuChuaXong()
             }
 
-            func ketThucTDNVNeuCan(doTimeout: Bool = false) {
-                khoa.lock()
-                if daHoanTat || (!doTimeout && soAnhDaXong < tongAnh) {
+            let tatCaKhoi = self.gopVaLamSachKhoiThiDuaNhanVien(snapshotKhoi)
+            DispatchQueue.main.async {
+                if !tatCaKhoi.isEmpty {
+                    hoanTat(.success(tatCaKhoi))
+                } else {
+                    hoanTat(.failure(snapshotLoi ?? NSError(domain: "GeminiVision", code: 422, userInfo: [NSLocalizedDescriptionKey: "Chưa lọc được bảng thi đua nhân viên từ JSON."])))
+                }
+            }
+        }
+
+        // Watchdog chống treo tuyệt đối sau 42 giây
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 42) {
+            ketThucTDNVNeuCan(doTimeout: true)
+        }
+
+        // Tiền xử lý + gửi song song từng ảnh ngay lập tức (không chờ nén/phân tích lưới toàn bộ mới gọi mạng)
+        for (idx, anh) in danhSachAnh.enumerated() {
+            let cacCapAnh = self.taoDanhSachCapThu(chiSoAnh: idx, danhSachKey: danhSachKey, cacModel: cacModel)
+            let doTreNhe: TimeInterval = (soLuongKey == 1) ? (Double(idx) * 0.08) : 0.0
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + doTreNhe) {
+                guard let imageData = self.duLieuAnhGon(anh) else {
+                    khoa.lock()
+                    soAnhDaXong += 1
+                    if loiCuoi == nil {
+                        loiCuoi = NSError(domain: "GeminiVision", code: 400, userInfo: [NSLocalizedDescriptionKey: "Không đọc được dữ liệu ảnh."])
+                    }
                     khoa.unlock()
+                    ketThucTDNVNeuCan(doTimeout: false)
                     return
                 }
-                daHoanTat = true
-                let snapshotKhoi = ketQuaTungAnh.flatMap { $0 }
-                let snapshotLoi = loiCuoi
-                khoa.unlock()
-
-                let tatCaKhoi = self.gopVaLamSachKhoiThiDuaNhanVien(snapshotKhoi)
-                DispatchQueue.main.async {
-                    if !tatCaKhoi.isEmpty {
-                        hoanTat(.success(tatCaKhoi))
-                    } else {
-                        hoanTat(.failure(snapshotLoi ?? NSError(domain: "GeminiVision", code: 422, userInfo: [NSLocalizedDescriptionKey: "Chưa lọc được bảng thi đua nhân viên từ JSON."])))
+                let luoiO = self.phanTichLuoiOAnhMaTran(anh)
+                let promptAnh = self.taoPromptThiDuaNhanVien(luoiO: luoiO)
+                let phien = self.goiGeminiChoMotAnh(
+                    cacCap: cacCapAnh,
+                    cheDo: cheDo,
+                    imageData: imageData,
+                    promptTuChon: promptAnh,
+                    luoiOTuChon: luoiO
+                ) { kqAnh in
+                    khoa.lock()
+                    soAnhDaXong += 1
+                    let xongHienTai = soAnhDaXong
+                    switch kqAnh {
+                    case .success(let kq):
+                        ketQuaTungAnh[idx] = kq.thiDuaNhanVien
+                    case .failure(let err):
+                        loiCuoi = err
                     }
+                    khoa.unlock()
+                    DispatchQueue.main.async {
+                        tienTrinh?("⚡ Gemini Flash đã đọc xong \(xongHienTai)/\(tongAnh) ảnh Thi đua NV...")
+                    }
+                    ketThucTDNVNeuCan(doTimeout: false)
                 }
-            }
-
-            // Watchdog chống treo tuyệt đối sau 45 giây
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 45) {
-                ketThucTDNVNeuCan(doTimeout: true)
-            }
-
-            // Gửi đồng thời tất cả các ảnh (phân bổ theo đúng 1, 2 hoặc 3 Key người dùng nhập)
-            for (idx, muc) in cacMucAnh.enumerated() {
-                let cacCapAnh = self.taoDanhSachCapThu(chiSoAnh: idx, danhSachKey: danhSachKey, cacModel: cacModel)
-                let doTreNhe: TimeInterval = (soLuongKey == 1) ? (Double(idx) * 0.15) : 0.0
-                let promptAnh = self.taoPromptThiDuaNhanVien(luoiO: muc.luoiO)
-                DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + doTreNhe) {
-                    self.goiGeminiChoMotAnh(
-                        cacCap: cacCapAnh,
-                        chiSo: 0,
-                        cheDo: cheDo,
-                        imageData: muc.data,
-                        promptTuChon: promptAnh,
-                        luoiOTuChon: muc.luoiO
-                    ) { kqAnh in
-                        khoa.lock()
-                        soAnhDaXong += 1
-                        let xongHienTai = soAnhDaXong
-                        switch kqAnh {
-                        case .success(let kq):
-                            ketQuaTungAnh[idx] = kq.thiDuaNhanVien
-                        case .failure(let err):
-                            loiCuoi = err
-                        }
-                        khoa.unlock()
-                        DispatchQueue.main.async {
-                            tienTrinh?("⚡ Gemini Flash đã đọc xong \(xongHienTai)/\(tongAnh) ảnh Thi đua NV...")
-                        }
-                        ketThucTDNVNeuCan(doTimeout: false)
-                    }
+                khoa.lock()
+                if daHoanTat {
+                    khoa.unlock()
+                    phien.huyNeuChuaXong()
+                } else {
+                    cacPhienDangChay.append(phien)
+                    khoa.unlock()
                 }
             }
         }
@@ -1793,12 +2167,12 @@ final class DichVuQuetAnhGemini {
         QUY TẮC BẮT BUỘC:
         1. ĐẶC BIỆT CHÚ Ý: Phải đọc ĐẦY ĐỦ TẤT CẢ các dòng nhân viên bắt đầu từ DÒNG NHÂN VIÊN ĐẦU TIÊN ngay sát dưới thanh tiêu đề bảng (tuyệt đối không được bỏ sót bạn đầu tiên ở đầu bảng như "Nguyễn Ngọc Đầu / id: 23986" hay "Hồ Ngọc Châu Ánh / id: 285681") cho đến dòng cuối cùng của ảnh.
         2. Bỏ qua hoàn toàn chữ chìm watermark nghiêng ("54453", "Dũng Nguyễn Thanh"). Tuyệt đối không lấy nhầm số giữa các cột.
-        Trả về DUY NHẤT 1 đối tượng JSON theo đúng cấu trúc:
+        Trả về DUY NHẤT 1 đối tượng JSON nén 1 dòng (minified, không xuống dòng, không thụt lề, không khoảng trắng thừa) theo đúng cấu trúc:
         {"nhanVien":[{"maNV":"23986","hoTen":"Nguyễn Ngọc Đẩu","soLuong":2,"doanhThuQD":117,"dtKhoanVay":0,"phanTramTiTrong":62.5}]}
         """
     }
 
-    /// Quét danh sách ảnh Bảng Doanh thu Nhân viên bằng Gemini 3.5, dự phòng 3.1 Flash-Lite.
+    /// Quét danh sách ảnh Bảng Doanh thu Nhân viên bằng Gemini 3.5/3.6 Flash (tiền xử lý + gửi song song)
     func quetDoanhThuNhanVien(
         danhSachAnh: [UIImage],
         cheDo: LoaiCheDoDoanhThu = .luyKe,
@@ -1813,79 +2187,93 @@ final class DichVuQuetAnhGemini {
             return
         }
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            var cacDuLieuAnh: [Data] = []
-            for anh in danhSachAnh {
-                if let d = self.duLieuAnhGon(anh) {
-                    cacDuLieuAnh.append(d)
-                }
-            }
-            guard !cacDuLieuAnh.isEmpty else {
-                DispatchQueue.main.async {
-                    hoanTat(.failure(NSError(domain: "GeminiVision", code: 400, userInfo: [NSLocalizedDescriptionKey: "Không đọc được dữ liệu ảnh."])))
-                }
+        let cacModel = self.danhSachModelHopLe()
+        let tongAnh = danhSachAnh.count
+        let soLuongKey = max(1, min(3, danhSachKey.count))
+        let khoa = NSLock()
+        var ketQuaTungAnh = Array<[DoanhThuNhanVienItem]>(repeating: [], count: tongAnh)
+        var cacPhienDangChay: [PhienGoiMotAnh] = []
+        var loiCuoi: Error?
+        var soAnhDaXong = 0
+        var daHoanTat = false
+
+        DispatchQueue.main.async {
+            tienTrinh?("⚡ Gemini Flash đang quét đồng thời \(tongAnh) ảnh Doanh thu NV (\(soLuongKey) project · 0/\(tongAnh))...")
+        }
+
+        func ketThucDTNVNeuCan(doTimeout: Bool = false) {
+            khoa.lock()
+            if daHoanTat || (!doTimeout && soAnhDaXong < tongAnh) {
+                khoa.unlock()
                 return
             }
+            daHoanTat = true
+            let tatCa = ketQuaTungAnh.flatMap { $0 }
+            let snapshotLoi = loiCuoi
+            let phienCanHuy = doTimeout ? cacPhienDangChay : []
+            cacPhienDangChay.removeAll()
+            khoa.unlock()
 
-            let cacModel = self.danhSachModelHopLe()
-            let tongAnh = cacDuLieuAnh.count
-            let soLuongKey = max(1, min(3, danhSachKey.count))
-            let khoa = NSLock()
-            var ketQuaTungAnh = Array<[DoanhThuNhanVienItem]>(repeating: [], count: tongAnh)
-            var loiCuoi: Error?
-            var soAnhDaXong = 0
-            var daHoanTat = false
+            for p in phienCanHuy {
+                p.huyNeuChuaXong()
+            }
 
-            func ketThucDTNVNeuCan(doTimeout: Bool = false) {
-                khoa.lock()
-                if daHoanTat || (!doTimeout && soAnhDaXong < tongAnh) {
+            DispatchQueue.main.async {
+                if !tatCa.isEmpty {
+                    hoanTat(.success(tatCa))
+                } else {
+                    hoanTat(.failure(snapshotLoi ?? NSError(domain: "GeminiVision", code: 422, userInfo: [NSLocalizedDescriptionKey: "Chưa lọc được bảng doanh thu nhân viên từ JSON."])))
+                }
+            }
+        }
+
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 42) {
+            ketThucDTNVNeuCan(doTimeout: true)
+        }
+
+        let promptDT = self.promptDoanhThuNhanVien
+        for (idx, anh) in danhSachAnh.enumerated() {
+            let cacCapAnh = self.taoDanhSachCapThu(chiSoAnh: idx, danhSachKey: danhSachKey, cacModel: cacModel)
+            let doTreNhe: TimeInterval = (soLuongKey == 1) ? (Double(idx) * 0.08) : 0.0
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + doTreNhe) {
+                guard let imgData = self.duLieuAnhGon(anh) else {
+                    khoa.lock()
+                    soAnhDaXong += 1
+                    if loiCuoi == nil {
+                        loiCuoi = NSError(domain: "GeminiVision", code: 400, userInfo: [NSLocalizedDescriptionKey: "Không đọc được dữ liệu ảnh."])
+                    }
                     khoa.unlock()
+                    ketThucDTNVNeuCan(doTimeout: false)
                     return
                 }
-                daHoanTat = true
-                let tatCa = ketQuaTungAnh.flatMap { $0 }
-                let snapshotLoi = loiCuoi
-                khoa.unlock()
-
-                DispatchQueue.main.async {
-                    if !tatCa.isEmpty {
-                        hoanTat(.success(tatCa))
-                    } else {
-                        hoanTat(.failure(snapshotLoi ?? NSError(domain: "GeminiVision", code: 422, userInfo: [NSLocalizedDescriptionKey: "Chưa lọc được bảng doanh thu nhân viên từ JSON."])))
+                let phien = self.goiGeminiChoMotAnh(
+                    cacCap: cacCapAnh,
+                    cheDo: cheDo,
+                    imageData: imgData,
+                    promptTuChon: promptDT
+                ) { kqAnh in
+                    khoa.lock()
+                    soAnhDaXong += 1
+                    let xongHienTai = soAnhDaXong
+                    switch kqAnh {
+                    case .success(let kq):
+                        ketQuaTungAnh[idx] = kq.doanhThuNhanVien
+                    case .failure(let err):
+                        loiCuoi = err
                     }
+                    khoa.unlock()
+                    DispatchQueue.main.async {
+                        tienTrinh?("⚡ Gemini Flash đã đọc xong \(xongHienTai)/\(tongAnh) ảnh Doanh thu NV...")
+                    }
+                    ketThucDTNVNeuCan(doTimeout: false)
                 }
-            }
-
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 45) {
-                ketThucDTNVNeuCan(doTimeout: true)
-            }
-
-            for (idx, imgData) in cacDuLieuAnh.enumerated() {
-                let cacCapAnh = self.taoDanhSachCapThu(chiSoAnh: idx, danhSachKey: danhSachKey, cacModel: cacModel)
-                let doTreNhe: TimeInterval = (soLuongKey == 1) ? (Double(idx) * 0.15) : 0.0
-                DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + doTreNhe) {
-                    self.goiGeminiChoMotAnh(
-                        cacCap: cacCapAnh,
-                        chiSo: 0,
-                        cheDo: cheDo,
-                        imageData: imgData,
-                        promptTuChon: self.promptDoanhThuNhanVien
-                    ) { kqAnh in
-                        khoa.lock()
-                        soAnhDaXong += 1
-                        let xongHienTai = soAnhDaXong
-                        switch kqAnh {
-                        case .success(let kq):
-                            ketQuaTungAnh[idx] = kq.doanhThuNhanVien
-                        case .failure(let err):
-                            loiCuoi = err
-                        }
-                        khoa.unlock()
-                        DispatchQueue.main.async {
-                            tienTrinh?("⚡ Gemini Flash đã đọc xong \(xongHienTai)/\(tongAnh) ảnh Doanh thu NV...")
-                        }
-                        ketThucDTNVNeuCan(doTimeout: false)
-                    }
+                khoa.lock()
+                if daHoanTat {
+                    khoa.unlock()
+                    phien.huyNeuChuaXong()
+                } else {
+                    cacPhienDangChay.append(phien)
+                    khoa.unlock()
                 }
             }
         }
@@ -2011,7 +2399,7 @@ final class DichVuQuetAnhGemini {
         QUY TẮC BẮT BUỘC:
         1. Đọc ĐẦY ĐỦ TẤT CẢ các dòng nhân viên từ dòng đầu tiên ngay dưới tiêu đề đến dòng cuối cùng của ảnh.
         2. Bỏ qua hoàn toàn chữ chìm watermark nghiêng màu xám ("54453", "Dũng Nguyễn Thanh") đè lên các ô số (ví dụ ô 1.6 bị chữ chìm 544 đè lên vẫn phải đọc đúng là 1.6; ô 46.9 bị chữ chìm 5445 đè lên vẫn phải đọc đúng là 46.9; ô 155.7 bị chữ chìm 54453 đè lên vẫn phải đọc đúng là 155.7).
-        3. Trả về DUY NHẤT 1 đối tượng JSON theo đúng cấu trúc:
+        3. Trả về DUY NHẤT 1 đối tượng JSON nén 1 dòng (minified, không xuống dòng, không thụt lề, không khoảng trắng thừa) theo đúng cấu trúc:
         {"gioCongNhanVien":[{"maNV":"285688","hoTen":"Lê Tuấn","gioCongTaiST":190.7,"gioCongHoTro":14.0}]}
         """
     }
@@ -2072,7 +2460,7 @@ final class DichVuQuetAnhGemini {
         return thuTu.compactMap { mapNV[$0] }
     }
 
-    /// Quét danh sách ảnh Bảng Giờ Công Nhân Viên (Giờ công tại ST làm việc & Giờ công hỗ trợ ST khác) bằng Gemini Flash
+    /// Quét danh sách ảnh Bảng Giờ Công Nhân Viên (Giờ công tại ST làm việc & Giờ công hỗ trợ ST khác) bằng Gemini Flash (tiền xử lý + gửi song song)
     func quetGioCongNhanVien(
         danhSachAnh: [UIImage],
         cheDo: LoaiCheDoDoanhThu = .luyKe,
@@ -2087,79 +2475,93 @@ final class DichVuQuetAnhGemini {
             return
         }
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            var cacDuLieuAnh: [Data] = []
-            for anh in danhSachAnh {
-                if let d = self.duLieuAnhGon(anh) {
-                    cacDuLieuAnh.append(d)
-                }
-            }
-            guard !cacDuLieuAnh.isEmpty else {
-                DispatchQueue.main.async {
-                    hoanTat(.failure(NSError(domain: "GeminiVision", code: 400, userInfo: [NSLocalizedDescriptionKey: "Không đọc được dữ liệu ảnh."])))
-                }
+        let cacModel = self.danhSachModelHopLe()
+        let tongAnh = danhSachAnh.count
+        let soLuongKey = max(1, min(3, danhSachKey.count))
+        let khoa = NSLock()
+        var ketQuaTungAnh = Array<[DoanhThuNhanVienItem]>(repeating: [], count: tongAnh)
+        var cacPhienDangChay: [PhienGoiMotAnh] = []
+        var loiCuoi: Error?
+        var soAnhDaXong = 0
+        var daHoanTat = false
+
+        DispatchQueue.main.async {
+            tienTrinh?("⚡ Gemini Flash đang quét đồng thời \(tongAnh) ảnh Giờ công NV (\(soLuongKey) project · 0/\(tongAnh))...")
+        }
+
+        func ketThucGCNVNeuCan(doTimeout: Bool = false) {
+            khoa.lock()
+            if daHoanTat || (!doTimeout && soAnhDaXong < tongAnh) {
+                khoa.unlock()
                 return
             }
+            daHoanTat = true
+            let tatCa = self.lamSachDanhSachGioCongNhanVien(ketQuaTungAnh.flatMap { $0 })
+            let snapshotLoi = loiCuoi
+            let phienCanHuy = doTimeout ? cacPhienDangChay : []
+            cacPhienDangChay.removeAll()
+            khoa.unlock()
 
-            let cacModel = self.danhSachModelHopLe()
-            let tongAnh = cacDuLieuAnh.count
-            let soLuongKey = max(1, min(3, danhSachKey.count))
-            let khoa = NSLock()
-            var ketQuaTungAnh = Array<[DoanhThuNhanVienItem]>(repeating: [], count: tongAnh)
-            var loiCuoi: Error?
-            var soAnhDaXong = 0
-            var daHoanTat = false
+            for p in phienCanHuy {
+                p.huyNeuChuaXong()
+            }
 
-            func ketThucGCNVNeuCan(doTimeout: Bool = false) {
-                khoa.lock()
-                if daHoanTat || (!doTimeout && soAnhDaXong < tongAnh) {
+            DispatchQueue.main.async {
+                if !tatCa.isEmpty {
+                    hoanTat(.success(tatCa))
+                } else {
+                    hoanTat(.failure(snapshotLoi ?? NSError(domain: "GeminiVision", code: 422, userInfo: [NSLocalizedDescriptionKey: "Chưa lọc được bảng giờ công nhân viên từ JSON."])))
+                }
+            }
+        }
+
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 42) {
+            ketThucGCNVNeuCan(doTimeout: true)
+        }
+
+        let promptGC = self.promptGioCongNhanVien
+        for (idx, anh) in danhSachAnh.enumerated() {
+            let cacCapAnh = self.taoDanhSachCapThu(chiSoAnh: idx, danhSachKey: danhSachKey, cacModel: cacModel)
+            let doTreNhe: TimeInterval = (soLuongKey == 1) ? (Double(idx) * 0.08) : 0.0
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + doTreNhe) {
+                guard let imgData = self.duLieuAnhGon(anh) else {
+                    khoa.lock()
+                    soAnhDaXong += 1
+                    if loiCuoi == nil {
+                        loiCuoi = NSError(domain: "GeminiVision", code: 400, userInfo: [NSLocalizedDescriptionKey: "Không đọc được dữ liệu ảnh."])
+                    }
                     khoa.unlock()
+                    ketThucGCNVNeuCan(doTimeout: false)
                     return
                 }
-                daHoanTat = true
-                let tatCa = self.lamSachDanhSachGioCongNhanVien(ketQuaTungAnh.flatMap { $0 })
-                let snapshotLoi = loiCuoi
-                khoa.unlock()
-
-                DispatchQueue.main.async {
-                    if !tatCa.isEmpty {
-                        hoanTat(.success(tatCa))
-                    } else {
-                        hoanTat(.failure(snapshotLoi ?? NSError(domain: "GeminiVision", code: 422, userInfo: [NSLocalizedDescriptionKey: "Chưa lọc được bảng giờ công nhân viên từ JSON."])))
+                let phien = self.goiGeminiChoMotAnh(
+                    cacCap: cacCapAnh,
+                    cheDo: cheDo,
+                    imageData: imgData,
+                    promptTuChon: promptGC
+                ) { kqAnh in
+                    khoa.lock()
+                    soAnhDaXong += 1
+                    let xongHienTai = soAnhDaXong
+                    switch kqAnh {
+                    case .success(let kq):
+                        ketQuaTungAnh[idx] = !kq.gioCongNhanVien.isEmpty ? kq.gioCongNhanVien : kq.doanhThuNhanVien
+                    case .failure(let err):
+                        loiCuoi = err
                     }
+                    khoa.unlock()
+                    DispatchQueue.main.async {
+                        tienTrinh?("⚡ Gemini Flash đã đọc xong \(xongHienTai)/\(tongAnh) ảnh Giờ công NV...")
+                    }
+                    ketThucGCNVNeuCan(doTimeout: false)
                 }
-            }
-
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 45) {
-                ketThucGCNVNeuCan(doTimeout: true)
-            }
-
-            for (idx, imgData) in cacDuLieuAnh.enumerated() {
-                let cacCapAnh = self.taoDanhSachCapThu(chiSoAnh: idx, danhSachKey: danhSachKey, cacModel: cacModel)
-                let doTreNhe: TimeInterval = (soLuongKey == 1) ? (Double(idx) * 0.15) : 0.0
-                DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + doTreNhe) {
-                    self.goiGeminiChoMotAnh(
-                        cacCap: cacCapAnh,
-                        chiSo: 0,
-                        cheDo: cheDo,
-                        imageData: imgData,
-                        promptTuChon: self.promptGioCongNhanVien
-                    ) { kqAnh in
-                        khoa.lock()
-                        soAnhDaXong += 1
-                        let xongHienTai = soAnhDaXong
-                        switch kqAnh {
-                        case .success(let kq):
-                            ketQuaTungAnh[idx] = !kq.gioCongNhanVien.isEmpty ? kq.gioCongNhanVien : kq.doanhThuNhanVien
-                        case .failure(let err):
-                            loiCuoi = err
-                        }
-                        khoa.unlock()
-                        DispatchQueue.main.async {
-                            tienTrinh?("⚡ Gemini Flash đã đọc xong \(xongHienTai)/\(tongAnh) ảnh Giờ công NV...")
-                        }
-                        ketThucGCNVNeuCan(doTimeout: false)
-                    }
+                khoa.lock()
+                if daHoanTat {
+                    khoa.unlock()
+                    phien.huyNeuChuaXong()
+                } else {
+                    cacPhienDangChay.append(phien)
+                    khoa.unlock()
                 }
             }
         }
