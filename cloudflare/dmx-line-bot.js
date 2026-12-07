@@ -211,6 +211,115 @@ function getDb(env) {
   return env.DB;
 }
 
+function prepareBumpSyncMetaStmt(db, { data = false, sched = false, isoNow = new Date().toISOString() } = {}) {
+  const dInc = data ? 1 : 0;
+  const sInc = sched ? 1 : 0;
+  return db
+    .prepare(
+      `INSERT INTO dmx_sync_meta (id, data_ver, sched_ver, updated_at)
+       VALUES (1, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         data_ver = data_ver + ?,
+         sched_ver = sched_ver + ?,
+         updated_at = excluded.updated_at`
+    )
+    .bind(1 + dInc, 1 + sInc, isoNow, dInc, sInc);
+}
+
+async function bumpSyncMeta(db, opts) {
+  if (!opts?.data && !opts?.sched) return;
+  await prepareBumpSyncMetaStmt(db, opts).run().catch(() => {});
+}
+
+async function readSyncMeta(db) {
+  try {
+    const row = await db
+      .prepare("SELECT data_ver, sched_ver FROM dmx_sync_meta WHERE id = 1")
+      .first();
+    if (row) {
+      return {
+        dataVer: Math.max(1, Number(row.data_ver || 1)),
+        schedVer: Math.max(1, Number(row.sched_ver || 1)),
+      };
+    }
+  } catch {
+    // Fallback an toàn nếu D1 chưa tạo bảng dmx_sync_meta
+  }
+  return { dataVer: 0, schedVer: 0 };
+}
+
+async function loadVpsSyncCandidates(db) {
+  const { results } = await db
+    .prepare(
+      `SELECT s.id, s.nguoi_dung_id, s.ma_sieu_thi, s.ten_sieu_thi, s.ngay_cap_nhat AS store_updated_at,
+              (SELECT d.ngay || '|' || d.ngay_cap_nhat
+               FROM dmx_du_lieu_ngay d
+               WHERE d.nguoi_dung_id = s.nguoi_dung_id AND d.sieu_thi_id = s.id
+               ORDER BY d.ngay_cap_nhat DESC, d.ngay DESC
+               LIMIT 1) AS latest_day_pair
+       FROM dmx_sieu_thi s
+       LIMIT 100`
+    )
+    .all();
+  return (results || [])
+    .map(row => {
+      const pair = typeof row.latest_day_pair === "string" ? row.latest_day_pair : "";
+      const sepIdx = pair.indexOf("|");
+      const latest_ngay = sepIdx >= 0 ? pair.slice(0, sepIdx) : null;
+      const day_updated_at = sepIdx >= 0 ? pair.slice(sepIdx + 1) : null;
+      return {
+        id: row.id,
+        nguoi_dung_id: row.nguoi_dung_id,
+        ma_sieu_thi: row.ma_sieu_thi,
+        ten_sieu_thi: row.ten_sieu_thi,
+        store_updated_at: row.store_updated_at,
+        latest_ngay,
+        day_updated_at,
+      };
+    })
+    .sort((a, b) =>
+      String(b.day_updated_at || b.store_updated_at || "").localeCompare(
+        String(a.day_updated_at || a.store_updated_at || "")
+      )
+    );
+}
+
+async function loadVpsSchedulesAndReminders(db) {
+  const [schedRes, remRes] = await Promise.all([
+    db
+      .prepare(
+        `SELECT l.id, l.line_group_id, l.nguoi_dung_id, l.sieu_thi_id, l.gio, l.cac_thu, l.cac_noi_dung,
+                l.kieu_gui, l.lan_gui_cuoi, n.dang_hoat_dong AS nhom_hoat_dong, n.ten_nhom
+         FROM dmx_line_lich_gui l
+         INNER JOIN dmx_line_nhom n
+           ON n.line_group_id = l.line_group_id AND n.nguoi_dung_id = l.nguoi_dung_id
+         WHERE l.dang_hoat_dong = 1 AND n.dang_hoat_dong = 1`
+      )
+      .all(),
+    db
+      .prepare("SELECT line_group_id, bat_nhac_phan_hoi, so_phut_cho FROM dmx_line_cau_hinh_nhac WHERE bat_nhac_phan_hoi = 1")
+      .all(),
+  ]);
+  const schedules = (schedRes?.results || []).map(r => ({
+    id: r.id,
+    line_group_id: r.line_group_id,
+    nguoi_dung_id: r.nguoi_dung_id,
+    sieu_thi_id: r.sieu_thi_id,
+    gio: r.gio,
+    cac_thu: safeJsonParse(r.cac_thu, []),
+    cac_noi_dung: safeJsonParse(r.cac_noi_dung, []),
+    kieu_gui: r.kieu_gui,
+    lan_gui_cuoi: r.lan_gui_cuoi || null,
+    dmx_line_nhom: { dang_hoat_dong: Number(r.nhom_hoat_dong) === 1, ten_nhom: r.ten_nhom || "Nhóm LINE" },
+  }));
+  const reminders = (remRes?.results || []).map(r => ({
+    line_group_id: r.line_group_id,
+    bat_nhac_phan_hoi: Number(r.bat_nhac_phan_hoi) === 1,
+    so_phut_cho: Number(r.so_phut_cho || 30),
+  }));
+  return { schedules, reminders };
+}
+
 function safeJsonParse(raw, fallback) {
   if (raw === null || raw === undefined) return fallback;
   if (typeof raw === "object") return raw;
@@ -307,6 +416,7 @@ async function ensureBootstrapRootAdmin(env) {
          VALUES (?, ?, '{}', ?, ?, ?)`
       )
       .bind(userId, rootName, storeId, nowIso, nowIso),
+    prepareBumpSyncMetaStmt(db, { data: true, isoNow: nowIso }),
   ]);
 }
 
@@ -704,7 +814,7 @@ async function layNguoiDungBot(env) {
   const tenDangNhap = String(env.DMX_BOT_USERNAME || DMX_ROOT_ADMIN).trim().toLowerCase();
   const db = getDb(env);
   const row = await db
-    .prepare("SELECT id FROM dmx_users WHERE lower(username) = ? LIMIT 1")
+    .prepare("SELECT id FROM dmx_users WHERE username = ? LIMIT 1")
     .bind(tenDangNhap)
     .first();
   if (row?.id) return String(row.id);
@@ -1339,6 +1449,7 @@ async function bindGroup(env, groupId, ma, tenNhom) {
         )
         .bind(groupId, maGan.nguoi_dung_id, String(tenNhom || "Nhóm LINE").slice(0, 120), isoNow, isoNow),
       db.prepare("DELETE FROM dmx_line_ma_gan_nhom WHERE ma_hash = ?").bind(maHash),
+      prepareBumpSyncMetaStmt(db, { sched: true, isoNow }),
     ]);
     return {
       text: `Đã gắn nhóm “${tenNhom}” cho Bot OA (chỉ tra cứu lệnh menu, doanhthu, realtime...). Gửi lịch & nhắc @tag chạy trên Bot VPS (dùng lệnh /gannhom MÃ).`,
@@ -1764,23 +1875,44 @@ async function handleVpsApi(request, env, url) {
 
     const db = getDb(env);
 
-    // 1. Lấy danh sách siêu thị + ngày cập nhật mới nhất trong 1 truy vấn duy nhất (tiết kiệm tối đa quota Worker/D1)
+    // 0. Poll tổng hợp siêu nhẹ: chỉ đọc 1 dòng dmx_sync_meta khi chưa có dữ liệu/lịch mới (giảm >99% D1 rows_read)
+    if (method === "GET" && path === "/api/vps/poll") {
+      const reqDataVer = Number(url.searchParams.get("data_ver") || 0) || 0;
+      const reqSchedVer = Number(url.searchParams.get("sched_ver") || 0) || 0;
+      const wantData = url.searchParams.get("include_data") !== "0";
+      const meta = await readSyncMeta(db);
+      const dataChanged = wantData && (meta.dataVer === 0 || reqDataVer !== meta.dataVer);
+      const schedChanged = meta.schedVer === 0 || reqSchedVer !== meta.schedVer;
+
+      const payload = {
+        data_ver: meta.dataVer,
+        sched_ver: meta.schedVer,
+        data_changed: dataChanged,
+        sched_changed: schedChanged,
+      };
+      if (dataChanged || schedChanged) {
+        const [candList, sr] = await Promise.all([
+          dataChanged ? loadVpsSyncCandidates(db) : Promise.resolve(null),
+          schedChanged ? loadVpsSchedulesAndReminders(db) : Promise.resolve(null),
+        ]);
+        if (dataChanged) payload.candidates = candList;
+        if (schedChanged) {
+          payload.schedules = sr.schedules;
+          payload.reminders = sr.reminders;
+        }
+      }
+      return jsonResponse(payload);
+    }
+
+    // 1. Lấy danh sách siêu thị + ngày cập nhật mới nhất (dùng covering index + hỗ trợ ?ver= để bỏ qua khi chưa đổi)
     if (method === "GET" && path === "/api/vps/sync-candidates") {
-      const { results } = await db
-        .prepare(
-          `SELECT s.id, s.nguoi_dung_id, s.ma_sieu_thi, s.ten_sieu_thi, s.ngay_cap_nhat AS store_updated_at,
-                  d.ngay AS latest_ngay, d.ngay_cap_nhat AS day_updated_at
-           FROM dmx_sieu_thi s
-           LEFT JOIN (
-             SELECT nguoi_dung_id, sieu_thi_id, ngay, ngay_cap_nhat,
-                    ROW_NUMBER() OVER (PARTITION BY nguoi_dung_id, sieu_thi_id ORDER BY ngay_cap_nhat DESC, ngay DESC) AS rn
-             FROM dmx_du_lieu_ngay
-           ) d ON d.nguoi_dung_id = s.nguoi_dung_id AND d.sieu_thi_id = s.id AND d.rn = 1
-           ORDER BY COALESCE(d.ngay_cap_nhat, s.ngay_cap_nhat) DESC
-           LIMIT 100`
-        )
-        .all();
-      return jsonResponse({ candidates: results || [] });
+      const rawVer = url.searchParams.get("ver");
+      const meta = await readSyncMeta(db);
+      if (rawVer !== null && meta.dataVer > 0 && Number(rawVer) === meta.dataVer) {
+        return jsonResponse({ unchanged: true, ver: meta.dataVer });
+      }
+      const candidates = await loadVpsSyncCandidates(db);
+      return jsonResponse({ candidates, ver: meta.dataVer });
     }
 
     // 2. Lấy toàn bộ dữ liệu 1 tháng của siêu thị để dựng ảnh báo cáo
@@ -1811,41 +1943,15 @@ async function handleVpsApi(request, env, url) {
       return jsonResponse({ store, days });
     }
 
-    // 3. Lấy lịch gửi đang hoạt động + cấu hình nhắc @tag trong 1 call (tối ưu số request mỗi phút)
+    // 3. Lấy lịch gửi đang hoạt động + cấu hình nhắc @tag trong 1 call (hỗ trợ ?ver= để bỏ qua khi chưa đổi)
     if (method === "GET" && path === "/api/vps/schedules-and-reminders") {
-      const [schedRes, remRes] = await Promise.all([
-        db
-          .prepare(
-            `SELECT l.id, l.line_group_id, l.nguoi_dung_id, l.sieu_thi_id, l.gio, l.cac_thu, l.cac_noi_dung,
-                    l.kieu_gui, l.lan_gui_cuoi, n.dang_hoat_dong AS nhom_hoat_dong, n.ten_nhom
-             FROM dmx_line_lich_gui l
-             INNER JOIN dmx_line_nhom n
-               ON n.line_group_id = l.line_group_id AND n.nguoi_dung_id = l.nguoi_dung_id
-             WHERE l.dang_hoat_dong = 1 AND n.dang_hoat_dong = 1`
-          )
-          .all(),
-        db
-          .prepare("SELECT line_group_id, bat_nhac_phan_hoi, so_phut_cho FROM dmx_line_cau_hinh_nhac WHERE bat_nhac_phan_hoi = 1")
-          .all(),
-      ]);
-      const schedules = (schedRes?.results || []).map(r => ({
-        id: r.id,
-        line_group_id: r.line_group_id,
-        nguoi_dung_id: r.nguoi_dung_id,
-        sieu_thi_id: r.sieu_thi_id,
-        gio: r.gio,
-        cac_thu: safeJsonParse(r.cac_thu, []),
-        cac_noi_dung: safeJsonParse(r.cac_noi_dung, []),
-        kieu_gui: r.kieu_gui,
-        lan_gui_cuoi: r.lan_gui_cuoi || null,
-        dmx_line_nhom: { dang_hoat_dong: Number(r.nhom_hoat_dong) === 1, ten_nhom: r.ten_nhom || "Nhóm LINE" },
-      }));
-      const reminders = (remRes?.results || []).map(r => ({
-        line_group_id: r.line_group_id,
-        bat_nhac_phan_hoi: Number(r.bat_nhac_phan_hoi) === 1,
-        so_phut_cho: Number(r.so_phut_cho || 30),
-      }));
-      return jsonResponse({ schedules, reminders });
+      const rawVer = url.searchParams.get("ver");
+      const meta = await readSyncMeta(db);
+      if (rawVer !== null && meta.schedVer > 0 && Number(rawVer) === meta.schedVer) {
+        return jsonResponse({ unchanged: true, ver: meta.schedVer });
+      }
+      const { schedules, reminders } = await loadVpsSchedulesAndReminders(db);
+      return jsonResponse({ schedules, reminders, ver: meta.schedVer });
     }
 
     // 4. Kiểm tra lịch còn hoạt động ngay trước khi gửi
@@ -1872,10 +1978,10 @@ async function handleVpsApi(request, env, url) {
       const id = String(body?.id || "").trim();
       if (!id) return jsonResponse({ loi: "Thiếu id lịch." }, 400);
       const isoNow = String(body?.lan_gui_cuoi || new Date().toISOString());
-      await db
-        .prepare("UPDATE dmx_line_lich_gui SET lan_gui_cuoi = ? WHERE id = ?")
-        .bind(isoNow, id)
-        .run();
+      await db.batch([
+        db.prepare("UPDATE dmx_line_lich_gui SET lan_gui_cuoi = ? WHERE id = ?").bind(isoNow, id),
+        prepareBumpSyncMetaStmt(db, { sched: true, isoNow }),
+      ]);
       return jsonResponse({ ok: true });
     }
 
@@ -1908,6 +2014,7 @@ async function handleVpsApi(request, env, url) {
           )
           .bind(lineGroupId, maGan.nguoi_dung_id, tenNhom, isoNow, isoNow),
         db.prepare("DELETE FROM dmx_line_ma_gan_nhom WHERE ma_hash = ?").bind(maHash),
+        prepareBumpSyncMetaStmt(db, { sched: true, isoNow }),
       ]);
       return jsonResponse({ ok: true, nguoi_dung_id: String(maGan.nguoi_dung_id) });
     }
@@ -1971,13 +2078,15 @@ async function loadUserStoresState(env, userId, usernameFallback = "") {
   const nowIso = new Date().toISOString();
   if (!stores.length) {
     const newId = crypto.randomUUID();
-    await db
-      .prepare(
-        `INSERT INTO dmx_sieu_thi (id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_tao, ngay_cap_nhat)
-         VALUES (?, ?, 'MAC_DINH', 'Siêu thị mặc định', '{}', ?, ?)`
-      )
-      .bind(newId, userId, nowIso, nowIso)
-      .run();
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO dmx_sieu_thi (id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_tao, ngay_cap_nhat)
+           VALUES (?, ?, 'MAC_DINH', 'Siêu thị mặc định', '{}', ?, ?)`
+        )
+        .bind(newId, userId, nowIso, nowIso),
+      prepareBumpSyncMetaStmt(db, { data: true, isoNow: nowIso }),
+    ]);
     stores = [{ id: newId, ma_sieu_thi: "MAC_DINH", ten_sieu_thi: "Siêu thị mặc định" }];
     await upsertUserSelectedStore(env, userId, usernameFallback, newId);
     return { sieuThi: stores, sieuThiDangChon: newId };
@@ -2040,7 +2149,7 @@ async function handleDmxApi(request, env, url) {
 
       const db = getDb(env);
       const row = await db
-        .prepare("SELECT id, username, email, password_hash, salt, la_admin, is_active, token_version FROM dmx_users WHERE lower(username) = ? LIMIT 1")
+        .prepare("SELECT id, username, email, password_hash, salt, la_admin, is_active, token_version FROM dmx_users WHERE username = ? LIMIT 1")
         .bind(username)
         .first();
       if (!row || Number(row.is_active) !== 1) {
@@ -2145,13 +2254,15 @@ async function handleDmxApi(request, env, url) {
           return jsonResponse({ loi: "Mã siêu thị chỉ gồm chữ, số, dấu chấm, gạch ngang; tên tối đa 120 ký tự." }, 400);
         }
         const newId = crypto.randomUUID();
-        await db
-          .prepare(
-            `INSERT INTO dmx_sieu_thi (id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_tao, ngay_cap_nhat)
-             VALUES (?, ?, ?, ?, '{}', ?, ?)`
-          )
-          .bind(newId, user.id, ma, ten, isoNow, isoNow)
-          .run();
+        await db.batch([
+          db
+            .prepare(
+              `INSERT INTO dmx_sieu_thi (id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_tao, ngay_cap_nhat)
+               VALUES (?, ?, ?, ?, '{}', ?, ?)`
+            )
+            .bind(newId, user.id, ma, ten, isoNow, isoNow),
+          prepareBumpSyncMetaStmt(db, { data: true, isoNow }),
+        ]);
         await upsertUserSelectedStore(env, user.id, user.username, newId);
         const state = await loadUserStoresState(env, user.id, user.username);
         return jsonResponse(state, 201);
@@ -2186,6 +2297,7 @@ async function handleDmxApi(request, env, url) {
           db.prepare("DELETE FROM dmx_line_anh_bao_cao WHERE nguoi_dung_id = ? AND sieu_thi_id = ?").bind(user.id, sid),
           db.prepare("DELETE FROM dmx_line_anh_da_gui WHERE nguoi_dung_id = ? AND sieu_thi_id = ?").bind(user.id, sid),
           db.prepare("DELETE FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ?").bind(sid, user.id),
+          prepareBumpSyncMetaStmt(db, { data: true, sched: true, isoNow }),
         ]);
         const conLai = allStores.find(s => s.id !== sid)?.id || null;
         await upsertUserSelectedStore(env, user.id, user.username, conLai);
@@ -2267,6 +2379,7 @@ async function handleDmxApi(request, env, url) {
       }
 
       if (stmts.length > 0) {
+        stmts.push(prepareBumpSyncMetaStmt(db, { data: true, isoNow }));
         await db.batch(stmts);
       }
       return jsonResponse({ ok: true, updatedDays });
@@ -2432,14 +2545,17 @@ async function handleDmxApi(request, env, url) {
         if (!res?.meta?.changes) {
           return jsonResponse({ loi: "Không tìm thấy lịch cần cập nhật." }, 404);
         }
+        await bumpSyncMeta(db, { sched: true, isoNow });
       } else {
-        await db
-          .prepare(
-            `INSERT INTO dmx_line_lich_gui (id, line_group_id, nguoi_dung_id, sieu_thi_id, gio, cac_thu, cac_noi_dung, kieu_gui, dang_hoat_dong, lan_gui_cuoi, ngay_tao, ngay_cap_nhat)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
-          )
-          .bind(scheduleId, groupId, user.id, sieuThiId, gioFull, JSON.stringify(cacThu), JSON.stringify(cacNoiDung), kieuGui, dangHoatDong ? 1 : 0, isoNow, isoNow)
-          .run();
+        await db.batch([
+          db
+            .prepare(
+              `INSERT INTO dmx_line_lich_gui (id, line_group_id, nguoi_dung_id, sieu_thi_id, gio, cac_thu, cac_noi_dung, kieu_gui, dang_hoat_dong, lan_gui_cuoi, ngay_tao, ngay_cap_nhat)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
+            )
+            .bind(scheduleId, groupId, user.id, sieuThiId, gioFull, JSON.stringify(cacThu), JSON.stringify(cacNoiDung), kieuGui, dangHoatDong ? 1 : 0, isoNow, isoNow),
+          prepareBumpSyncMetaStmt(db, { sched: true, isoNow }),
+        ]);
       }
 
       return jsonResponse({
@@ -2462,10 +2578,11 @@ async function handleDmxApi(request, env, url) {
       if (!/^[0-9a-f-]{36}$/i.test(id)) {
         return jsonResponse({ loi: "Mã lịch không hợp lệ." }, 400);
       }
-      await getDb(env)
-        .prepare("DELETE FROM dmx_line_lich_gui WHERE id = ? AND nguoi_dung_id = ?")
-        .bind(id, user.id)
-        .run();
+      const db = getDb(env);
+      await db.batch([
+        db.prepare("DELETE FROM dmx_line_lich_gui WHERE id = ? AND nguoi_dung_id = ?").bind(id, user.id),
+        prepareBumpSyncMetaStmt(db, { sched: true }),
+      ]);
       return jsonResponse({ ok: true });
     }
 
@@ -2491,17 +2608,20 @@ async function handleDmxApi(request, env, url) {
       if (!ownedGroup?.line_group_id) {
         return jsonResponse({ loi: "Nhóm LINE không thuộc tài khoản này." }, 403);
       }
-      await db
-        .prepare(
-          `INSERT INTO dmx_line_cau_hinh_nhac (line_group_id, bat_nhac_phan_hoi, so_phut_cho, ngay_cap_nhat)
-           VALUES (?, ?, ?, ?)
-           ON CONFLICT(line_group_id) DO UPDATE SET
-             bat_nhac_phan_hoi = excluded.bat_nhac_phan_hoi,
-             so_phut_cho = excluded.so_phut_cho,
-             ngay_cap_nhat = excluded.ngay_cap_nhat`
-        )
-        .bind(groupId, bat ? 1 : 0, soPhutCho, new Date().toISOString())
-        .run();
+      const isoNow = new Date().toISOString();
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO dmx_line_cau_hinh_nhac (line_group_id, bat_nhac_phan_hoi, so_phut_cho, ngay_cap_nhat)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(line_group_id) DO UPDATE SET
+               bat_nhac_phan_hoi = excluded.bat_nhac_phan_hoi,
+               so_phut_cho = excluded.so_phut_cho,
+               ngay_cap_nhat = excluded.ngay_cap_nhat`
+          )
+          .bind(groupId, bat ? 1 : 0, soPhutCho, isoNow),
+        prepareBumpSyncMetaStmt(db, { sched: true, isoNow }),
+      ]);
       return jsonResponse({ ok: true });
     }
 
@@ -2673,7 +2793,7 @@ async function handleDmxApi(request, env, url) {
           return jsonResponse({ loi: "Mật khẩu cần có ít nhất 6 ký tự." }, 400);
         }
         const exists = await db
-          .prepare("SELECT id FROM dmx_users WHERE lower(username) = ? LIMIT 1")
+          .prepare("SELECT id FROM dmx_users WHERE username = ? LIMIT 1")
           .bind(tenChuan)
           .first();
         if (exists?.id) {
@@ -2706,6 +2826,7 @@ async function handleDmxApi(request, env, url) {
                VALUES (?, ?, '{}', ?, ?, ?)`
             )
             .bind(newId, tenChuan, storeId, isoNow, isoNow),
+          prepareBumpSyncMetaStmt(db, { data: true, isoNow }),
         ]);
 
         return jsonResponse(
@@ -2787,7 +2908,7 @@ async function handleDmxApi(request, env, url) {
           return jsonResponse({ loi: `Chỉ Admin gốc "${DMX_ROOT_ADMIN}" mới được dọn tài khoản cũ.` }, 403);
         }
         const { results } = await db
-          .prepare("SELECT id, username FROM dmx_users WHERE lower(username) <> ?")
+          .prepare("SELECT id, username FROM dmx_users WHERE username <> ?")
           .bind(DMX_ROOT_ADMIN)
           .all();
         let soDaXoa = 0;
@@ -2832,6 +2953,7 @@ async function deleteDmxUserAndData(env, userId) {
     db.prepare("DELETE FROM dmx_sieu_thi WHERE nguoi_dung_id = ?").bind(userId),
     db.prepare("DELETE FROM dmx_ho_so WHERE nguoi_dung_id = ?").bind(userId),
     db.prepare("DELETE FROM dmx_users WHERE id = ?").bind(userId),
+    prepareBumpSyncMetaStmt(db, { data: true, sched: true }),
   ]);
   await deleteR2Prefix(env, `bot-anh/${userId}/`).catch(() => {});
   return true;

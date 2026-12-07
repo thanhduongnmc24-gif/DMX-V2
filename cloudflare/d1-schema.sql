@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS dmx_du_lieu_ngay (
   UNIQUE(nguoi_dung_id, sieu_thi_id, ngay)
 );
 CREATE INDEX IF NOT EXISTS idx_dmx_du_lieu_ngay_lookup ON dmx_du_lieu_ngay(nguoi_dung_id, sieu_thi_id, ngay DESC);
+CREATE INDEX IF NOT EXISTS idx_dmx_du_lieu_ngay_latest ON dmx_du_lieu_ngay(nguoi_dung_id, sieu_thi_id, ngay_cap_nhat DESC, ngay DESC);
 CREATE INDEX IF NOT EXISTS idx_dmx_du_lieu_ngay_updated ON dmx_du_lieu_ngay(ngay_cap_nhat DESC);
 
 -- 6. Liên kết tài khoản LINE cá nhân <-> tài khoản DMX (Bot OA)
@@ -154,3 +155,13 @@ CREATE TABLE IF NOT EXISTS dmx_line_cau_hinh_nhac (
   so_phut_cho INTEGER NOT NULL DEFAULT 30,
   ngay_cap_nhat TEXT NOT NULL
 );
+
+-- 14. Bộ đếm phiên bản 1 dòng để VPS poll chỉ đọc đúng 1 row/lần khi chưa có thay đổi
+CREATE TABLE IF NOT EXISTS dmx_sync_meta (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  data_ver INTEGER NOT NULL DEFAULT 1,
+  sched_ver INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL
+);
+INSERT OR IGNORE INTO dmx_sync_meta (id, data_ver, sched_ver, updated_at)
+VALUES (1, 1, 1, '1970-01-01T00:00:00.000Z');

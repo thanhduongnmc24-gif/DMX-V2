@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import {
+import * as vpsApi from "./api.mjs";
+const {
   isVpsR2UploadConfigured,
   uploadRenderedImageToR2,
   vpsBindGroup,
@@ -10,7 +11,7 @@ import {
   vpsLoadStoreDataset,
   vpsMarkScheduleSent,
   vpsMarkSentImage,
-} from "./api.mjs";
+} = vpsApi;
 import { createLineClient } from "./client.mjs";
 import {
   buildMentionPayload,
@@ -41,8 +42,11 @@ const ALLOWED_IMAGE_HOST_SUFFIXES = [
 ];
 
 const DAEMON_MODE = process.argv.includes("--daemon") || process.env.DMX_DAEMON === "1";
-const POLL_INTERVAL_MS = Math.max(5_000, Number(process.env.DMX_POLL_INTERVAL_MS || 10_000) || 10_000);
+const MAX_TICKS = Math.max(0, Number(process.env.DMX_MAX_TICKS || 0) || 0);
+const MIN_POLL_MS = MAX_TICKS > 0 ? 10 : 5_000;
+const POLL_INTERVAL_MS = Math.max(MIN_POLL_MS, Number(process.env.DMX_POLL_INTERVAL_MS || 10_000) || 10_000);
 const CHAT_REFRESH_MS = Math.max(30_000, Number(process.env.DMX_CHAT_REFRESH_MS || 60_000) || 60_000);
+const R2_RETRY_BACKOFF_MS = 60_000;
 const MEMBER_CACHE_TTL_MS = 5 * 60_000;
 const CONTACT_CACHE_TTL_MS = 30 * 60_000;
 
@@ -229,9 +233,12 @@ function buildDatasetFingerprint(dataset) {
 }
 
 let r2SyncInFlight = false;
+let pendingR2Candidates = null;
+let r2RetryAfterMs = 0;
 
 async function renderAndUploadBatch(types, { userId, sieuThiId, storeKey, dataset }) {
   let uploaded = 0;
+  let failed = 0;
   for (let i = 0; i < types.length; i += R2_UPLOAD_CONCURRENCY) {
     const chunk = types.slice(i, i + R2_UPLOAD_CONCURRENCY);
     const renderedItems = [];
@@ -241,6 +248,7 @@ async function renderAndUploadBatch(types, { userId, sieuThiId, storeKey, datase
         const rendered = await renderReportJpeg(loai, dataset);
         if (rendered?.buffer) renderedItems.push(rendered);
       } catch (err) {
+        failed += 1;
         console.error(`R2_RENDER_FAILED=${storeKey}:${loai}`, err);
       }
     }
@@ -260,88 +268,109 @@ async function renderAndUploadBatch(types, { userId, sieuThiId, storeKey, datase
       if (res.status === "fulfilled") {
         uploaded += 1;
       } else {
+        failed += 1;
         console.error(`R2_RENDER_UPLOAD_FAILED=${storeKey}:${renderedItems[idx]?.reportType}`, res.reason);
       }
     });
   }
-  return uploaded;
+  return { uploaded, failed };
 }
 
 /**
  * Tự động phát hiện siêu thị vừa có dữ liệu mới trên Cloudflare D1 -> dựng toàn bộ 7 ảnh báo cáo + ảnh từng NV
  * ngay trên VPS và đẩy lên Cloudflare R2 để Bot OA trả lời lệnh luôn có ảnh mới nhất (không cần app upload).
- * Chạy bất đồng bộ nền mỗi 10s (single-flight), chỉ tốn đúng 1 truy vấn /api/vps/sync-candidates.
+ * Chỉ kích hoạt khi /api/vps/poll báo `data_changed = true` (tránh quét D1 khi không có dữ liệu mới).
  */
-async function syncUpdatedStoresToR2() {
-  if (!isVpsR2UploadConfigured() || r2SyncInFlight) return;
-  r2SyncInFlight = true;
-  try {
-    let rows;
+async function syncUpdatedStoresToR2(preloadedRows = null) {
+  let rows = preloadedRows;
+  if (!Array.isArray(rows)) {
     try {
       rows = await vpsFetchSyncCandidates();
     } catch (error) {
       console.error("R2_SYNC_STORES_FAILED", error);
-      return;
+      return { hadErrors: true };
     }
-    if (!Array.isArray(rows) || rows.length === 0) return;
+  }
+  if (!Array.isArray(rows) || rows.length === 0) return { hadErrors: false };
 
-    const candidates = [];
-    for (const row of rows) {
-      const userId = String(row?.nguoi_dung_id || "").trim();
-      const sieuThiId = String(row?.id || "").trim();
-      const latestNgay = String(row?.latest_ngay || "").trim();
-      if (!userId || !sieuThiId || !latestNgay) continue;
-      const storeKey = `${userId}:${sieuThiId}`;
+  const candidates = [];
+  for (const row of rows) {
+    const userId = String(row?.nguoi_dung_id || "").trim();
+    const sieuThiId = String(row?.id || "").trim();
+    const latestNgay = String(row?.latest_ngay || "").trim();
+    if (!userId || !sieuThiId || !latestNgay) continue;
+    const storeKey = `${userId}:${sieuThiId}`;
 
-      const dayUpdatedAt = String(row?.day_updated_at || "");
-      const storeUpdatedAt = String(row?.store_updated_at || "");
-      const quickStamp = `${RENDERER_VERSION}|${latestNgay}|${dayUpdatedAt}|${storeUpdatedAt}`;
-      if (state.renderedVersions?.[storeKey] === quickStamp) continue;
+    const dayUpdatedAt = String(row?.day_updated_at || "");
+    const storeUpdatedAt = String(row?.store_updated_at || "");
+    const quickStamp = `${RENDERER_VERSION}|${latestNgay}|${dayUpdatedAt}|${storeUpdatedAt}`;
+    if (state.renderedVersions?.[storeKey] === quickStamp) continue;
 
-      const priorityTs = Math.max(
-        Date.parse(dayUpdatedAt) || 0,
-        Date.parse(storeUpdatedAt) || 0
-      );
-      candidates.push({ userId, sieuThiId, storeKey, quickStamp, priorityTs });
+    const priorityTs = Math.max(
+      Date.parse(dayUpdatedAt) || 0,
+      Date.parse(storeUpdatedAt) || 0
+    );
+    candidates.push({ userId, sieuThiId, storeKey, quickStamp, priorityTs });
+  }
+
+  if (candidates.length === 0) return { hadErrors: false };
+  candidates.sort((a, b) => b.priorityTs - a.priorityTs);
+
+  const priorityOrder = [
+    "xep_hang_nv_luyke",
+    "xep_hang_nv_realtime",
+    "luyke_du_kien",
+    "doanhthu_thidua_luyke",
+    "doanhthu_thidua_realtime",
+    "bieu_do_suc_khoe_nv",
+    "bieu_do_realtime_thang",
+  ];
+  const coreTypes = [
+    ...priorityOrder.filter((t) => CORE_REPORT_TYPES.includes(t)),
+    ...CORE_REPORT_TYPES.filter((t) => !priorityOrder.includes(t)),
+  ];
+
+  let hadErrors = false;
+  for (const item of candidates) {
+    const { userId, sieuThiId, storeKey, quickStamp } = item;
+    try {
+      const dataset = await loadStoreDataset(userId, sieuThiId);
+      if (dataset.empty) continue;
+
+      const skTypes = listEmployeeHealthTypes(dataset);
+      const total = coreTypes.length + skTypes.length;
+      const coreRes = await renderAndUploadBatch(coreTypes, { userId, sieuThiId, storeKey, dataset });
+      const skRes = await renderAndUploadBatch(skTypes, { userId, sieuThiId, storeKey, dataset });
+      const uploaded = coreRes.uploaded + skRes.uploaded;
+      const failed = coreRes.failed + skRes.failed;
+
+      if (failed > 0) hadErrors = true;
+      if (uploaded > 0 && failed === 0) {
+        if (!state.renderedVersions) state.renderedVersions = {};
+        state.renderedVersions[storeKey] = quickStamp;
+        await saveBotState(state).catch(() => {});
+        console.log(`VPS_RENDER_SYNCED_R2=${storeKey} count=${uploaded}/${total} ngay=${dataset.ngay}`);
+      } else if (uploaded > 0) {
+        console.warn(`VPS_RENDER_PARTIAL_R2=${storeKey} uploaded=${uploaded}/${total} failed=${failed}`);
+      }
+    } catch (error) {
+      hadErrors = true;
+      console.error(`R2_SYNC_STORE_ERROR=${storeKey}`, error);
     }
+  }
+  return { hadErrors };
+}
 
-    if (candidates.length === 0) return;
-    candidates.sort((a, b) => b.priorityTs - a.priorityTs);
-
-    const priorityOrder = [
-      "xep_hang_nv_luyke",
-      "xep_hang_nv_realtime",
-      "luyke_du_kien",
-      "doanhthu_thidua_luyke",
-      "doanhthu_thidua_realtime",
-      "bieu_do_suc_khoe_nv",
-      "bieu_do_realtime_thang",
-    ];
-    const coreTypes = [
-      ...priorityOrder.filter((t) => CORE_REPORT_TYPES.includes(t)),
-      ...CORE_REPORT_TYPES.filter((t) => !priorityOrder.includes(t)),
-    ];
-
-    for (const item of candidates) {
-      const { userId, sieuThiId, storeKey, quickStamp } = item;
-      try {
-        const dataset = await loadStoreDataset(userId, sieuThiId);
-        if (dataset.empty) continue;
-
-        const skTypes = listEmployeeHealthTypes(dataset);
-        const total = coreTypes.length + skTypes.length;
-        const uploadedCore = await renderAndUploadBatch(coreTypes, { userId, sieuThiId, storeKey, dataset });
-        const uploadedSk = await renderAndUploadBatch(skTypes, { userId, sieuThiId, storeKey, dataset });
-        const uploaded = uploadedCore + uploadedSk;
-
-        if (uploaded > 0) {
-          if (!state.renderedVersions) state.renderedVersions = {};
-          state.renderedVersions[storeKey] = quickStamp;
-          await saveBotState(state).catch(() => {});
-          console.log(`VPS_RENDER_SYNCED_R2=${storeKey} count=${uploaded}/${total} ngay=${dataset.ngay}`);
-        }
-      } catch (error) {
-        console.error(`R2_SYNC_STORE_ERROR=${storeKey}`, error);
+async function drainR2SyncQueue() {
+  if (!isVpsR2UploadConfigured() || r2SyncInFlight) return;
+  r2SyncInFlight = true;
+  try {
+    while (pendingR2Candidates !== null) {
+      const batch = pendingR2Candidates;
+      pendingR2Candidates = null;
+      const { hadErrors } = await syncUpdatedStoresToR2(batch);
+      if (hadErrors) {
+        r2RetryAfterMs = Date.now() + R2_RETRY_BACKOFF_MS;
       }
     }
   } finally {
@@ -541,6 +570,11 @@ const state = await loadBotState();
 let cachedChats = [];
 let lastChatsRefreshAt = 0;
 let tickCount = 0;
+let lastDataVer = 0;
+let lastSchedVer = 0;
+let cachedSchedules = [];
+let cachedReminders = [];
+const warnedEmptyMessageBox = new Set();
 
 async function refreshChatsIfNeeded(force = false) {
   const now = Date.now();
@@ -823,8 +857,39 @@ async function runSingleTick() {
   const stateChangedRef = { dirty: false };
 
   const chats = await refreshChatsIfNeeded(tickCount === 1);
-  const { schedules: allSchedules, reminders: reminderRows } = await vpsFetchSchedulesAndReminders();
-  const reminderConfigs = buildCauHinhNhacMap(reminderRows);
+  const wantR2Sync = DAEMON_MODE && isVpsR2UploadConfigured();
+  if (r2RetryAfterMs > 0 && Date.now() >= r2RetryAfterMs) {
+    lastDataVer = 0;
+    r2RetryAfterMs = 0;
+  }
+
+  let usedCombinedPoll = false;
+  if (typeof vpsApi.vpsPollState === "function") {
+    usedCombinedPoll = true;
+    const poll = await vpsApi.vpsPollState({
+      dataVer: lastDataVer,
+      schedVer: lastSchedVer,
+      includeData: wantR2Sync,
+    });
+    if (poll.schedChanged) {
+      cachedSchedules = poll.schedules || [];
+      cachedReminders = poll.reminders || [];
+      lastSchedVer = poll.schedVer;
+    }
+    if (poll.dataChanged && wantR2Sync) {
+      lastDataVer = poll.dataVer;
+      pendingR2Candidates = poll.candidates || [];
+    } else if (poll.dataVer > 0 && lastDataVer === 0 && !wantR2Sync) {
+      lastDataVer = poll.dataVer;
+    }
+  } else {
+    const fetched = await vpsFetchSchedulesAndReminders();
+    cachedSchedules = fetched.schedules;
+    cachedReminders = fetched.reminders;
+  }
+
+  const allSchedules = cachedSchedules;
+  const reminderConfigs = buildCauHinhNhacMap(cachedReminders);
   const chatByMid = new Map(chats.map((chat) => [chat.mid.toLowerCase(), chat]));
 
   // 1. Quét tin nhắn mọi nhóm mỗi 10s để nhận /gannhom, /chuatraloi và theo dõi @tag tức thì
@@ -832,8 +897,17 @@ async function runSingleTick() {
     const cfg = reminderConfigs.get(chat.mid.toLowerCase());
     try {
       await scanChatMessages(chat, cfg, stateChangedRef);
+      warnedEmptyMessageBox.delete(chat.mid);
     } catch (error) {
-      console.error(`GROUP_SCAN_FAILED=${chat.mid}`, error);
+      const msg = String(error?.message || error || "");
+      if (/Message box not found/i.test(msg)) {
+        if (!warnedEmptyMessageBox.has(chat.mid)) {
+          warnedEmptyMessageBox.add(chat.mid);
+          console.warn(`GROUP_SCAN_EMPTY_BOX=${chat.mid} (nhóm chưa có tin nhắn)`);
+        }
+      } else {
+        console.error(`GROUP_SCAN_FAILED=${chat.mid}`, error);
+      }
     }
   }
 
@@ -932,7 +1006,10 @@ async function runSingleTick() {
           if (title) await sendGroupTextWithMentions(chat, title);
           console.log(`VPS_RENDERED_AND_SENT=${schedule.id} type=${type} bytes=${rendered.buffer.length}`);
         }
-        if (success) await mark(schedule.id);
+        if (success) {
+          await mark(schedule.id);
+          schedule.lan_gui_cuoi = new Date().toISOString();
+        }
         console.log(`SENT_SCHEDULE=${schedule.id}`);
       } catch (error) {
         console.error(`SCHEDULE_FAILED=${schedule.id}`, error);
@@ -940,9 +1017,20 @@ async function runSingleTick() {
     }
   }
 
-  // 4. Tự động dựng & cập nhật ảnh mới nhất lên Cloudflare R2 cho Bot OA mỗi 10s (chạy nền không chặn vòng quét LINE)
-  if (DAEMON_MODE) {
-    syncUpdatedStoresToR2().catch((err) => console.error("R2_SYNC_UNCAUGHT", err));
+  // 4. Tự động dựng & cập nhật ảnh mới nhất lên Cloudflare R2 cho Bot OA (chỉ chạy khi data_ver đổi -> 0 tốn D1 read lúc rảnh)
+  if (wantR2Sync) {
+    if (usedCombinedPoll) {
+      if (pendingR2Candidates !== null) {
+        drainR2SyncQueue().catch((err) => console.error("R2_SYNC_UNCAUGHT", err));
+      }
+    } else if (!r2SyncInFlight) {
+      r2SyncInFlight = true;
+      syncUpdatedStoresToR2()
+        .catch((err) => console.error("R2_SYNC_UNCAUGHT", err))
+        .finally(() => {
+          r2SyncInFlight = false;
+        });
+    }
   }
 
   if (stateChangedRef.dirty) {
@@ -981,7 +1069,10 @@ while (!stopping) {
     }
   }
   const elapsed = Date.now() - startedAt;
-  const delay = Math.max(1_000, POLL_INTERVAL_MS - elapsed);
+  const delay = Math.max(MIN_POLL_MS > 1_000 ? 1_000 : MIN_POLL_MS, POLL_INTERVAL_MS - elapsed);
+  if (MAX_TICKS > 0 && tickCount >= MAX_TICKS) {
+    break;
+  }
   if (!stopping) {
     await new Promise((resolve) => setTimeout(resolve, delay));
   }

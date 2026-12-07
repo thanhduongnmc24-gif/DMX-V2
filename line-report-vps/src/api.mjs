@@ -41,6 +41,25 @@ async function vpsJsonRequest(path, { method = "GET", query = {}, body } = {}) {
   return text ? JSON.parse(text) : null;
 }
 
+export async function vpsPollState({ dataVer = 0, schedVer = 0, includeData = true } = {}) {
+  const data = await vpsJsonRequest("/api/vps/poll", {
+    query: {
+      data_ver: dataVer > 0 ? dataVer : 0,
+      sched_ver: schedVer > 0 ? schedVer : 0,
+      include_data: includeData ? "1" : "0",
+    },
+  });
+  return {
+    dataVer: Number(data?.data_ver || 0) || 0,
+    schedVer: Number(data?.sched_ver || 0) || 0,
+    dataChanged: Boolean(data?.data_changed),
+    schedChanged: Boolean(data?.sched_changed),
+    candidates: Array.isArray(data?.candidates) ? data.candidates : null,
+    schedules: Array.isArray(data?.schedules) ? data.schedules : null,
+    reminders: Array.isArray(data?.reminders) ? data.reminders : null,
+  };
+}
+
 export async function vpsFetchSchedulesAndReminders() {
   const data = await vpsJsonRequest("/api/vps/schedules-and-reminders");
   return {

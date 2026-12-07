@@ -15,20 +15,25 @@ function createTestD1() {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(schemaSql);
 
+  let queryCount = 0;
+
   function wrapStmt(sql, bound = []) {
     return {
       bind(...args) {
         return wrapStmt(sql, args);
       },
       async first() {
+        queryCount += 1;
         const stmt = sqlite.prepare(sql);
         return stmt.get(...bound) ?? null;
       },
       async all() {
+        queryCount += 1;
         const stmt = sqlite.prepare(sql);
         return { results: stmt.all(...bound) };
       },
       async run() {
+        queryCount += 1;
         const stmt = sqlite.prepare(sql);
         const info = stmt.run(...bound);
         return { success: true, meta: { changes: Number(info.changes || 0) } };
@@ -38,6 +43,12 @@ function createTestD1() {
 
   return {
     sqlite,
+    getQueryCount() {
+      return queryCount;
+    },
+    resetQueryCount() {
+      queryCount = 0;
+    },
     prepare(sql) {
       return wrapStmt(sql);
     },
@@ -624,4 +635,178 @@ test("OA Bot scheduled() cleans expired D1 temp rows and NEVER calls LINE API", 
   } finally {
     globalThis.fetch = oldFetch;
   }
+});
+
+test("/api/vps/poll reads only 1 D1 meta row when idle and flips versions immediately on data/schedule/reminder writes (never on R2 upload)", async () => {
+  const DB = createTestD1();
+  const R2_IMAGES = createMemoryR2();
+  const env = { DB, R2_IMAGES, JWT_SECRET, VPS_R2_UPLOAD_SECRET: VPS_SECRET, DMX_ADMIN_INIT_PASS: "Admin#2026" };
+  const admin = (await loginAs(env, "duongnt", "Admin#2026")).data;
+  const stores = await (await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/stores", { headers: { Authorization: `Bearer ${admin.access_token}` } }),
+    env,
+    {}
+  )).json();
+  const storeId = stores.sieuThiDangChon;
+  const now = new Date().toISOString();
+  await DB.prepare("INSERT INTO dmx_line_nhom VALUES (?, ?, ?, 1, ?, ?)").bind("c13c9aba029c5142d0f414b0c22a888d9", admin.user_id, "VPS Group", now, now).run();
+
+  const poll = async (dv = 0, sv = 0, extra = "") => {
+    const res = await worker.fetch(
+      new Request(`https://dmx-line-bot.example/api/vps/poll?data_ver=${dv}&sched_ver=${sv}${extra}`, {
+        headers: { Authorization: `Bearer ${VPS_SECRET}` },
+      }),
+      env,
+      {}
+    );
+    assert.equal(res.status, 200);
+    return await res.json();
+  };
+
+  // 1. Initial poll returns both datasets + positive versions
+  const p0 = await poll(0, 0);
+  assert.equal(p0.data_changed, true);
+  assert.equal(p0.sched_changed, true);
+  assert.ok(p0.data_ver >= 1);
+  assert.ok(p0.sched_ver >= 1);
+  assert.equal(p0.candidates.length, 1);
+
+  // 2. Idle poll executes EXACTLY 1 D1 query (SELECT data_ver, sched_ver FROM dmx_sync_meta WHERE id = 1)
+  DB.resetQueryCount();
+  const pIdle = await poll(p0.data_ver, p0.sched_ver);
+  assert.equal(DB.getQueryCount(), 1, "Idle /api/vps/poll must execute exactly 1 D1 query");
+  assert.equal(pIdle.data_changed, false);
+  assert.equal(pIdle.sched_changed, false);
+  assert.equal("candidates" in pIdle, false);
+  assert.equal("schedules" in pIdle, false);
+
+  // Legacy endpoints with matching ?ver= also short-circuit to 1 query
+  DB.resetQueryCount();
+  const legCand = await (await worker.fetch(
+    new Request(`https://dmx-line-bot.example/api/vps/sync-candidates?ver=${p0.data_ver}`, {
+      headers: { Authorization: `Bearer ${VPS_SECRET}` },
+    }),
+    env,
+    {}
+  )).json();
+  assert.equal(legCand.unchanged, true);
+  assert.equal(DB.getQueryCount(), 1);
+
+  DB.resetQueryCount();
+  const legSched = await (await worker.fetch(
+    new Request(`https://dmx-line-bot.example/api/vps/schedules-and-reminders?ver=${p0.sched_ver}`, {
+      headers: { Authorization: `Bearer ${VPS_SECRET}` },
+    }),
+    env,
+    {}
+  )).json();
+  assert.equal(legSched.unchanged, true);
+  assert.equal(DB.getQueryCount(), 1);
+
+  // 3. POST /api/dmx/data bumps ONLY data_ver
+  const dataRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/data", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sieu_thi_id: storeId,
+        cac_ngay: { "2026-12-07": { doanhThu: { doanhThuQuyDoi: 321 } } },
+      }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(dataRes.status, 200);
+
+  const pAfterData = await poll(p0.data_ver, p0.sched_ver);
+  assert.equal(pAfterData.data_changed, true);
+  assert.equal(pAfterData.sched_changed, false);
+  assert.ok(pAfterData.data_ver > p0.data_ver);
+  assert.equal(pAfterData.candidates[0].latest_ngay, "2026-12-07");
+
+  // 4. POST /api/vps/r2-upload MUST NOT bump data_ver (prevents render loops)
+  const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  const r2Res = await worker.fetch(
+    new Request(`https://dmx-line-bot.example/api/vps/r2-upload?uid=${admin.user_id}&sid=${storeId}&loai=luyke_du_kien&ngay=2026-12-07`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${VPS_SECRET}` },
+      body: jpegBytes,
+    }),
+    env,
+    {}
+  );
+  assert.equal(r2Res.status, 200);
+  const pAfterR2 = await poll(pAfterData.data_ver, pAfterData.sched_ver);
+  assert.equal(pAfterR2.data_changed, false);
+  assert.equal(pAfterR2.sched_changed, false);
+
+  // 5. Schedule creation, reminder toggle, and schedule mark bump ONLY sched_ver
+  const schedRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/line/schedule", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        line_group_id: "c13c9aba029c5142d0f414b0c22a888d9",
+        sieu_thi_id: storeId,
+        gio: "10:00",
+        cac_thu: [1, 2, 3],
+        cac_noi_dung: ["luyke_du_kien"],
+        kieu_gui: "anh",
+      }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(schedRes.status, 200);
+  const schedId = (await schedRes.json()).lich.id;
+
+  const pAfterSched = await poll(pAfterData.data_ver, pAfterData.sched_ver);
+  assert.equal(pAfterSched.data_changed, false);
+  assert.equal(pAfterSched.sched_changed, true);
+  assert.equal(pAfterSched.schedules.length, 1);
+
+  const remRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/line/reminder", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ line_group_id: "c13c9aba029c5142d0f414b0c22a888d9", bat_nhac_phan_hoi: true, so_phut_cho: 20 }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(remRes.status, 200);
+
+  const pAfterRem = await poll(pAfterSched.data_ver, pAfterSched.sched_ver);
+  assert.equal(pAfterRem.sched_changed, true);
+  assert.equal(pAfterRem.reminders.length, 1);
+  assert.equal(pAfterRem.reminders[0].so_phut_cho, 20);
+
+  const markRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/vps/schedule-mark", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${VPS_SECRET}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ id: schedId }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(markRes.status, 200);
+
+  const pAfterMark = await poll(pAfterRem.data_ver, pAfterRem.sched_ver);
+  assert.equal(pAfterMark.sched_changed, true);
+  assert.ok(pAfterMark.schedules[0].lan_gui_cuoi);
+
+  const delSched = await worker.fetch(
+    new Request(`https://dmx-line-bot.example/api/dmx/line/schedule?id=${schedId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${admin.access_token}` },
+    }),
+    env,
+    {}
+  );
+  assert.equal(delSched.status, 200);
+
+  const pAfterDel = await poll(pAfterMark.data_ver, pAfterMark.sched_ver);
+  assert.equal(pAfterDel.sched_changed, true);
+  assert.equal(pAfterDel.schedules.length, 0);
 });

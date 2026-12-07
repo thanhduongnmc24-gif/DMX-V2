@@ -898,3 +898,108 @@ test("renderSingleEmployeeHealth (sk_<maNV>) mirrors compact iOS app detail layo
   assert.match(sk.svg, /\(SLLK\)/);
   assert.match(sk.svg, /\+17,34/); // 41.72 - 24.38 exceeded -> green +17,34
 });
+
+test("daemon mode uses single /api/vps/poll per tick, caches unchanged schedules/data, and syncs R2 immediately when dataVer increments", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "dmx-vps-poll-"));
+  try {
+    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs"]) {
+      const content = await readFile(join(srcDir, file), "utf8");
+      await writeFile(join(folder, file), content);
+    }
+    await writeFile(join(folder, "renderer.mjs"), `
+      export const CORE_REPORT_TYPES = ["luyke_du_kien"];
+      export function normalizeReportType(v) { return String(v || ""); }
+      export function listEmployeeHealthTypes() { return []; }
+      export function mergeMonthDataset(days) {
+        return { empty: false, ngay: days[0]?.ngay || "2026-12-07", updatedAt: days[0]?.ngay_cap_nhat || "", duLieu: {}, caiDat: {}, monthDays: days };
+      }
+      export async function renderReportJpeg(type, dataset) {
+        return { reportType: type, date: dataset.ngay, buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0]), text: "" };
+      }
+    `);
+    await writeFile(join(folder, "api.mjs"), `
+      import { appendFileSync } from "node:fs";
+      const pollCalls = [];
+      let datasetLoads = 0;
+      let r2Uploads = 0;
+      let tick = 0;
+      process.on("exit", () => appendFileSync(process.env.DMX_TEST_OUT, JSON.stringify({ pollCalls, datasetLoads, r2Uploads }) + "\\n"));
+      export function isVpsR2UploadConfigured() { return true; }
+      export async function uploadRenderedImageToR2() { r2Uploads += 1; return { ok: true }; }
+      export async function vpsPollState({ dataVer, schedVer, includeData }) {
+        tick += 1;
+        pollCalls.push({ tick, dataVer, schedVer, includeData });
+        if (tick === 1) {
+          return {
+            dataVer: 5,
+            schedVer: 3,
+            dataChanged: true,
+            schedChanged: true,
+            candidates: [{ id: "s1", nguoi_dung_id: "u1", latest_ngay: "2026-12-07", day_updated_at: "2026-12-07T01:00:00Z", store_updated_at: "2026-12-07T01:00:00Z" }],
+            schedules: [],
+            reminders: [],
+          };
+        }
+        if (tick === 2) {
+          // Idle tick: versions match -> no candidates/schedules loaded
+          return { dataVer: 5, schedVer: 3, dataChanged: false, schedChanged: false, candidates: null, schedules: null, reminders: null };
+        }
+        // Tick 3: app pushed new data -> dataVer bumped to 6
+        return {
+          dataVer: 6,
+          schedVer: 3,
+          dataChanged: true,
+          schedChanged: false,
+          candidates: [{ id: "s1", nguoi_dung_id: "u1", latest_ngay: "2026-12-07", day_updated_at: "2026-12-07T02:00:00Z", store_updated_at: "2026-12-07T01:00:00Z" }],
+          schedules: null,
+          reminders: null,
+        };
+      }
+      export async function vpsFetchSchedulesAndReminders() { throw new Error("Should use vpsPollState, not legacy vpsFetchSchedulesAndReminders"); }
+      export async function vpsFetchSyncCandidates() { throw new Error("Should use vpsPollState, not legacy vpsFetchSyncCandidates"); }
+      export async function vpsCheckScheduleActive() { return false; }
+      export async function vpsMarkScheduleSent() {}
+      export async function vpsBindGroup() { throw new Error("Unexpected"); }
+      export async function vpsCheckSentImage() { return null; }
+      export async function vpsMarkSentImage() {}
+      export async function vpsLoadStoreDataset() {
+        datasetLoads += 1;
+        return { store: { id: "s1", ngay_cap_nhat: "2026-12-07T01:00:00Z" }, days: [{ ngay: "2026-12-07", ngay_cap_nhat: "2026-12-07T02:00:00Z", du_lieu: {} }] };
+      }
+    `);
+    await writeFile(join(folder, "client.mjs"), `
+      export async function createLineClient() {
+        return {
+          base: { profile: { mid: "u_bot" }, talk: { getAllChatMids: async () => ({ invitedChatMids: [] }) } },
+          client: { fetchJoinedChats: async () => [] }
+        };
+      }
+    `);
+
+    const output = join(folder, "result.jsonl");
+    const stateFile = join(folder, "state.json");
+    const run = spawnSync(process.execPath, [join(folder, "scheduler.mjs"), "--daemon"], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        DMX_TEST_OUT: output,
+        DMX_STATE_PATH: stateFile,
+        DMX_MAX_TICKS: "3",
+        DMX_POLL_INTERVAL_MS: "60",
+      },
+      timeout: 10_000,
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const events = (await readFile(output, "utf8")).trim().split("\n").map(JSON.parse);
+    const ev = events.find((e) => e.pollCalls);
+    assert.equal(ev.pollCalls.length, 3);
+    assert.deepEqual(ev.pollCalls[0], { tick: 1, dataVer: 0, schedVer: 0, includeData: true });
+    assert.deepEqual(ev.pollCalls[1], { tick: 2, dataVer: 5, schedVer: 3, includeData: true });
+    assert.deepEqual(ev.pollCalls[2], { tick: 3, dataVer: 5, schedVer: 3, includeData: true });
+    // Tick 1 synced (1 load) + Tick 2 idle (0 loads) + Tick 3 dataVer=6 synced (1 load)
+    assert.equal(ev.datasetLoads, 2);
+    assert.equal(ev.r2Uploads, 2);
+  } finally {
+    if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
+  }
+});
