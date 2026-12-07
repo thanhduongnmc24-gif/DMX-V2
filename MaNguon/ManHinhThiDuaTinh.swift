@@ -1005,6 +1005,11 @@ enum BoPhanTichExcelThiDuaTinh {
                 ht = 0
             }
 
+            // Bỏ qua các siêu thị/kênh không được giao chỉ tiêu môn này (Target = 0/trống và % HT = 0)
+            if colTarget >= 0, (target ?? 0) <= 0.00001, ht <= 0.00001 {
+                continue
+            }
+
             let xhGoc = colXH >= 0 ? oTai(dong, colXH) : ""
             ketQua.append(DongDataThiDuaMon(
                 tinh: tinh,
@@ -1934,6 +1939,161 @@ enum BoVeAnhThiDuaTinh {
             )
         }
     }
+
+    /// Vẽ ảnh báo cáo Xếp hạng Top/Bottom theo từng kênh của 1 Môn thi đua (sheet DATA THIDUA)
+    static func veAnhLocMonThiDua(
+        tenMon: String,
+        phamVi: String,
+        cheDo: CheDoDuLieuVTB,
+        thoiGian: String,
+        tieuDeLoc: String,
+        cacNhomKenh: [(kenh: String, tongST: Int, soTop: Int, soBot: Int, dsHienThi: [(hang: Int, item: DongDataThiDuaMon, loai: LoaiXepHangST)])]
+    ) -> UIImage {
+        let width: CGFloat = 1080
+        let pad: CGFloat = 24
+        let headerH: CGFloat = 108
+        let channelHeaderH: CGFloat = 44
+        let tableHeaderH: CGFloat = 34
+        let rowH: CGFloat = 46
+
+        var tongChieuCao: CGFloat = pad + headerH + 16
+        for nhom in cacNhomKenh where !nhom.dsHienThi.isEmpty {
+            tongChieuCao += channelHeaderH + tableHeaderH + CGFloat(nhom.dsHienThi.count) * rowH + 18
+        }
+        tongChieuCao += 24
+
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 2.0
+        fmt.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: width, height: tongChieuCao), format: fmt)
+
+        return renderer.image { ctxObj in
+            let ctx = ctxObj.cgContext
+            UIColor(red: 0.96, green: 0.97, blue: 0.99, alpha: 1.0).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: tongChieuCao))
+
+            // Header banner
+            let headerRect = CGRect(x: pad, y: pad, width: width - pad * 2, height: headerH)
+            let headerPath = UIBezierPath(roundedRect: headerRect, cornerRadius: 16)
+            BangMauBCTD.xanhChuDao.setFill()
+            headerPath.fill()
+
+            veChu(
+                "🎯 XẾP HẠNG \(tieuDeLoc) MÔN: \(tenMon.uppercased())",
+                trong: CGRect(x: pad + 18, y: pad + 14, width: width - pad * 2 - 36, height: 42),
+                font: .systemFont(ofSize: 23, weight: .heavy),
+                mau: BangMauBCTD.vangSang,
+                canLe: .left
+            )
+
+            let tongAll = cacNhomKenh.reduce(0) { $0 + $1.tongST }
+            let tongTop = cacNhomKenh.reduce(0) { $0 + $1.soTop }
+            let tongBot = cacNhomKenh.reduce(0) { $0 + $1.soBot }
+            let subText = "\(phamVi) • \(cheDo.tenHienThi) • Tổng \(tongAll) ST (Top \(tongTop) • Bot \(tongBot)) • \(thoiGian.isEmpty ? "Mới nhất" : thoiGian)"
+            veChu(
+                subText,
+                trong: CGRect(x: pad + 18, y: pad + 60, width: width - pad * 2 - 36, height: 32),
+                font: .systemFont(ofSize: 15, weight: .semibold),
+                mau: .white,
+                canLe: .left
+            )
+
+            var y: CGFloat = pad + headerH + 16
+            let colW_XH: CGFloat = 68
+            let colW_Badge: CGFloat = 110
+            let colW_HT: CGFloat = 115
+            let colW_Boss: CGFloat = 220
+            let colW_Ten: CGFloat = (width - pad * 2) - colW_XH - colW_Boss - colW_HT - colW_Badge
+
+            let colX_XH = pad
+            let colX_Ten = colX_XH + colW_XH
+            let colX_Boss = colX_Ten + colW_Ten
+            let colX_HT = colX_Boss + colW_Boss
+            let colX_Badge = colX_HT + colW_HT
+
+            for nhom in cacNhomKenh where !nhom.dsHienThi.isEmpty {
+                let boxH = channelHeaderH + tableHeaderH + CGFloat(nhom.dsHienThi.count) * rowH
+                let boxRect = CGRect(x: pad, y: y, width: width - pad * 2, height: boxH)
+                let boxPath = UIBezierPath(roundedRect: boxRect, cornerRadius: 12)
+                UIColor.white.setFill()
+                boxPath.fill()
+
+                ctx.saveGState()
+                boxPath.addClip()
+
+                // Channel bar
+                BangMauBCTD.xanhChuDaoDam.setFill()
+                ctx.fill(CGRect(x: pad, y: y, width: width - pad * 2, height: channelHeaderH))
+                veChu(
+                    "🏷️ KÊNH \(nhom.kenh.uppercased()) — \(nhom.dsHienThi.count)/\(nhom.tongST) ST (Top \(nhom.soTop) • Bot \(nhom.soBot))",
+                    trong: CGRect(x: pad + 14, y: y + 9, width: width - pad * 2 - 28, height: 26),
+                    font: .systemFont(ofSize: 16.5, weight: .heavy),
+                    mau: BangMauBCTD.vangSang,
+                    canLe: .left
+                )
+
+                // Table header
+                let hy = y + channelHeaderH
+                UIColor(red: 0.92, green: 0.94, blue: 0.98, alpha: 1.0).setFill()
+                ctx.fill(CGRect(x: pad, y: hy, width: width - pad * 2, height: tableHeaderH))
+                let hFont = UIFont.systemFont(ofSize: 13.5, weight: .heavy)
+                let hColor = BangMauBCTD.xanhChuDaoDam
+                veChu("XH", trong: CGRect(x: colX_XH, y: hy + 8, width: colW_XH, height: 20), font: hFont, mau: hColor, canLe: .center)
+                veChu("TÊN SIÊU THỊ", trong: CGRect(x: colX_Ten + 8, y: hy + 8, width: colW_Ten - 12, height: 20), font: hFont, mau: hColor, canLe: .left)
+                veChu("BOSS / MÃ", trong: CGRect(x: colX_Boss + 6, y: hy + 8, width: colW_Boss - 12, height: 20), font: hFont, mau: hColor, canLe: .left)
+                veChu("% HT", trong: CGRect(x: colX_HT, y: hy + 8, width: colW_HT - 10, height: 20), font: hFont, mau: hColor, canLe: .right)
+                veChu("XẾP HẠNG", trong: CGRect(x: colX_Badge, y: hy + 8, width: colW_Badge, height: 20), font: hFont, mau: hColor, canLe: .center)
+
+                for (rIdx, row) in nhom.dsHienThi.enumerated() {
+                    let ry = hy + tableHeaderH + CGFloat(rIdx) * rowH
+                    let mauNhan: UIColor
+                    let tenBadge: String
+                    let nenRow: UIColor
+                    switch row.loai {
+                    case .top:
+                        mauNhan = BangMauBCTD.xanhDatChu
+                        tenBadge = "TOP"
+                        nenRow = BangMauBCTD.xanhDatNenDong
+                    case .bottom:
+                        mauNhan = BangMauBCTD.doYeuChu
+                        tenBadge = "BOT"
+                        nenRow = BangMauBCTD.doYeuNenDong
+                    case .giua:
+                        mauNhan = BangMauBCTD.vangKhaChu
+                        tenBadge = "GIỮA"
+                        nenRow = (rIdx % 2 == 0) ? .white : UIColor(red: 0.97, green: 0.98, blue: 0.995, alpha: 1.0)
+                    }
+                    nenRow.setFill()
+                    ctx.fill(CGRect(x: pad, y: ry, width: width - pad * 2, height: rowH))
+
+                    UIColor(red: 0.86, green: 0.89, blue: 0.94, alpha: 1.0).setFill()
+                    ctx.fill(CGRect(x: pad, y: ry + rowH - 0.8, width: width - pad * 2, height: 0.8))
+
+                    veChu("#\(row.hang)", trong: CGRect(x: colX_XH, y: ry + 13, width: colW_XH, height: 22), font: .monospacedDigitSystemFont(ofSize: 15, weight: .heavy), mau: mauNhan, canLe: .center)
+                    veChu(row.item.tenST, trong: CGRect(x: colX_Ten + 8, y: ry + 13, width: colW_Ten - 12, height: 22), font: .systemFont(ofSize: 14.5, weight: .bold), mau: BangMauBCTD.chuChinh, canLe: .left)
+
+                    var bossText = row.item.boss
+                    if bossText.isEmpty && !row.item.maKho.isEmpty { bossText = "Mã \(row.item.maKho)" }
+                    veChu(bossText, trong: CGRect(x: colX_Boss + 6, y: ry + 13, width: colW_Boss - 12, height: 22), font: .systemFont(ofSize: 13, weight: .medium), mau: BangMauBCTD.chuPhu, canLe: .left)
+
+                    let pctStr = BoPhanTichExcelThiDuaTinh.dinhDangPhanTram1So(row.item.phanTramHT)
+                    veChu(pctStr, trong: CGRect(x: colX_HT, y: ry + 13, width: colW_HT - 10, height: 22), font: .monospacedDigitSystemFont(ofSize: 15.5, weight: .heavy), mau: mauNhan, canLe: .right)
+
+                    let badgeRect = CGRect(x: colX_Badge + 18, y: ry + 11, width: colW_Badge - 36, height: 24)
+                    mauNhan.setFill()
+                    UIBezierPath(roundedRect: badgeRect, cornerRadius: 6).fill()
+                    veChu(tenBadge, trong: CGRect(x: badgeRect.minX, y: badgeRect.minY + 3, width: badgeRect.width, height: 18), font: .systemFont(ofSize: 12.5, weight: .heavy), mau: .white, canLe: .center)
+                }
+
+                ctx.restoreGState()
+                UIColor(red: 0.80, green: 0.85, blue: 0.92, alpha: 1.0).setStroke()
+                boxPath.lineWidth = 1.2
+                boxPath.stroke()
+
+                y += boxH + 18
+            }
+        }
+    }
 }
 
 // MARK: - Màn Hình Tab Mới: Thi Đua Tỉnh (VTB • Siêu Thị • Thi Đua)
@@ -1974,7 +2134,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     private var boLocSTHienTai: BoLocSieuThi = .tatCa
     private var anhSieuThiHienTai: UIImage?
     private var danhSachSTDangHien: [DongSieuThiTinh] = []
-    private var dangThuGonNguon: Bool = false
+    private var dangThuGonNguon: Bool = true
     private var xepHang7TinhTheoQD: Bool = false
     private enum CheDoTabThiDua: Int {
         case thiDuaTinh = 0
@@ -2005,8 +2165,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     // Thanh điều khiển: Chế độ + Gõ tỉnh + Chip tỉnh + 3 Tab con
     private let segCheDo = UISegmentedControl(items: ["📊 Lũy kế", "⚡ Realtime"])
     private var tinhDangChon: String = "Quảng Ngãi"
-    private let cuonChipTinh = UIScrollView()
-    private let nganChipTinh = UIStackView()
+    private let nutComboTinh = UIButton(type: .system)
     private let segTabCon = UISegmentedControl(items: ["1. VTB", "2. XH 7 Tỉnh", "3. Siêu thị", "4. Thi đua"])
 
     // Khu vực nội dung kết quả
@@ -2093,7 +2252,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         vongQuayTai.hidesWhenStopped = true
         vongQuayTai.color = BangMauBCTD.xanhChuDao
 
-        nutThuGonNguon.setTitle("Thu gọn ▲", for: .normal)
+        nutThuGonNguon.setTitle("Mở rộng ▼", for: .normal)
         nutThuGonNguon.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .bold)
         nutThuGonNguon.setTitleColor(BangMauBCTD.xanhChuDao, for: .normal)
         nutThuGonNguon.addTarget(self, action: #selector(bamThuGonNguon), for: .touchUpInside)
@@ -2102,10 +2261,14 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         hangTieuDe.axis = .horizontal
         hangTieuDe.alignment = .center
         hangTieuDe.spacing = 8
+        hangTieuDe.isUserInteractionEnabled = true
+        let tapTieuDe = UITapGestureRecognizer(target: self, action: #selector(bamThuGonNguon))
+        hangTieuDe.addGestureRecognizer(tapTieuDe)
         stack.addArrangedSubview(hangTieuDe)
 
         nganChiTietNguon.axis = .vertical
         nganChiTietNguon.spacing = 10
+        nganChiTietNguon.isHidden = dangThuGonNguon
         stack.addArrangedSubview(nganChiTietNguon)
 
         // 2 nút chọn file Excel: Lũy kế & Realtime
@@ -2159,7 +2322,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         nhanTrangThaiNguon.textColor = BangMauBCTD.xanhChuDaoDam
         nhanTrangThaiNguon.numberOfLines = 0
         nhanTrangThaiNguon.isHidden = true
-        stack.addArrangedSubview(nhanTrangThaiNguon)
+        nganChiTietNguon.addArrangedSubview(nhanTrangThaiNguon)
 
         nganChinh.addArrangedSubview(khungNguon)
     }
@@ -2220,6 +2383,18 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             stack.bottomAnchor.constraint(equalTo: the.bottomAnchor, constant: -12)
         ])
 
+        // Combobox chọn Tỉnh (nằm trên Lũy kế / Realtime)
+        nutComboTinh.backgroundColor = BangMauBCTD.nenThePhu
+        nutComboTinh.layer.cornerRadius = 10
+        nutComboTinh.layer.borderWidth = 1.3
+        nutComboTinh.layer.borderColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.45).cgColor
+        nutComboTinh.contentHorizontalAlignment = .fill
+        nutComboTinh.contentEdgeInsets = UIEdgeInsets(top: 9, left: 12, bottom: 9, right: 12)
+        nutComboTinh.titleLabel?.font = .systemFont(ofSize: 13.5, weight: .heavy)
+        nutComboTinh.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutComboTinh.showsMenuAsPrimaryAction = true
+        stack.addArrangedSubview(nutComboTinh)
+
         // Chuyển Lũy kế / Realtime + Nút Tìm kiếm Siêu thị
         segCheDo.selectedSegmentIndex = 0
         segCheDo.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
@@ -2246,21 +2421,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         hangCheDo.alignment = .fill
         stack.addArrangedSubview(hangCheDo)
 
-        // Thanh chip chọn nhanh Tỉnh (kéo qua kéo lại)
-        cuonChipTinh.showsHorizontalScrollIndicator = false
-        cuonChipTinh.heightAnchor.constraint(equalToConstant: 38).isActive = true
-        nganChipTinh.axis = .horizontal
-        nganChipTinh.spacing = 6
-        nganChipTinh.translatesAutoresizingMaskIntoConstraints = false
-        cuonChipTinh.addSubview(nganChipTinh)
-        NSLayoutConstraint.activate([
-            nganChipTinh.topAnchor.constraint(equalTo: cuonChipTinh.contentLayoutGuide.topAnchor),
-            nganChipTinh.bottomAnchor.constraint(equalTo: cuonChipTinh.contentLayoutGuide.bottomAnchor),
-            nganChipTinh.leadingAnchor.constraint(equalTo: cuonChipTinh.contentLayoutGuide.leadingAnchor),
-            nganChipTinh.trailingAnchor.constraint(equalTo: cuonChipTinh.contentLayoutGuide.trailingAnchor),
-            nganChipTinh.heightAnchor.constraint(equalTo: cuonChipTinh.frameLayoutGuide.heightAnchor)
-        ])
-        stack.addArrangedSubview(cuonChipTinh)
+        // Combobox chọn Tỉnh đã đặt ở trên Lũy kế / Realtime
 
         // 3 tab con: 1. Sheet VTB | 2. Siêu thị | 3. Thi đua
         segTabCon.selectedSegmentIndex = 0
@@ -2492,37 +2653,24 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     }
 
     private func capNhatChipTinh() {
-        nganChipTinh.arrangedSubviews.forEach {
-            nganChipTinh.removeArrangedSubview($0)
-            $0.removeFromSuperview()
-        }
         let dsTinh = duLieuDangXem?.danhSachTinh ?? ["Quảng Ngãi", "Quảng Nam", "Đà Nẵng", "Bình Định", "Thành phố Huế", "Kon Tum", "Gia Lai"]
         let dangChon = tuKhoaTinhHienTai
+        nutComboTinh.setTitle("📍  Tỉnh: \(dangChon)   ⌄", for: .normal)
 
-        for tinh in dsTinh {
-            let laDangChon = BoPhanTichExcelThiDuaTinh.khopTinh(tinh, tuKhoa: dangChon)
-            let btn = UIButton(type: .system)
-            btn.setTitle(tinh, for: .normal)
-            btn.titleLabel?.font = .systemFont(ofSize: 13.5, weight: laDangChon ? .heavy : .bold)
-            btn.backgroundColor = laDangChon ? BangMauBCTD.xanhChuDao : BangMauBCTD.nenThePhu
-            btn.setTitleColor(laDangChon ? .white : BangMauBCTD.chuChinh, for: .normal)
-            btn.layer.cornerRadius = 18
-            btn.layer.borderWidth = 1.2
-            btn.layer.borderColor = (laDangChon ? BangMauBCTD.xanhChuDao : BangMauBCTD.vienThe).cgColor
-            btn.contentEdgeInsets = UIEdgeInsets(top: 6, left: 14, bottom: 6, right: 14)
-            btn.accessibilityLabel = tinh
-            btn.addTarget(self, action: #selector(bamChipTinh(_:)), for: .touchUpInside)
-            nganChipTinh.addArrangedSubview(btn)
+        let actions = dsTinh.map { tinh in
+            UIAction(
+                title: tinh,
+                state: BoPhanTichExcelThiDuaTinh.khopTinh(tinh, tuKhoa: dangChon) ? .on : .off
+            ) { [weak self] _ in
+                guard let self = self else { return }
+                self.tinhDangChon = tinh
+                UserDefaults.standard.set(tinh, forKey: Self.khoaTinhDaChon)
+                self.view.endEditing(true)
+                self.capNhatChipTinh()
+                self.veNoiDungHienTai()
+            }
         }
-    }
-
-    @objc private func bamChipTinh(_ sender: UIButton) {
-        guard let tinh = sender.accessibilityLabel else { return }
-        tinhDangChon = tinh
-        UserDefaults.standard.set(tinh, forKey: Self.khoaTinhDaChon)
-        view.endEditing(true)
-        capNhatChipTinh()
-        veNoiDungHienTai()
+        nutComboTinh.menu = UIMenu(title: "Chọn tỉnh", children: actions)
     }
 
     // MARK: - Vẽ Nội Dung Theo Tab Con
@@ -3873,7 +4021,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
 
         return sorted.enumerated().map { idx, item in
             let loai: LoaiXepHangST
-            if idx < soTop {
+            if idx < soTop && item.phanTramHT > 0.00001 {
                 loai = .top
             } else if idx >= n - soBot {
                 loai = .bottom
@@ -4077,9 +4225,17 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         lbTomTat.numberOfLines = 0
         stDK.addArrangedSubview(lbTomTat)
 
-        let nutCopyMon = taoNutChinh(tieuDe: "📋 Copy Xếp Hạng Top/Bottom Theo Kênh", nen: BangMauBCTD.vangSang, chu: BangMauBCTD.chuTrenNenVang)
+        let nutCopyMon = taoNutChinh(tieuDe: "📋 Copy XH Kênh", nen: BangMauBCTD.xanhChuDao, chu: .white)
         nutCopyMon.addTarget(self, action: #selector(bamCopyXepHangMonThiDua), for: .touchUpInside)
-        stDK.addArrangedSubview(nutCopyMon)
+
+        let nutAnhMon = taoNutChinh(tieuDe: "🖼️ Xuất Ảnh Môn", nen: BangMauBCTD.vangSang, chu: BangMauBCTD.chuTrenNenVang)
+        nutAnhMon.addTarget(self, action: #selector(bamXuatAnhLocMonThiDua), for: .touchUpInside)
+
+        let hangNutMon = UIStackView(arrangedSubviews: [nutCopyMon, nutAnhMon])
+        hangNutMon.axis = .horizontal
+        hangNutMon.spacing = 8
+        hangNutMon.distribution = .fillEqually
+        stDK.addArrangedSubview(hangNutMon)
 
         nganNoiDung.addArrangedSubview(theDieuKhien)
 
@@ -4283,6 +4439,57 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         }
         UIPasteboard.general.string = lines.joined(separator: "\n")
         hienToast("✅ Đã copy Top/Bottom theo kênh môn \(monThiDuaDangChon)!")
+    }
+
+    @objc private func bamXuatAnhLocMonThiDua() {
+        guard let dl = duLieuDangXem else { return }
+        let tatCa = nguonDataThiDuaMon(dl)
+        let cacTinhCo = Set(tatCa.map { BoPhanTichExcelThiDuaTinh.chuanHoaTimKiem($0.tinh) }.filter { !$0.isEmpty })
+        let theoPhamVi = (cacTinhCo.count > 1 && !locMonTatCaTinh)
+            ? tatCa.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoaTinhHienTai) }
+            : tatCa
+        let khoaMon = BoPhanTichExcelThiDuaTinh.chuanHoaTimKiem(monThiDuaDangChon)
+        let dsCuaMon = theoPhamVi.filter { BoPhanTichExcelThiDuaTinh.chuanHoaTimKiem($0.tenMon) == khoaMon }
+        let tatCaNhomKenh = nhomVaXepHangTheoKenh(dsCuaMon)
+        let nhomDangXem = kenhLocMonDangChon == "ALL"
+            ? tatCaNhomKenh
+            : tatCaNhomKenh.filter { $0.kenh == kenhLocMonDangChon }
+
+        let tieuDeLoc = boLocTopBotMon == 1 ? "TOP" : (boLocTopBotMon == 2 ? "BOTTOM" : "TOP & BOTTOM")
+        let phamViText = (cacTinhCo.count > 1 && !locMonTatCaTinh) ? "Tỉnh \(tuKhoaTinhHienTai)" : "Tất cả siêu thị"
+
+        let duLieuAnh = nhomDangXem.map { nhom -> (kenh: String, tongST: Int, soTop: Int, soBot: Int, dsHienThi: [(hang: Int, item: DongDataThiDuaMon, loai: LoaiXepHangST)]) in
+            let dsHien: [(hang: Int, item: DongDataThiDuaMon, loai: LoaiXepHangST)]
+            if boLocTopBotMon == 1 {
+                dsHien = nhom.dsXepHang.filter { $0.loai == .top }
+            } else if boLocTopBotMon == 2 {
+                dsHien = nhom.dsXepHang.filter { $0.loai == .bottom }.reversed()
+            } else {
+                dsHien = nhom.dsXepHang
+            }
+            return (
+                kenh: nhom.kenh,
+                tongST: nhom.dsXepHang.count,
+                soTop: nhom.dsXepHang.filter { $0.loai == .top }.count,
+                soBot: nhom.dsXepHang.filter { $0.loai == .bottom }.count,
+                dsHienThi: dsHien
+            )
+        }.filter { !$0.dsHienThi.isEmpty }
+
+        guard !duLieuAnh.isEmpty else {
+            hienToast("⚠️ Không có dữ liệu để xuất ảnh.")
+            return
+        }
+
+        let img = BoVeAnhThiDuaTinh.veAnhLocMonThiDua(
+            tenMon: monThiDuaDangChon,
+            phamVi: phamViText,
+            cheDo: dl.cheDo,
+            thoiGian: dl.thoiGianBaoCao,
+            tieuDeLoc: tieuDeLoc,
+            cacNhomKenh: duLieuAnh
+        )
+        chiaSeAnh(img)
     }
 
     private func layDuLieuBangXHSTTinh(_ dl: DuLieuFileThiDuaTinh) -> (
