@@ -358,7 +358,9 @@ enum BoPhanTichExcelThiDuaTinh {
         }
 
         let ketQuaBoss = phanTichSheetBossThiDua(sheetBoss)
-        let ketQuaDataTD = phanTichSheetDataThiDuaRT(sheetDataTD, mapSTTheoMa: mapSTTheoMa, mapSTTheoTen: mapSTTheoTen)
+        let ketQuaDataTD = (cheDo == .realtime)
+            ? phanTichSheetDataThiDuaRT(sheetDataTD, mapSTTheoMa: mapSTTheoMa, mapSTTheoTen: mapSTTheoTen)
+            : []
         let ketQuaDataTDMon = phanTichSheetDataThiDuaChiTiet(sheetDataTD, mapSTTheoMa: mapSTTheoMa, mapSTTheoTen: mapSTTheoTen)
 
         return DuLieuFileThiDuaTinh(
@@ -1002,11 +1004,11 @@ enum BoPhanTichExcelThiDuaTinh {
                 else if norm == "kenh" { colKenh = c }
                 else if norm == "ma kho" || norm == "ma st" || norm.contains("ma chi nhanh") { cMa = c }
                 else if norm.contains("ten sieu thi") || norm == "sieu thi" || norm.contains("ten st") { cTen = c }
-                else if norm.contains("dk % ht") || norm.contains("dk ht") || norm.contains("dk cuoi ngay") || norm.contains("% dk") || norm.contains("du kien") {
-                    colDK = c
+                else if norm.contains("dk % ht") || norm.contains("dk ht") || norm.contains("dk cuoi ngay") || norm.contains("% dk") {
+                    if colDK < 0 { colDK = c }
                 }
                 else if norm.contains("hoan thanh realtime") || norm.contains("% ht rt") || norm == "ht rt" || norm.contains("ht realtime") || norm == "% ht" {
-                    colRT = c
+                    if colRT < 0 { colRT = c }
                 }
             }
             if cMa >= 0 && cTen >= 0 {
