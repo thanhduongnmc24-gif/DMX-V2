@@ -1,6 +1,7 @@
 import UIKit
 import PhotosUI
 import UniformTypeIdentifiers
+import ImageIO
 
 // MARK: - Menu Điều Hướng Trượt Bên Trái (Giao diện Sáng Tươi Chuẩn ĐMX & BaoCaoThiDua)
 // Dưới "Tổng quan" có nút "Báo cáo"; trong "Đổ số - Xem số" có 3 mục: 1. Xem số | 2. Nhập số | 3. Xuất ảnh; có nút "Cài đặt"
@@ -4722,15 +4723,45 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
     private func moThuVienAnh(cheDo: CheDoQuetAnh, gioiHan: Int) {
         cheDoQuet = cheDo
+        URLCache.shared.removeAllCachedResponses()
         var cauHinh = PHPickerConfiguration()
         cauHinh.filter = .images
-        cauHinh.selectionLimit = (gioiHan <= 0 || gioiHan == 10) ? 50 : max(gioiHan, 50)
+        cauHinh.preferredAssetRepresentationMode = .current
+        cauHinh.selectionLimit = (gioiHan <= 0 || gioiHan == 10) ? 30 : max(gioiHan, 30)
         if #available(iOS 15.0, *) {
             cauHinh.selection = .ordered
         }
         let picker = PHPickerViewController(configuration: cauHinh)
         picker.delegate = self
-        present(picker, animated: true)
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            if let dangHien = self.presentedViewController {
+                dangHien.dismiss(animated: false) { [weak self] in
+                    self?.present(picker, animated: true)
+                }
+            } else {
+                self.present(picker, animated: true)
+            }
+        }
+    }
+
+    /// Giải mã ảnh từ Data với ImageIO + autoreleasepool (giới hạn cạnh tối đa 2200px) để chống tràn RAM khi chọn nhiều ảnh
+    private static func giaiMaAnhAnToan(tu data: Data, maxPixel: CGFloat = 2200) -> UIImage? {
+        autoreleasepool {
+            guard let src = CGImageSourceCreateWithData(data as CFData, nil) else {
+                return UIImage(data: data)
+            }
+            let opts: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixel
+            ]
+            if let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) {
+                return UIImage(cgImage: cg)
+            }
+            return UIImage(data: data)
+        }
     }
 
     private func moChonTepAnh(cheDo: CheDoQuetAnh, gioiHan: Int) {
@@ -4793,50 +4824,39 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         guard !results.isEmpty else { return }
 
         let cheDo = cheDoQuet
-        let nhom = DispatchGroup()
-        let khoaAnh = NSLock()
-        var danhSach = Array<UIImage?>(repeating: nil, count: results.count)
-
-        for (i, r) in results.enumerated() {
-            let provider = r.itemProvider
-            if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                nhom.enter()
-                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
-                    if let data, let img = UIImage(data: data) {
-                        khoaAnh.lock()
-                        danhSach[i] = img
-                        khoaAnh.unlock()
-                        nhom.leave()
-                    } else if provider.canLoadObject(ofClass: UIImage.self) {
-                        provider.loadObject(ofClass: UIImage.self) { obj, _ in
-                            if let img = obj as? UIImage {
-                                khoaAnh.lock()
-                                danhSach[i] = img
-                                khoaAnh.unlock()
-                            }
-                            nhom.leave()
+        // Đọc tuần tự từng ảnh qua ImageIO + autoreleasepool để tránh nổ RAM (Jetsam crash) khi chọn nhiều ảnh
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var cacAnh: [UIImage] = []
+            cacAnh.reserveCapacity(results.count)
+            for r in results {
+                let provider = r.itemProvider
+                let sem = DispatchSemaphore(value: 0)
+                var anhNhan: UIImage?
+                if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                    provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                        if let data = data {
+                            anhNhan = Self.giaiMaAnhAnToan(tu: data)
                         }
-                    } else {
-                        nhom.leave()
+                        sem.signal()
                     }
+                    _ = sem.wait(timeout: .now() + 15)
                 }
-            } else if provider.canLoadObject(ofClass: UIImage.self) {
-                nhom.enter()
-                provider.loadObject(ofClass: UIImage.self) { obj, _ in
-                    if let img = obj as? UIImage {
-                        khoaAnh.lock()
-                        danhSach[i] = img
-                        khoaAnh.unlock()
+                if anhNhan == nil && provider.canLoadObject(ofClass: UIImage.self) {
+                    let sem2 = DispatchSemaphore(value: 0)
+                    provider.loadObject(ofClass: UIImage.self) { obj, _ in
+                        anhNhan = obj as? UIImage
+                        sem2.signal()
                     }
-                    nhom.leave()
+                    _ = sem2.wait(timeout: .now() + 15)
+                }
+                if let img = anhNhan {
+                    cacAnh.append(img)
                 }
             }
-        }
-
-        nhom.notify(queue: .main) { [weak self] in
-            guard let self = self else { return }
-            let cacAnh = danhSach.compactMap { $0 }
-            self.xuLyDanhSachAnhDaChon(cacAnh, theo: cheDo)
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, !cacAnh.isEmpty else { return }
+                self.xuLyDanhSachAnhDaChon(cacAnh, theo: cheDo)
+            }
         }
     }
 

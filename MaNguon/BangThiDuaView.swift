@@ -1280,14 +1280,11 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         luoi.isHidden = trong || (kieu != .theGon)
         nutSoCot.isHidden = (kieu != .theGon)
 
-        if !trong {
-            if kieu == .bangChiTiet {
-                bang8Cot.reloadData()
-            } else {
-                luoi.collectionViewLayout.invalidateLayout()
-                luoi.reloadData()
-            }
-        }
+        // Luôn đồng bộ lại số dòng/ô của cả UITableView & UICollectionView (kể cả khi danh sách rỗng)
+        // để tránh crash EXC_BREAKPOINT do indexPath cũ lệch với danhSachHienThi.
+        bang8Cot.reloadData()
+        luoi.collectionViewLayout.invalidateLayout()
+        luoi.reloadData()
     }
 
     private func tenDeSapXep(_ ten: String) -> String {
@@ -1325,6 +1322,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: OTheThiDuaCell.ma, for: indexPath) as! OTheThiDuaCell
+        guard danhSachHienThi.indices.contains(indexPath.item) else { return cell }
         cell.gan(danhSachHienThi[indexPath.item], xemDuKien: hieuLucXemDuKien)
         return cell
     }
@@ -1335,7 +1333,10 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
     }
 
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
-        let rong = collectionView.bounds.width
+        let rong = max(120, collectionView.bounds.width)
+        guard danhSachHienThi.indices.contains(indexPath.item) else {
+            return CGSize(width: rong, height: 64)
+        }
         let dong = danhSachHienThi[indexPath.item]
         let xemDK = hieuLucXemDuKien
         if soCotTrenDienThoai == 2 {
@@ -1362,6 +1363,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
     }
 
     func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
+        guard danhSachHienThi.indices.contains(indexPath.row) else { return 44 }
         let dong = danhSachHienThi[indexPath.row]
         return tinhChieuCaoDong8Cot(dong: dong, hienNhanNV: true)
     }
@@ -1372,6 +1374,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         cell.selectionStyle = .default
         cell.contentView.subviews.forEach { $0.removeFromSuperview() }
 
+        guard danhSachHienThi.indices.contains(indexPath.row) else { return cell }
         let dong = danhSachHienThi[indexPath.row]
         let caoDong = tinhChieuCaoDong8Cot(dong: dong, hienNhanNV: true)
         let viewDong = taoViewDongDuLieu8Cot(
@@ -2017,14 +2020,16 @@ private final class VeBieuDoCotRealtimeView: UIView {
     }
 
     override func draw(_ rect: CGRect) {
-        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        guard rect.width.isFinite, rect.height.isFinite, rect.width > 10, rect.height > 10,
+              let ctx = UIGraphicsGetCurrentContext() else { return }
         let caoVe = max(40, rect.height - leTren - leDuoi)
         let rongVe = max(60, rect.width - leTrai - lePhai)
 
         let maxValRaw = danhSachNgay.reduce(0.0) { acc, item in
-            max(acc, item.doanhThuQuyDoi)
+            let v = item.doanhThuQuyDoi.isFinite ? item.doanhThuQuyDoi : 0
+            return max(acc, v)
         }
-        let maxVal = maxValRaw > 0 ? maxValRaw * 1.15 : 100.0
+        let maxVal = (maxValRaw.isFinite && maxValRaw > 0) ? maxValRaw * 1.15 : 100.0
 
         let fontTruc = UIFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold)
         let mauChuPhu = UIColor.secondaryLabel
@@ -2511,6 +2516,8 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
 
     private let soDongTongKetCuoiBang: Int = 3
     private let chieuCaoMoiDongBang: CGFloat = 52
+    private var duBaoHienTai: DuBaoQuyDoiThang?
+    private var dsCoSoHienTai: [DuLieuRealtimeNgayTrongThang] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -2717,6 +2724,9 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         bangNgay.delegate = self
         bangNgay.isScrollEnabled = false
         bangNgay.rowHeight = chieuCaoMoiDongBang
+        bangNgay.estimatedRowHeight = 0
+        bangNgay.estimatedSectionHeaderHeight = 0
+        bangNgay.estimatedSectionFooterHeight = 0
         bangNgay.separatorInset = UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
         if #available(iOS 15.0, *) {
             bangNgay.sectionHeaderTopPadding = 0
@@ -3745,14 +3755,17 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         }
 
         let duBao = KhoDuLieu.dungChung.tinhDuBaoQuyDoiTuRealtime(cho: ngayHienTai, cheDoDangXem: .realtime)
+        self.duBaoHienTai = duBao
+        self.dsCoSoHienTai = dsCoSo
         let tomTat = taoNoiDungTomTatThang(dsCoSo: dsCoSo, duBao: duBao)
         nhanTomTatRT.numberOfLines = 0
         nhanTomTatRT.text = "\(tomTat.dong1)\n\(tomTat.dong2)"
 
         veBieuDo.ngayDangChon = ngayChon
         veBieuDo.danhSachNgay = danhSachBieuDo
-        let rongCan = max(bounds.width - 20, 62 + CGFloat(max(1, danhSachBieuDo.count)) * veBieuDo.chieuRongMoiNgay)
-        rangBuocRongBieuDo?.constant = rongCan
+        let rongKhung = bounds.width.isFinite && bounds.width > 40 ? (bounds.width - 20) : 340
+        let rongCan = max(rongKhung, 62 + CGFloat(max(1, danhSachBieuDo.count)) * veBieuDo.chieuRongMoiNgay)
+        rangBuocRongBieuDo?.constant = min(2400, rongCan)
 
         let soDong = danhSachBieuDo.count + soDongTongKetCuoiBang
         rangBuocCaoBang?.constant = 42 + CGFloat(soDong) * chieuCaoMoiDongBang
@@ -3796,7 +3809,9 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
             lb.adjustsFontSizeToFitWidth = false
             lb.textAlignment = (i == 0) ? .left : .right
             stack.addArrangedSubview(lb)
-            lb.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: tyLe[i]).isActive = true
+            let rgW = lb.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: tyLe[i])
+            rgW.priority = UILayoutPriority(999)
+            rgW.isActive = true
         }
         return header
     }
@@ -3822,8 +3837,8 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
             stack.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor)
         ])
 
-        let duBao = KhoDuLieu.dungChung.tinhDuBaoQuyDoiTuRealtime(cho: ngayHienTai, cheDoDangXem: .realtime)
-        let dsCoSo = tatCaNgayTrongThang.filter { $0.coDuLieu }
+        let duBao = duBaoHienTai ?? KhoDuLieu.dungChung.tinhDuBaoQuyDoiTuRealtime(cho: ngayHienTai, cheDoDangXem: .realtime)
+        let dsCoSo = dsCoSoHienTai
         let fontDongNhat = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)
 
         if indexPath.row >= danhSachBieuDo.count {
@@ -3912,7 +3927,9 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
                     lb.textColor = .label
                 }
                 stack.addArrangedSubview(lb)
-                lb.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: tyLe[i]).isActive = true
+                let rgW = lb.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: tyLe[i])
+            rgW.priority = UILayoutPriority(999)
+            rgW.isActive = true
             }
             return cell
         }
@@ -3977,7 +3994,9 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
                 lb.textColor = .secondaryLabel
             }
             stack.addArrangedSubview(lb)
-            lb.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: tyLe[i]).isActive = true
+            let rgW = lb.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: tyLe[i])
+            rgW.priority = UILayoutPriority(999)
+            rgW.isActive = true
         }
         return cell
     }
