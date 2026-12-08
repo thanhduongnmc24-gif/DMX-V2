@@ -3941,7 +3941,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         }
 
         let nhanCheDo = cheDoDoanhThu.tieuDe
-        if laNhanVien {
+        if hienThanhNV {
             nutThemAnhMoi.isHidden = false
             nutThemAnhMoi.setTitle(" Nhập số", for: .normal)
             nutThemAnhMoi.accessibilityLabel = "Nhập dữ liệu Nhân viên (\(nhanCheDo))"
@@ -4210,6 +4210,10 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     // MARK: - Nút Nhập ảnh & Xoá
 
     @objc private func bamThemAnhMoi() {
+        if mucMenuChinh == .nhanVien {
+            moMenuNhapDuLieuNhanVien()
+            return
+        }
         switch tabXemSo {
         case .luyKe, .realtime:
             moHuongDanQuetAnhThiDua()
