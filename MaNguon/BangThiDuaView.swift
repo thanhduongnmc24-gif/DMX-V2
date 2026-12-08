@@ -126,24 +126,25 @@ final class TheDoanhThuView: UIControl {
         self.noiBatSo = hienChamTron
         self.nenNoiBat = nenNoiBat
         super.init(frame: .zero)
-        backgroundColor = nenNoiBat ? .clear : BangMauBCTD.nenThePhu
+        let dungNenGradient = nenNoiBat && !BangMauBCTD.laToiNeon
+        backgroundColor = dungNenGradient ? .clear : BangMauBCTD.nenThe
         layer.cornerRadius = 10
         layer.borderWidth = 1
-        layer.borderColor = (nenNoiBat ? mauBatDau.withAlphaComponent(0.55) : BangMauBCTD.vienThe).cgColor
+        layer.borderColor = (nenNoiBat ? mauBatDau.withAlphaComponent(BangMauBCTD.laToiNeon ? 0.45 : 0.55) : BangMauBCTD.vienThe).cgColor
         clipsToBounds = true
 
-        if nenNoiBat {
+        if dungNenGradient {
             lopGradient.colors = [mauBatDau.cgColor, mauKetThuc.cgColor]
             lopGradient.startPoint = CGPoint(x: 0, y: 0)
             lopGradient.endPoint = CGPoint(x: 1, y: 1)
             layer.insertSublayer(lopGradient, at: 0)
         }
-        nenDauThe.backgroundColor = nenNoiBat ? UIColor.white.withAlphaComponent(0.12) : mauBatDau.withAlphaComponent(0.16)
-        vachTrai.backgroundColor = nenNoiBat ? UIColor.white.withAlphaComponent(0.72) : mauBatDau
+        nenDauThe.backgroundColor = dungNenGradient ? UIColor.white.withAlphaComponent(0.12) : mauBatDau.withAlphaComponent(BangMauBCTD.laToiNeon ? 0.14 : 0.16)
+        vachTrai.backgroundColor = dungNenGradient ? UIColor.white.withAlphaComponent(0.72) : mauBatDau
 
         nhanTieuDe.text = tieuDe
         nhanTieuDe.font = .systemFont(ofSize: 8.5, weight: .bold)
-        nhanTieuDe.textColor = nenNoiBat ? UIColor.white.withAlphaComponent(0.94) : BangMauBCTD.chuPhu
+        nhanTieuDe.textColor = dungNenGradient ? UIColor.white.withAlphaComponent(0.94) : BangMauBCTD.chuPhu
         nhanTieuDe.textAlignment = .center
         nhanTieuDe.numberOfLines = 0
         nhanTieuDe.lineBreakMode = .byWordWrapping
@@ -151,17 +152,17 @@ final class TheDoanhThuView: UIControl {
 
         nhanGiaTriChinh.text = "0,00"
         nhanGiaTriChinh.font = .systemFont(ofSize: 13.0, weight: .heavy)
-        nhanGiaTriChinh.textColor = nenNoiBat ? .white : (hienChamTron ? mauKetThuc : BangMauBCTD.chuChinh)
+        nhanGiaTriChinh.textColor = dungNenGradient ? .white : (nenNoiBat ? mauKetThuc : (hienChamTron ? mauKetThuc : BangMauBCTD.chuChinh))
         nhanGiaTriChinh.textAlignment = .center
         nhanGiaTriChinh.numberOfLines = 0
         nhanGiaTriChinh.lineBreakMode = .byWordWrapping
         nhanGiaTriChinh.adjustsFontSizeToFitWidth = false
 
-        vachKe.backgroundColor = nenNoiBat ? UIColor.white.withAlphaComponent(0.28) : BangMauBCTD.vienThe
+        vachKe.backgroundColor = dungNenGradient ? UIColor.white.withAlphaComponent(0.28) : BangMauBCTD.vienThe
 
         nhanTarget.text = "TARGET: 0,00"
         nhanTarget.font = .systemFont(ofSize: 8.0, weight: .bold)
-        nhanTarget.textColor = nenNoiBat ? UIColor.white.withAlphaComponent(0.88) : BangMauBCTD.chuMo
+        nhanTarget.textColor = dungNenGradient ? UIColor.white.withAlphaComponent(0.88) : BangMauBCTD.chuMo
         nhanTarget.textAlignment = .center
         nhanTarget.numberOfLines = 0
         nhanTarget.lineBreakMode = .byWordWrapping
@@ -868,8 +869,14 @@ final class OTheThiDuaCell: UICollectionViewCell {
         }
 
         let mauTT = BangMauBCTD.mauTrangThai(phanTram: pt)
-        // Nền trạng thái đậm hơn một nhịp để các môn dễ phân biệt; bỏ vạch trái.
-        khungThe.backgroundColor = mauTT.pill.withAlphaComponent(xemDuKien ? 0.34 : 0.58)
+        if BangMauBCTD.laToiNeon {
+            // Ban đêm: giữ nền thẻ tím than đồng bộ, nhấn nhẹ bằng viền + badge % + thanh tiến độ để không chói mắt
+            khungThe.backgroundColor = BangMauBCTD.nenThe
+            khungThe.layer.borderColor = mauTT.vach.withAlphaComponent(0.40).cgColor
+        } else {
+            khungThe.backgroundColor = mauTT.pill.withAlphaComponent(xemDuKien ? 0.34 : 0.58)
+            khungThe.layer.borderColor = BangMauBCTD.vienThe.cgColor
+        }
         vachTrai.backgroundColor = .clear
         vachTrai.isHidden = true
         nhanPhanTram.backgroundColor = xemDuKien ? .clear : mauTT.pill
@@ -888,10 +895,10 @@ final class OTheThiDuaCell: UICollectionViewCell {
         } else {
             if dong.conThieu > 0.005 {
                 nhanConThieu.text = "Còn: \(dong.conThieu.chuoiSoVN)"
-                nhanConThieu.textColor = .secondaryLabel
+                nhanConThieu.textColor = BangMauBCTD.chuPhu
             } else {
                 nhanConThieu.text = "Vượt: \(dong.vuotMuc.chuoiSoVN)"
-                nhanConThieu.textColor = UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1)
+                nhanConThieu.textColor = BangMauBCTD.xanhDatChu
             }
         }
 

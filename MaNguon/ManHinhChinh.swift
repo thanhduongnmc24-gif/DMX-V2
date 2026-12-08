@@ -666,18 +666,18 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         khungThanhDieuHuong.translatesAutoresizingMaskIntoConstraints = false
         khungThanhDieuHuong.addSubview(hangDieuHuong)
         let vachNeonNav = UIView()
-        vachNeonNav.backgroundColor = BangMauBCTD.laToiNeon ? BangMauBCTD.vangChuDao : .clear
+        vachNeonNav.backgroundColor = BangMauBCTD.laToiNeon ? BangMauBCTD.vienThe : .clear
         vachNeonNav.translatesAutoresizingMaskIntoConstraints = false
         khungThanhDieuHuong.addSubview(vachNeonNav)
         NSLayoutConstraint.activate([
             hangDieuHuong.topAnchor.constraint(equalTo: khungThanhDieuHuong.topAnchor, constant: 4),
-            hangDieuHuong.bottomAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor, constant: BangMauBCTD.laToiNeon ? -6 : -4),
+            hangDieuHuong.bottomAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor, constant: BangMauBCTD.laToiNeon ? -5 : -4),
             hangDieuHuong.leadingAnchor.constraint(equalTo: khungThanhDieuHuong.leadingAnchor, constant: 8),
             hangDieuHuong.trailingAnchor.constraint(equalTo: khungThanhDieuHuong.trailingAnchor, constant: -8),
             vachNeonNav.leadingAnchor.constraint(equalTo: khungThanhDieuHuong.leadingAnchor),
             vachNeonNav.trailingAnchor.constraint(equalTo: khungThanhDieuHuong.trailingAnchor),
             vachNeonNav.bottomAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor),
-            vachNeonNav.heightAnchor.constraint(equalToConstant: BangMauBCTD.laToiNeon ? 1.5 : 0)
+            vachNeonNav.heightAnchor.constraint(equalToConstant: BangMauBCTD.laToiNeon ? 0.8 : 0)
         ])
         navigationItem.leftBarButtonItem = nil
 

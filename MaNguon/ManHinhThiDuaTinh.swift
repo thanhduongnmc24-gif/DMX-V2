@@ -2933,22 +2933,23 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         the.layer.borderColor = BangMauBCTD.vienThe.cgColor
         the.clipsToBounds = true
 
+        let laToi = BangMauBCTD.laToiNeon
         let header = UIView()
-        header.backgroundColor = mauHeader
+        header.backgroundColor = laToi ? BangMauBCTD.nenHeaderBang : mauHeader
         header.translatesAutoresizingMaskIntoConstraints = false
         the.addSubview(header)
 
         let lbTitle = UILabel()
         lbTitle.text = tieuDe
         lbTitle.font = .systemFont(ofSize: 15.5, weight: .heavy)
-        lbTitle.textColor = .white
+        lbTitle.textColor = laToi ? BangMauBCTD.chuChinh : .white
         lbTitle.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(lbTitle)
 
         let lbSub = UILabel()
         lbSub.text = phuDe
         lbSub.font = .systemFont(ofSize: 11.5, weight: .semibold)
-        lbSub.textColor = UIColor.white.withAlphaComponent(0.88)
+        lbSub.textColor = laToi ? BangMauBCTD.chuPhu : UIColor.white.withAlphaComponent(0.88)
         lbSub.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(lbSub)
 

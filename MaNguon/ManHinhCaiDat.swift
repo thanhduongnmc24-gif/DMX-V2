@@ -341,8 +341,19 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
             (oNhapGeminiKey3, "🔑 Key 3: Nhập Gemini API Key 3 (tùy chọn)")
         ]
         for (tf, ph) in cacONhap {
-            tf.placeholder = ph
-            tf.borderStyle = .roundedRect
+            tf.attributedPlaceholder = NSAttributedString(
+                string: ph,
+                attributes: [.foregroundColor: BangMauBCTD.chuMo]
+            )
+            tf.borderStyle = .none
+            tf.backgroundColor = BangMauBCTD.nenThe
+            tf.textColor = BangMauBCTD.chuChinh
+            tf.layer.cornerRadius = 8
+            tf.layer.borderWidth = 1
+            tf.layer.borderColor = BangMauBCTD.vienThe.cgColor
+            tf.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
+            tf.leftViewMode = .always
+            tf.heightAnchor.constraint(equalToConstant: 36).isActive = true
             tf.font = .systemFont(ofSize: 12.5)
             tf.isSecureTextEntry = true
             tf.textContentType = .password
@@ -355,8 +366,8 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
 
         nutLuuGeminiKey.setTitle("💾 Lưu Key", for: .normal)
         nutLuuGeminiKey.titleLabel?.font = .systemFont(ofSize: 12, weight: .bold)
-        nutLuuGeminiKey.backgroundColor = BangMauBCTD.xanhLaDam
-        nutLuuGeminiKey.setTitleColor(.white, for: .normal)
+        nutLuuGeminiKey.backgroundColor = BangMauBCTD.laToiNeon ? BangMauBCTD.xanhDatPill : BangMauBCTD.xanhLaDam
+        nutLuuGeminiKey.setTitleColor(BangMauBCTD.laToiNeon ? BangMauBCTD.xanhDatChu : .white, for: .normal)
         nutLuuGeminiKey.layer.cornerRadius = 8
         nutLuuGeminiKey.contentEdgeInsets = UIEdgeInsets(top: 7, left: 8, bottom: 7, right: 8)
         nutLuuGeminiKey.addTarget(self, action: #selector(bamLuuGeminiKey), for: .touchUpInside)
@@ -420,7 +431,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
             ], for: .normal)
             seg.setTitleTextAttributes([
                 .font: UIFont.systemFont(ofSize: 11.5, weight: .bold),
-                .foregroundColor: BangMauBCTD.chuChinh
+                .foregroundColor: BangMauBCTD.chuTrenNenVang
             ], for: .selected)
             seg.damBaoHienThiDayDuText()
         }
@@ -724,12 +735,12 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
             thanh1.backgroundColor = UIColor(red: 0.72, green: 0.77, blue: 0.84, alpha: 1)
             thanh2.backgroundColor = UIColor(red: 0.78, green: 0.82, blue: 0.88, alpha: 1)
         } else {
-            hop.backgroundColor = UIColor(red: 0.08, green: 0.09, blue: 0.24, alpha: 1)
-            hop.layer.borderColor = UIColor(red: 0.30, green: 0.24, blue: 0.62, alpha: 1).cgColor
-            thanhDau.backgroundColor = UIColor(red: 0.42, green: 0.16, blue: 0.62, alpha: 1)
-            vachVang.backgroundColor = UIColor(red: 0.99, green: 0.84, blue: 0.12, alpha: 1)
-            thanh1.backgroundColor = UIColor(red: 0.18, green: 0.84, blue: 0.96, alpha: 1) // Neon Cyan
-            thanh2.backgroundColor = UIColor(red: 0.96, green: 0.42, blue: 0.68, alpha: 1) // Neon Pink
+            hop.backgroundColor = UIColor(red: 0.106, green: 0.102, blue: 0.188, alpha: 1) // #1B1A30
+            hop.layer.borderColor = UIColor(red: 0.247, green: 0.239, blue: 0.400, alpha: 1).cgColor
+            thanhDau.backgroundColor = UIColor(red: 0.145, green: 0.137, blue: 0.259, alpha: 1) // #252342
+            vachVang.backgroundColor = UIColor(red: 0.337, green: 0.294, blue: 0.702, alpha: 1) // #564BB3
+            thanh1.backgroundColor = UIColor(red: 0.714, green: 0.682, blue: 0.980, alpha: 1) // #B6AEFA Soft Periwinkle
+            thanh2.backgroundColor = UIColor(red: 0.910, green: 0.545, blue: 0.659, alpha: 1) // #E88BA8 Soft Dusty Rose
         }
 
         NSLayoutConstraint.activate([
