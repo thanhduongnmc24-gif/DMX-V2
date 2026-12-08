@@ -2160,10 +2160,10 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     private var cheDoTabThiDua: CheDoTabThiDua = .thiDuaTinh
     private var monThiDuaDangChon: String = ""
     private var boLocTopBotMon: Int = 0 // 0: Tất cả, 1: Top, 2: Bottom
-    private var locMonTatCaTinh: Bool = false
     private var kenhLocMonDangChon: String = "ALL"
 
     // UI chính
+    private let khungGhimTinh = UIView()
     private let cuonChinh = UIScrollView()
     private let nganChinh = UIStackView()
 
@@ -2210,8 +2210,31 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
 
     // MARK: - Dựng Giao Diện
     private func taoGiaoDien() {
+        // Thanh cố định trên cùng chứa combobox chọn Tỉnh (luôn hiển thị, không bị che khi cuộn)
+        khungGhimTinh.backgroundColor = BangMauBCTD.nenTrang
+        khungGhimTinh.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(khungGhimTinh)
+
+        nutComboTinh.backgroundColor = BangMauBCTD.nenThe
+        nutComboTinh.layer.cornerRadius = 10
+        nutComboTinh.layer.borderWidth = 1.3
+        nutComboTinh.layer.borderColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.45).cgColor
+        nutComboTinh.contentHorizontalAlignment = .fill
+        nutComboTinh.contentEdgeInsets = UIEdgeInsets(top: 9, left: 12, bottom: 9, right: 12)
+        nutComboTinh.titleLabel?.font = .systemFont(ofSize: 13.5, weight: .heavy)
+        nutComboTinh.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutComboTinh.showsMenuAsPrimaryAction = true
+        nutComboTinh.translatesAutoresizingMaskIntoConstraints = false
+        khungGhimTinh.addSubview(nutComboTinh)
+
+        let vachDuoiTinh = UIView()
+        vachDuoiTinh.backgroundColor = BangMauBCTD.vienThe
+        vachDuoiTinh.translatesAutoresizingMaskIntoConstraints = false
+        khungGhimTinh.addSubview(vachDuoiTinh)
+
         cuonChinh.alwaysBounceVertical = true
         cuonChinh.keyboardDismissMode = .onDrag
+        cuonChinh.clipsToBounds = true
         cuonChinh.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(cuonChinh)
 
@@ -2221,7 +2244,21 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         cuonChinh.addSubview(nganChinh)
 
         NSLayoutConstraint.activate([
-            cuonChinh.topAnchor.constraint(equalTo: view.topAnchor),
+            khungGhimTinh.topAnchor.constraint(equalTo: view.topAnchor),
+            khungGhimTinh.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            khungGhimTinh.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+
+            nutComboTinh.topAnchor.constraint(equalTo: khungGhimTinh.topAnchor, constant: 8),
+            nutComboTinh.leadingAnchor.constraint(equalTo: khungGhimTinh.leadingAnchor, constant: 12),
+            nutComboTinh.trailingAnchor.constraint(equalTo: khungGhimTinh.trailingAnchor, constant: -12),
+            nutComboTinh.bottomAnchor.constraint(equalTo: khungGhimTinh.bottomAnchor, constant: -8),
+
+            vachDuoiTinh.leadingAnchor.constraint(equalTo: khungGhimTinh.leadingAnchor),
+            vachDuoiTinh.trailingAnchor.constraint(equalTo: khungGhimTinh.trailingAnchor),
+            vachDuoiTinh.bottomAnchor.constraint(equalTo: khungGhimTinh.bottomAnchor),
+            vachDuoiTinh.heightAnchor.constraint(equalToConstant: 0.8),
+
+            cuonChinh.topAnchor.constraint(equalTo: khungGhimTinh.bottomAnchor),
             cuonChinh.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             cuonChinh.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             cuonChinh.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -2398,18 +2435,6 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             stack.trailingAnchor.constraint(equalTo: the.trailingAnchor, constant: -12),
             stack.bottomAnchor.constraint(equalTo: the.bottomAnchor, constant: -12)
         ])
-
-        // Combobox chọn Tỉnh (nằm trên Lũy kế / Realtime)
-        nutComboTinh.backgroundColor = BangMauBCTD.nenThePhu
-        nutComboTinh.layer.cornerRadius = 10
-        nutComboTinh.layer.borderWidth = 1.3
-        nutComboTinh.layer.borderColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.45).cgColor
-        nutComboTinh.contentHorizontalAlignment = .fill
-        nutComboTinh.contentEdgeInsets = UIEdgeInsets(top: 9, left: 12, bottom: 9, right: 12)
-        nutComboTinh.titleLabel?.font = .systemFont(ofSize: 13.5, weight: .heavy)
-        nutComboTinh.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
-        nutComboTinh.showsMenuAsPrimaryAction = true
-        stack.addArrangedSubview(nutComboTinh)
 
         // Chuyển Lũy kế / Realtime + Nút Tìm kiếm Siêu thị
         segCheDo.selectedSegmentIndex = 0
@@ -4126,7 +4151,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         let coNhieuTinh = cacTinhCo.count > 1
 
         let duLieuTheoPhamVi: [DongDataThiDuaMon]
-        if coNhieuTinh && !dangChonTatCaTinh && !locMonTatCaTinh {
+        if coNhieuTinh && !dangChonTatCaTinh {
             let locTinh = tatCaBanGhi.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoaTinhHienTai) }
             duLieuTheoPhamVi = locTinh.isEmpty ? tatCaBanGhi : locTinh
         } else {
@@ -4260,16 +4285,6 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             stDK.addArrangedSubview(nutComboKenh)
         }
 
-        if coNhieuTinh && !dangChonTatCaTinh {
-            let segPhamVi = UISegmentedControl(items: ["📍 Tỉnh \(tuKhoaTinhHienTai)", "🌐 Tất cả siêu thị"])
-            segPhamVi.selectedSegmentIndex = locMonTatCaTinh ? 1 : 0
-            segPhamVi.selectedSegmentTintColor = BangMauBCTD.vangSang
-            segPhamVi.setTitleTextAttributes([.foregroundColor: BangMauBCTD.chuTrenNenVang, .font: UIFont.systemFont(ofSize: 12, weight: .bold)], for: .selected)
-            segPhamVi.setTitleTextAttributes([.foregroundColor: BangMauBCTD.chuChinh, .font: UIFont.systemFont(ofSize: 12, weight: .semibold)], for: .normal)
-            segPhamVi.addTarget(self, action: #selector(doiPhamViLocMon(_:)), for: .valueChanged)
-            stDK.addArrangedSubview(segPhamVi)
-        }
-
         let segTopBot = UISegmentedControl(items: [
             "Tất cả (\(tongST))",
             "🏆 Top (\(tongTop))",
@@ -4386,7 +4401,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
                 var phuParts: [String] = []
                 if !item.maKho.isEmpty { phuParts.append("Mã \(item.maKho)") }
                 if !item.boss.isEmpty { phuParts.append(item.boss) }
-                if locMonTatCaTinh && !item.tinh.isEmpty { phuParts.append(item.tinh) }
+                if dangChonTatCaTinh && !item.tinh.isEmpty { phuParts.append(item.tinh) }
                 if let dk = item.phanTramDK {
                     phuParts.append("DK \(BoPhanTichExcelThiDuaTinh.dinhDangPhanTram1So(dk))")
                 }
@@ -4455,16 +4470,11 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         veNoiDungHienTai()
     }
 
-    @objc private func doiPhamViLocMon(_ sender: UISegmentedControl) {
-        locMonTatCaTinh = (sender.selectedSegmentIndex == 1)
-        veNoiDungHienTai()
-    }
-
     @objc private func bamCopyXepHangMonThiDua() {
         guard let dl = duLieuDangXem else { return }
         let tatCa = nguonDataThiDuaMon(dl)
         let cacTinhCo = Set(tatCa.map { BoPhanTichExcelThiDuaTinh.chuanHoaTimKiem($0.tinh) }.filter { !$0.isEmpty })
-        let theoPhamVi = (cacTinhCo.count > 1 && !locMonTatCaTinh)
+        let theoPhamVi = (cacTinhCo.count > 1 && !dangChonTatCaTinh)
             ? tatCa.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoaTinhHienTai) }
             : tatCa
         let khoaMon = BoPhanTichExcelThiDuaTinh.chuanHoaTimKiem(monThiDuaDangChon)
@@ -4475,7 +4485,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             : tatCaNhomKenh.filter { $0.kenh == kenhLocMonDangChon }
         guard !nhomCanCopy.isEmpty else { return }
 
-        let phamViText = (cacTinhCo.count > 1 && !locMonTatCaTinh) ? tuKhoaTinhHienTai : "Tất cả ST"
+        let phamViText = (cacTinhCo.count > 1 && !dangChonTatCaTinh) ? tuKhoaTinhHienTai : "Tất cả ST"
         var lines: [String] = [
             "🎯 XẾP HẠNG MÔN: \(monThiDuaDangChon.uppercased()) (\(phamViText) • \(dl.cheDo.tenHienThi))"
         ]
@@ -4501,7 +4511,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         guard let dl = duLieuDangXem else { return }
         let tatCa = nguonDataThiDuaMon(dl)
         let cacTinhCo = Set(tatCa.map { BoPhanTichExcelThiDuaTinh.chuanHoaTimKiem($0.tinh) }.filter { !$0.isEmpty })
-        let theoPhamVi = (cacTinhCo.count > 1 && !locMonTatCaTinh)
+        let theoPhamVi = (cacTinhCo.count > 1 && !dangChonTatCaTinh)
             ? tatCa.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoaTinhHienTai) }
             : tatCa
         let khoaMon = BoPhanTichExcelThiDuaTinh.chuanHoaTimKiem(monThiDuaDangChon)
@@ -4512,7 +4522,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             : tatCaNhomKenh.filter { $0.kenh == kenhLocMonDangChon }
 
         let tieuDeLoc = boLocTopBotMon == 1 ? "TOP" : (boLocTopBotMon == 2 ? "BOTTOM" : "TOP & BOTTOM")
-        let phamViText = (cacTinhCo.count > 1 && !locMonTatCaTinh) ? "Tỉnh \(tuKhoaTinhHienTai)" : "Tất cả siêu thị"
+        let phamViText = (cacTinhCo.count > 1 && !dangChonTatCaTinh) ? "Tỉnh \(tuKhoaTinhHienTai)" : "Tất cả siêu thị"
 
         let duLieuAnh = nhomDangXem.map { nhom -> (kenh: String, tongST: Int, soTop: Int, soBot: Int, dsHienThi: [(hang: Int, item: DongDataThiDuaMon, loai: LoaiXepHangST)]) in
             let dsHien: [(hang: Int, item: DongDataThiDuaMon, loai: LoaiXepHangST)]
@@ -4949,7 +4959,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     private func taoAnhLocMonThiDuaHienTai(_ dl: DuLieuFileThiDuaTinh) -> UIImage? {
         let tatCa = nguonDataThiDuaMon(dl)
         let cacTinhCo = Set(tatCa.map { BoPhanTichExcelThiDuaTinh.chuanHoaTimKiem($0.tinh) }.filter { !$0.isEmpty })
-        let theoPhamVi = (cacTinhCo.count > 1 && !dangChonTatCaTinh && !locMonTatCaTinh)
+        let theoPhamVi = (cacTinhCo.count > 1 && !dangChonTatCaTinh)
             ? tatCa.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoaTinhHienTai) }
             : tatCa
         let khoaMon = BoPhanTichExcelThiDuaTinh.chuanHoaTimKiem(monThiDuaDangChon)
@@ -4960,7 +4970,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             : tatCaNhomKenh.filter { $0.kenh == kenhLocMonDangChon }
 
         let tieuDeLoc = boLocTopBotMon == 1 ? "TOP" : (boLocTopBotMon == 2 ? "BOTTOM" : "TOP & BOTTOM")
-        let phamViText = (cacTinhCo.count > 1 && !dangChonTatCaTinh && !locMonTatCaTinh) ? "Tỉnh \(tuKhoaTinhHienTai)" : "Tất cả siêu thị"
+        let phamViText = (cacTinhCo.count > 1 && !dangChonTatCaTinh) ? "Tỉnh \(tuKhoaTinhHienTai)" : "Tất cả siêu thị"
 
         let duLieuAnh = nhomDangXem.map { nhom -> (kenh: String, tongST: Int, soTop: Int, soBot: Int, dsHienThi: [(hang: Int, item: DongDataThiDuaMon, loai: LoaiXepHangST)]) in
             let dsHien: [(hang: Int, item: DongDataThiDuaMon, loai: LoaiXepHangST)]
