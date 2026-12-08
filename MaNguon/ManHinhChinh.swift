@@ -371,6 +371,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     private let nutNgay = UIButton(type: .system)
     private let nutNhapTatCa = UIButton(type: .system)
     private let nutXuatNav = UIButton(type: .system)
+    private let nutNguonDonHangXaNav = UIButton(type: .system)
     private let nutXoaNav = UIButton(type: .system)
     private let nutCopyTongQuanNav = UIButton(type: .system)
     private let nutQuanLyNhanVienNav = UIButton(type: .system)
@@ -655,7 +656,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         khoangTrongNav.setContentHuggingPriority(.defaultLow, for: .horizontal)
         khoangTrongNav.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let hangDieuHuong = UIStackView(arrangedSubviews: [cumTrai, khoangTrongNav, nutXuatNav])
+        let hangDieuHuong = UIStackView(arrangedSubviews: [cumTrai, khoangTrongNav, nutNguonDonHangXaNav, nutXuatNav])
         hangDieuHuong.axis = .horizontal
         hangDieuHuong.spacing = 6
         hangDieuHuong.alignment = .center
@@ -712,6 +713,18 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         nutXuatNav.heightAnchor.constraint(equalToConstant: 31).isActive = true
         nutXuatNav.addTarget(self, action: #selector(moMenuXuatBaoCao), for: .touchUpInside)
         nutXuatNav.accessibilityLabel = "Xuất ảnh"
+
+        nutNguonDonHangXaNav.setTitle("📂 Nguồn", for: .normal)
+        nutNguonDonHangXaNav.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .heavy)
+        nutNguonDonHangXaNav.backgroundColor = BangMauBCTD.xanhChuDao
+        nutNguonDonHangXaNav.setTitleColor(.white, for: .normal)
+        nutNguonDonHangXaNav.layer.cornerRadius = 8
+        nutNguonDonHangXaNav.contentEdgeInsets = UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
+        nutNguonDonHangXaNav.setContentHuggingPriority(.required, for: .horizontal)
+        nutNguonDonHangXaNav.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nutNguonDonHangXaNav.heightAnchor.constraint(equalToConstant: 31).isActive = true
+        nutNguonDonHangXaNav.isHidden = true
+        nutNguonDonHangXaNav.addTarget(self, action: #selector(bamMoNguonDonHangXaNav), for: .touchUpInside)
         cauHinhNutIconNav(nutXoaNav, icon: "trash", nhan: "Xóa dữ liệu", mau: BangMauBCTD.doYeuChu)
         nutXoaNav.addTarget(self, action: #selector(moMenuXoaDuLieu), for: .touchUpInside)
         cauHinhNutIconNav(nutCopyTongQuanNav, icon: "doc.on.doc", nhan: "Sao chép tổng quan", mau: BangMauBCTD.xanhChuDaoDam)
@@ -3781,7 +3794,8 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         let hienNutTrenNav = (mucMenuChinh == .doSoXemSo || mucMenuChinh == .tongQuan || mucMenuChinh == .nhanVien || mucMenuChinh == .baoCao || mucMenuChinh == .lichDoSo)
         nutNgay.isHidden = !hienNutTrenNav
         nutNhapTatCa.isHidden = (mucMenuChinh != .doSoXemSo)
-        nutXuatNav.isHidden = (mucMenuChinh != .doSoXemSo && mucMenuChinh != .nhanVien && mucMenuChinh != .thiDuaTinh)
+        nutXuatNav.isHidden = (mucMenuChinh != .doSoXemSo && mucMenuChinh != .nhanVien && mucMenuChinh != .thiDuaTinh && mucMenuChinh != .donHangDiaChi)
+        nutNguonDonHangXaNav.isHidden = (mucMenuChinh != .donHangDiaChi)
         // Tab Nhân viên đã có nút xoá riêng theo đúng ngữ cảnh dữ liệu,
         // không hiện thêm nút xoá tổng trên thanh điều hướng.
         nutXoaNav.isHidden = (mucMenuChinh != .doSoXemSo)
@@ -5509,9 +5523,19 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         )
     }
 
+    @objc private func bamMoNguonDonHangXaNav() {
+        guard mucMenuChinh == .donHangDiaChi && DichVuDongBo.dungChung.choXemDonHangXa else { return }
+        damBaoDaNhungManHinhCon(cho: .donHangDiaChi)
+        manHinhDonHangDiaChiNhung.moBangNguonDuLieu()
+    }
+
     @objc private func moMenuXuatBaoCao() {
         if mucMenuChinh == .thiDuaTinh && DichVuDongBo.dungChung.choXemThiDuaTinh {
             manHinhThiDuaTinhNhung.moMenuXuatAnhTrenThanhTieuDe(tu: nutXuatNav)
+            return
+        }
+        if mucMenuChinh == .donHangDiaChi && DichVuDongBo.dungChung.choXemDonHangXa {
+            manHinhDonHangDiaChiNhung.moMenuXuatAnhTrenThanhTieuDe(tu: nutXuatNav)
             return
         }
         if mucMenuChinh == .nhanVien || (mucMenuChinh == .doSoXemSo && mucConDoSo == .xemSo && tabXemSo == .nhanVien) {
