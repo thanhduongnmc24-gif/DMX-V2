@@ -2112,7 +2112,7 @@ enum BoVeAnhThiDuaTinh {
 
 // MARK: - Màn Hình Tab Mới: Thi Đua Tỉnh (VTB • Siêu Thị • Thi Đua)
 
-final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITextFieldDelegate {
+final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITextFieldDelegate, UIScrollViewDelegate {
 
     private enum LoaiFileChon {
         case luyKe
@@ -2163,6 +2163,9 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
 
     // UI chính
     private let khungGhimTinh = UIView()
+    private let khungGhimMon = UIView()
+    private let nutComboMonGhim = UIButton(type: .system)
+    private weak var nutComboMonTrongNoiDung: UIButton?
     private let cuonChinh = UIScrollView()
     private let nganChinh = UIStackView()
 
@@ -2209,7 +2212,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
 
     // MARK: - Dựng Giao Diện
     private func taoGiaoDien() {
-        // Thanh cố định trên cùng chứa combobox chọn Tỉnh + nút Nguồn (luôn hiển thị, không bị che khi cuộn)
+        // Thanh cố định trên cùng: Hàng 1 (Chọn Tỉnh + Nguồn) & Hàng 2 (Lũy kế / Realtime + Tìm ST) sát nhau tiết kiệm diện tích
         khungGhimTinh.backgroundColor = BangMauBCTD.nenTrang
         khungGhimTinh.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(khungGhimTinh)
@@ -2219,7 +2222,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         nutComboTinh.layer.borderWidth = 1.3
         nutComboTinh.layer.borderColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.45).cgColor
         nutComboTinh.contentHorizontalAlignment = .fill
-        nutComboTinh.contentEdgeInsets = UIEdgeInsets(top: 9, left: 12, bottom: 9, right: 12)
+        nutComboTinh.contentEdgeInsets = UIEdgeInsets(top: 7, left: 11, bottom: 7, right: 11)
         nutComboTinh.titleLabel?.font = .systemFont(ofSize: 13.5, weight: .heavy)
         nutComboTinh.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
         nutComboTinh.showsMenuAsPrimaryAction = true
@@ -2229,17 +2232,46 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         nutMoNguon.backgroundColor = BangMauBCTD.xanhChuDao
         nutMoNguon.setTitleColor(.white, for: .normal)
         nutMoNguon.layer.cornerRadius = 10
-        nutMoNguon.contentEdgeInsets = UIEdgeInsets(top: 9, left: 12, bottom: 9, right: 12)
+        nutMoNguon.contentEdgeInsets = UIEdgeInsets(top: 7, left: 11, bottom: 7, right: 11)
         nutMoNguon.setContentHuggingPriority(.required, for: .horizontal)
         nutMoNguon.setContentCompressionResistancePriority(.required, for: .horizontal)
         nutMoNguon.addTarget(self, action: #selector(bamMoNguonDuLieu), for: .touchUpInside)
 
-        let hangGhimTren = UIStackView(arrangedSubviews: [nutComboTinh, nutMoNguon])
-        hangGhimTren.axis = .horizontal
-        hangGhimTren.spacing = 8
-        hangGhimTren.alignment = .fill
-        hangGhimTren.translatesAutoresizingMaskIntoConstraints = false
-        khungGhimTinh.addSubview(hangGhimTren)
+        let hangGhimTinh = UIStackView(arrangedSubviews: [nutComboTinh, nutMoNguon])
+        hangGhimTinh.axis = .horizontal
+        hangGhimTinh.spacing = 8
+        hangGhimTinh.alignment = .fill
+
+        // Chuyển Lũy kế / Realtime + Nút Tìm kiếm Siêu thị (đặt sát dưới hàng chọn Tỉnh)
+        segCheDo.selectedSegmentIndex = 0
+        segCheDo.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
+        segCheDo.setTitleTextAttributes([.foregroundColor: UIColor.white, .font: UIFont.systemFont(ofSize: 13, weight: .bold)], for: .selected)
+        segCheDo.setTitleTextAttributes([.foregroundColor: BangMauBCTD.chuChinh, .font: UIFont.systemFont(ofSize: 13, weight: .semibold)], for: .normal)
+        segCheDo.addTarget(self, action: #selector(doiCheDo), for: .valueChanged)
+
+        let nutTimST = UIButton(type: .system)
+        nutTimST.setTitle("🔍 Tìm ST", for: .normal)
+        nutTimST.titleLabel?.font = .systemFont(ofSize: 13, weight: .heavy)
+        nutTimST.backgroundColor = BangMauBCTD.vangSang
+        nutTimST.setTitleColor(BangMauBCTD.chuTrenNenVang, for: .normal)
+        nutTimST.layer.cornerRadius = 9
+        nutTimST.layer.borderWidth = 1.2
+        nutTimST.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+        nutTimST.contentEdgeInsets = UIEdgeInsets(top: 6, left: 11, bottom: 6, right: 11)
+        nutTimST.setContentHuggingPriority(.required, for: .horizontal)
+        nutTimST.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nutTimST.addTarget(self, action: #selector(bamMoTimSieuThi), for: .touchUpInside)
+
+        let hangCheDo = UIStackView(arrangedSubviews: [segCheDo, nutTimST])
+        hangCheDo.axis = .horizontal
+        hangCheDo.spacing = 8
+        hangCheDo.alignment = .fill
+
+        let nganGhimTren = UIStackView(arrangedSubviews: [hangGhimTinh, hangCheDo])
+        nganGhimTren.axis = .vertical
+        nganGhimTren.spacing = 6
+        nganGhimTren.translatesAutoresizingMaskIntoConstraints = false
+        khungGhimTinh.addSubview(nganGhimTren)
 
         let vachDuoiTinh = UIView()
         vachDuoiTinh.backgroundColor = BangMauBCTD.vienThe
@@ -2249,23 +2281,48 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         cuonChinh.alwaysBounceVertical = true
         cuonChinh.keyboardDismissMode = .onDrag
         cuonChinh.clipsToBounds = true
+        cuonChinh.delegate = self
         cuonChinh.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(cuonChinh)
 
         nganChinh.axis = .vertical
-        nganChinh.spacing = 12
+        nganChinh.spacing = 10
         nganChinh.translatesAutoresizingMaskIntoConstraints = false
         cuonChinh.addSubview(nganChinh)
+
+        // Thanh ghim chọn môn thi đua (chỉ hiện khi đang ở Thi đua -> Lọc theo môn và cuộn qua ô chọn môn)
+        khungGhimMon.backgroundColor = BangMauBCTD.nenTrang
+        khungGhimMon.isHidden = true
+        khungGhimMon.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(khungGhimMon)
+
+        nutComboMonGhim.backgroundColor = BangMauBCTD.nenThe
+        nutComboMonGhim.layer.cornerRadius = 10
+        nutComboMonGhim.layer.borderWidth = 1.4
+        nutComboMonGhim.layer.borderColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.55).cgColor
+        nutComboMonGhim.contentHorizontalAlignment = .fill
+        nutComboMonGhim.contentEdgeInsets = UIEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
+        nutComboMonGhim.titleLabel?.font = .systemFont(ofSize: 13.5, weight: .heavy)
+        nutComboMonGhim.titleLabel?.lineBreakMode = .byTruncatingTail
+        nutComboMonGhim.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutComboMonGhim.showsMenuAsPrimaryAction = true
+        nutComboMonGhim.translatesAutoresizingMaskIntoConstraints = false
+        khungGhimMon.addSubview(nutComboMonGhim)
+
+        let vachDuoiMon = UIView()
+        vachDuoiMon.backgroundColor = BangMauBCTD.vienThe
+        vachDuoiMon.translatesAutoresizingMaskIntoConstraints = false
+        khungGhimMon.addSubview(vachDuoiMon)
 
         NSLayoutConstraint.activate([
             khungGhimTinh.topAnchor.constraint(equalTo: view.topAnchor),
             khungGhimTinh.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             khungGhimTinh.trailingAnchor.constraint(equalTo: view.trailingAnchor),
 
-            hangGhimTren.topAnchor.constraint(equalTo: khungGhimTinh.topAnchor, constant: 8),
-            hangGhimTren.leadingAnchor.constraint(equalTo: khungGhimTinh.leadingAnchor, constant: 12),
-            hangGhimTren.trailingAnchor.constraint(equalTo: khungGhimTinh.trailingAnchor, constant: -12),
-            hangGhimTren.bottomAnchor.constraint(equalTo: khungGhimTinh.bottomAnchor, constant: -8),
+            nganGhimTren.topAnchor.constraint(equalTo: khungGhimTinh.topAnchor, constant: 6),
+            nganGhimTren.leadingAnchor.constraint(equalTo: khungGhimTinh.leadingAnchor, constant: 12),
+            nganGhimTren.trailingAnchor.constraint(equalTo: khungGhimTinh.trailingAnchor, constant: -12),
+            nganGhimTren.bottomAnchor.constraint(equalTo: khungGhimTinh.bottomAnchor, constant: -6),
 
             vachDuoiTinh.leadingAnchor.constraint(equalTo: khungGhimTinh.leadingAnchor),
             vachDuoiTinh.trailingAnchor.constraint(equalTo: khungGhimTinh.trailingAnchor),
@@ -2277,7 +2334,21 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             cuonChinh.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             cuonChinh.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
-            nganChinh.topAnchor.constraint(equalTo: cuonChinh.contentLayoutGuide.topAnchor, constant: 10),
+            khungGhimMon.topAnchor.constraint(equalTo: khungGhimTinh.bottomAnchor),
+            khungGhimMon.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            khungGhimMon.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+
+            nutComboMonGhim.topAnchor.constraint(equalTo: khungGhimMon.topAnchor, constant: 6),
+            nutComboMonGhim.leadingAnchor.constraint(equalTo: khungGhimMon.leadingAnchor, constant: 12),
+            nutComboMonGhim.trailingAnchor.constraint(equalTo: khungGhimMon.trailingAnchor, constant: -12),
+            nutComboMonGhim.bottomAnchor.constraint(equalTo: khungGhimMon.bottomAnchor, constant: -6),
+
+            vachDuoiMon.leadingAnchor.constraint(equalTo: khungGhimMon.leadingAnchor),
+            vachDuoiMon.trailingAnchor.constraint(equalTo: khungGhimMon.trailingAnchor),
+            vachDuoiMon.bottomAnchor.constraint(equalTo: khungGhimMon.bottomAnchor),
+            vachDuoiMon.heightAnchor.constraint(equalToConstant: 0.8),
+
+            nganChinh.topAnchor.constraint(equalTo: cuonChinh.contentLayoutGuide.topAnchor, constant: 8),
             nganChinh.leadingAnchor.constraint(equalTo: cuonChinh.contentLayoutGuide.leadingAnchor, constant: 12),
             nganChinh.trailingAnchor.constraint(equalTo: cuonChinh.contentLayoutGuide.trailingAnchor, constant: -12),
             nganChinh.bottomAnchor.constraint(equalTo: cuonChinh.contentLayoutGuide.bottomAnchor, constant: -24),
@@ -2419,61 +2490,13 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     }
 
     private func taoKhungDieuKhien() {
-        let the = UIView()
-        the.backgroundColor = BangMauBCTD.nenThe
-        the.layer.cornerRadius = 14
-        the.layer.borderWidth = 1.2
-        the.layer.borderColor = BangMauBCTD.vienThe.cgColor
-
-        let stack = UIStackView()
-        stack.axis = .vertical
-        stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        the.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: the.topAnchor, constant: 12),
-            stack.leadingAnchor.constraint(equalTo: the.leadingAnchor, constant: 12),
-            stack.trailingAnchor.constraint(equalTo: the.trailingAnchor, constant: -12),
-            stack.bottomAnchor.constraint(equalTo: the.bottomAnchor, constant: -12)
-        ])
-
-        // Chuyển Lũy kế / Realtime + Nút Tìm kiếm Siêu thị
-        segCheDo.selectedSegmentIndex = 0
-        segCheDo.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
-        segCheDo.setTitleTextAttributes([.foregroundColor: UIColor.white, .font: UIFont.systemFont(ofSize: 13, weight: .bold)], for: .selected)
-        segCheDo.setTitleTextAttributes([.foregroundColor: BangMauBCTD.chuChinh, .font: UIFont.systemFont(ofSize: 13, weight: .semibold)], for: .normal)
-        segCheDo.addTarget(self, action: #selector(doiCheDo), for: .valueChanged)
-
-        let nutTimST = UIButton(type: .system)
-        nutTimST.setTitle("🔍 Tìm ST", for: .normal)
-        nutTimST.titleLabel?.font = .systemFont(ofSize: 13, weight: .heavy)
-        nutTimST.backgroundColor = BangMauBCTD.vangSang
-        nutTimST.setTitleColor(BangMauBCTD.chuTrenNenVang, for: .normal)
-        nutTimST.layer.cornerRadius = 9
-        nutTimST.layer.borderWidth = 1.2
-        nutTimST.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
-        nutTimST.contentEdgeInsets = UIEdgeInsets(top: 6, left: 12, bottom: 6, right: 12)
-        nutTimST.setContentHuggingPriority(.required, for: .horizontal)
-        nutTimST.setContentCompressionResistancePriority(.required, for: .horizontal)
-        nutTimST.addTarget(self, action: #selector(bamMoTimSieuThi), for: .touchUpInside)
-
-        let hangCheDo = UIStackView(arrangedSubviews: [segCheDo, nutTimST])
-        hangCheDo.axis = .horizontal
-        hangCheDo.spacing = 8
-        hangCheDo.alignment = .fill
-        stack.addArrangedSubview(hangCheDo)
-
-        // Combobox chọn Tỉnh đã đặt ở trên Lũy kế / Realtime
-
-        // 3 tab con: 1. VTB | 2. XH 7 Tỉnh | 3. Thi đua
+        // 3 tab con: 1. VTB | 2. XH 7 Tỉnh | 3. Thi đua (gọn nhẹ ngay dưới thanh ghim)
         segTabCon.selectedSegmentIndex = 0
         segTabCon.selectedSegmentTintColor = BangMauBCTD.vangSang
-        segTabCon.setTitleTextAttributes([.foregroundColor: BangMauBCTD.chuTrenNenVang, .font: UIFont.systemFont(ofSize: 11.5, weight: .heavy)], for: .selected)
-        segTabCon.setTitleTextAttributes([.foregroundColor: BangMauBCTD.chuChinh, .font: UIFont.systemFont(ofSize: 11.5, weight: .semibold)], for: .normal)
+        segTabCon.setTitleTextAttributes([.foregroundColor: BangMauBCTD.chuTrenNenVang, .font: UIFont.systemFont(ofSize: 12, weight: .heavy)], for: .selected)
+        segTabCon.setTitleTextAttributes([.foregroundColor: BangMauBCTD.chuChinh, .font: UIFont.systemFont(ofSize: 12, weight: .semibold)], for: .normal)
         segTabCon.addTarget(self, action: #selector(doiTabCon), for: .valueChanged)
-        stack.addArrangedSubview(segTabCon)
-
-        nganChinh.addArrangedSubview(the)
+        nganChinh.addArrangedSubview(segTabCon)
     }
 
     private func taoNutChinh(tieuDe: String, nen: UIColor, chu: UIColor) -> UIButton {
@@ -2780,8 +2803,32 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         nutComboTinh.menu = UIMenu(title: "Chọn tỉnh", children: actions)
     }
 
+    // MARK: - Ghim Cố Định Ô Chọn Môn Khi Cuộn (Thi đua -> Lọc theo môn)
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard scrollView == cuonChinh else { return }
+        capNhatTrangThaiGhimMon()
+    }
+
+    private func capNhatTrangThaiGhimMon() {
+        guard tabConHienTai == .thiDua,
+              cheDoTabThiDua == .locTheoMon,
+              let nutGoc = nutComboMonTrongNoiDung,
+              nutGoc.superview != nil,
+              nutGoc.bounds.height > 0 else {
+            khungGhimMon.isHidden = true
+            return
+        }
+        let rectTrongView = nutGoc.convert(nutGoc.bounds, to: view)
+        let nenGhim = rectTrongView.minY <= khungGhimTinh.frame.maxY + 4
+        if khungGhimMon.isHidden == nenGhim {
+            khungGhimMon.isHidden = !nenGhim
+        }
+    }
+
     // MARK: - Vẽ Nội Dung Theo Tab Con
     private func veNoiDungHienTai() {
+        nutComboMonTrongNoiDung = nil
+        khungGhimMon.isHidden = true
         nganNoiDung.arrangedSubviews.forEach {
             nganNoiDung.removeArrangedSubview($0)
             $0.removeFromSuperview()
@@ -4295,6 +4342,14 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         nutComboMon.menu = UIMenu(title: "Chọn môn thi đua", children: menuActions)
         nutComboMon.showsMenuAsPrimaryAction = true
         stDK.addArrangedSubview(nutComboMon)
+
+        // Đồng bộ nút ghim chọn môn cố định khi cuộn xuống
+        nutComboMonTrongNoiDung = nutComboMon
+        nutComboMonGhim.setTitle("📌  \(monThiDuaDangChon)   ⌄", for: .normal)
+        nutComboMonGhim.menu = UIMenu(title: "Chọn môn thi đua", children: menuActions)
+        DispatchQueue.main.async { [weak self] in
+            self?.capNhatTrangThaiGhimMon()
+        }
 
         // Combobox lọc nhanh theo Kênh (Tất cả kênh / ĐML / ĐMM / ĐMS / TGD...)
         if dsTenKenh.count > 1 {
