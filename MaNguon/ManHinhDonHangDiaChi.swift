@@ -575,6 +575,8 @@ final class ManHinhDonHangDiaChi: UIViewController, UIDocumentPickerDelegate, UI
 
     private let nutComboNganh = UIButton(type: .system)
     private let segTabCon = UISegmentedControl(items: ["1. Xã/Phường", "2. Sản phẩm", "3. Chi tiết"])
+    private let oTimDon = UITextField()
+    private let nganKetQuaChiTiet = UIStackView()
     private let nganNoiDung = UIStackView()
 
     override func viewDidLoad() {
@@ -666,6 +668,24 @@ final class ManHinhDonHangDiaChi: UIViewController, UIDocumentPickerDelegate, UI
 
         taoKhungNguon()
         capNhatChipNganh()
+
+        oTimDon.placeholder = "🔍 Tìm theo xã/phường, tên sản phẩm, mã đơn..."
+        oTimDon.font = .systemFont(ofSize: 13.5, weight: .semibold)
+        oTimDon.textColor = BangMauBCTD.chuChinh
+        oTimDon.backgroundColor = BangMauBCTD.nenThe
+        oTimDon.layer.cornerRadius = 10
+        oTimDon.layer.borderWidth = 1.2
+        oTimDon.layer.borderColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.5).cgColor
+        oTimDon.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
+        oTimDon.leftViewMode = .always
+        oTimDon.clearButtonMode = .whileEditing
+        oTimDon.returnKeyType = .search
+        oTimDon.delegate = self
+        oTimDon.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        oTimDon.addTarget(self, action: #selector(timDonThayDoi(_:)), for: .editingChanged)
+
+        nganKetQuaChiTiet.axis = .vertical
+        nganKetQuaChiTiet.spacing = 10
 
         nganNoiDung.axis = .vertical
         nganNoiDung.spacing = 12
@@ -1488,33 +1508,30 @@ final class ManHinhDonHangDiaChi: UIViewController, UIDocumentPickerDelegate, UI
         nganNoiDung.addArrangedSubview(the)
     }
 
-    // MARK: - TAB 3: CHI TIẾT ĐƠN HÀNG (TÌM NHANH THEO XÃ / SP)
+    // MARK: - TAB 3: CHI TIẾT ĐƠN HÀNG (TÌM NHANH THEO XÃ / SP — GIỮ NGUYÊN BÀN PHÍM KHI GÕ)
     private func veTabChiTietDon(_ dl: DuLieuDonHangDiaChi, donLoc: [DongDonHangChiTiet]) {
-        let oTim = UITextField()
-        oTim.text = tuKhoaTimDon
-        oTim.placeholder = "🔍 Tìm theo xã/phường, tên sản phẩm, mã đơn..."
-        oTim.font = .systemFont(ofSize: 13.5, weight: .semibold)
-        oTim.textColor = BangMauBCTD.chuChinh
-        oTim.backgroundColor = .white
-        oTim.layer.cornerRadius = 10
-        oTim.layer.borderWidth = 1.2
-        oTim.layer.borderColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.5).cgColor
-        oTim.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
-        oTim.leftViewMode = .always
-        oTim.clearButtonMode = .whileEditing
-        oTim.returnKeyType = .search
-        oTim.delegate = self
-        oTim.heightAnchor.constraint(equalToConstant: 40).isActive = true
-        oTim.addTarget(self, action: #selector(timDonThayDoi(_:)), for: .editingChanged)
-        nganNoiDung.addArrangedSubview(oTim)
+        if oTimDon.text != tuKhoaTimDon {
+            oTimDon.text = tuKhoaTimDon
+        }
+        nganNoiDung.addArrangedSubview(oTimDon)
+        nganNoiDung.addArrangedSubview(nganKetQuaChiTiet)
+        capNhatDanhSachChiTietDon(donLoc: donLoc)
+    }
 
+    private func capNhatDanhSachChiTietDon(donLoc: [DongDonHangChiTiet]? = nil) {
+        nganKetQuaChiTiet.arrangedSubviews.forEach {
+            nganKetQuaChiTiet.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+
+        let nguon = donLoc ?? cacDonDaLoc
         let q = BoPhanTichExcelThiDuaTinh.chuanHoaTimKiem(tuKhoaTimDon)
         let dsHien: [DongDonHangChiTiet]
         if q.isEmpty {
-            dsHien = donLoc
+            dsHien = nguon
         } else {
             let tokens = q.split(separator: " ").map(String.init)
-            dsHien = donLoc.filter { d in
+            dsHien = nguon.filter { d in
                 let hay = BoPhanTichExcelThiDuaTinh.chuanHoaTimKiem("\(d.xaPhuong) \(d.tenSanPham) \(d.nganhHang) \(d.nhomHang) \(d.maDonHang)")
                 return tokens.allSatisfy { hay.contains($0) }
             }
@@ -1524,7 +1541,15 @@ final class ManHinhDonHangDiaChi: UIViewController, UIDocumentPickerDelegate, UI
         lbDem.text = "Hiển thị \(min(dsHien.count, 80))/\(dsHien.count) đơn hàng"
         lbDem.font = .systemFont(ofSize: 12, weight: .bold)
         lbDem.textColor = BangMauBCTD.chuPhu
-        nganNoiDung.addArrangedSubview(lbDem)
+        nganKetQuaChiTiet.addArrangedSubview(lbDem)
+
+        guard !dsHien.isEmpty else {
+            nganKetQuaChiTiet.addArrangedSubview(taoTheThongBao(
+                tieuDe: "Không tìm thấy đơn hàng phù hợp",
+                noiDung: "Thử nhập từ khóa khác theo tên xã/phường, sản phẩm hoặc mã đơn."
+            ))
+            return
+        }
 
         let the = UIView()
         the.backgroundColor = BangMauBCTD.nenThe
@@ -1586,12 +1611,14 @@ final class ManHinhDonHangDiaChi: UIViewController, UIDocumentPickerDelegate, UI
             ])
             st.addArrangedSubview(dong)
         }
-        nganNoiDung.addArrangedSubview(the)
+        nganKetQuaChiTiet.addArrangedSubview(the)
     }
 
     @objc private func timDonThayDoi(_ sender: UITextField) {
         tuKhoaTimDon = sender.text ?? ""
-        veNoiDung()
+        if tabCon == .chiTietDon {
+            capNhatDanhSachChiTietDon()
+        }
     }
 
     // MARK: - Tiện Ích UI
