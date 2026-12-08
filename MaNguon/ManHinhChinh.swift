@@ -89,10 +89,10 @@ final class MenuDieuHuongBenTraiView: UIView {
         khungChanMenu.addSubview(vachChanMenu)
 
         let nhanPhienBanMenu = UILabel()
-        nhanPhienBanMenu.text = "DMX V2 • Phiên bản \(BangMauBCTD.phienBanApp)"
-        nhanPhienBanMenu.font = .systemFont(ofSize: 11.5, weight: .semibold)
+        nhanPhienBanMenu.text = "Phiên bản \(BangMauBCTD.phienBanApp)"
+        nhanPhienBanMenu.font = .systemFont(ofSize: 12.0, weight: .semibold)
         nhanPhienBanMenu.textColor = BangMauBCTD.chuMo
-        nhanPhienBanMenu.textAlignment = .center
+        nhanPhienBanMenu.textAlignment = .left
         nhanPhienBanMenu.translatesAutoresizingMaskIntoConstraints = false
         khungChanMenu.addSubview(nhanPhienBanMenu)
 
@@ -130,8 +130,8 @@ final class MenuDieuHuongBenTraiView: UIView {
             vachChanMenu.heightAnchor.constraint(equalToConstant: 0.8),
 
             nhanPhienBanMenu.topAnchor.constraint(equalTo: vachChanMenu.bottomAnchor, constant: 8),
-            nhanPhienBanMenu.leadingAnchor.constraint(equalTo: khungChanMenu.leadingAnchor, constant: 12),
-            nhanPhienBanMenu.trailingAnchor.constraint(equalTo: khungChanMenu.trailingAnchor, constant: -12),
+            nhanPhienBanMenu.leadingAnchor.constraint(equalTo: khungChanMenu.leadingAnchor, constant: 20),
+            nhanPhienBanMenu.trailingAnchor.constraint(equalTo: khungChanMenu.trailingAnchor, constant: -16),
             nhanPhienBanMenu.bottomAnchor.constraint(equalTo: khungChanMenu.bottomAnchor, constant: -8),
 
             cuonMenu.topAnchor.constraint(equalTo: khungDau.bottomAnchor, constant: 6),

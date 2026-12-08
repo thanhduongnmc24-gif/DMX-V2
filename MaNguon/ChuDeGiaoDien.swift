@@ -62,7 +62,7 @@ final class ThanhTopbarGradientView: UIView {
 }
 
 enum BangMauBCTD {
-    static let phienBanApp = "v2.1.1"
+    static let phienBanApp = "2.1.2"
     private static let khoaLuuGiaoDien = "dmx.giaoDienHienThi"
 
     static var giaoDienHienTai: GiaoDienHienThi {
