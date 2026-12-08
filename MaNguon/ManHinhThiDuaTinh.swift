@@ -170,6 +170,7 @@ struct DuLieuFileThiDuaTinh {
     let xhSieuThiRT: [DongXHSieuThiRT]
     let dataThiDuaMon: [DongDataThiDuaMon]
     let coCotDK111: Bool
+    let coCotQD: Bool
 
     var danhSachTinh: [String] {
         var ketQua: [String] = []
@@ -280,8 +281,24 @@ enum BoPhanTichExcelThiDuaTinh {
         return sach
     }
 
+    static func suyDoanKenhTuTenST(_ tenST: String) -> String {
+        let up = tenST.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if up.hasPrefix("TGD") { return "TGD" }
+        if up.hasPrefix("ĐML") || up.hasPrefix("DML") { return "ĐML" }
+        if up.hasPrefix("ĐMM") || up.hasPrefix("DMM") { return "ĐMM" }
+        if up.hasPrefix("ĐMS") || up.hasPrefix("DMS") { return "ĐMS" }
+        if up.hasPrefix("ĐMX") || up.hasPrefix("DMX") { return "ĐMX" }
+        if up.hasPrefix("AAR") { return "AAR" }
+        if up.hasPrefix("TOPZONE") || up.hasPrefix("TZ_") { return "Topzone" }
+        return ""
+    }
+
     static func phanTich(data: Data, tenFile: String, cheDo: CheDoDuLieuVTB) throws -> DuLieuFileThiDuaTinh {
-        let sheetCanDoc: Set<String> = ["vtb", "sieuthi", "rt_dthu", "thidua", "boss", "rt_thidua", "data_thidua", "datathidua"]
+        let sheetCanDoc: Set<String> = [
+            "vtb", "sieuthi", "rt_dthu", "rtst",
+            "thidua", "boss", "rt_thidua",
+            "data_thidua", "datathidua", "datathiduart"
+        ]
         let cacSheet = try BoDocExcelXLSX.docTatCaSheet(tuData: data, chiDocTenSheet: sheetCanDoc)
 
         var sheetVTB: BangSheetExcel?
@@ -294,13 +311,13 @@ enum BoPhanTichExcelThiDuaTinh {
             let tenChuan = chuanHoaTimKiem(sh.tenSheet).replacingOccurrences(of: " ", with: "")
             if tenChuan == "vtb" {
                 sheetVTB = sh
-            } else if tenChuan == "sieuthi" || tenChuan == "rt_dthu" {
+            } else if tenChuan == "sieuthi" || tenChuan == "rt_dthu" || tenChuan == "rtst" {
                 sheetST = sh
             } else if tenChuan == "thidua" {
                 sheetTD = sh
             } else if tenChuan == "boss" || tenChuan == "rt_thidua" {
                 sheetBoss = sh
-            } else if tenChuan == "data_thidua" || tenChuan == "datathidua" {
+            } else if tenChuan == "data_thidua" || tenChuan == "datathidua" || tenChuan == "datathiduart" {
                 sheetDataTD = sh
             }
         }
@@ -315,9 +332,34 @@ enum BoPhanTichExcelThiDuaTinh {
         let ketQuaTD = phanTichSheetThiDua(sheetTD)
         if thoiGian.isEmpty && !ketQuaTD.thoiGian.isEmpty { thoiGian = ketQuaTD.thoiGian }
 
+        // Nếu sheet VTB không có bảng Kênh (form Realtime mới bỏ bảng 2), tự tổng hợp theo Kênh từ sheet RT ST
+        var vtbKenh = ketQuaVTB.kenh
+        if vtbKenh.isEmpty, let stSheet = sheetST {
+            vtbKenh = tongHopVTBKenhTuSheetSieuThi(
+                stSheet,
+                tienDoGio: ketQuaVTB.tienDoGio,
+                vtbTinh: ketQuaVTB.tinh
+            )
+        }
+
+        // Tạo bảng tra cứu Kênh & BOSS từ sheet Siêu thị / RT ST để bổ sung cho Data thidua RT (form mới bỏ cột Kênh & BOSS)
+        var mapSTTheoMa: [String: (kenh: String, boss: String)] = [:]
+        var mapSTTheoTen: [String: (kenh: String, boss: String)] = [:]
+        for st in ketQuaST.danhSach {
+            let kenhChuan = st.kenh.isEmpty ? st.kenhXepHang : st.kenh
+            let info = (kenh: kenhChuan, boss: st.boss)
+            if !st.maChiNhanh.isEmpty {
+                mapSTTheoMa[st.maChiNhanh] = info
+            }
+            let keyTen = chuanHoaTimKiem(st.tenST)
+            if !keyTen.isEmpty {
+                mapSTTheoTen[keyTen] = info
+            }
+        }
+
         let ketQuaBoss = phanTichSheetBossThiDua(sheetBoss)
-        let ketQuaDataTD = phanTichSheetDataThiDuaRT(sheetDataTD)
-        let ketQuaDataTDMon = phanTichSheetDataThiDuaChiTiet(sheetDataTD)
+        let ketQuaDataTD = phanTichSheetDataThiDuaRT(sheetDataTD, mapSTTheoMa: mapSTTheoMa, mapSTTheoTen: mapSTTheoTen)
+        let ketQuaDataTDMon = phanTichSheetDataThiDuaChiTiet(sheetDataTD, mapSTTheoMa: mapSTTheoMa, mapSTTheoTen: mapSTTheoTen)
 
         return DuLieuFileThiDuaTinh(
             cheDo: cheDo,
@@ -325,13 +367,14 @@ enum BoPhanTichExcelThiDuaTinh {
             thoiGianBaoCao: thoiGian,
             nhanCotVTB: ketQuaVTB.nhanCot,
             vtbTinh: ketQuaVTB.tinh,
-            vtbKenh: ketQuaVTB.kenh,
+            vtbKenh: vtbKenh,
             sieuThi: ketQuaST.danhSach,
             nhomThiDua: ketQuaTD.cacNhom,
             thiDuaSieuThi: ketQuaBoss,
             xhSieuThiRT: ketQuaDataTD,
             dataThiDuaMon: ketQuaDataTDMon,
-            coCotDK111: ketQuaST.coCotDK111
+            coCotDK111: ketQuaST.coCotDK111,
+            coCotQD: ketQuaVTB.coCotQD
         )
     }
 
@@ -339,16 +382,18 @@ enum BoPhanTichExcelThiDuaTinh {
     private static func phanTichSheetVTB(
         _ sheet: BangSheetExcel?,
         cheDo: CheDoDuLieuVTB
-    ) -> (tinh: [DongVTBTinh], kenh: [DongVTBKenh], nhanCot: NhanCotVTB, thoiGian: String) {
+    ) -> (tinh: [DongVTBTinh], kenh: [DongVTBKenh], nhanCot: NhanCotVTB, thoiGian: String, coCotQD: Bool, tienDoGio: Double?) {
         let nhanMacDinh = (cheDo == .luyKe) ? NhanCotVTB.macDinhLuyKe : NhanCotVTB.macDinhRealtime
         guard let cacDong = sheet?.cacDong, !cacDong.isEmpty else {
-            return ([], [], nhanMacDinh, "")
+            return ([], [], nhanMacDinh, "", true, nil)
         }
 
         var thoiGian = ""
         var dsTinh: [DongVTBTinh] = []
         var dsKenh: [DongVTBKenh] = []
         var nhanCot = nhanMacDinh
+        var coCotQD = true
+        var tienDoGio: Double? = nil
 
         var dongHeader1 = -1
         var colTinh1 = -1
@@ -368,13 +413,32 @@ enum BoPhanTichExcelThiDuaTinh {
                 colTinh1 = cTinh
                 colShop1 = cShop
 
-                // Kiểm tra dòng ngay trên header để lấy ngày/giờ
+                // Quét toàn bộ các dòng phía trên header để lấy ngày/giờ & Tiến độ giờ (form mới có thêm dòng Target BI ngày Vùng ở R1)
                 if idx > 0 {
-                    let dongTren = cacDong[idx - 1]
-                    let rawNgay = oTai(dongTren, cTinh)
-                    let ngayDep = dinhDangNgayTuExcel(rawNgay)
-                    if !ngayDep.isEmpty { thoiGian = ngayDep }
+                    for rTruoc in 0..<idx {
+                        let dongTren = cacDong[rTruoc]
+                        for (c, val) in dongTren.enumerated() {
+                            let s = val.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if s.isEmpty { continue }
+                            let norm = chuanHoaTimKiem(s)
+                            if norm.contains("tien do gio"), let td = docSo(oTai(dongTren, c + 1)), td > 0 {
+                                tienDoGio = td
+                            }
+                            if thoiGian.isEmpty {
+                                let ngayDep = dinhDangNgayTuExcel(s)
+                                if ngayDep.contains("/") {
+                                    thoiGian = ngayDep
+                                }
+                            }
+                        }
+                    }
                 }
+
+                // Kiểm tra xem sheet VTB có 3 cột Doanh thu Quy đổi (QĐ) hay chỉ có DT Thực
+                let rawTGQD = oTai(dong, cShop + 4)
+                let rawDTQD = oTai(dong, cShop + 5)
+                let rawDKQD = oTai(dong, cShop + 6)
+                coCotQD = !rawTGQD.isEmpty || !rawDTQD.isEmpty || !rawDKQD.isEmpty
 
                 // Lấy nhãn cột động (làm gọn xuống dòng)
                 func sachNhan(_ c: Int, macDinh: String) -> String {
@@ -474,7 +538,103 @@ enum BoPhanTichExcelThiDuaTinh {
             }
         }
 
-        return (dsTinh, dsKenh, nhanCot, thoiGian)
+        return (dsTinh, dsKenh, nhanCot, thoiGian, coCotQD, tienDoGio)
+    }
+
+    // Tự tổng hợp bảng Kênh (TGD / ĐMX / ĐMS / AAR) từ sheet RT ST khi sheet VTB không còn bảng Kênh
+    private static func tongHopVTBKenhTuSheetSieuThi(
+        _ sheet: BangSheetExcel,
+        tienDoGio: Double?,
+        vtbTinh: [DongVTBTinh]
+    ) -> [DongVTBKenh] {
+        let cacDong = sheet.cacDong
+        guard cacDong.count > 2 else { return [] }
+
+        var dongHeader = -1
+        var colTinh = -1
+        var colKenh = -1
+        var colTarget = -1
+        var colDT = -1
+
+        for (idx, dong) in cacDong.prefix(10).enumerated() {
+            var cTinh = -1
+            var cKenh = -1
+            var cTG = -1
+            var cDT = -1
+            for (c, val) in dong.enumerated() {
+                let norm = chuanHoaTimKiem(val)
+                if norm == "tinh" { cTinh = c }
+                else if norm == "kenh" { cKenh = c }
+                else if norm.contains("target") && !norm.contains("qd") { if cTG < 0 { cTG = c } }
+                else if norm.contains("rt dt") || norm.contains("dt thuc") { if cDT < 0 { cDT = c } }
+            }
+            if cTinh >= 0 && cKenh >= 0 && cTG >= 0 && cDT >= 0 {
+                dongHeader = idx
+                colTinh = cTinh
+                colKenh = cKenh
+                colTarget = cTG
+                colDT = cDT
+                break
+            }
+        }
+        guard dongHeader >= 0 else { return [] }
+
+        // Suy ra tiến độ giờ nếu sheet VTB không ghi rõ ô Tiến độ giờ
+        var heSoTienDo = tienDoGio
+        if heSoTienDo == nil {
+            for t in vtbTinh where t.targetThuc > 0 && t.dtThuc > 0 && t.dkHTThuc > 0 {
+                heSoTienDo = (t.dtThuc / t.targetThuc) / t.dkHTThuc
+                break
+            }
+        }
+
+        func gomNhomKenh(_ raw: String) -> String {
+            let up = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if up == "ĐML" || up == "DML" || up == "ĐMM" || up == "DMM" { return "ĐMX" }
+            if up == "DMS" { return "ĐMS" }
+            return up
+        }
+
+        var thuTuKhoa: [String] = []
+        var mapTong: [String: (tinh: String, kenh: String, target: Double, dt: Double)] = [:]
+        for r in (dongHeader + 1)..<cacDong.count {
+            let dong = cacDong[r]
+            let tinh = oTai(dong, colTinh)
+            let kenhRaw = oTai(dong, colKenh)
+            if tinh.isEmpty || kenhRaw.isEmpty { continue }
+            let kenh = gomNhomKenh(kenhRaw)
+            let tg = docSo(oTai(dong, colTarget)) ?? 0
+            let dt = docSo(oTai(dong, colDT)) ?? 0
+            let khoa = "\(chuanHoaTimKiem(tinh))|\(kenh)"
+            if mapTong[khoa] == nil {
+                thuTuKhoa.append(khoa)
+                mapTong[khoa] = (tinh, kenh, 0, 0)
+            }
+            mapTong[khoa]?.target += tg
+            mapTong[khoa]?.dt += dt
+        }
+
+        return thuTuKhoa.compactMap { k in
+            guard let item = mapTong[k], item.target > 0 || item.dt != 0 else { return nil }
+            let dk: Double
+            if item.target > 0, let td = heSoTienDo, td > 0 {
+                dk = (item.dt / item.target) / td
+            } else if item.target > 0 {
+                dk = item.dt / item.target
+            } else {
+                dk = 0
+            }
+            return DongVTBKenh(
+                tinh: item.tinh,
+                kenh: item.kenh,
+                targetThuc: item.target,
+                dtThuc: item.dt,
+                dkHTThuc: dk,
+                targetQD: 0,
+                dtQD: 0,
+                dkHTQD: 0
+            )
+        }
     }
 
     // MARK: - Parse Sheet Sieuthi / RT_DTHU
@@ -817,8 +977,12 @@ enum BoPhanTichExcelThiDuaTinh {
         return ketQua
     }
 
-    // MARK: - Parse Sheet DATA_THIDUA (Realtime) — Đếm số môn đạt % Hoàn thành Realtime & DK % HT theo từng siêu thị
-    private static func phanTichSheetDataThiDuaRT(_ sheet: BangSheetExcel?) -> [DongXHSieuThiRT] {
+    // MARK: - Parse Sheet DATA_THIDUA / Data thidua RT (Realtime) — Đếm số môn đạt % HT RT & % DK cuối ngày theo từng siêu thị
+    private static func phanTichSheetDataThiDuaRT(
+        _ sheet: BangSheetExcel?,
+        mapSTTheoMa: [String: (kenh: String, boss: String)],
+        mapSTTheoTen: [String: (kenh: String, boss: String)]
+    ) -> [DongXHSieuThiRT] {
         guard let cacDong = sheet?.cacDong, cacDong.count > 1 else { return [] }
 
         var dongHeader = -1
@@ -834,12 +998,16 @@ enum BoPhanTichExcelThiDuaTinh {
             var cTen = -1
             for (c, val) in dong.enumerated() {
                 let norm = chuanHoaTimKiem(val)
-                if norm == "tinh" { colTinh = c }
+                if norm == "tinh" || norm == "tinh/tp" { colTinh = c }
                 else if norm == "kenh" { colKenh = c }
                 else if norm == "ma kho" || norm == "ma st" || norm.contains("ma chi nhanh") { cMa = c }
                 else if norm.contains("ten sieu thi") || norm == "sieu thi" || norm.contains("ten st") { cTen = c }
-                else if norm.contains("hoan thanh realtime") { colRT = c }
-                else if norm.contains("dk % ht") || norm.contains("dk ht") { colDK = c }
+                else if norm.contains("dk % ht") || norm.contains("dk ht") || norm.contains("dk cuoi ngay") || norm.contains("% dk") || norm.contains("du kien") {
+                    colDK = c
+                }
+                else if norm.contains("hoan thanh realtime") || norm.contains("% ht rt") || norm == "ht rt" || norm.contains("ht realtime") || norm == "% ht" {
+                    colRT = c
+                }
             }
             if cMa >= 0 && cTen >= 0 {
                 dongHeader = idx
@@ -863,7 +1031,14 @@ enum BoPhanTichExcelThiDuaTinh {
 
             if mapInfo[khoa] == nil {
                 let tinh = colTinh >= 0 ? oTai(dong, colTinh) : ""
-                let kenh = colKenh >= 0 ? oTai(dong, colKenh) : ""
+                var kenh = colKenh >= 0 ? oTai(dong, colKenh) : ""
+                if kenh.isEmpty {
+                    let info = mapSTTheoMa[maKho] ?? mapSTTheoTen[chuanHoaTimKiem(tenST)]
+                    kenh = info?.kenh ?? ""
+                }
+                if kenh.isEmpty {
+                    kenh = suyDoanKenhTuTenST(tenST)
+                }
                 thuTuKhoa.append(khoa)
                 mapInfo[khoa] = (tinh, kenh, maKho, tenST, 0, 0)
             }
@@ -889,8 +1064,12 @@ enum BoPhanTichExcelThiDuaTinh {
         }
     }
 
-    // MARK: - Parse Sheet DATA_THIDUA / DATA THIDUA chi tiết từng môn thi đua của từng siêu thị
-    private static func phanTichSheetDataThiDuaChiTiet(_ sheet: BangSheetExcel?) -> [DongDataThiDuaMon] {
+    // MARK: - Parse Sheet DATA_THIDUA / Data thidua RT chi tiết từng môn thi đua của từng siêu thị
+    private static func phanTichSheetDataThiDuaChiTiet(
+        _ sheet: BangSheetExcel?,
+        mapSTTheoMa: [String: (kenh: String, boss: String)],
+        mapSTTheoTen: [String: (kenh: String, boss: String)]
+    ) -> [DongDataThiDuaMon] {
         guard let cacDong = sheet?.cacDong, cacDong.count > 1 else { return [] }
 
         var dongHeader = -1
@@ -931,10 +1110,10 @@ enum BoPhanTichExcelThiDuaTinh {
                 else if norm.contains("chuong trinh") || norm.contains("nganh hang") || norm.contains("mon thi dua") || norm == "mon" || norm.contains("ten mon") || norm.contains("nhom hang") || norm.contains("hang muc") || norm == "thi dua" || norm.contains("tieu chi") {
                     if cMon < 0 { cMon = c }
                 }
-                else if norm.contains("% ht du kien") || norm.contains("ht du kien") || norm.contains("dk % ht") || norm.contains("dk ht") || norm.contains("du kien % ht") || norm.contains("du kien hoan thanh") || norm.contains("du kien luy ke") {
+                else if norm.contains("% ht du kien") || norm.contains("ht du kien") || norm.contains("dk % ht") || norm.contains("dk ht") || norm.contains("dk cuoi ngay") || norm.contains("% dk") || norm.contains("du kien % ht") || norm.contains("du kien hoan thanh") || norm.contains("du kien luy ke") || (norm.contains("du kien") && !norm.contains("target")) {
                     if cDK < 0 { cDK = c }
                 }
-                else if norm.contains("hoan thanh realtime") || norm == "% ht" || norm == "ht" || norm.contains("% hoan thanh") || norm.contains("ty le ht") || norm.contains("hoan thanh") {
+                else if norm.contains("hoan thanh realtime") || norm.contains("% ht rt") || norm == "ht rt" || norm.contains("ht realtime") || norm == "% ht" || norm == "ht" || norm.contains("% hoan thanh") || norm.contains("ty le ht") || norm.contains("hoan thanh") {
                     if cRT < 0 { cRT = c }
                 }
                 else if norm.contains("target") || norm.contains("chi tieu") || norm.contains("ke hoach") || norm.contains("muc tieu") {
@@ -1000,8 +1179,16 @@ enum BoPhanTichExcelThiDuaTinh {
 
             let maKho = colMaKho >= 0 ? oTai(dong, colMaKho) : ""
             let tinh = colTinh >= 0 ? oTai(dong, colTinh) : ""
-            let kenh = colKenh >= 0 ? oTai(dong, colKenh) : ""
-            let boss = colBoss >= 0 ? oTai(dong, colBoss) : ""
+            var kenh = colKenh >= 0 ? oTai(dong, colKenh) : ""
+            var boss = colBoss >= 0 ? oTai(dong, colBoss) : ""
+            if kenh.isEmpty || boss.isEmpty {
+                let info = mapSTTheoMa[maKho] ?? mapSTTheoTen[chuanHoaTimKiem(tenST)]
+                if kenh.isEmpty { kenh = info?.kenh ?? "" }
+                if boss.isEmpty { boss = info?.boss ?? "" }
+            }
+            if kenh.isEmpty {
+                kenh = suyDoanKenhTuTenST(tenST)
+            }
             let target = colTarget >= 0 ? docSo(oTai(dong, colTarget)) : nil
             let thucHien = colThucHien >= 0 ? docSo(oTai(dong, colThucHien)) : nil
 
@@ -1347,13 +1534,14 @@ enum BoVeAnhThiDuaTinh {
         cacKenh: [DongVTBKenh],
         nhanCot: NhanCotVTB,
         cheDo: CheDoDuLieuVTB,
-        thoiGian: String
+        thoiGian: String,
+        coCotQD: Bool = true
     ) -> UIImage {
         let width: CGFloat = 820
         let pad: CGFloat = 24
         let headerH: CGFloat = 104
-        let tongCardH: CGFloat = 176
-        let kenhCardH: CGFloat = 148
+        let tongCardH: CGFloat = coCotQD ? 176 : 116
+        let kenhCardH: CGFloat = coCotQD ? 148 : 108
         let gap: CGFloat = 14
         let tongH = headerH + 18 + tongCardH + 16 + CGFloat(cacKenh.count) * (kenhCardH + gap) + 34
 
@@ -1416,15 +1604,19 @@ enum BoVeAnhThiDuaTinh {
 
                 let gridY = y + 46
                 let cellW = (width - pad * 2 - 32) / 3.0
-                let cellH = (height - 54) / 2.0
-                let items: [(String, String, UIColor)] = [
+                let cellH = coCotQD ? (height - 54) / 2.0 : (height - 54)
+                var items: [(String, String, UIColor)] = [
                     (nhanCot.targetThuc, BoPhanTichExcelThiDuaTinh.dinhDangSoNguyen(targetThuc), UIColor(red: 0.12, green: 0.18, blue: 0.30, alpha: 1)),
                     (nhanCot.dtThuc, BoPhanTichExcelThiDuaTinh.dinhDangSoNguyen(dtThuc), UIColor(red: 0.0, green: 0.31, blue: 0.72, alpha: 1)),
-                    (nhanCot.dkHTThuc, BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(dkThuc), dkThuc >= 1.0 ? UIColor(red: 0.07, green: 0.56, blue: 0.25, alpha: 1) : UIColor(red: 0.82, green: 0.16, blue: 0.18, alpha: 1)),
-                    (nhanCot.targetQD, BoPhanTichExcelThiDuaTinh.dinhDangSoNguyen(targetQD), UIColor(red: 0.12, green: 0.18, blue: 0.30, alpha: 1)),
-                    (nhanCot.dtQD, BoPhanTichExcelThiDuaTinh.dinhDangSoNguyen(dtQD), UIColor(red: 0.0, green: 0.31, blue: 0.72, alpha: 1)),
-                    (nhanCot.dkHTQD, BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(dkQD), dkQD >= 1.0 ? UIColor(red: 0.07, green: 0.56, blue: 0.25, alpha: 1) : UIColor(red: 0.82, green: 0.16, blue: 0.18, alpha: 1))
+                    (nhanCot.dkHTThuc, BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(dkThuc), dkThuc >= 1.0 ? UIColor(red: 0.07, green: 0.56, blue: 0.25, alpha: 1) : UIColor(red: 0.82, green: 0.16, blue: 0.18, alpha: 1))
                 ]
+                if coCotQD {
+                    items.append(contentsOf: [
+                        (nhanCot.targetQD, BoPhanTichExcelThiDuaTinh.dinhDangSoNguyen(targetQD), UIColor(red: 0.12, green: 0.18, blue: 0.30, alpha: 1)),
+                        (nhanCot.dtQD, BoPhanTichExcelThiDuaTinh.dinhDangSoNguyen(dtQD), UIColor(red: 0.0, green: 0.31, blue: 0.72, alpha: 1)),
+                        (nhanCot.dkHTQD, BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(dkQD), dkQD >= 1.0 ? UIColor(red: 0.07, green: 0.56, blue: 0.25, alpha: 1) : UIColor(red: 0.82, green: 0.16, blue: 0.18, alpha: 1))
+                    ])
+                }
 
                 for (i, it) in items.enumerated() {
                     let row = i / 3
@@ -1665,7 +1857,8 @@ enum BoVeAnhThiDuaTinh {
         nhanCot: NhanCotVTB,
         cheDo: CheDoDuLieuVTB,
         thoiGian: String,
-        xepTheoQD: Bool
+        xepTheoQD: Bool,
+        coCotQD: Bool = true
     ) -> UIImage {
         let width: CGFloat = 780
         let pad: CGFloat = 24
@@ -1709,7 +1902,7 @@ enum BoVeAnhThiDuaTinh {
                 mau: UIColor(red: 1.0, green: 0.86, blue: 0.15, alpha: 1.0),
                 canLe: .left
             )
-            let tieuChi = xepTheoQD ? "% HT QĐ" : "% HT Thực"
+            let tieuChi = (coCotQD && xepTheoQD) ? "% HT QĐ" : "% HT Thực"
             veChu(
                 thoiGian.isEmpty ? "Xếp theo \(tieuChi)" : thoiGian,
                 trong: CGRect(x: width - pad - 240, y: y, width: 222, height: headerH),
@@ -1726,9 +1919,9 @@ enum BoVeAnhThiDuaTinh {
             let colX_Hang: CGFloat = pad + 16
             let colW_Hang: CGFloat = 76
             let colX_Tinh: CGFloat = colX_Hang + colW_Hang + 10
-            let colW_Tinh: CGFloat = 310
+            let colW_Tinh: CGFloat = coCotQD ? 310 : 440
             let colX_Thuc: CGFloat = colX_Tinh + colW_Tinh + 10
-            let colW_Thuc: CGFloat = 140
+            let colW_Thuc: CGFloat = coCotQD ? 140 : 160
             let colX_QD: CGFloat = colX_Thuc + colW_Thuc + 10
             let colW_QD: CGFloat = 140
 
@@ -1737,7 +1930,9 @@ enum BoVeAnhThiDuaTinh {
             veChu("HẠNG", trong: CGRect(x: colX_Hang, y: hy, width: colW_Hang, height: colHeaderH), font: hFont, mau: hColor, canLe: .center)
             veChu("TỈNH / TP", trong: CGRect(x: colX_Tinh, y: hy, width: colW_Tinh, height: colHeaderH), font: hFont, mau: hColor, canLe: .left)
             veChu("% HT THỰC", trong: CGRect(x: colX_Thuc, y: hy, width: colW_Thuc, height: colHeaderH), font: hFont, mau: hColor, canLe: .right)
-            veChu("% HT QĐ", trong: CGRect(x: colX_QD, y: hy, width: colW_QD, height: colHeaderH), font: hFont, mau: hColor, canLe: .right)
+            if coCotQD {
+                veChu("% HT QĐ", trong: CGRect(x: colX_QD, y: hy, width: colW_QD, height: colHeaderH), font: hFont, mau: hColor, canLe: .right)
+            }
 
             let xanhChu = UIColor(red: 0.08, green: 0.53, blue: 0.24, alpha: 1.0)
             let xanhNen = UIColor(red: 0.91, green: 0.98, blue: 0.93, alpha: 1.0)
@@ -1779,7 +1974,9 @@ enum BoVeAnhThiDuaTinh {
                 veChu("\(i + 1)/\(dsTinh.count)", trong: CGRect(x: colX_Hang, y: ry, width: colW_Hang, height: rowH), font: .systemFont(ofSize: 16, weight: .heavy), mau: mauNhan, canLe: .center)
                 veChu(laChon ? "\(d.tinh) ★" : d.tinh, trong: CGRect(x: colX_Tinh, y: ry, width: colW_Tinh, height: rowH), font: .systemFont(ofSize: 16.5, weight: laChon ? .heavy : .bold), mau: chuThuong, canLe: .left)
                 veChu(BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTThuc), trong: CGRect(x: colX_Thuc, y: ry, width: colW_Thuc, height: rowH), font: .systemFont(ofSize: 17, weight: .heavy), mau: mauNhan, canLe: .right)
-                veChu(BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTQD), trong: CGRect(x: colX_QD, y: ry, width: colW_QD, height: rowH), font: .systemFont(ofSize: 17, weight: .heavy), mau: mauNhan, canLe: .right)
+                if coCotQD {
+                    veChu(BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTQD), trong: CGRect(x: colX_QD, y: ry, width: colW_QD, height: rowH), font: .systemFont(ofSize: 17, weight: .heavy), mau: mauNhan, canLe: .right)
+                }
             }
             ctx.restoreGState()
 
@@ -2856,7 +3053,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             return
         }
 
-        let kenhThuTu = ["TGD", "ĐMX", "ĐMS"]
+        let kenhThuTu = ["TGD", "ĐMX", "ĐMS", "AAR"]
         let cacKenh = dl.vtbKenh
             .filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: dongTinh.tinh) }
             .sorted { a, b in
@@ -2881,7 +3078,8 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             dkThuc: dongTinh.dkHTThuc,
             targetQD: dongTinh.targetQD,
             dtQD: dongTinh.dtQD,
-            dkQD: dongTinh.dkHTQD
+            dkQD: dongTinh.dkHTQD,
+            coCotQD: dl.coCotQD
         ))
 
         // 3 Thẻ Kênh: TGD, ĐMX, ĐMS
@@ -2902,7 +3100,8 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
                 dkThuc: k.dkHTThuc,
                 targetQD: k.targetQD,
                 dtQD: k.dtQD,
-                dkQD: k.dkHTQD
+                dkQD: k.dkHTQD,
+                coCotQD: dl.coCotQD
             ))
         }
     }
@@ -2917,7 +3116,8 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         dkThuc: Double,
         targetQD: Double,
         dtQD: Double,
-        dkQD: Double
+        dkQD: Double,
+        coCotQD: Bool = true
     ) -> UIView {
         let the = UIView()
         the.backgroundColor = BangMauBCTD.nenThe
@@ -2998,7 +3198,9 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         hang2.distribution = .fillEqually
 
         grid.addArrangedSubview(hang1)
-        grid.addArrangedSubview(hang2)
+        if coCotQD {
+            grid.addArrangedSubview(hang2)
+        }
 
         NSLayoutConstraint.activate([
             header.topAnchor.constraint(equalTo: the.topAnchor),
@@ -3026,7 +3228,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     @objc private func bamCopyVTB() {
         guard let dl = duLieuDangXem,
               let d = dl.vtbTinh.first(where: { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoaTinhHienTai) }) else { return }
-        let kenhThuTu = ["TGD", "ĐMX", "ĐMS"]
+        let kenhThuTu = ["TGD", "ĐMX", "ĐMS", "AAR"]
         let cacKenh = dl.vtbKenh
             .filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: d.tinh) }
             .sorted { (kenhThuTu.firstIndex(of: $0.kenh.uppercased()) ?? 99) < (kenhThuTu.firstIndex(of: $1.kenh.uppercased()) ?? 99) }
@@ -3037,20 +3239,24 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             "SL shop: \(d.slShop)",
             "\(nc.targetThuc): \(BoPhanTichExcelThiDuaTinh.dinhDangSoNguyen(d.targetThuc))",
             "\(nc.dtThuc): \(BoPhanTichExcelThiDuaTinh.dinhDangSoNguyen(d.dtThuc))",
-            "\(nc.dkHTThuc): \(BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTThuc))",
-            "\(nc.targetQD): \(BoPhanTichExcelThiDuaTinh.dinhDangSoNguyen(d.targetQD))",
-            "\(nc.dtQD): \(BoPhanTichExcelThiDuaTinh.dinhDangSoNguyen(d.dtQD))",
-            "\(nc.dkHTQD): \(BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTQD))"
+            "\(nc.dkHTThuc): \(BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTThuc))"
         ]
+        if dl.coCotQD {
+            lines.append("\(nc.targetQD): \(BoPhanTichExcelThiDuaTinh.dinhDangSoNguyen(d.targetQD))")
+            lines.append("\(nc.dtQD): \(BoPhanTichExcelThiDuaTinh.dinhDangSoNguyen(d.dtQD))")
+            lines.append("\(nc.dkHTQD): \(BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTQD))")
+        }
         for k in cacKenh {
             lines.append("")
             lines.append("* Kênh \(k.kenh):")
             lines.append("\(nc.targetThuc): \(BoPhanTichExcelThiDuaTinh.dinhDangSoNguyen(k.targetThuc))")
             lines.append("\(nc.dtThuc): \(BoPhanTichExcelThiDuaTinh.dinhDangSoNguyen(k.dtThuc))")
             lines.append("\(nc.dkHTThuc): \(BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(k.dkHTThuc))")
-            lines.append("\(nc.targetQD): \(BoPhanTichExcelThiDuaTinh.dinhDangSoNguyen(k.targetQD))")
-            lines.append("\(nc.dtQD): \(BoPhanTichExcelThiDuaTinh.dinhDangSoNguyen(k.dtQD))")
-            lines.append("\(nc.dkHTQD): \(BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(k.dkHTQD))")
+            if dl.coCotQD {
+                lines.append("\(nc.targetQD): \(BoPhanTichExcelThiDuaTinh.dinhDangSoNguyen(k.targetQD))")
+                lines.append("\(nc.dtQD): \(BoPhanTichExcelThiDuaTinh.dinhDangSoNguyen(k.dtQD))")
+                lines.append("\(nc.dkHTQD): \(BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(k.dkHTQD))")
+            }
         }
         UIPasteboard.general.string = lines.joined(separator: "\n")
         hienToast("✅ Đã copy báo cáo VTB \(d.tinh)!")
@@ -3059,18 +3265,19 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     @objc private func bamXuatAnhVTB() {
         guard let dl = duLieuDangXem,
               let d = dl.vtbTinh.first(where: { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoaTinhHienTai) }) else { return }
-        let kenhThuTu = ["TGD", "ĐMX", "ĐMS"]
+        let kenhThuTu = ["TGD", "ĐMX", "ĐMS", "AAR"]
         let cacKenh = dl.vtbKenh
             .filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: d.tinh) }
             .sorted { (kenhThuTu.firstIndex(of: $0.kenh.uppercased()) ?? 99) < (kenhThuTu.firstIndex(of: $1.kenh.uppercased()) ?? 99) }
-        let img = BoVeAnhThiDuaTinh.veAnhVTBTinh(dongTinh: d, cacKenh: cacKenh, nhanCot: dl.nhanCotVTB, cheDo: dl.cheDo, thoiGian: dl.thoiGianBaoCao)
+        let img = BoVeAnhThiDuaTinh.veAnhVTBTinh(dongTinh: d, cacKenh: cacKenh, nhanCot: dl.nhanCotVTB, cheDo: dl.cheDo, thoiGian: dl.thoiGianBaoCao, coCotQD: dl.coCotQD)
         chiaSeAnh(img)
     }
 
     // MARK: - TAB 2: XẾP HẠNG 7 TỈNH VTB (CHỈ HIỂN THỊ % HOÀN THÀNH, KHÔNG HIỂN THỊ SỐ CHI TIẾT)
     private func danhSach7TinhSapXep(_ dl: DuLieuFileThiDuaTinh) -> [DongVTBTinh] {
-        dl.vtbTinh.sorted { a, b in
-            if xepHang7TinhTheoQD {
+        let dungQD = dl.coCotQD && xepHang7TinhTheoQD
+        return dl.vtbTinh.sorted { a, b in
+            if dungQD {
                 if a.dkHTQD != b.dkHTQD { return a.dkHTQD > b.dkHTQD }
                 return a.dkHTThuc > b.dkHTThuc
             } else {
@@ -3095,14 +3302,16 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         nutCopy.addTarget(self, action: #selector(bamCopyXH7Tinh), for: .touchUpInside)
         nganNoiDung.addArrangedSubview(nutCopy)
 
-        // Chọn tiêu chí xếp hạng (% HT Thực / % HT QĐ)
-        let segTieuChi = UISegmentedControl(items: ["Xếp theo % HT Thực", "Xếp theo % HT QĐ"])
-        segTieuChi.selectedSegmentIndex = xepHang7TinhTheoQD ? 1 : 0
-        segTieuChi.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
-        segTieuChi.setTitleTextAttributes([.foregroundColor: UIColor.white, .font: UIFont.systemFont(ofSize: 12.5, weight: .bold)], for: .selected)
-        segTieuChi.setTitleTextAttributes([.foregroundColor: BangMauBCTD.chuChinh, .font: UIFont.systemFont(ofSize: 12.5, weight: .semibold)], for: .normal)
-        segTieuChi.addTarget(self, action: #selector(doiTieuChiXH7Tinh(_:)), for: .valueChanged)
-        nganNoiDung.addArrangedSubview(segTieuChi)
+        // Chọn tiêu chí xếp hạng (% HT Thực / % HT QĐ) — chỉ hiện khi file có cột QĐ
+        if dl.coCotQD {
+            let segTieuChi = UISegmentedControl(items: ["Xếp theo % HT Thực", "Xếp theo % HT QĐ"])
+            segTieuChi.selectedSegmentIndex = xepHang7TinhTheoQD ? 1 : 0
+            segTieuChi.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
+            segTieuChi.setTitleTextAttributes([.foregroundColor: UIColor.white, .font: UIFont.systemFont(ofSize: 12.5, weight: .bold)], for: .selected)
+            segTieuChi.setTitleTextAttributes([.foregroundColor: BangMauBCTD.chuChinh, .font: UIFont.systemFont(ofSize: 12.5, weight: .semibold)], for: .normal)
+            segTieuChi.addTarget(self, action: #selector(doiTieuChiXH7Tinh(_:)), for: .valueChanged)
+            nganNoiDung.addArrangedSubview(segTieuChi)
+        }
 
         // Bảng xếp hạng 7 tỉnh (màu sắc chuẩn bảng Siêu thị: Top xanh lá + vạch trái, Giữa trắng, Cuối đỏ nhạt + vạch trái, không ghi Top/Bottom)
         let the = UIView()
@@ -3134,7 +3343,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         lbTitleBar.textColor = BangMauBCTD.vangSang
 
         let lbSubBar = UILabel()
-        lbSubBar.text = dl.thoiGianBaoCao.isEmpty ? (xepHang7TinhTheoQD ? "Theo % QĐ" : "Theo % Thực") : dl.thoiGianBaoCao
+        lbSubBar.text = dl.thoiGianBaoCao.isEmpty ? ((dl.coCotQD && xepHang7TinhTheoQD) ? "Theo % QĐ" : "Theo % Thực") : dl.thoiGianBaoCao
         lbSubBar.font = .systemFont(ofSize: 12, weight: .bold)
         lbSubBar.textColor = .white
         lbSubBar.setContentHuggingPriority(.required, for: .horizontal)
@@ -3176,14 +3385,18 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         lbH3.textAlignment = .right
         lbH3.widthAnchor.constraint(equalToConstant: 74).isActive = true
 
-        let lbH4 = UILabel()
-        lbH4.text = "% HT QĐ"
-        lbH4.font = .systemFont(ofSize: 11.5, weight: .heavy)
-        lbH4.textColor = BangMauBCTD.chuPhu
-        lbH4.textAlignment = .right
-        lbH4.widthAnchor.constraint(equalToConstant: 70).isActive = true
+        var subHeaders: [UIView] = [lbH1, lbH2, lbH3]
+        if dl.coCotQD {
+            let lbH4 = UILabel()
+            lbH4.text = "% HT QĐ"
+            lbH4.font = .systemFont(ofSize: 11.5, weight: .heavy)
+            lbH4.textColor = BangMauBCTD.chuPhu
+            lbH4.textAlignment = .right
+            lbH4.widthAnchor.constraint(equalToConstant: 70).isActive = true
+            subHeaders.append(lbH4)
+        }
 
-        let hangH = UIStackView(arrangedSubviews: [lbH1, lbH2, lbH3, lbH4])
+        let hangH = UIStackView(arrangedSubviews: subHeaders)
         hangH.axis = .horizontal
         hangH.spacing = 6
         hangH.alignment = .center
@@ -3256,14 +3469,18 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             lbThuc.textAlignment = .right
             lbThuc.widthAnchor.constraint(equalToConstant: 74).isActive = true
 
-            let lbQD = UILabel()
-            lbQD.text = BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTQD)
-            lbQD.font = .systemFont(ofSize: 14.5, weight: .heavy)
-            lbQD.textColor = mauNhan
-            lbQD.textAlignment = .right
-            lbQD.widthAnchor.constraint(equalToConstant: 70).isActive = true
+            var rowViews: [UIView] = [lbHang, lbTinh, lbThuc]
+            if dl.coCotQD {
+                let lbQD = UILabel()
+                lbQD.text = BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTQD)
+                lbQD.font = .systemFont(ofSize: 14.5, weight: .heavy)
+                lbQD.textColor = mauNhan
+                lbQD.textAlignment = .right
+                lbQD.widthAnchor.constraint(equalToConstant: 70).isActive = true
+                rowViews.append(lbQD)
+            }
 
-            let hangDong = UIStackView(arrangedSubviews: [lbHang, lbTinh, lbThuc, lbQD])
+            let hangDong = UIStackView(arrangedSubviews: rowViews)
             hangDong.axis = .horizontal
             hangDong.spacing = 6
             hangDong.alignment = .center
@@ -3302,15 +3519,19 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         guard let dl = duLieuDangXem else { return }
         let ds = danhSach7TinhSapXep(dl)
         guard !ds.isEmpty else { return }
-        let tieuChi = xepHang7TinhTheoQD ? "% HT QĐ" : "% HT Thực"
+        let tieuChi = (dl.coCotQD && xepHang7TinhTheoQD) ? "% HT QĐ" : "% HT Thực"
         var lines: [String] = [
             "🏆 XẾP HẠNG \(ds.count) TỈNH VTB — \(dl.cheDo.tenHienThi.uppercased())\(dl.thoiGianBaoCao.isEmpty ? "" : " (\(dl.thoiGianBaoCao))")",
             "(Xếp theo \(tieuChi) • Chỉ hiển thị % hoàn thành)"
         ]
         for (i, d) in ds.enumerated() {
             let pThuc = BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTThuc)
-            let pQD = BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTQD)
-            lines.append("#\(i + 1) \(d.tinh): HT Thực \(pThuc) | HT QĐ \(pQD)")
+            if dl.coCotQD {
+                let pQD = BoPhanTichExcelThiDuaTinh.dinhDangPhanTramTron(d.dkHTQD)
+                lines.append("#\(i + 1) \(d.tinh): HT Thực \(pThuc) | HT QĐ \(pQD)")
+            } else {
+                lines.append("#\(i + 1) \(d.tinh): HT Thực \(pThuc)")
+            }
         }
         UIPasteboard.general.string = lines.joined(separator: "\n")
         hienToast("✅ Đã copy bảng xếp hạng 7 tỉnh!")
@@ -3326,7 +3547,8 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             nhanCot: dl.nhanCotVTB,
             cheDo: dl.cheDo,
             thoiGian: dl.thoiGianBaoCao,
-            xepTheoQD: xepHang7TinhTheoQD
+            xepTheoQD: dl.coCotQD && xepHang7TinhTheoQD,
+            coCotQD: dl.coCotQD
         )
         chiaSeAnh(img)
     }
@@ -4719,7 +4941,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         guard !data.cacDong.isEmpty else {
             nganNoiDung.addArrangedSubview(taoTheThongBao(
                 tieuDe: "Chưa có dữ liệu bảng xếp hạng thi đua cho “\(tuKhoaTinhHienTai)”",
-                noiDung: "Nhập file Excel Realtime (có sheet DATA_THIDUA) hoặc file Lũy kế (có sheet BOSS) để xem bảng này."
+                noiDung: "Nhập file Excel Realtime (có sheet Data thidua RT / DATA_THIDUA) hoặc file Lũy kế (có sheet BOSS) để xem bảng này."
             ))
             return
         }
@@ -5010,7 +5232,8 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
                 cacKenh: kenh,
                 nhanCot: dl.nhanCotVTB,
                 cheDo: dl.cheDo,
-                thoiGian: dl.thoiGianBaoCao
+                thoiGian: dl.thoiGianBaoCao,
+                coCotQD: dl.coCotQD
             )
         case .xepHangTinh:
             let ds = danhSach7TinhSapXep(dl)
@@ -5021,7 +5244,8 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
                 nhanCot: dl.nhanCotVTB,
                 cheDo: dl.cheDo,
                 thoiGian: dl.thoiGianBaoCao,
-                xepTheoQD: xepHang7TinhTheoQD
+                xepTheoQD: dl.coCotQD && xepHang7TinhTheoQD,
+                coCotQD: dl.coCotQD
             )
         case .thiDua:
             switch cheDoTabThiDua {
