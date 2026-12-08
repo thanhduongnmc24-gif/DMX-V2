@@ -3065,7 +3065,9 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         }
         nganBieuDoDoiNguSK.isHidden = true
 
-        [chonKieuXemSK, hangCheDoVaXuat, khungChonNVSucKhoe, bangCaNhan, nganBieuDoDoiNguSK].forEach {
+        // Thanh Lũy kế/Realtime & nút Xuất ảnh đã gom cố định lên đầu tab Nhân viên (tránh trùng lặp)
+        hangCheDoVaXuat.isHidden = true
+        [chonKieuXemSK, khungChonNVSucKhoe, bangCaNhan, nganBieuDoDoiNguSK].forEach {
             nganSucKhoeNV.addArrangedSubview($0)
         }
     }
@@ -3133,6 +3135,12 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         }
         nganNoiDung.isHidden = !laRT
         nganSucKhoeNV.isHidden = laRT
+    }
+
+    func datCheDoSucKhoe(_ cheDo: LoaiCheDoDoanhThu) {
+        cheDoSucKhoe = cheDo
+        chonCheDoSK.selectedSegmentIndex = (cheDo == .realtime) ? 1 : 0
+        capNhatDuLieuSucKhoeNV(epCapNhat: true)
     }
 
     @objc private func doiCheDoSucKhoe() {

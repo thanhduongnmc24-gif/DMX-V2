@@ -79,6 +79,23 @@ final class MenuDieuHuongBenTraiView: UIView {
         nganDanhSach.translatesAutoresizingMaskIntoConstraints = false
         cuonMenu.addSubview(nganDanhSach)
 
+        let khungChanMenu = UIView()
+        khungChanMenu.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(khungChanMenu)
+
+        let vachChanMenu = UIView()
+        vachChanMenu.backgroundColor = BangMauBCTD.vienThe
+        vachChanMenu.translatesAutoresizingMaskIntoConstraints = false
+        khungChanMenu.addSubview(vachChanMenu)
+
+        let nhanPhienBanMenu = UILabel()
+        nhanPhienBanMenu.text = "DMX V2 • Phiên bản \(BangMauBCTD.phienBanApp)"
+        nhanPhienBanMenu.font = .systemFont(ofSize: 11.5, weight: .semibold)
+        nhanPhienBanMenu.textColor = BangMauBCTD.chuMo
+        nhanPhienBanMenu.textAlignment = .center
+        nhanPhienBanMenu.translatesAutoresizingMaskIntoConstraints = false
+        khungChanMenu.addSubview(nhanPhienBanMenu)
+
         NSLayoutConstraint.activate([
             khungDau.topAnchor.constraint(equalTo: topAnchor),
             khungDau.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -103,10 +120,24 @@ final class MenuDieuHuongBenTraiView: UIView {
             vachVangDau.bottomAnchor.constraint(equalTo: khungDau.bottomAnchor),
             vachVangDau.heightAnchor.constraint(equalToConstant: 4),
 
+            khungChanMenu.leadingAnchor.constraint(equalTo: leadingAnchor),
+            khungChanMenu.trailingAnchor.constraint(equalTo: trailingAnchor),
+            khungChanMenu.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
+
+            vachChanMenu.topAnchor.constraint(equalTo: khungChanMenu.topAnchor),
+            vachChanMenu.leadingAnchor.constraint(equalTo: khungChanMenu.leadingAnchor, constant: 14),
+            vachChanMenu.trailingAnchor.constraint(equalTo: khungChanMenu.trailingAnchor, constant: -14),
+            vachChanMenu.heightAnchor.constraint(equalToConstant: 0.8),
+
+            nhanPhienBanMenu.topAnchor.constraint(equalTo: vachChanMenu.bottomAnchor, constant: 8),
+            nhanPhienBanMenu.leadingAnchor.constraint(equalTo: khungChanMenu.leadingAnchor, constant: 12),
+            nhanPhienBanMenu.trailingAnchor.constraint(equalTo: khungChanMenu.trailingAnchor, constant: -12),
+            nhanPhienBanMenu.bottomAnchor.constraint(equalTo: khungChanMenu.bottomAnchor, constant: -8),
+
             cuonMenu.topAnchor.constraint(equalTo: khungDau.bottomAnchor, constant: 6),
             cuonMenu.leadingAnchor.constraint(equalTo: leadingAnchor),
             cuonMenu.trailingAnchor.constraint(equalTo: trailingAnchor),
-            cuonMenu.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -8),
+            cuonMenu.bottomAnchor.constraint(equalTo: khungChanMenu.topAnchor, constant: -4),
 
             nganDanhSach.topAnchor.constraint(equalTo: cuonMenu.contentLayoutGuide.topAnchor),
             nganDanhSach.leadingAnchor.constraint(equalTo: cuonMenu.contentLayoutGuide.leadingAnchor),
@@ -399,6 +430,8 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     private var rangBuocTopKhungDuoiTheoVach: NSLayoutConstraint?
     private var rangBuocTopKhungDuoiTheoDinh: NSLayoutConstraint?
     private var rangBuocTopKhungDuoiTheoDinhXemSo: NSLayoutConstraint?
+    private var rangBuocTopTabXemSoTheoDinh: NSLayoutConstraint?
+    private var rangBuocTopTabXemSoTheoHangNV: NSLayoutConstraint?
     private var rangBuocTopBangThiDua: NSLayoutConstraint?
     private var rangBuocTopBangNhanVien: NSLayoutConstraint?
 
@@ -1210,12 +1243,12 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         cumChiSoChinh.translatesAutoresizingMaskIntoConstraints = false
         khungCumDoanhThu.addSubview(cumChiSoChinh)
 
-        [hangNutQuet, vachNganDieuKhienNV, bangThiDua, bangNhanVien, bangRealtimeThang, khungTonKho].forEach {
+        [vachNganDieuKhienNV, bangThiDua, bangNhanVien, bangRealtimeThang, khungTonKho].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             khungCumDuoi.addSubview($0)
         }
 
-        [khungThanhTabXemSo, khungCumDoanhThu, vachNganHaiCum, khungCumDuoi].forEach {
+        [hangNutQuet, khungThanhTabXemSo, khungCumDoanhThu, vachNganHaiCum, khungCumDuoi].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             khungXemSo.addSubview($0)
         }
@@ -1235,8 +1268,13 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         rangBuocTopKhungDuoiTheoDinh = rgTopDuoiTheoDinh
         rangBuocTopKhungDuoiTheoDinhXemSo = rgTopDuoiTheoDinhXemSo
 
+        let rgTopTabDinh = khungThanhTabXemSo.topAnchor.constraint(equalTo: khungXemSo.topAnchor, constant: 2)
+        let rgTopTabNV = khungThanhTabXemSo.topAnchor.constraint(equalTo: hangNutQuet.bottomAnchor, constant: 6)
+        rangBuocTopTabXemSoTheoDinh = rgTopTabDinh
+        rangBuocTopTabXemSoTheoHangNV = rgTopTabNV
+
         let rgTopBangTD = bangThiDua.topAnchor.constraint(equalTo: khungCumDuoi.topAnchor, constant: 6)
-        let rgTopBangNV = bangNhanVien.topAnchor.constraint(equalTo: vachNganDieuKhienNV.bottomAnchor, constant: 6)
+        let rgTopBangNV = bangNhanVien.topAnchor.constraint(equalTo: khungCumDuoi.topAnchor, constant: 4)
         rangBuocTopBangThiDua = rgTopBangTD
         rangBuocTopBangNhanVien = rgTopBangNV
 
@@ -1275,7 +1313,12 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             khungXuatAnh.trailingAnchor.constraint(equalTo: khungDoSoXemSo.trailingAnchor),
             khungXuatAnh.bottomAnchor.constraint(equalTo: khungDoSoXemSo.bottomAnchor),
 
-            khungThanhTabXemSo.topAnchor.constraint(equalTo: khungXemSo.topAnchor, constant: 2),
+            hangNutQuet.topAnchor.constraint(equalTo: khungXemSo.topAnchor, constant: 4),
+            hangNutQuet.leadingAnchor.constraint(equalTo: khungXemSo.leadingAnchor, constant: 8),
+            hangNutQuet.trailingAnchor.constraint(equalTo: khungXemSo.trailingAnchor, constant: -8),
+            hangNutQuet.heightAnchor.constraint(equalToConstant: 34),
+
+            rgTopTabDinh,
             khungThanhTabXemSo.leadingAnchor.constraint(equalTo: khungXemSo.leadingAnchor, constant: 8),
             khungThanhTabXemSo.trailingAnchor.constraint(equalTo: khungXemSo.trailingAnchor, constant: -8),
             khungThanhTabXemSo.heightAnchor.constraint(greaterThanOrEqualToConstant: 36),
@@ -1318,15 +1361,10 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             khungCumDuoi.trailingAnchor.constraint(equalTo: khungXemSo.trailingAnchor, constant: -8),
             khungCumDuoi.bottomAnchor.constraint(equalTo: khungXemSo.bottomAnchor, constant: -4),
 
-            hangNutQuet.topAnchor.constraint(equalTo: khungCumDuoi.topAnchor, constant: 7),
-            hangNutQuet.leadingAnchor.constraint(equalTo: khungCumDuoi.leadingAnchor, constant: 8),
-            hangNutQuet.trailingAnchor.constraint(equalTo: khungCumDuoi.trailingAnchor, constant: -8),
-            hangNutQuet.heightAnchor.constraint(equalToConstant: 34),
-
-            vachNganDieuKhienNV.topAnchor.constraint(equalTo: hangNutQuet.bottomAnchor, constant: 7),
+            vachNganDieuKhienNV.topAnchor.constraint(equalTo: khungCumDuoi.topAnchor),
             vachNganDieuKhienNV.leadingAnchor.constraint(equalTo: khungCumDuoi.leadingAnchor, constant: 8),
             vachNganDieuKhienNV.trailingAnchor.constraint(equalTo: khungCumDuoi.trailingAnchor, constant: -8),
-            vachNganDieuKhienNV.heightAnchor.constraint(equalToConstant: 1),
+            vachNganDieuKhienNV.heightAnchor.constraint(equalToConstant: 0),
 
             rgTopBangTD,
             bangThiDua.leadingAnchor.constraint(equalTo: khungCumDuoi.leadingAnchor, constant: 6),
@@ -2287,6 +2325,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     @objc private func bamChonCheDoNV(_ sender: UIButton) {
         guard let moi = LoaiCheDoDoanhThu(rawValue: sender.tag), moi != cheDoDoanhThu else { return }
         cheDoDoanhThu = moi
+        bangRealtimeThang.datCheDoSucKhoe(moi)
         napDuLieu()
     }
 
@@ -3749,6 +3788,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         case .nhanVien:
             if tabXemSo == .bieuDo {
                 bangRealtimeThang.hienThiRieng(.sucKhoeNhanVien)
+                bangRealtimeThang.datCheDoSucKhoe(cheDoDoanhThu)
                 bangRealtimeThang.capNhat(cho: ngayHienTai)
             } else {
                 tabXemSo = .nhanVien
@@ -3879,8 +3919,11 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         rangBuocTopKhungDuoiTheoDinh?.isActive = (anCumDoanhThu && !laTonKho)
         rangBuocTopKhungDuoiTheoDinhXemSo?.isActive = laTonKho
 
-        hangNutQuet.isHidden = !laNhanVien
-        vachNganDieuKhienNV.isHidden = !laNhanVien
+        let hienThanhNV = (mucMenuChinh == .nhanVien)
+        hangNutQuet.isHidden = !hienThanhNV
+        vachNganDieuKhienNV.isHidden = true
+        rangBuocTopTabXemSoTheoDinh?.isActive = !hienThanhNV
+        rangBuocTopTabXemSoTheoHangNV?.isActive = hienThanhNV
 
         for (nut, loai) in [(nutNVLuyKe, LoaiCheDoDoanhThu.luyKe), (nutNVRealtime, LoaiCheDoDoanhThu.realtime)] {
             if cheDoDoanhThu == loai {
