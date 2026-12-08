@@ -152,7 +152,7 @@ final class TheDoanhThuView: UIControl {
 
         nhanGiaTriChinh.text = "0,00"
         nhanGiaTriChinh.font = .systemFont(ofSize: 13.0, weight: .heavy)
-        nhanGiaTriChinh.textColor = dungNenGradient ? .white : (nenNoiBat ? mauKetThuc : (hienChamTron ? mauKetThuc : BangMauBCTD.chuChinh))
+        nhanGiaTriChinh.textColor = dungNenGradient ? .white : (nenNoiBat && BangMauBCTD.laToiNeon ? BangMauBCTD.vangChuDao : (nenNoiBat ? mauKetThuc : (hienChamTron ? mauKetThuc : BangMauBCTD.chuChinh)))
         nhanGiaTriChinh.textAlignment = .center
         nhanGiaTriChinh.numberOfLines = 0
         nhanGiaTriChinh.lineBreakMode = .byWordWrapping
@@ -869,14 +869,7 @@ final class OTheThiDuaCell: UICollectionViewCell {
         }
 
         let mauTT = BangMauBCTD.mauTrangThai(phanTram: pt)
-        if BangMauBCTD.laToiNeon {
-            // Ban đêm: giữ nền thẻ tím than đồng bộ, nhấn nhẹ bằng viền + badge % + thanh tiến độ để không chói mắt
-            khungThe.backgroundColor = BangMauBCTD.nenThe
-            khungThe.layer.borderColor = mauTT.vach.withAlphaComponent(0.40).cgColor
-        } else {
-            khungThe.backgroundColor = mauTT.pill.withAlphaComponent(xemDuKien ? 0.34 : 0.58)
-            khungThe.layer.borderColor = BangMauBCTD.vienThe.cgColor
-        }
+        BangMauBCTD.apDungTheTienDo(khungThe, mauTT: mauTT, xemDuKien: xemDuKien)
         vachTrai.backgroundColor = .clear
         vachTrai.isHidden = true
         nhanPhanTram.backgroundColor = xemDuKien ? .clear : mauTT.pill

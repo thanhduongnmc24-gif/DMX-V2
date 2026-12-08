@@ -341,19 +341,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
             (oNhapGeminiKey3, "🔑 Key 3: Nhập Gemini API Key 3 (tùy chọn)")
         ]
         for (tf, ph) in cacONhap {
-            tf.attributedPlaceholder = NSAttributedString(
-                string: ph,
-                attributes: [.foregroundColor: BangMauBCTD.chuMo]
-            )
-            tf.borderStyle = .none
-            tf.backgroundColor = BangMauBCTD.nenThe
-            tf.textColor = BangMauBCTD.chuChinh
-            tf.layer.cornerRadius = 8
-            tf.layer.borderWidth = 1
-            tf.layer.borderColor = BangMauBCTD.vienThe.cgColor
-            tf.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
-            tf.leftViewMode = .always
-            tf.heightAnchor.constraint(equalToConstant: 36).isActive = true
+            BangMauBCTD.apDungONhap(tf, placeholder: ph)
             tf.font = .systemFont(ofSize: 12.5)
             tf.isSecureTextEntry = true
             tf.textContentType = .password
@@ -699,72 +687,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
     }
 
     private func taoHinhXemTruocGiaoDien(_ giaoDien: GiaoDienHienThi) -> UIView {
-        let hop = UIView()
-        hop.layer.cornerRadius = 9
-        hop.layer.borderWidth = 1
-        hop.clipsToBounds = true
-        hop.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            hop.widthAnchor.constraint(equalToConstant: 56),
-            hop.heightAnchor.constraint(equalToConstant: 42)
-        ])
-
-        let thanhDau = UIView()
-        thanhDau.translatesAutoresizingMaskIntoConstraints = false
-        hop.addSubview(thanhDau)
-
-        let vachVang = UIView()
-        vachVang.translatesAutoresizingMaskIntoConstraints = false
-        hop.addSubview(vachVang)
-
-        let thanh1 = UIView()
-        thanh1.layer.cornerRadius = 2.5
-        thanh1.translatesAutoresizingMaskIntoConstraints = false
-        hop.addSubview(thanh1)
-
-        let thanh2 = UIView()
-        thanh2.layer.cornerRadius = 2.5
-        thanh2.translatesAutoresizingMaskIntoConstraints = false
-        hop.addSubview(thanh2)
-
-        if giaoDien == .sang {
-            hop.backgroundColor = UIColor(red: 0.95, green: 0.96, blue: 0.98, alpha: 1)
-            hop.layer.borderColor = UIColor(red: 0.78, green: 0.83, blue: 0.91, alpha: 1).cgColor
-            thanhDau.backgroundColor = UIColor(red: 0.14, green: 0.39, blue: 0.92, alpha: 1)
-            vachVang.backgroundColor = UIColor(red: 0.99, green: 0.82, blue: 0.15, alpha: 1)
-            thanh1.backgroundColor = UIColor(red: 0.72, green: 0.77, blue: 0.84, alpha: 1)
-            thanh2.backgroundColor = UIColor(red: 0.78, green: 0.82, blue: 0.88, alpha: 1)
-        } else {
-            hop.backgroundColor = UIColor(red: 0.106, green: 0.102, blue: 0.188, alpha: 1) // #1B1A30
-            hop.layer.borderColor = UIColor(red: 0.247, green: 0.239, blue: 0.400, alpha: 1).cgColor
-            thanhDau.backgroundColor = UIColor(red: 0.145, green: 0.137, blue: 0.259, alpha: 1) // #252342
-            vachVang.backgroundColor = UIColor(red: 0.337, green: 0.294, blue: 0.702, alpha: 1) // #564BB3
-            thanh1.backgroundColor = UIColor(red: 0.714, green: 0.682, blue: 0.980, alpha: 1) // #B6AEFA Soft Periwinkle
-            thanh2.backgroundColor = UIColor(red: 0.910, green: 0.545, blue: 0.659, alpha: 1) // #E88BA8 Soft Dusty Rose
-        }
-
-        NSLayoutConstraint.activate([
-            thanhDau.topAnchor.constraint(equalTo: hop.topAnchor),
-            thanhDau.leadingAnchor.constraint(equalTo: hop.leadingAnchor),
-            thanhDau.trailingAnchor.constraint(equalTo: hop.trailingAnchor),
-            thanhDau.heightAnchor.constraint(equalToConstant: 11),
-
-            vachVang.topAnchor.constraint(equalTo: thanhDau.bottomAnchor),
-            vachVang.leadingAnchor.constraint(equalTo: hop.leadingAnchor),
-            vachVang.trailingAnchor.constraint(equalTo: hop.trailingAnchor),
-            vachVang.heightAnchor.constraint(equalToConstant: 2),
-
-            thanh1.topAnchor.constraint(equalTo: vachVang.bottomAnchor, constant: 6),
-            thanh1.leadingAnchor.constraint(equalTo: hop.leadingAnchor, constant: 7),
-            thanh1.widthAnchor.constraint(equalToConstant: 36),
-            thanh1.heightAnchor.constraint(equalToConstant: 5),
-
-            thanh2.topAnchor.constraint(equalTo: thanh1.bottomAnchor, constant: 5),
-            thanh2.leadingAnchor.constraint(equalTo: hop.leadingAnchor, constant: 7),
-            thanh2.widthAnchor.constraint(equalToConstant: 28),
-            thanh2.heightAnchor.constraint(equalToConstant: 5)
-        ])
-        return hop
+        BangMauBCTD.taoAnhXemTruocGiaoDien(giaoDien)
     }
 
     @objc private func bamChonGiaoDien(_ sender: UIControl) {

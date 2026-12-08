@@ -669,15 +669,8 @@ final class ManHinhDonHangDiaChi: UIViewController, UIDocumentPickerDelegate, UI
         taoKhungNguon()
         capNhatChipNganh()
 
-        oTimDon.placeholder = "🔍 Tìm theo xã/phường, tên sản phẩm, mã đơn..."
+        BangMauBCTD.apDungONhap(oTimDon, placeholder: "🔍 Tìm theo xã/phường, tên sản phẩm, mã đơn...")
         oTimDon.font = .systemFont(ofSize: 13.5, weight: .semibold)
-        oTimDon.textColor = BangMauBCTD.chuChinh
-        oTimDon.backgroundColor = BangMauBCTD.nenThe
-        oTimDon.layer.cornerRadius = 10
-        oTimDon.layer.borderWidth = 1.2
-        oTimDon.layer.borderColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.5).cgColor
-        oTimDon.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
-        oTimDon.leftViewMode = .always
         oTimDon.clearButtonMode = .whileEditing
         oTimDon.returnKeyType = .search
         oTimDon.delegate = self
@@ -736,15 +729,8 @@ final class ManHinhDonHangDiaChi: UIViewController, UIDocumentPickerDelegate, UI
         stack.addArrangedSubview(nhanTenFile)
 
         // Link Google Sheet
-        oLinkGSheet.placeholder = "Dán link Google Sheet đơn hàng (tùy chọn)..."
+        BangMauBCTD.apDungONhap(oLinkGSheet, placeholder: "Dán link Google Sheet đơn hàng (tùy chọn)...")
         oLinkGSheet.font = .systemFont(ofSize: 13, weight: .medium)
-        oLinkGSheet.textColor = BangMauBCTD.chuChinh
-        oLinkGSheet.backgroundColor = BangMauBCTD.nenThePhu
-        oLinkGSheet.layer.cornerRadius = 9
-        oLinkGSheet.layer.borderWidth = 1
-        oLinkGSheet.layer.borderColor = BangMauBCTD.vienThe.cgColor
-        oLinkGSheet.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
-        oLinkGSheet.leftViewMode = .always
         oLinkGSheet.clearButtonMode = .whileEditing
         oLinkGSheet.autocorrectionType = .no
         oLinkGSheet.autocapitalizationType = .none

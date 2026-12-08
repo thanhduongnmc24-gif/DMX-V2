@@ -2453,15 +2453,8 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     }
 
     private func taoHangLinkGSheet(field: UITextField, placeholder: String, action: Selector) -> UIView {
-        field.placeholder = placeholder
+        BangMauBCTD.apDungONhap(field, placeholder: placeholder)
         field.font = .systemFont(ofSize: 13, weight: .medium)
-        field.textColor = BangMauBCTD.chuChinh
-        field.backgroundColor = BangMauBCTD.nenThePhu
-        field.layer.cornerRadius = 9
-        field.layer.borderWidth = 1
-        field.layer.borderColor = BangMauBCTD.vienThe.cgColor
-        field.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
-        field.leftViewMode = .always
         field.clearButtonMode = .whileEditing
         field.autocorrectionType = .no
         field.autocapitalizationType = .none
@@ -2933,23 +2926,23 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         the.layer.borderColor = BangMauBCTD.vienThe.cgColor
         the.clipsToBounds = true
 
-        let laToi = BangMauBCTD.laToiNeon
+        let mauH = BangMauBCTD.mauHeaderVTB(cho: mauHeader)
         let header = UIView()
-        header.backgroundColor = laToi ? BangMauBCTD.nenHeaderBang : mauHeader
+        header.backgroundColor = mauH.nen
         header.translatesAutoresizingMaskIntoConstraints = false
         the.addSubview(header)
 
         let lbTitle = UILabel()
         lbTitle.text = tieuDe
         lbTitle.font = .systemFont(ofSize: 15.5, weight: .heavy)
-        lbTitle.textColor = laToi ? BangMauBCTD.chuChinh : .white
+        lbTitle.textColor = mauH.tieuDe
         lbTitle.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(lbTitle)
 
         let lbSub = UILabel()
         lbSub.text = phuDe
         lbSub.font = .systemFont(ofSize: 11.5, weight: .semibold)
-        lbSub.textColor = laToi ? BangMauBCTD.chuPhu : UIColor.white.withAlphaComponent(0.88)
+        lbSub.textColor = mauH.phuDe
         lbSub.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(lbSub)
 

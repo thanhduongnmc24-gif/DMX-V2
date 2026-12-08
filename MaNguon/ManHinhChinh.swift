@@ -366,7 +366,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     private var canNapDuLieuLai = false
 
     // Thanh điều hướng trên cùng (nằm trong nền của tab, bên dưới Menu trượt)
-    private let khungThanhDieuHuong = UIView()
+    private let khungThanhDieuHuong = ThanhTopbarGradientView()
     private let nutMoMenu = UIButton(type: .system)
     private let nutNgay = UIButton(type: .system)
     private let nutNhapTatCa = UIButton(type: .system)
@@ -662,22 +662,23 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         hangDieuHuong.alignment = .center
         hangDieuHuong.translatesAutoresizingMaskIntoConstraints = false
 
-        khungThanhDieuHuong.backgroundColor = BangMauBCTD.nenTrang
+        khungThanhDieuHuong.capNhatMauNen()
         khungThanhDieuHuong.translatesAutoresizingMaskIntoConstraints = false
         khungThanhDieuHuong.addSubview(hangDieuHuong)
         let vachNeonNav = UIView()
-        vachNeonNav.backgroundColor = BangMauBCTD.laToiNeon ? BangMauBCTD.vienThe : .clear
+        vachNeonNav.backgroundColor = BangMauBCTD.mauVachTopbar
         vachNeonNav.translatesAutoresizingMaskIntoConstraints = false
         khungThanhDieuHuong.addSubview(vachNeonNav)
+        let caoVach = BangMauBCTD.chieuCaoVachTopbar
         NSLayoutConstraint.activate([
             hangDieuHuong.topAnchor.constraint(equalTo: khungThanhDieuHuong.topAnchor, constant: 4),
-            hangDieuHuong.bottomAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor, constant: BangMauBCTD.laToiNeon ? -5 : -4),
+            hangDieuHuong.bottomAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor, constant: -(4 + caoVach)),
             hangDieuHuong.leadingAnchor.constraint(equalTo: khungThanhDieuHuong.leadingAnchor, constant: 8),
             hangDieuHuong.trailingAnchor.constraint(equalTo: khungThanhDieuHuong.trailingAnchor, constant: -8),
             vachNeonNav.leadingAnchor.constraint(equalTo: khungThanhDieuHuong.leadingAnchor),
             vachNeonNav.trailingAnchor.constraint(equalTo: khungThanhDieuHuong.trailingAnchor),
             vachNeonNav.bottomAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor),
-            vachNeonNav.heightAnchor.constraint(equalToConstant: BangMauBCTD.laToiNeon ? 0.8 : 0)
+            vachNeonNav.heightAnchor.constraint(equalToConstant: caoVach)
         ])
         navigationItem.leftBarButtonItem = nil
 
