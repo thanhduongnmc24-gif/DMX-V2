@@ -976,12 +976,16 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
         let tenHienTai = DichVuDongBo.dungChung.tenDangNhap
         nhanTomTat.text = "Tài khoản hiện tại: \(tenHienTai.isEmpty ? "Chưa đăng nhập" : tenHienTai)."
 
-        nutDoiMatKhauCaNhan.setTitle("🔑 Đổi mật khẩu của tôi", for: .normal)
+        nutDoiMatKhauCaNhan.setTitle("🔑 Đổi mật khẩu", for: .normal)
         nutDangXuat.setTitle("🚪 Đăng xuất", for: .normal)
         [nutDoiMatKhauCaNhan, nutDangXuat].forEach { nut in
             nut.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
-            nut.titleLabel?.numberOfLines = 0
+            nut.titleLabel?.numberOfLines = 1
+            nut.titleLabel?.adjustsFontSizeToFitWidth = true
+            nut.titleLabel?.minimumScaleFactor = 0.85
             nut.layer.cornerRadius = 9
+            nut.layer.borderWidth = 1
+            nut.layer.borderColor = BangMauBCTD.vienThe.cgColor
             nut.backgroundColor = BangMauBCTD.nenThePhu
             nut.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
             nut.contentEdgeInsets = UIEdgeInsets(top: 9, left: 10, bottom: 9, right: 10)
@@ -1013,8 +1017,11 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
 
         bang.dataSource = self
         bang.delegate = self
+        bang.backgroundColor = .clear
+        bang.separatorStyle = .none
         bang.rowHeight = UITableView.automaticDimension
-        bang.estimatedRowHeight = 64
+        bang.estimatedRowHeight = 148
+        bang.register(TaiKhoanQuanTriCell.self, forCellReuseIdentifier: TaiKhoanQuanTriCell.ma)
 
         [khungDau, bang].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
@@ -1097,7 +1104,7 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
                 let soDungBot = ds.filter(\.duocDungBotLine).count
                 let soThiDuaTinh = ds.filter(\.duocXemThiDuaTinh).count
                 let soDonHangXa = ds.filter(\.duocXemDonHangXa).count
-                self.nhanTomTat.text = "Tổng: \(ds.count) tài khoản (\(soAdmin) Admin, \(soThuong) thường • Bot: \(soDungBot) • Thi đua Tỉnh: \(soThiDuaTinh) • Đơn hàng Xã: \(soDonHangXa)).\nChạm vào tài khoản bên dưới để Bật/tắt Bot LINE, Thi đua Tỉnh, Đơn hàng theo Xã, Đổi mật khẩu, Set quyền Admin hoặc Xoá."
+                self.nhanTomTat.text = "👥 \(ds.count) tài khoản (\(soAdmin) Admin · \(soThuong) thường)\n🤖 Bot: \(soDungBot)   •   📊 Thi đua: \(soThiDuaTinh)   •   📍 ĐH Xã: \(soDonHangXa)"
                 self.bang.reloadData()
             case .failure(let loi):
                 self.hienThongBao(tieuDe: "Lỗi tải danh sách", noiDung: loi.localizedDescription)
@@ -1160,36 +1167,20 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let ma = "TaiKhoanAdminCell"
-        let cell = tableView.dequeueReusableCell(withIdentifier: ma) ?? UITableViewCell(style: .subtitle, reuseIdentifier: ma)
-        cell.textLabel?.numberOfLines = 0
-        cell.textLabel?.lineBreakMode = .byWordWrapping
-        cell.textLabel?.adjustsFontSizeToFitWidth = false
-        cell.detailTextLabel?.numberOfLines = 0
-        cell.detailTextLabel?.lineBreakMode = .byWordWrapping
-        cell.detailTextLabel?.adjustsFontSizeToFitWidth = false
-
         guard !danhSach.isEmpty else {
-            cell.textLabel?.text = "Đang tải danh sách tài khoản"
-            cell.detailTextLabel?.text = nil
-            cell.accessoryType = .none
+            let ma = "TaiKhoanTrongCell"
+            let cell = tableView.dequeueReusableCell(withIdentifier: ma) ?? UITableViewCell(style: .default, reuseIdentifier: ma)
+            cell.backgroundColor = .clear
+            cell.selectionStyle = .none
+            cell.textLabel?.text = "Đang tải danh sách tài khoản..."
+            cell.textLabel?.textColor = BangMauBCTD.chuPhu
+            cell.textLabel?.font = .systemFont(ofSize: 13.5, weight: .medium)
+            cell.textLabel?.textAlignment = .center
             return cell
         }
 
-        let tk = danhSach[indexPath.row]
-        let nhanVaiTro = tk.laAdmin ? "🛡️ ADMIN" : "👤 Tài khoản thường"
-        let nhanBot = tk.duocDungBotLine ? "🤖 Bot LINE: Bật" : "🔒 Bot LINE: Khóa"
-        let nhanThiDuaTinh = tk.duocXemThiDuaTinh ? "📊 Thi đua Tỉnh: Hiện" : "🙈 Thi đua Tỉnh: Ẩn"
-        let nhanDonHangXa = tk.duocXemDonHangXa ? "📍 Đơn hàng Xã: Hiện" : "🙈 Đơn hàng Xã: Ẩn"
-
-        cell.textLabel?.text = "\(tk.tenDangNhap)   •   \(nhanVaiTro)"
-        cell.textLabel?.font = .systemFont(ofSize: 15, weight: .bold)
-        cell.textLabel?.textColor = tk.laAdmin ? BangMauBCTD.xanhChuDao : BangMauBCTD.chuChinh
-
-        cell.detailTextLabel?.text = "\(nhanBot)  •  \(nhanThiDuaTinh)  •  \(nhanDonHangXa)\nTạo: \(tk.ngayTao)   •   Đăng nhập cuối: \(tk.dangNhapCuoi)"
-        cell.detailTextLabel?.font = .systemFont(ofSize: 12)
-        cell.detailTextLabel?.textColor = BangMauBCTD.chuMo
-        cell.accessoryType = .disclosureIndicator
+        let cell = tableView.dequeueReusableCell(withIdentifier: TaiKhoanQuanTriCell.ma, for: indexPath) as! TaiKhoanQuanTriCell
+        cell.capNhat(voi: danhSach[indexPath.row])
         return cell
     }
 
@@ -1420,5 +1411,172 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
         let tb = UIAlertController(title: tieuDe, message: noiDung, preferredStyle: .alert)
         tb.addAction(UIAlertAction(title: "Đóng", style: .default))
         present(tb, animated: true)
+    }
+}
+
+
+// MARK: - Thẻ Tài Khoản Quản Trị (Xếp dọc từng quyền thẳng hàng, gọn gàng)
+
+private final class TaiKhoanQuanTriCell: UITableViewCell {
+    static let ma = "TaiKhoanQuanTriCell"
+
+    private let khungThe = UIView()
+    private let nhanTen = UILabel()
+    private let pillVaiTro = UILabel()
+    private let iconMuiTen = UIImageView()
+
+    private let badgeBot = UILabel()
+    private let badgeThiDua = UILabel()
+    private let badgeDonHang = UILabel()
+
+    private let nhanNgayTao = UILabel()
+    private let nhanDangNhap = UILabel()
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        taoGiaoDien()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Khong ho tro coder")
+    }
+
+    private func taoGiaoDien() {
+        backgroundColor = .clear
+        contentView.backgroundColor = .clear
+        selectionStyle = .none
+
+        khungThe.backgroundColor = BangMauBCTD.nenThe
+        khungThe.layer.cornerRadius = 12
+        khungThe.layer.borderWidth = 1
+        khungThe.layer.borderColor = BangMauBCTD.vienThe.cgColor
+        khungThe.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(khungThe)
+
+        // Hàng đầu: Tên đăng nhập + Pill vai trò + Mũi tên
+        nhanTen.font = .systemFont(ofSize: 15.5, weight: .heavy)
+        nhanTen.numberOfLines = 1
+
+        pillVaiTro.font = .systemFont(ofSize: 11, weight: .bold)
+        pillVaiTro.textAlignment = .center
+        pillVaiTro.layer.cornerRadius = 6
+        pillVaiTro.clipsToBounds = true
+        pillVaiTro.setContentHuggingPriority(.required, for: .horizontal)
+        pillVaiTro.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let cfgArrow = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+        iconMuiTen.image = UIImage(systemName: "chevron.right", withConfiguration: cfgArrow)
+        iconMuiTen.tintColor = BangMauBCTD.chuMo
+        iconMuiTen.setContentHuggingPriority(.required, for: .horizontal)
+
+        let hangDau = UIStackView(arrangedSubviews: [nhanTen, UIView(), pillVaiTro, iconMuiTen])
+        hangDau.axis = .horizontal
+        hangDau.spacing = 8
+        hangDau.alignment = .center
+
+        let vach1 = UIView()
+        vach1.backgroundColor = BangMauBCTD.vienThe
+        vach1.heightAnchor.constraint(equalToConstant: 0.7).isActive = true
+
+        // 3 dòng quyền xếp dọc thẳng hàng (mỗi quyền 1 dòng, badge căn phải thẳng trục)
+        let dongBot = taoHangQuyen(tieuDe: "🤖 Bot LINE", badge: badgeBot)
+        let dongThiDua = taoHangQuyen(tieuDe: "📊 Thi đua Tỉnh", badge: badgeThiDua)
+        let dongDonHang = taoHangQuyen(tieuDe: "📍 Đơn hàng Xã", badge: badgeDonHang)
+
+        let nganQuyen = UIStackView(arrangedSubviews: [dongBot, dongThiDua, dongDonHang])
+        nganQuyen.axis = .vertical
+        nganQuyen.spacing = 6
+
+        let vach2 = UIView()
+        vach2.backgroundColor = BangMauBCTD.vienThe
+        vach2.heightAnchor.constraint(equalToConstant: 0.7).isActive = true
+
+        // Chân thẻ: Ngày tạo + Đăng nhập cuối
+        nhanNgayTao.font = .systemFont(ofSize: 11.5, weight: .medium)
+        nhanNgayTao.textColor = BangMauBCTD.chuMo
+
+        nhanDangNhap.font = .systemFont(ofSize: 11.5, weight: .medium)
+        nhanDangNhap.textColor = BangMauBCTD.chuMo
+        nhanDangNhap.textAlignment = .right
+
+        let hangChan = UIStackView(arrangedSubviews: [nhanNgayTao, UIView(), nhanDangNhap])
+        hangChan.axis = .horizontal
+        hangChan.spacing = 6
+        hangChan.alignment = .center
+
+        let nganTong = UIStackView(arrangedSubviews: [hangDau, vach1, nganQuyen, vach2, hangChan])
+        nganTong.axis = .vertical
+        nganTong.spacing = 8
+        nganTong.translatesAutoresizingMaskIntoConstraints = false
+        khungThe.addSubview(nganTong)
+
+        NSLayoutConstraint.activate([
+            khungThe.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 5),
+            khungThe.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
+            khungThe.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
+            khungThe.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -5),
+
+            nganTong.topAnchor.constraint(equalTo: khungThe.topAnchor, constant: 11),
+            nganTong.leadingAnchor.constraint(equalTo: khungThe.leadingAnchor, constant: 12),
+            nganTong.trailingAnchor.constraint(equalTo: khungThe.trailingAnchor, constant: -12),
+            nganTong.bottomAnchor.constraint(equalTo: khungThe.bottomAnchor, constant: -10),
+
+            pillVaiTro.heightAnchor.constraint(equalToConstant: 22)
+        ])
+    }
+
+    private func taoHangQuyen(tieuDe: String, badge: UILabel) -> UIView {
+        let lb = UILabel()
+        lb.text = tieuDe
+        lb.font = .systemFont(ofSize: 13, weight: .semibold)
+        lb.textColor = BangMauBCTD.chuPhu
+
+        badge.font = .systemFont(ofSize: 11.5, weight: .bold)
+        badge.textAlignment = .center
+        badge.layer.cornerRadius = 6
+        badge.clipsToBounds = true
+        badge.widthAnchor.constraint(equalToConstant: 62).isActive = true
+        badge.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        badge.setContentHuggingPriority(.required, for: .horizontal)
+        badge.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let row = UIStackView(arrangedSubviews: [lb, UIView(), badge])
+        row.axis = .horizontal
+        row.spacing = 8
+        row.alignment = .center
+        return row
+    }
+
+    private func toMauBadge(_ badge: UILabel, dangBat: Bool, chuBat: String, chuTat: String) {
+        badge.text = dangBat ? chuBat : chuTat
+        if dangBat {
+            badge.backgroundColor = BangMauBCTD.xanhDatPill
+            badge.textColor = BangMauBCTD.xanhDatChu
+        } else {
+            badge.backgroundColor = BangMauBCTD.nenThePhu
+            badge.textColor = BangMauBCTD.chuMo
+        }
+    }
+
+    func capNhat(voi tk: ThongTinTaiKhoanDMX) {
+        nhanTen.text = tk.tenDangNhap
+        nhanTen.textColor = tk.laAdmin ? BangMauBCTD.xanhChuDaoDam : BangMauBCTD.chuChinh
+
+        if tk.laAdmin {
+            pillVaiTro.text = "  🛡️ ADMIN  "
+            pillVaiTro.backgroundColor = BangMauBCTD.tagNen
+            pillVaiTro.textColor = BangMauBCTD.xanhChuDaoDam
+        } else {
+            pillVaiTro.text = "  👤 Thường  "
+            pillVaiTro.backgroundColor = BangMauBCTD.nenThePhu
+            pillVaiTro.textColor = BangMauBCTD.chuPhu
+        }
+
+        toMauBadge(badgeBot, dangBat: tk.duocDungBotLine, chuBat: "Bật", chuTat: "Khóa")
+        toMauBadge(badgeThiDua, dangBat: tk.duocXemThiDuaTinh, chuBat: "Hiện", chuTat: "Ẩn")
+        toMauBadge(badgeDonHang, dangBat: tk.duocXemDonHangXa, chuBat: "Hiện", chuTat: "Ẩn")
+
+        nhanNgayTao.text = "Tạo: \(tk.ngayTao)"
+        nhanDangNhap.text = "Đăng nhập: \(tk.dangNhapCuoi)"
     }
 }
