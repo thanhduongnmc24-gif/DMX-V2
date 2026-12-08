@@ -2149,7 +2149,6 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     private var kenhSieuThiDangChon: String = "ALL" // "ALL", "DIEN_MAY", hoặc tên kênh cụ thể
     private var anhSieuThiHienTai: UIImage?
     private var danhSachSTDangHien: [DongSieuThiTinh] = []
-    private var dangThuGonNguon: Bool = true
     private var xepHang7TinhTheoQD: Bool = false
     private enum CheDoTabThiDua: Int {
         case thiDuaTinh = 0
@@ -2167,10 +2166,10 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     private let cuonChinh = UIScrollView()
     private let nganChinh = UIStackView()
 
-    // Khung nguồn dữ liệu
+    // Khung nguồn dữ liệu (hiển thị trong bảng modal khi bấm nút Nguồn)
     private let khungNguon = UIView()
-    private let nutThuGonNguon = UIButton(type: .system)
-    private let nganChiTietNguon = UIStackView()
+    private let nutMoNguon = UIButton(type: .system)
+    private weak var hopThoaiNguon: UIViewController?
     private let nhanFileLK = UILabel()
     private let nhanFileRT = UILabel()
     private let oLinkGSheetLK = UITextField()
@@ -2210,7 +2209,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
 
     // MARK: - Dựng Giao Diện
     private func taoGiaoDien() {
-        // Thanh cố định trên cùng chứa combobox chọn Tỉnh (luôn hiển thị, không bị che khi cuộn)
+        // Thanh cố định trên cùng chứa combobox chọn Tỉnh + nút Nguồn (luôn hiển thị, không bị che khi cuộn)
         khungGhimTinh.backgroundColor = BangMauBCTD.nenTrang
         khungGhimTinh.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(khungGhimTinh)
@@ -2224,8 +2223,23 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         nutComboTinh.titleLabel?.font = .systemFont(ofSize: 13.5, weight: .heavy)
         nutComboTinh.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
         nutComboTinh.showsMenuAsPrimaryAction = true
-        nutComboTinh.translatesAutoresizingMaskIntoConstraints = false
-        khungGhimTinh.addSubview(nutComboTinh)
+
+        nutMoNguon.setTitle("📂 Nguồn", for: .normal)
+        nutMoNguon.titleLabel?.font = .systemFont(ofSize: 13, weight: .heavy)
+        nutMoNguon.backgroundColor = BangMauBCTD.xanhChuDao
+        nutMoNguon.setTitleColor(.white, for: .normal)
+        nutMoNguon.layer.cornerRadius = 10
+        nutMoNguon.contentEdgeInsets = UIEdgeInsets(top: 9, left: 12, bottom: 9, right: 12)
+        nutMoNguon.setContentHuggingPriority(.required, for: .horizontal)
+        nutMoNguon.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nutMoNguon.addTarget(self, action: #selector(bamMoNguonDuLieu), for: .touchUpInside)
+
+        let hangGhimTren = UIStackView(arrangedSubviews: [nutComboTinh, nutMoNguon])
+        hangGhimTren.axis = .horizontal
+        hangGhimTren.spacing = 8
+        hangGhimTren.alignment = .fill
+        hangGhimTren.translatesAutoresizingMaskIntoConstraints = false
+        khungGhimTinh.addSubview(hangGhimTren)
 
         let vachDuoiTinh = UIView()
         vachDuoiTinh.backgroundColor = BangMauBCTD.vienThe
@@ -2248,10 +2262,10 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             khungGhimTinh.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             khungGhimTinh.trailingAnchor.constraint(equalTo: view.trailingAnchor),
 
-            nutComboTinh.topAnchor.constraint(equalTo: khungGhimTinh.topAnchor, constant: 8),
-            nutComboTinh.leadingAnchor.constraint(equalTo: khungGhimTinh.leadingAnchor, constant: 12),
-            nutComboTinh.trailingAnchor.constraint(equalTo: khungGhimTinh.trailingAnchor, constant: -12),
-            nutComboTinh.bottomAnchor.constraint(equalTo: khungGhimTinh.bottomAnchor, constant: -8),
+            hangGhimTren.topAnchor.constraint(equalTo: khungGhimTinh.topAnchor, constant: 8),
+            hangGhimTren.leadingAnchor.constraint(equalTo: khungGhimTinh.leadingAnchor, constant: 12),
+            hangGhimTren.trailingAnchor.constraint(equalTo: khungGhimTinh.trailingAnchor, constant: -12),
+            hangGhimTren.bottomAnchor.constraint(equalTo: khungGhimTinh.bottomAnchor, constant: -8),
 
             vachDuoiTinh.leadingAnchor.constraint(equalTo: khungGhimTinh.leadingAnchor),
             vachDuoiTinh.trailingAnchor.constraint(equalTo: khungGhimTinh.trailingAnchor),
@@ -2296,33 +2310,21 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             stack.bottomAnchor.constraint(equalTo: khungNguon.bottomAnchor, constant: -12)
         ])
 
-        // Dòng tiêu đề nguồn dữ liệu + nút thu gọn
+        // Dòng tiêu đề + vòng quay tải trong bảng modal
         let lbTitle = UILabel()
-        lbTitle.text = "📂 Nguồn Excel & Google Sheet"
-        lbTitle.font = .systemFont(ofSize: 15, weight: .heavy)
+        lbTitle.text = "Chọn file Excel (.xlsx) hoặc dán link Google Sheet"
+        lbTitle.font = .systemFont(ofSize: 13.5, weight: .bold)
         lbTitle.textColor = BangMauBCTD.xanhChuDaoDam
+        lbTitle.numberOfLines = 0
 
         vongQuayTai.hidesWhenStopped = true
         vongQuayTai.color = BangMauBCTD.xanhChuDao
 
-        nutThuGonNguon.setTitle("Mở rộng ▼", for: .normal)
-        nutThuGonNguon.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .bold)
-        nutThuGonNguon.setTitleColor(BangMauBCTD.xanhChuDao, for: .normal)
-        nutThuGonNguon.addTarget(self, action: #selector(bamThuGonNguon), for: .touchUpInside)
-
-        let hangTieuDe = UIStackView(arrangedSubviews: [lbTitle, vongQuayTai, UIView(), nutThuGonNguon])
+        let hangTieuDe = UIStackView(arrangedSubviews: [lbTitle, vongQuayTai])
         hangTieuDe.axis = .horizontal
         hangTieuDe.alignment = .center
         hangTieuDe.spacing = 8
-        hangTieuDe.isUserInteractionEnabled = true
-        let tapTieuDe = UITapGestureRecognizer(target: self, action: #selector(bamThuGonNguon))
-        hangTieuDe.addGestureRecognizer(tapTieuDe)
         stack.addArrangedSubview(hangTieuDe)
-
-        nganChiTietNguon.axis = .vertical
-        nganChiTietNguon.spacing = 10
-        nganChiTietNguon.isHidden = dangThuGonNguon
-        stack.addArrangedSubview(nganChiTietNguon)
 
         // 2 nút chọn file Excel: Lũy kế & Realtime
         let nutChonLK = taoNutChinh(tieuDe: "📊 Nhập Excel Lũy kế", nen: BangMauBCTD.xanhChuDao, chu: .white)
@@ -2335,37 +2337,38 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         hangNutExcel.axis = .horizontal
         hangNutExcel.spacing = 8
         hangNutExcel.distribution = .fillEqually
-        nganChiTietNguon.addArrangedSubview(hangNutExcel)
+        stack.addArrangedSubview(hangNutExcel)
 
         // Trạng thái 2 file đã nạp
         nhanFileLK.font = .systemFont(ofSize: 12, weight: .semibold)
         nhanFileLK.textColor = BangMauBCTD.chuPhu
         nhanFileLK.text = "Lũy kế: Chưa chọn file (.xlsx)"
-        nhanFileLK.numberOfLines = 1
+        nhanFileLK.numberOfLines = 0
 
         nhanFileRT.font = .systemFont(ofSize: 12, weight: .semibold)
         nhanFileRT.textColor = BangMauBCTD.chuPhu
         nhanFileRT.text = "Realtime: Chưa chọn file (.xlsx)"
-        nhanFileRT.numberOfLines = 1
+        nhanFileRT.numberOfLines = 0
 
         let khungTenFile = UIStackView(arrangedSubviews: [nhanFileLK, nhanFileRT])
         khungTenFile.axis = .vertical
-        khungTenFile.spacing = 3
-        nganChiTietNguon.addArrangedSubview(khungTenFile)
+        khungTenFile.spacing = 4
+        stack.addArrangedSubview(khungTenFile)
 
         // Chừa sẵn chỗ nhập Link Google Sheet (Lũy kế & Realtime)
         let lbGSheet = UILabel()
         lbGSheet.text = "🔗 Link Google Sheet (tùy chọn — dán link để tải trực tiếp)"
         lbGSheet.font = .systemFont(ofSize: 12.5, weight: .bold)
         lbGSheet.textColor = BangMauBCTD.chuChinh
-        nganChiTietNguon.addArrangedSubview(lbGSheet)
+        lbGSheet.numberOfLines = 0
+        stack.addArrangedSubview(lbGSheet)
 
-        nganChiTietNguon.addArrangedSubview(taoHangLinkGSheet(
+        stack.addArrangedSubview(taoHangLinkGSheet(
             field: oLinkGSheetLK,
             placeholder: "Dán link Google Sheet Lũy kế...",
             action: #selector(bamTaiGSheetLK)
         ))
-        nganChiTietNguon.addArrangedSubview(taoHangLinkGSheet(
+        stack.addArrangedSubview(taoHangLinkGSheet(
             field: oLinkGSheetRT,
             placeholder: "Dán link Google Sheet Realtime...",
             action: #selector(bamTaiGSheetRT)
@@ -2375,9 +2378,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         nhanTrangThaiNguon.textColor = BangMauBCTD.xanhChuDaoDam
         nhanTrangThaiNguon.numberOfLines = 0
         nhanTrangThaiNguon.isHidden = true
-        nganChiTietNguon.addArrangedSubview(nhanTrangThaiNguon)
-
-        nganChinh.addArrangedSubview(khungNguon)
+        stack.addArrangedSubview(nhanTrangThaiNguon)
     }
 
     private func taoHangLinkGSheet(field: UITextField, placeholder: String, action: Selector) -> UIView {
@@ -2516,10 +2517,53 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     }
 
     // MARK: - Hành Động Chọn File & Tải Google Sheet
-    @objc private func bamThuGonNguon() {
-        dangThuGonNguon.toggle()
-        nganChiTietNguon.isHidden = dangThuGonNguon
-        nutThuGonNguon.setTitle(dangThuGonNguon ? "Mở rộng ▼" : "Thu gọn ▲", for: .normal)
+    @objc private func bamMoNguonDuLieu() {
+        let vc = UIViewController()
+        vc.title = "📂 Nguồn Excel & Google Sheet"
+        vc.view.backgroundColor = BangMauBCTD.nenTrang
+        vc.navigationItem.rightBarButtonItem = UIBarButtonItem(
+            title: "Đóng",
+            style: .done,
+            target: self,
+            action: #selector(bamDongHopThoaiNguon)
+        )
+
+        let cuon = UIScrollView()
+        cuon.alwaysBounceVertical = true
+        cuon.keyboardDismissMode = .onDrag
+        cuon.translatesAutoresizingMaskIntoConstraints = false
+        vc.view.addSubview(cuon)
+
+        khungNguon.removeFromSuperview()
+        khungNguon.translatesAutoresizingMaskIntoConstraints = false
+        cuon.addSubview(khungNguon)
+
+        NSLayoutConstraint.activate([
+            cuon.topAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.topAnchor),
+            cuon.leadingAnchor.constraint(equalTo: vc.view.leadingAnchor),
+            cuon.trailingAnchor.constraint(equalTo: vc.view.trailingAnchor),
+            cuon.bottomAnchor.constraint(equalTo: vc.view.bottomAnchor),
+
+            khungNguon.topAnchor.constraint(equalTo: cuon.contentLayoutGuide.topAnchor, constant: 12),
+            khungNguon.leadingAnchor.constraint(equalTo: cuon.contentLayoutGuide.leadingAnchor, constant: 12),
+            khungNguon.trailingAnchor.constraint(equalTo: cuon.contentLayoutGuide.trailingAnchor, constant: -12),
+            khungNguon.bottomAnchor.constraint(equalTo: cuon.contentLayoutGuide.bottomAnchor, constant: -24),
+            khungNguon.widthAnchor.constraint(equalTo: cuon.frameLayoutGuide.widthAnchor, constant: -24)
+        ])
+
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .pageSheet
+        if let sheet = nav.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+            sheet.prefersGrabberVisible = true
+            sheet.prefersScrollingExpandsWhenScrolledToEdge = true
+        }
+        hopThoaiNguon = nav
+        present(nav, animated: true)
+    }
+
+    @objc private func bamDongHopThoaiNguon() {
+        hopThoaiNguon?.dismiss(animated: true)
     }
 
     @objc private func bamChonFileLK() {
@@ -2540,7 +2584,8 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: loaiTep, asCopy: true)
         picker.delegate = self
         picker.allowsMultipleSelection = false
-        present(picker, animated: true)
+        let nguoiTrinhBay = hopThoaiNguon ?? self
+        nguoiTrinhBay.present(picker, animated: true)
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
@@ -2560,6 +2605,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
 
     @objc private func bamTaiGSheetLK() {
         view.endEditing(true)
+        hopThoaiNguon?.view.endEditing(true)
         let link = (oLinkGSheetLK.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         UserDefaults.standard.set(link, forKey: Self.khoaLinkGSheetLK)
         taiTuGoogleSheet(link: link, loai: .luyKe)
@@ -2567,6 +2613,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
 
     @objc private func bamTaiGSheetRT() {
         view.endEditing(true)
+        hopThoaiNguon?.view.endEditing(true)
         let link = (oLinkGSheetRT.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         UserDefaults.standard.set(link, forKey: Self.khoaLinkGSheetRT)
         taiTuGoogleSheet(link: link, loai: .realtime)
@@ -2743,7 +2790,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         guard let dl = duLieuDangXem else {
             nganNoiDung.addArrangedSubview(taoTheThongBao(
                 tieuDe: "Chưa có file Excel \(cheDoHienTai.tenHienThi)",
-                noiDung: "Bấm nút “Nhập Excel \(cheDoHienTai.tenHienThi)” hoặc dán link Google Sheet ở phía trên để bắt đầu phân tích Sheet VTB, Siêu thị và Thi đua."
+                noiDung: "Bấm nút “📂 Nguồn” bên cạnh ô chọn tỉnh để nhập file Excel \(cheDoHienTai.tenHienThi) hoặc dán link Google Sheet."
             ))
             return
         }
