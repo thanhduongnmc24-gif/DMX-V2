@@ -1945,7 +1945,7 @@ enum BoVeAnhThiDuaTinh {
             }
 
             veChu(
-                "Bảng xếp hạng siêu thị theo kênh • \(tinh) • DMX V2",
+                "Bảng xếp hạng thi đua theo kênh • \(tinh) • DMX V2",
                 trong: CGRect(x: pad, y: tongH - footerH + 4, width: innerW, height: 22),
                 font: .systemFont(ofSize: 12, weight: .semibold),
                 mau: UIColor(red: 0.45, green: 0.52, blue: 0.62, alpha: 1.0),
@@ -2122,8 +2122,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     private enum TabCon: Int {
         case vtb = 0
         case xepHangTinh = 1
-        case sieuThi = 2
-        case thiDua = 3
+        case thiDua = 2
     }
 
     private enum BoLocSieuThi: Int {
@@ -2147,7 +2146,6 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     private var cheDoHienTai: CheDoDuLieuVTB = .luyKe
     private var tabConHienTai: TabCon = .vtb
     private var boLocSTHienTai: BoLocSieuThi = .tatCa
-    private var cheDoTabSieuThi: Int = 0 // 0: XH Doanh thu, 1: XH Thi đua (Số môn đạt)
     private var kenhSieuThiDangChon: String = "ALL" // "ALL", "DIEN_MAY", hoặc tên kênh cụ thể
     private var anhSieuThiHienTai: UIImage?
     private var danhSachSTDangHien: [DongSieuThiTinh] = []
@@ -2155,8 +2153,9 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     private var xepHang7TinhTheoQD: Bool = false
     private enum CheDoTabThiDua: Int {
         case thiDuaTinh = 0
-        case bangXHST = 1
-        case locTheoMon = 2
+        case xepHangThiDua = 1
+        case xepHangDoanhThu = 2
+        case locTheoMon = 3
     }
     private var cheDoTabThiDua: CheDoTabThiDua = .thiDuaTinh
     private var monThiDuaDangChon: String = ""
@@ -2183,7 +2182,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     private let segCheDo = UISegmentedControl(items: ["📊 Lũy kế", "⚡ Realtime"])
     private var tinhDangChon: String = "Quảng Ngãi"
     private let nutComboTinh = UIButton(type: .system)
-    private let segTabCon = UISegmentedControl(items: ["1. VTB", "2. XH 7 Tỉnh", "3. Siêu thị", "4. Thi đua"])
+    private let segTabCon = UISegmentedControl(items: ["1. VTB", "2. XH 7 Tỉnh", "3. Thi đua"])
 
     // Khu vực nội dung kết quả
     private let nganNoiDung = UIStackView()
@@ -2440,7 +2439,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
 
         // Combobox chọn Tỉnh đã đặt ở trên Lũy kế / Realtime
 
-        // 3 tab con: 1. Sheet VTB | 2. Siêu thị | 3. Thi đua
+        // 3 tab con: 1. VTB | 2. XH 7 Tỉnh | 3. Thi đua
         segTabCon.selectedSegmentIndex = 0
         segTabCon.selectedSegmentTintColor = BangMauBCTD.vangSang
         segTabCon.setTitleTextAttributes([.foregroundColor: BangMauBCTD.chuTrenNenVang, .font: UIFont.systemFont(ofSize: 11.5, weight: .heavy)], for: .selected)
@@ -2729,8 +2728,6 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
             veTabVTB(dl)
         case .xepHangTinh:
             veTabXepHang7Tinh(dl)
-        case .sieuThi:
-            veTabSieuThi(dl)
         case .thiDua:
             veTabThiDua(dl)
         }
@@ -3221,142 +3218,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         chiaSeAnh(img)
     }
 
-    // MARK: - TAB 2: SHEET SIÊU THỊ (FULL ST THEO TỈNH -> 1 HÌNH TOP / BOTTOM THEO KÊNH)
-    private func veTabSieuThiSoMonThiDua(_ dl: DuLieuFileThiDuaTinh) {
-        let data = layDuLieuBangXHSTTinh(dl)
-        let cacKenhCo = BoVeAnhThiDuaTinh.sapXepTenKenh(Array(Set(data.cacDong.map { chuanTenKenhMon($0.kenh) })))
-        if kenhSieuThiDangChon != "ALL" && kenhSieuThiDangChon != "DIEN_MAY" && !cacKenhCo.contains(kenhSieuThiDangChon) {
-            kenhSieuThiDangChon = "ALL"
-        }
-        if !cacKenhCo.isEmpty {
-            nganNoiDung.addArrangedSubview(taoNutComboKenhSieuThi(cacKenh: cacKenhCo))
-        }
-
-        let dongLocKenh = data.cacDong.filter { khopBoLocKenhST($0.kenh) }
-        guard !dongLocKenh.isEmpty else {
-            nganNoiDung.addArrangedSubview(taoTheThongBao(
-                tieuDe: "Chưa có dữ liệu xếp hạng số môn thi đua",
-                noiDung: "Kiểm tra lại bộ lọc tỉnh/kênh hoặc nạp file Excel có sheet BOSS / DATA_THIDUA."
-            ))
-            return
-        }
-
-        let nhomTheoKenh = Dictionary(grouping: dongLocKenh, by: { chuanTenKenhMon($0.kenh) })
-        let cacKenh = BoVeAnhThiDuaTinh.sapXepTenKenh(Array(nhomTheoKenh.keys))
-
-        for kenh in cacKenh {
-            let dsKenh = nhomTheoKenh[kenh] ?? []
-            if dsKenh.isEmpty { continue }
-
-            let the = UIView()
-            the.backgroundColor = BangMauBCTD.nenThe
-            the.layer.cornerRadius = 14
-            the.layer.borderWidth = 1.2
-            the.layer.borderColor = BangMauBCTD.vienThe.cgColor
-            the.clipsToBounds = true
-
-            let st = UIStackView()
-            st.axis = .vertical
-            st.spacing = 0
-            st.translatesAutoresizingMaskIntoConstraints = false
-            the.addSubview(st)
-            NSLayoutConstraint.activate([
-                st.topAnchor.constraint(equalTo: the.topAnchor),
-                st.leadingAnchor.constraint(equalTo: the.leadingAnchor),
-                st.trailingAnchor.constraint(equalTo: the.trailingAnchor),
-                st.bottomAnchor.constraint(equalTo: the.bottomAnchor)
-            ])
-
-            let header = UIView()
-            header.backgroundColor = BangMauBCTD.xanhChuDao
-            let lbH = UILabel()
-            lbH.text = "🏆 KÊNH \(kenh.uppercased()) — \(dsKenh.count) ST • \(data.cot3Header) / \(data.cot4Header)"
-            lbH.font = .systemFont(ofSize: 12.5, weight: .heavy)
-            lbH.textColor = BangMauBCTD.vangSang
-            lbH.numberOfLines = 0
-            lbH.translatesAutoresizingMaskIntoConstraints = false
-            header.addSubview(lbH)
-            NSLayoutConstraint.activate([
-                lbH.topAnchor.constraint(equalTo: header.topAnchor, constant: 9),
-                lbH.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 12),
-                lbH.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -12),
-                lbH.bottomAnchor.constraint(equalTo: header.bottomAnchor, constant: -9)
-            ])
-            st.addArrangedSubview(header)
-
-            for (idx, item) in dsKenh.enumerated() {
-                let dong = UIView()
-                let mauNhan: UIColor = item.cot3Bang0 ? BangMauBCTD.doYeuChu : (idx < max(1, Int(round(Double(dsKenh.count) * 0.35))) ? BangMauBCTD.xanhDatChu : BangMauBCTD.chuChinh)
-                dong.backgroundColor = item.cot3Bang0 ? BangMauBCTD.doYeuNenDong : ((idx % 2 == 0) ? BangMauBCTD.nenThe : BangMauBCTD.nenThePhu)
-
-                let lbXH = UILabel()
-                lbXH.text = "#\(idx + 1)"
-                lbXH.font = .monospacedDigitSystemFont(ofSize: 12.5, weight: .heavy)
-                lbXH.textColor = mauNhan
-                lbXH.textAlignment = .center
-                lbXH.widthAnchor.constraint(equalToConstant: 32).isActive = true
-
-                let lbTen = UILabel()
-                lbTen.text = item.tenST
-                lbTen.font = .systemFont(ofSize: 13, weight: .bold)
-                lbTen.textColor = BangMauBCTD.chuChinh
-                lbTen.numberOfLines = 2
-
-                let lbMa = UILabel()
-                lbMa.text = item.maKho.isEmpty ? "" : "Mã \(item.maKho)"
-                lbMa.font = .systemFont(ofSize: 11, weight: .medium)
-                lbMa.textColor = BangMauBCTD.chuPhu
-
-                let cotTen = UIStackView(arrangedSubviews: item.maKho.isEmpty ? [lbTen] : [lbTen, lbMa])
-                cotTen.axis = .vertical
-                cotTen.spacing = 2
-
-                let lbC3 = UILabel()
-                lbC3.text = item.cot3
-                lbC3.font = .monospacedDigitSystemFont(ofSize: 13.5, weight: .heavy)
-                lbC3.textColor = mauNhan
-                lbC3.textAlignment = .right
-                lbC3.setContentHuggingPriority(.required, for: .horizontal)
-
-                let lbC4 = UILabel()
-                lbC4.text = item.cot4
-                lbC4.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)
-                lbC4.textColor = item.cot4Bang0 ? BangMauBCTD.doYeuChu : BangMauBCTD.chuPhu
-                lbC4.textAlignment = .right
-                lbC4.setContentHuggingPriority(.required, for: .horizontal)
-
-                let cotSo = UIStackView(arrangedSubviews: [lbC3, lbC4])
-                cotSo.axis = .vertical
-                cotSo.spacing = 2
-                cotSo.alignment = .trailing
-                cotSo.setContentHuggingPriority(.required, for: .horizontal)
-
-                let hang = UIStackView(arrangedSubviews: [lbXH, cotTen, cotSo])
-                hang.axis = .horizontal
-                hang.spacing = 8
-                hang.alignment = .center
-                hang.translatesAutoresizingMaskIntoConstraints = false
-                dong.addSubview(hang)
-                NSLayoutConstraint.activate([
-                    hang.topAnchor.constraint(equalTo: dong.topAnchor, constant: 8),
-                    hang.leadingAnchor.constraint(equalTo: dong.leadingAnchor, constant: 8),
-                    hang.trailingAnchor.constraint(equalTo: dong.trailingAnchor, constant: -10),
-                    hang.bottomAnchor.constraint(equalTo: dong.bottomAnchor, constant: -8)
-                ])
-
-                st.addArrangedSubview(dong)
-                if idx < dsKenh.count - 1 {
-                    let line = UIView()
-                    line.backgroundColor = BangMauBCTD.vienThe
-                    line.heightAnchor.constraint(equalToConstant: 0.5).isActive = true
-                    st.addArrangedSubview(line)
-                }
-            }
-
-            nganNoiDung.addArrangedSubview(the)
-        }
-    }
-
+    // MARK: - XẾP HẠNG DOANH THU SIÊU THỊ (THEO KÊNH — NẰM TRONG TAB THI ĐUA)
     private func laKenhDienMay(_ kenh: String) -> Bool {
         let up = BoPhanTichExcelThiDuaTinh.chuanHoaTimKiem(kenh)
         return up.contains("dml") || up.contains("dmm") || up.contains("dms") || up.contains("dmx") || up.contains("dien may")
@@ -3410,27 +3272,8 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         return nut
     }
 
-    @objc private func doiCheDoTabSieuThi(_ sender: UISegmentedControl) {
-        cheDoTabSieuThi = sender.selectedSegmentIndex
-        veNoiDungHienTai()
-    }
-
-    private func veTabSieuThi(_ dl: DuLieuFileThiDuaTinh) {
+    private func veTabXepHangDoanhThu(_ dl: DuLieuFileThiDuaTinh) {
         let tuKhoa = tuKhoaTinhHienTai
-
-        // Chuyển nhanh: XH Doanh thu | XH Thi đua (Số môn hoàn thành)
-        let segModeST = UISegmentedControl(items: ["💰 XH Doanh thu", "🏆 XH Số môn thi đua"])
-        segModeST.selectedSegmentIndex = cheDoTabSieuThi
-        segModeST.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
-        segModeST.setTitleTextAttributes([.foregroundColor: UIColor.white, .font: UIFont.systemFont(ofSize: 12.5, weight: .bold)], for: .selected)
-        segModeST.setTitleTextAttributes([.foregroundColor: BangMauBCTD.chuChinh, .font: UIFont.systemFont(ofSize: 12.5, weight: .semibold)], for: .normal)
-        segModeST.addTarget(self, action: #selector(doiCheDoTabSieuThi(_:)), for: .valueChanged)
-        nganNoiDung.addArrangedSubview(segModeST)
-
-        if cheDoTabSieuThi == 1 {
-            veTabSieuThiSoMonThiDua(dl)
-            return
-        }
 
         let dsTheoTinh = dangChonTatCaTinh
             ? dl.sieuThi
@@ -3806,18 +3649,22 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
     }
 
     private func veTabThiDua(_ dl: DuLieuFileThiDuaTinh) {
-        // Thanh chuyển nhanh: Thi đua Tỉnh | XH ST Tỉnh | Lọc theo môn (DATA THIDUA)
-        let segTDMode = UISegmentedControl(items: ["🏆 Thi đua Tỉnh", "📋 XH ST Tỉnh", "🎯 Lọc theo môn"])
+        // Thanh chuyển nhanh: Thi đua Tỉnh | Xếp hạng thi đua | Xếp hạng doanh thu | Lọc theo môn
+        let segTDMode = UISegmentedControl(items: ["Thi đua Tỉnh", "XH Thi đua", "XH Doanh thu", "Lọc theo môn"])
+        segTDMode.apportionsSegmentWidthsByContent = true
         segTDMode.selectedSegmentIndex = cheDoTabThiDua.rawValue
         segTDMode.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
-        segTDMode.setTitleTextAttributes([.foregroundColor: UIColor.white, .font: UIFont.systemFont(ofSize: 11.5, weight: .bold)], for: .selected)
-        segTDMode.setTitleTextAttributes([.foregroundColor: BangMauBCTD.chuChinh, .font: UIFont.systemFont(ofSize: 11.5, weight: .semibold)], for: .normal)
+        segTDMode.setTitleTextAttributes([.foregroundColor: UIColor.white, .font: UIFont.systemFont(ofSize: 11.0, weight: .bold)], for: .selected)
+        segTDMode.setTitleTextAttributes([.foregroundColor: BangMauBCTD.chuChinh, .font: UIFont.systemFont(ofSize: 11.0, weight: .semibold)], for: .normal)
         segTDMode.addTarget(self, action: #selector(doiCheDoTabThiDua(_:)), for: .valueChanged)
         nganNoiDung.addArrangedSubview(segTDMode)
 
         switch cheDoTabThiDua {
-        case .bangXHST:
+        case .xepHangThiDua:
             veBangXHSieuThiTinh(dl)
+            return
+        case .xepHangDoanhThu:
+            veTabXepHangDoanhThu(dl)
             return
         case .locTheoMon:
             veTabLocMonThiDua(dl)
@@ -4765,17 +4612,31 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         let data = layDuLieuBangXHSTTinh(dl)
         guard !data.cacDong.isEmpty else {
             nganNoiDung.addArrangedSubview(taoTheThongBao(
-                tieuDe: "Chưa có dữ liệu bảng xếp hạng siêu thị cho “\(tuKhoaTinhHienTai)”",
+                tieuDe: "Chưa có dữ liệu bảng xếp hạng thi đua cho “\(tuKhoaTinhHienTai)”",
                 noiDung: "Nhập file Excel Realtime (có sheet DATA_THIDUA) hoặc file Lũy kế (có sheet BOSS) để xem bảng này."
             ))
             return
         }
 
-        // Nút Lưu ảnh & Chia sẻ ảnh bảng theo kênh
-        // Nút Lưu / Chia sẻ ảnh đã gộp thành 1 nút icon trên thanh tiêu đề đầu tab
+        let cacKenhCo = BoVeAnhThiDuaTinh.sapXepTenKenh(Array(Set(data.cacDong.map { chuanTenKenhMon($0.kenh) })))
+        if kenhSieuThiDangChon != "ALL" && kenhSieuThiDangChon != "DIEN_MAY" && !cacKenhCo.contains(kenhSieuThiDangChon) {
+            kenhSieuThiDangChon = "ALL"
+        }
+        if !cacKenhCo.isEmpty {
+            nganNoiDung.addArrangedSubview(taoNutComboKenhSieuThi(cacKenh: cacKenhCo))
+        }
+
+        let dongLocKenh = data.cacDong.filter { khopBoLocKenhST($0.kenh) }
+        guard !dongLocKenh.isEmpty else {
+            nganNoiDung.addArrangedSubview(taoTheThongBao(
+                tieuDe: "Không có siêu thị thuộc kênh đang chọn",
+                noiDung: "Thử chọn lại bộ lọc kênh ở phía trên."
+            ))
+            return
+        }
 
         // Phân theo từng kênh siêu thị (y hệt giao diện thẻ KÊNH TGD: top đầu xanh lá + vạch trái, giữa trắng, top cuối đỏ nhạt + vạch trái, không ghi Top/Bottom)
-        let nhomTheoKenh = Dictionary(grouping: data.cacDong, by: { $0.kenh.isEmpty ? "KHÁC" : $0.kenh })
+        let nhomTheoKenh = Dictionary(grouping: dongLocKenh, by: { $0.kenh.isEmpty ? "KHÁC" : $0.kenh })
         let cacKenh = BoVeAnhThiDuaTinh.sapXepTenKenh(Array(nhomTheoKenh.keys))
 
         for kenh in cacKenh {
@@ -5056,19 +4917,6 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
                 thoiGian: dl.thoiGianBaoCao,
                 xepTheoQD: xepHang7TinhTheoQD
             )
-        case .sieuThi:
-            if cheDoTabSieuThi == 1 {
-                let data = layDuLieuBangXHSTTinh(dl)
-                let loc = data.cacDong.filter { khopBoLocKenhST($0.kenh) }
-                guard !loc.isEmpty else { return nil }
-                return BoVeAnhThiDuaTinh.veAnhBangXHSieuThiTinh(
-                    tinh: dangChonTatCaTinh ? "Tất cả tỉnh" : data.tinh,
-                    cot3Header: data.cot3Header,
-                    cot4Header: data.cot4Header,
-                    cacDong: loc
-                )
-            }
-            return taoAnhSieuThiHienTai()
         case .thiDua:
             switch cheDoTabThiDua {
             case .thiDuaTinh:
@@ -5080,15 +4928,18 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
                     cheDo: dl.cheDo,
                     thoiGian: dl.thoiGianBaoCao
                 )
-            case .bangXHST:
+            case .xepHangThiDua:
                 let data = layDuLieuBangXHSTTinh(dl)
-                guard !data.cacDong.isEmpty else { return nil }
+                let loc = data.cacDong.filter { khopBoLocKenhST($0.kenh) }
+                guard !loc.isEmpty else { return nil }
                 return BoVeAnhThiDuaTinh.veAnhBangXHSieuThiTinh(
                     tinh: dangChonTatCaTinh ? "Tất cả tỉnh" : data.tinh,
                     cot3Header: data.cot3Header,
                     cot4Header: data.cot4Header,
-                    cacDong: data.cacDong
+                    cacDong: loc
                 )
+            case .xepHangDoanhThu:
+                return taoAnhSieuThiHienTai()
             case .locTheoMon:
                 return taoAnhLocMonThiDuaHienTai(dl)
             }
