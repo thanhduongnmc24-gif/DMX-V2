@@ -7,6 +7,7 @@ on:
     paths-ignore:
       - 'cloudflare/**'
       - 'line-report-vps/**'
+      - '.github/workflows/deploy-vps.yml'
       - 'HuongDan/**'
       - '**/*.md'
   workflow_dispatch:

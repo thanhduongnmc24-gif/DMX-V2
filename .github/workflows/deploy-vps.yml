@@ -1,0 +1,132 @@
+name: Deploy Bot VPS tu dong
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'line-report-vps/**'
+      - '.github/workflows/deploy-vps.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-vps-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test-va-deploy-vps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Tai ma nguon
+        uses: actions/checkout@v4
+
+      - name: Cai Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Cai goi va chay kiem thu truoc khi deploy
+        working-directory: line-report-vps
+        run: |
+          npm install --no-audit --no-fund
+          for f in src/*.mjs; do
+            node --check "$f"
+          done
+          node --test src/scheduler.test.mjs
+
+      - name: Kiem tra Secret VPS_SSH_KEY
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          if [ -z "$VPS_SSH_KEY" ]; then
+            echo "::error::Thieu GitHub Secret VPS_SSH_KEY! Vao Settings -> Secrets and variables -> Actions -> New repository secret -> ten VPS_SSH_KEY va dan noi dung private key SSH."
+            exit 1
+          fi
+
+      - name: Dong bo ma nguon len VPS va khoi dong lai service
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST || '42.96.13.127' }}
+          VPS_PORT: ${{ secrets.VPS_PORT || '26266' }}
+          VPS_USER: ${{ secrets.VPS_USER || 'root' }}
+          VPS_HOST_KEY: ${{ secrets.VPS_HOST_KEY || '[42.96.13.127]:26266 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKYQehKTZ/Jtqrs7uobbW7yrjBijiz4TtDqANk3jQEdJ' }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$VPS_HOST_KEY" | tr -d '\r' > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+          REMOTE_TMP="/tmp/dmx-deploy-${GITHUB_RUN_ID}"
+          SSH_OPTS="-o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -i ~/.ssh/id_deploy -p ${VPS_PORT}"
+          SCP_OPTS="-o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -i ~/.ssh/id_deploy -P ${VPS_PORT}"
+          TARGET="${VPS_USER}@${VPS_HOST}"
+
+          ssh ${SSH_OPTS} "${TARGET}" "mkdir -p '${REMOTE_TMP}/src'"
+
+          for f in line-report-vps/src/*.mjs; do
+            case "$f" in
+              *.test.mjs) continue ;;
+            esac
+            scp ${SCP_OPTS} "$f" "${TARGET}:${REMOTE_TMP}/src/$(basename "$f")"
+          done
+          scp ${SCP_OPTS} line-report-vps/package.json "${TARGET}:${REMOTE_TMP}/package.json"
+          scp ${SCP_OPTS} line-report-vps/systemd/dmx-line-report.service "${TARGET}:${REMOTE_TMP}/dmx-line-report.service"
+
+          ssh ${SSH_OPTS} "${TARGET}" "REMOTE_TMP='${REMOTE_TMP}' bash -s" <<'EOF'
+          set -euo pipefail
+          trap 'rm -rf "${REMOTE_TMP}"' EXIT
+
+          for f in "${REMOTE_TMP}"/src/*.mjs; do
+            node --check "$f"
+          done
+
+          mkdir -p /opt/dmx-line-report/src /opt/dmx-line-report/backup-security /var/lib/dmx-line-report
+          chmod 700 /var/lib/dmx-line-report
+
+          for bak in api.mjs scheduler.mjs renderer.mjs; do
+            if [ -f "/opt/dmx-line-report/src/${bak}" ]; then
+              cp -p "/opt/dmx-line-report/src/${bak}" "/opt/dmx-line-report/backup-security/${bak}.bak"
+            fi
+          done
+
+          PKG_CHANGED=0
+          if [ ! -f /opt/dmx-line-report/package.json ] || ! cmp -s "${REMOTE_TMP}/package.json" /opt/dmx-line-report/package.json; then
+            PKG_CHANGED=1
+          fi
+
+          for f in "${REMOTE_TMP}"/src/*.mjs; do
+            base="$(basename "$f")"
+            if [ "$base" = "api.mjs" ]; then
+              install -m 600 "$f" "/opt/dmx-line-report/src/${base}"
+            else
+              install -m 644 "$f" "/opt/dmx-line-report/src/${base}"
+            fi
+          done
+          install -m 644 "${REMOTE_TMP}/package.json" /opt/dmx-line-report/package.json
+          install -m 644 "${REMOTE_TMP}/dmx-line-report.service" /etc/systemd/system/dmx-line-report.service
+
+          if [ "$PKG_CHANGED" -eq 1 ] || [ ! -d /opt/dmx-line-report/node_modules/@resvg/resvg-js ] || [ ! -d /opt/dmx-line-report/node_modules/sharp ]; then
+            cd /opt/dmx-line-report
+            npm install --omit=dev --no-audit --no-fund
+          fi
+
+          systemctl daemon-reload
+          systemctl disable --now dmx-line-report.timer 2>/dev/null || true
+          systemctl enable dmx-line-report.service
+          systemctl restart dmx-line-report.service
+          sleep 2
+          systemctl is-active dmx-line-report.service
+          journalctl -u dmx-line-report.service -n 10 --no-pager
+          EOF
+
+      - name: Don dep khoa SSH tam tren runner
+        if: always()
+        run: rm -f ~/.ssh/id_deploy ~/.ssh/known_hosts
