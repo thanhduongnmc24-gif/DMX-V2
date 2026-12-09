@@ -11,6 +11,7 @@ struct PhienDangNhapDMX: Codable {
     var choDungBot: Bool?
     var choXemThiDuaTinh: Bool?
     var choXemDonHangXa: Bool?
+    var choChotTuyenToRoi: Bool?
 
     enum CodingKeys: String, CodingKey {
         case accessToken = "access_token"
@@ -22,6 +23,7 @@ struct PhienDangNhapDMX: Codable {
         case choDungBot = "cho_dung_bot"
         case choXemThiDuaTinh = "cho_xem_thi_dua_tinh"
         case choXemDonHangXa = "cho_xem_don_hang_xa"
+        case choChotTuyenToRoi = "cho_chot_tuyen_to_roi"
     }
 }
 
@@ -33,6 +35,7 @@ struct ThongTinTaiKhoanDMX: Codable, Hashable, Identifiable {
     var choDungBot: Bool?
     var choXemThiDuaTinh: Bool?
     var choXemDonHangXa: Bool?
+    var choChotTuyenToRoi: Bool?
     var ngayTao: String
     var dangNhapCuoi: String
 
@@ -50,6 +53,12 @@ struct ThongTinTaiKhoanDMX: Codable, Hashable, Identifiable {
 
     var duocXemDonHangXa: Bool {
         laAdminGoc || (choXemDonHangXa ?? laAdmin)
+    }
+
+    /// Độc quyền: chỉ 1 người duy nhất được phép Chốt & Phát hành tuyến tờ rơi lên Web DMX275
+    var duocChotTuyenToRoi: Bool {
+        if let q = choChotTuyenToRoi { return q }
+        return laAdminGoc
     }
 }
 
@@ -74,6 +83,7 @@ private struct ThongTinMeDMX: Decodable {
     var choDungBot: Bool?
     var choXemThiDuaTinh: Bool?
     var choXemDonHangXa: Bool?
+    var choChotTuyenToRoi: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -83,6 +93,7 @@ private struct ThongTinMeDMX: Decodable {
         case choDungBot = "cho_dung_bot"
         case choXemThiDuaTinh = "cho_xem_thi_dua_tinh"
         case choXemDonHangXa = "cho_xem_don_hang_xa"
+        case choChotTuyenToRoi = "cho_chot_tuyen_to_roi"
     }
 }
 
@@ -97,6 +108,7 @@ private struct PhanHoiDoiMatKhauDMX: Decodable {
     var choDungBot: Bool?
     var choXemThiDuaTinh: Bool?
     var choXemDonHangXa: Bool?
+    var choChotTuyenToRoi: Bool?
 
     enum CodingKeys: String, CodingKey {
         case ok
@@ -109,6 +121,7 @@ private struct PhanHoiDoiMatKhauDMX: Decodable {
         case choDungBot = "cho_dung_bot"
         case choXemThiDuaTinh = "cho_xem_thi_dua_tinh"
         case choXemDonHangXa = "cho_xem_don_hang_xa"
+        case choChotTuyenToRoi = "cho_chot_tuyen_to_roi"
     }
 }
 
@@ -261,6 +274,22 @@ final class DichVuDongBo {
         if ten == Self.taiKhoanAdminGoc { return true }
         if let quyen = phien?.choXemDonHangXa { return quyen }
         return laAdmin
+    }
+    /// Độc quyền: chỉ 1 người duy nhất được phép phát hành tuyến phát tờ rơi chính thức lên Web DMX275
+    var choChotTuyenToRoi: Bool {
+        guard daDangNhap else { return false }
+        if let quyen = phien?.choChotTuyenToRoi { return quyen }
+        let ten = tenDangNhap.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return ten == Self.taiKhoanAdminGoc
+    }
+
+    func capNhatQuyenChotTuyenTuServer(_ duocChot: Bool) {
+        guard var p = phien else { return }
+        if p.choChotTuyenToRoi != duocChot {
+            p.choChotTuyenToRoi = duocChot
+            phien = p
+            luuKeychain(p)
+        }
     }
 
     func coQuyenMoMuc(_ muc: MucMenuChinh) -> Bool {
@@ -499,7 +528,8 @@ final class DichVuDongBo {
                         laAdmin: res.laAdmin ?? self.laAdmin,
                         choDungBot: res.choDungBot ?? self.choDungBot,
                         choXemThiDuaTinh: res.choXemThiDuaTinh ?? self.choXemThiDuaTinh,
-                        choXemDonHangXa: res.choXemDonHangXa ?? self.choXemDonHangXa
+                        choXemDonHangXa: res.choXemDonHangXa ?? self.choXemDonHangXa,
+                        choChotTuyenToRoi: res.choChotTuyenToRoi ?? self.choChotTuyenToRoi
                     )
                     self.phien = moi
                     self.luuKeychain(moi)
@@ -638,6 +668,31 @@ final class DichVuDongBo {
                 if daDoiQuyenHienTai {
                     NotificationCenter.default.post(name: .quyenTaiKhoanDMXDaThayDoi, object: nil)
                 }
+                hoanTat(kq)
+            }
+        }
+    }
+
+    func adminGiaoQuyenChotTuyenToRoi(
+        taiKhoan: ThongTinTaiKhoanDMX,
+        hoanTat: @escaping (Result<Void, Error>) -> Void
+    ) {
+        let payload: [String: Any] = [
+            "user_id": taiKhoan.id,
+            "cho_chot_tuyen_to_roi": true
+        ]
+        guiWorkerDMXKhongCanDuLieu(path: "/api/dmx/admin/users", method: "PATCH", bodyDict: payload) { [weak self] kq in
+            guard let self else { return }
+            if case .success = kq, var p = self.phien {
+                let laChinhMinh = p.tenDangNhap.lowercased() == taiKhoan.tenDangNhap.lowercased()
+                p.choChotTuyenToRoi = laChinhMinh
+                self.phien = p
+                self.luuKeychain(p)
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: .quyenTaiKhoanDMXDaThayDoi, object: nil)
+                }
+            }
+            DispatchQueue.main.async {
                 hoanTat(kq)
             }
         }
@@ -1249,17 +1304,98 @@ final class DichVuDongBo {
         let capNhatLuc: String?
     }
 
+    struct BanNhapTuyenToRoiDMX: Decodable {
+        let id: String
+        let tieuDe: String
+        let ghiChu: String
+        let soTuyen: Int
+        let soBuoi: Int
+        let nguoiGuiTen: String
+        let trangThai: String
+        let duyetBoi: String
+        let ngayTao: String
+        let ngayTaoIso: String?
+        let payloadJson: String
+    }
+
+    struct PhanHoiDanhSachBanNhapToRoi: Decodable {
+        let drafts: [BanNhapTuyenToRoiDMX]
+        let choChotTuyenToRoi: Bool?
+        let nguoiChotTuyen: String?
+    }
+
+    struct PhanHoiGuiBanNhapToRoi: Decodable {
+        let ok: Bool?
+        let draftId: String?
+        let tieuDe: String?
+        let soTuyen: Int?
+        let soBuoi: Int?
+        let nguoiChotTuyen: String?
+        let ngayTao: String?
+    }
+
+    struct PhanHoiDuyetBanNhapToRoi: Decodable {
+        let ok: Bool?
+        let capNhatLuc: String?
+        let draftId: String?
+        let nguoiGuiTen: String?
+    }
+
     /// Tải toàn bộ lịch PG 2 tuần, lịch NV (Ca 1-6) và danh sách Check-in + link ảnh ký tạm 1h từ Cloudflare D1 & R2 (DMX275).
     func taiDuLieuVanHanhDMX275<T: Decodable>(hoanTat: @escaping (Result<T, Error>) -> Void) {
         guiWorkerDMX(path: "/api/dmx/ops/sync", method: "GET", hoanTat: hoanTat)
     }
 
-    /// Đẩy ma trận phân tuyến & lịch phát tờ rơi lên Cloudflare D1 của DMX275 để PG/NV xem khi check-in.
+    /// Đẩy ma trận phân tuyến & lịch phát tờ rơi chính thức lên Cloudflare D1 của DMX275 (chỉ người giữ quyền duy nhất Chốt tuyến).
     func dayKeHoachPhatToRoiDMX275(
         payload: [String: Any],
         hoanTat: @escaping (Result<PhanHoiDayKeHoachToRoi, Error>) -> Void
     ) {
         guiWorkerDMX(path: "/api/dmx/ops/flyer-plan", method: "POST", bodyDict: payload, hoanTat: hoanTat)
+    }
+
+    func taiDanhSachBanNhapToRoi(
+        hoanTat: @escaping (Result<PhanHoiDanhSachBanNhapToRoi, Error>) -> Void
+    ) {
+        guiWorkerDMX(path: "/api/dmx/ops/flyer-drafts", method: "GET", hoanTat: hoanTat)
+    }
+
+    func guiBanNhapToRoi(
+        tieuDe: String,
+        ghiChu: String,
+        payload: [String: Any],
+        hoanTat: @escaping (Result<PhanHoiGuiBanNhapToRoi, Error>) -> Void
+    ) {
+        let body: [String: Any] = [
+            "tieuDe": tieuDe,
+            "ghiChu": ghiChu,
+            "payload": payload
+        ]
+        guiWorkerDMX(path: "/api/dmx/ops/flyer-drafts", method: "POST", bodyDict: body, hoanTat: hoanTat)
+    }
+
+    func duyetBanNhapToRoi(
+        draftId: String,
+        hoanTat: @escaping (Result<PhanHoiDuyetBanNhapToRoi, Error>) -> Void
+    ) {
+        guiWorkerDMX(
+            path: "/api/dmx/ops/flyer-drafts/approve",
+            method: "POST",
+            bodyDict: ["draft_id": draftId],
+            hoanTat: hoanTat
+        )
+    }
+
+    func xoaBanNhapToRoi(
+        draftId: String,
+        hoanTat: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guiWorkerDMXKhongCanDuLieu(
+            path: "/api/dmx/ops/flyer-drafts",
+            queryItems: [URLQueryItem(name: "id", value: draftId)],
+            method: "DELETE",
+            hoanTat: hoanTat
+        )
     }
 
     // MARK: - 7B. AI Tự Trả Lời Tin Nhắn Khách Hàng Messenger Fanpage (Cloudflare Worker + D1 + Gemini)
@@ -1388,6 +1524,7 @@ final class DichVuDongBo {
                     let choBotCu = self.choDungBot
                     let choThiDuaCu = self.choXemThiDuaTinh
                     let choDonHangCu = self.choXemDonHangXa
+                    let choChotTuyenCu = self.choChotTuyenToRoi
 
                     let laGoc = p.tenDangNhap.lowercased() == Self.taiKhoanAdminGoc
                     p.laAdmin = laGoc || (u.laAdmin == true)
@@ -1406,11 +1543,15 @@ final class DichVuDongBo {
                             p.choXemDonHangXa = quyenDonHang
                         }
                     }
+                    if let quyenChotTuyen = u.choChotTuyenToRoi {
+                        p.choChotTuyenToRoi = quyenChotTuyen
+                    }
                     self.phien = p
                     self.luuKeychain(p)
 
                     if laAdminCu != self.laAdmin || choBotCu != self.choDungBot ||
-                       choThiDuaCu != self.choXemThiDuaTinh || choDonHangCu != self.choXemDonHangXa {
+                       choThiDuaCu != self.choXemThiDuaTinh || choDonHangCu != self.choXemDonHangXa ||
+                       choChotTuyenCu != self.choChotTuyenToRoi {
                         DispatchQueue.main.async {
                             NotificationCenter.default.post(name: .quyenTaiKhoanDMXDaThayDoi, object: nil)
                         }

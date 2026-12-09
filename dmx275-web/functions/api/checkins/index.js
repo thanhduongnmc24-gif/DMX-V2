@@ -76,16 +76,20 @@ export async function onRequestGet(context) {
   if (assignRow?.payload_json) {
     try {
       const rawSched = JSON.parse(assignRow.payload_json);
-      if (isGuest && rawSched && Array.isArray(rawSched.cacPhanCong)) {
-        // Ẩn toàn bộ danh sách tên Nhân viên khỏi ma trận phân công khi tài khoản là Khách (PG)
-        schedulePayload = {
-          ...rawSched,
-          cacPhanCong: rawSched.cacPhanCong
-            .filter((o) => Array.isArray(o.danhSachPG) && o.danhSachPG.length > 0)
-            .map((o) => ({ ...o, danhSachNV: [] })),
-        };
-      } else {
-        schedulePayload = rawSched;
+      if (rawSched && typeof rawSched === 'object') {
+        // Bỏ dữ liệu bản đồ nội bộ của App iOS để trình duyệt di động tải cực nhanh
+        const { keHoachAppBase64: _omitAppBlob, ...publicSched } = rawSched;
+        if (isGuest && Array.isArray(publicSched.cacPhanCong)) {
+          // Ẩn toàn bộ danh sách tên Nhân viên khỏi ma trận phân công khi tài khoản là Khách (PG)
+          schedulePayload = {
+            ...publicSched,
+            cacPhanCong: publicSched.cacPhanCong
+              .filter((o) => Array.isArray(o.danhSachPG) && o.danhSachPG.length > 0)
+              .map((o) => ({ ...o, danhSachNV: [] })),
+          };
+        } else {
+          schedulePayload = publicSched;
+        }
       }
     } catch {
       schedulePayload = null;

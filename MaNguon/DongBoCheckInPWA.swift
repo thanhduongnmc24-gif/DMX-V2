@@ -808,6 +808,11 @@ struct KetQuaDongBoVanHanhDMX275 {
     let khoiPGMacDinh: KhoiLichTuanExcel?
     let khoiNVMacDinh: KhoiLichTuanExcel?
     let dsCheckIn: [BanGhiCheckInPWA]
+    let choChotTuyenToRoi: Bool?
+    let nguoiChotTuyen: String?
+    let soBanNhapChoDuyet: Int
+    let keHoachTrenWeb: KeHoachMaTranTuan?
+    let nguoiCapNhatTrenWeb: String?
 }
 
 final class BoDongBoCheckInPWA {
@@ -820,6 +825,18 @@ final class BoDongBoCheckInPWA {
         let pg: DuLieuPGDMX275?
         let staff: DuLieuNVDMX275?
         let checkins: [BanGhiCheckInPWA]?
+        let flyerPlan: KeHoachWebDMX275?
+        let choChotTuyenToRoi: Bool?
+        let nguoiChotTuyen: String?
+        let soBanNhapChoDuyet: Int?
+
+        struct KeHoachWebDMX275: Decodable {
+            let tuan: String?
+            let updatedBy: String?
+            let approvedFrom: String?
+            let capNhatLuc: String?
+            let keHoachAppBase64: String?
+        }
 
         struct DuLieuPGDMX275: Decodable {
             let updatedAt: Double?
@@ -1008,12 +1025,21 @@ final class BoDongBoCheckInPWA {
                     let nvMacDinh = dsNV.first(where: { !pgKey.isEmpty && $0.id == "cf_nv_\(pgKey)" }) ?? dsNV.first
                     let dsCheckIn = data.checkins ?? []
                     KhoCheckInPWADongBo.dungChung.luuDanhSach(dsCheckIn)
+                    if let quyenChot = data.choChotTuyenToRoi {
+                        DichVuDongBo.dungChung.capNhatQuyenChotTuyenTuServer(quyenChot)
+                    }
+                    let khWeb = Self.giaiMaKeHoachTuBase64(data.flyerPlan?.keHoachAppBase64)
                     hoanTat(.success(KetQuaDongBoVanHanhDMX275(
                         dsKhoiPG: dsPG,
                         dsKhoiNV: dsNV,
                         khoiPGMacDinh: pgMacDinh,
                         khoiNVMacDinh: nvMacDinh,
-                        dsCheckIn: dsCheckIn
+                        dsCheckIn: dsCheckIn,
+                        choChotTuyenToRoi: data.choChotTuyenToRoi,
+                        nguoiChotTuyen: data.nguoiChotTuyen,
+                        soBanNhapChoDuyet: data.soBanNhapChoDuyet ?? 0,
+                        keHoachTrenWeb: khWeb,
+                        nguoiCapNhatTrenWeb: data.flyerPlan?.updatedBy
                     )))
                 }
             }
@@ -1032,12 +1058,27 @@ final class BoDongBoCheckInPWA {
         }
     }
 
-    /// Đẩy ma trận phân tuyến & lịch phát tờ rơi tuần hiện tại lên Cloudflare D1 của DMX275 để web hiện tuyến riêng cho từng PG/NV
-    func dongBoLichPhanTuyenLenDMX275(
+    static func giaiMaKeHoachTuBase64(_ b64: String?) -> KeHoachMaTranTuan? {
+        guard let str = b64?.trimmingCharacters(in: .whitespacesAndNewlines), !str.isEmpty,
+              let data = Data(base64Encoded: str) else { return nil }
+        return try? JSONDecoder().decode(KeHoachMaTranTuan.self, from: data)
+    }
+
+    static func giaiMaKeHoachTuPayloadJson(_ payloadJson: String) -> KeHoachMaTranTuan? {
+        guard let rawData = payloadJson.data(using: .utf8),
+              let dict = (try? JSONSerialization.jsonObject(with: rawData)) as? [String: Any] else { return nil }
+        if let b64 = dict["keHoachAppBase64"] as? String,
+           let kh = giaiMaKeHoachTuBase64(b64) {
+            return kh
+        }
+        return nil
+    }
+
+    /// Đóng gói payload đồng bộ DMX275 (bao gồm đầy đủ `cacTuyen` để Web hiển thị đúng số tuyến + `keHoachAppBase64` để xem thử/duyệt chuẩn xác trên App)
+    static func taoPayloadKeHoachToRoi(
         keHoach: KeHoachMaTranTuan,
-        tamToaDo: CLLocationCoordinate2D,
-        hoanTat: ((Result<String, Error>) -> Void)? = nil
-    ) {
+        tamToaDo: CLLocationCoordinate2D
+    ) -> [String: Any] {
         let origin = "\(tamToaDo.latitude),\(tamToaDo.longitude)"
         let cacTuyenJSON: [[String: Any]] = keHoach.cacTuyen.map { t in
             var mapsUrl = ""
@@ -1084,20 +1125,74 @@ final class BoDongBoCheckInPWA {
             ]
         }
 
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "tuan": keHoach.nhanTuan,
             "cacTuyen": cacTuyenJSON,
             "cacPhanCong": cacPhanCongJSON
         ]
+        // Đính kèm bản đầy đủ KeHoachMaTranTuan (tọa độ bám đường thực tế + chỉ dẫn) nếu dung lượng gọn < 340KB
+        if let appData = try? JSONEncoder().encode(keHoach) {
+            let b64 = appData.base64EncodedString()
+            if b64.count <= 340_000 {
+                payload["keHoachAppBase64"] = b64
+            } else {
+                // Giảm nhẹ đường bám chi tiết nếu quá nhiều điểm nhưng giữ nguyên toàn bộ điểm mục tiêu & lịch
+                var khGon = keHoach
+                for i in 0..<khGon.cacTuyen.count {
+                    if khGon.cacTuyen[i].toaDoDuongThucTe.count > 120 {
+                        let pts = khGon.cacTuyen[i].toaDoDuongThucTe
+                        let buoc = max(1, pts.count / 100)
+                        var rutGon: [[Double]] = []
+                        for j in stride(from: 0, to: pts.count, by: buoc) { rutGon.append(pts[j]) }
+                        if let cuoi = pts.last, rutGon.last != cuoi { rutGon.append(cuoi) }
+                        khGon.cacTuyen[i].toaDoDuongThucTe = rutGon
+                    }
+                }
+                if let gonData = try? JSONEncoder().encode(khGon) {
+                    payload["keHoachAppBase64"] = gonData.base64EncodedString()
+                }
+            }
+        }
+        return payload
+    }
 
+    /// Đẩy ma trận phân tuyến & lịch phát tờ rơi chính thức lên Cloudflare D1 của DMX275 (chỉ tài khoản được phân quyền Chốt tuyến duy nhất)
+    func dongBoLichPhanTuyenLenDMX275(
+        keHoach: KeHoachMaTranTuan,
+        tamToaDo: CLLocationCoordinate2D,
+        hoanTat: ((Result<String, Error>) -> Void)? = nil
+    ) {
+        let payload = Self.taoPayloadKeHoachToRoi(keHoach: keHoach, tamToaDo: tamToaDo)
         DichVuDongBo.dungChung.dayKeHoachPhatToRoiDMX275(payload: payload) { res in
             DispatchQueue.main.async {
                 switch res {
                 case .success(let ph):
                     let tg = ph.capNhatLuc ?? ""
-                    hoanTat?(.success("Đã đồng bộ \(keHoach.cacTuyen.count) tuyến & \(keHoach.cacO.count) buổi lên DMX275 (\(tg))."))
+                    hoanTat?(.success("Đã phát hành chính thức \(keHoach.cacTuyen.count) tuyến & \(keHoach.cacO.count) buổi lên web DMX275 (\(tg))."))
                 case .failure(let loi):
                     hoanTat?(.failure(loi))
+                }
+            }
+        }
+    }
+
+    /// Gửi bản nháp chia tuyến lên hệ thống để người giữ quyền Chốt tuyến xem xét và duyệt áp dụng
+    func guiBanNhapLichPhanTuyen(
+        keHoach: KeHoachMaTranTuan,
+        tamToaDo: CLLocationCoordinate2D,
+        tieuDe: String,
+        ghiChu: String,
+        hoanTat: @escaping (Result<String, Error>) -> Void
+    ) {
+        let payload = Self.taoPayloadKeHoachToRoi(keHoach: keHoach, tamToaDo: tamToaDo)
+        DichVuDongBo.dungChung.guiBanNhapToRoi(tieuDe: tieuDe, ghiChu: ghiChu, payload: payload) { res in
+            DispatchQueue.main.async {
+                switch res {
+                case .success(let ph):
+                    let nguoiDuyet = ph.nguoiChotTuyen ?? DichVuDongBo.taiKhoanAdminGoc
+                    hoanTat(.success("Đã lưu bản nháp (\(keHoach.cacTuyen.count) tuyến • \(keHoach.cacO.count) buổi) và gửi chờ “\(nguoiDuyet)” xem xét & áp dụng."))
+                case .failure(let loi):
+                    hoanTat(.failure(loi))
                 }
             }
         }
@@ -2001,5 +2096,310 @@ final class HopQuanLyCheckInPWAViewController: UIViewController {
             sheet.prefersGrabberVisible = true
         }
         present(nav, animated: true)
+    }
+}
+
+// MARK: - 7. Hộp Quản Lý & Duyệt Bản Nháp Phân Tuyến Phát Tờ Rơi (1 Người Duy Nhất Chốt Tuyến)
+
+final class HopBanNhapTuyenToRoiViewController: UIViewController {
+    private var dsBanNhap: [DichVuDongBo.BanNhapTuyenToRoiDMX] = []
+    private var duocChotTuyen: Bool = DichVuDongBo.dungChung.choChotTuyenToRoi
+    private var nguoiChotTuyen: String = DichVuDongBo.taiKhoanAdminGoc
+
+    private let khiXemThuBanNhap: (DichVuDongBo.BanNhapTuyenToRoiDMX, KeHoachMaTranTuan) -> Void
+    private let khiDuyetThanhCong: (DichVuDongBo.BanNhapTuyenToRoiDMX, KeHoachMaTranTuan?) -> Void
+
+    private let nhanTomTat = UILabel()
+    private let vongQuay = UIActivityIndicatorView(style: .medium)
+    private let cuon = UIScrollView()
+    private let ngan = UIStackView()
+
+    init(
+        khiXemThuBanNhap: @escaping (DichVuDongBo.BanNhapTuyenToRoiDMX, KeHoachMaTranTuan) -> Void,
+        khiDuyetThanhCong: @escaping (DichVuDongBo.BanNhapTuyenToRoiDMX, KeHoachMaTranTuan?) -> Void
+    ) {
+        self.khiXemThuBanNhap = khiXemThuBanNhap
+        self.khiDuyetThanhCong = khiDuyetThanhCong
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Khong ho tro coder")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = BangMauBCTD.nenTrang
+        title = duocChotTuyen ? "📥 Bản nháp chờ duyệt" : "📋 Bản nháp đã gửi"
+        navigationItem.leftBarButtonItem = UIBarButtonItem(title: "🔄 Tải lại", style: .plain, target: self, action: #selector(taiDanhSach))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Đóng", style: .done, target: self, action: #selector(bamDong))
+        dungGiaoDien()
+        taiDanhSach()
+    }
+
+    private func dungGiaoDien() {
+        let khungDau = UIView()
+        khungDau.backgroundColor = BangMauBCTD.nenHeaderPhu
+        khungDau.layer.cornerRadius = 11
+        khungDau.layer.borderWidth = 1
+        khungDau.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+        khungDau.translatesAutoresizingMaskIntoConstraints = false
+
+        nhanTomTat.font = .systemFont(ofSize: 12.5, weight: .bold)
+        nhanTomTat.textColor = BangMauBCTD.xanhChuDaoDam
+        nhanTomTat.numberOfLines = 0
+        nhanTomTat.lineBreakMode = .byWordWrapping
+        nhanTomTat.text = "Đang tải danh sách bản nháp..."
+        nhanTomTat.translatesAutoresizingMaskIntoConstraints = false
+        khungDau.addSubview(nhanTomTat)
+
+        vongQuay.color = BangMauBCTD.xanhChuDao
+        vongQuay.hidesWhenStopped = true
+        vongQuay.translatesAutoresizingMaskIntoConstraints = false
+        khungDau.addSubview(vongQuay)
+        view.addSubview(khungDau)
+
+        cuon.alwaysBounceVertical = true
+        cuon.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(cuon)
+
+        ngan.axis = .vertical
+        ngan.spacing = 10
+        ngan.translatesAutoresizingMaskIntoConstraints = false
+        cuon.addSubview(ngan)
+
+        NSLayoutConstraint.activate([
+            khungDau.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10),
+            khungDau.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            khungDau.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+
+            nhanTomTat.topAnchor.constraint(equalTo: khungDau.topAnchor, constant: 10),
+            nhanTomTat.leadingAnchor.constraint(equalTo: khungDau.leadingAnchor, constant: 11),
+            nhanTomTat.trailingAnchor.constraint(equalTo: vongQuay.leadingAnchor, constant: -6),
+            nhanTomTat.bottomAnchor.constraint(equalTo: khungDau.bottomAnchor, constant: -10),
+
+            vongQuay.centerYAnchor.constraint(equalTo: khungDau.centerYAnchor),
+            vongQuay.trailingAnchor.constraint(equalTo: khungDau.trailingAnchor, constant: -10),
+
+            cuon.topAnchor.constraint(equalTo: khungDau.bottomAnchor, constant: 10),
+            cuon.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            cuon.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            cuon.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            ngan.topAnchor.constraint(equalTo: cuon.contentLayoutGuide.topAnchor, constant: 2),
+            ngan.leadingAnchor.constraint(equalTo: cuon.contentLayoutGuide.leadingAnchor, constant: 12),
+            ngan.trailingAnchor.constraint(equalTo: cuon.contentLayoutGuide.trailingAnchor, constant: -12),
+            ngan.bottomAnchor.constraint(equalTo: cuon.contentLayoutGuide.bottomAnchor, constant: -24),
+            ngan.widthAnchor.constraint(equalTo: cuon.frameLayoutGuide.widthAnchor, constant: -24)
+        ])
+    }
+
+    @objc private func bamDong() {
+        dismiss(animated: true)
+    }
+
+    @objc private func taiDanhSach() {
+        vongQuay.startAnimating()
+        DichVuDongBo.dungChung.taiDanhSachBanNhapToRoi { [weak self] res in
+            guard let self else { return }
+            self.vongQuay.stopAnimating()
+            switch res {
+            case .success(let ph):
+                self.dsBanNhap = ph.drafts
+                if let q = ph.choChotTuyenToRoi {
+                    self.duocChotTuyen = q
+                    DichVuDongBo.dungChung.capNhatQuyenChotTuyenTuServer(q)
+                }
+                if let ten = ph.nguoiChotTuyen, !ten.isEmpty {
+                    self.nguoiChotTuyen = ten
+                }
+                self.title = self.duocChotTuyen ? "📥 Bản nháp chờ duyệt" : "📋 Bản nháp đã gửi"
+                self.capNhatDanhSach()
+            case .failure(let loi):
+                self.nhanTomTat.text = "⚠️ Không tải được bản nháp: \(loi.localizedDescription)"
+            }
+        }
+    }
+
+    private func capNhatDanhSach() {
+        ngan.arrangedSubviews.forEach {
+            ngan.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+
+        let soCho = dsBanNhap.filter { $0.trangThai == "pending" }.count
+        if duocChotTuyen {
+            nhanTomTat.text = "👑 Bạn giữ quyền Chốt tuyến duy nhất.\n📥 Có \(soCho) bản nháp chờ duyệt (tổng \(dsBanNhap.count) bản đã lưu)."
+        } else {
+            nhanTomTat.text = "📝 Bạn đang ở chế độ tạo Bản nháp (Người chốt chính thức: \(nguoiChotTuyen)).\nĐã gửi \(dsBanNhap.count) bản nháp (\(soCho) đang chờ duyệt)."
+        }
+
+        if dsBanNhap.isEmpty {
+            let lb = UILabel()
+            lb.text = duocChotTuyen
+                ? "Chưa có bản nháp phân tuyến nào được gửi lên."
+                : "Bạn chưa gửi bản nháp nào. Hãy chia tuyến xong rồi bấm “📝 Gửi bản nháp”."
+            lb.font = .systemFont(ofSize: 13, weight: .medium)
+            lb.textColor = BangMauBCTD.chuMo
+            lb.textAlignment = .center
+            lb.numberOfLines = 0
+            ngan.addArrangedSubview(lb)
+            return
+        }
+
+        for item in dsBanNhap {
+            ngan.addArrangedSubview(taoTheBanNhap(item))
+        }
+    }
+
+    private func taoTheBanNhap(_ item: DichVuDongBo.BanNhapTuyenToRoiDMX) -> UIView {
+        let daDuyet = (item.trangThai == "approved")
+        let the = UIView()
+        the.backgroundColor = daDuyet ? BangMauBCTD.xanhDatNenDong : BangMauBCTD.nenThe
+        the.layer.cornerRadius = 12
+        the.layer.borderWidth = 1.2
+        the.layer.borderColor = (daDuyet ? BangMauBCTD.xanhDatVach.withAlphaComponent(0.55) : BangMauBCTD.vangChuDao).cgColor
+
+        let lbTieuDe = UILabel()
+        lbTieuDe.text = "\(daDuyet ? "✅" : "⏳") \(item.tieuDe)"
+        lbTieuDe.font = .systemFont(ofSize: 13.5, weight: .heavy)
+        lbTieuDe.textColor = daDuyet ? BangMauBCTD.xanhDatChu : BangMauBCTD.chuTieuDe
+        lbTieuDe.numberOfLines = 0
+
+        let trangThaiStr = daDuyet
+            ? "Đã duyệt & áp dụng bởi \(item.duyetBoi.isEmpty ? nguoiChotTuyen : item.duyetBoi)"
+            : "Đang chờ \(nguoiChotTuyen) xem xét"
+        var dongInfo = [
+            "👤 Người gửi: \(item.nguoiGuiTen)  •  🕒 \(item.ngayTao)",
+            "🛣️ \(item.soTuyen) tuyến  •  📅 \(item.soBuoi) buổi phân công",
+            "📌 Trạng thái: \(trangThaiStr)"
+        ]
+        if !item.ghiChu.isEmpty {
+            dongInfo.append("💬 Ghi chú: \(item.ghiChu)")
+        }
+
+        let lbInfo = UILabel()
+        lbInfo.text = dongInfo.joined(separator: "\n")
+        lbInfo.font = .systemFont(ofSize: 12, weight: .semibold)
+        lbInfo.textColor = BangMauBCTD.chuPhu
+        lbInfo.numberOfLines = 0
+
+        let khGiaiMa = BoDongBoCheckInPWA.giaiMaKeHoachTuPayloadJson(item.payloadJson)
+
+        let hangNut = UIStackView()
+        hangNut.axis = .horizontal
+        hangNut.spacing = 6
+        hangNut.distribution = .fillEqually
+
+        if let kh = khGiaiMa {
+            let nutXem = UIButton(type: .system)
+            nutXem.setTitle("👁️ Xem bản đồ", for: .normal)
+            nutXem.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
+            nutXem.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+            nutXem.backgroundColor = BangMauBCTD.nenHeaderPhu
+            nutXem.layer.cornerRadius = 8
+            nutXem.layer.borderWidth = 1
+            nutXem.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+            nutXem.contentEdgeInsets = UIEdgeInsets(top: 7, left: 6, bottom: 7, right: 6)
+            nutXem.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                let cb = self.khiXemThuBanNhap
+                self.dismiss(animated: true) { cb(item, kh) }
+            }, for: .touchUpInside)
+            hangNut.addArrangedSubview(nutXem)
+        }
+
+        if duocChotTuyen {
+            let nutDuyet = UIButton(type: .system)
+            nutDuyet.setTitle(daDuyet ? "🔁 Áp dụng lại" : "✅ Duyệt & Áp dụng", for: .normal)
+            nutDuyet.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .heavy)
+            nutDuyet.setTitleColor(.white, for: .normal)
+            nutDuyet.backgroundColor = BangMauBCTD.xanhLaDam
+            nutDuyet.layer.cornerRadius = 8
+            nutDuyet.contentEdgeInsets = UIEdgeInsets(top: 7, left: 6, bottom: 7, right: 6)
+            nutDuyet.addAction(UIAction { [weak self] _ in
+                self?.xacNhanDuyet(item, keHoach: khGiaiMa)
+            }, for: .touchUpInside)
+            hangNut.addArrangedSubview(nutDuyet)
+        }
+
+        let nutXoa = UIButton(type: .system)
+        nutXoa.setTitle("🗑️ Xóa", for: .normal)
+        nutXoa.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
+        nutXoa.setTitleColor(BangMauBCTD.doYeuChu, for: .normal)
+        nutXoa.backgroundColor = BangMauBCTD.doYeuPill
+        nutXoa.layer.cornerRadius = 8
+        nutXoa.contentEdgeInsets = UIEdgeInsets(top: 7, left: 6, bottom: 7, right: 6)
+        nutXoa.addAction(UIAction { [weak self] _ in
+            self?.xacNhanXoa(item)
+        }, for: .touchUpInside)
+        hangNut.addArrangedSubview(nutXoa)
+
+        let st = UIStackView(arrangedSubviews: [lbTieuDe, lbInfo, hangNut])
+        st.axis = .vertical
+        st.spacing = 7
+        st.translatesAutoresizingMaskIntoConstraints = false
+        the.addSubview(st)
+
+        NSLayoutConstraint.activate([
+            st.topAnchor.constraint(equalTo: the.topAnchor, constant: 10),
+            st.leadingAnchor.constraint(equalTo: the.leadingAnchor, constant: 11),
+            st.trailingAnchor.constraint(equalTo: the.trailingAnchor, constant: -11),
+            st.bottomAnchor.constraint(equalTo: the.bottomAnchor, constant: -10)
+        ])
+        return the
+    }
+
+    private func xacNhanDuyet(_ item: DichVuDongBo.BanNhapTuyenToRoiDMX, keHoach: KeHoachMaTranTuan?) {
+        let ac = UIAlertController(
+            title: "✅ Duyệt & Áp dụng chính thức?",
+            message: "Bản nháp “\(item.tieuDe)” (\(item.soTuyen) tuyến • do \(item.nguoiGuiTen) gửi) sẽ được đẩy lên web DMX275 làm tuyến chính thức cho toàn bộ PG/NV.",
+            preferredStyle: .alert
+        )
+        ac.addAction(UIAlertAction(title: "Duyệt & Phát hành", style: .default) { [weak self] _ in
+            guard let self else { return }
+            self.vongQuay.startAnimating()
+            DichVuDongBo.dungChung.duyetBanNhapToRoi(draftId: item.id) { [weak self] res in
+                guard let self else { return }
+                self.vongQuay.stopAnimating()
+                switch res {
+                case .success:
+                    let cb = self.khiDuyetThanhCong
+                    self.dismiss(animated: true) { cb(item, keHoach) }
+                case .failure(let loi):
+                    let tb = UIAlertController(title: "Chưa duyệt được", message: loi.localizedDescription, preferredStyle: .alert)
+                    tb.addAction(UIAlertAction(title: "Đóng", style: .default))
+                    self.present(tb, animated: true)
+                }
+            }
+        })
+        ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
+        present(ac, animated: true)
+    }
+
+    private func xacNhanXoa(_ item: DichVuDongBo.BanNhapTuyenToRoiDMX) {
+        let ac = UIAlertController(
+            title: "Xóa bản nháp?",
+            message: "Xóa bản nháp “\(item.tieuDe)” khỏi danh sách lưu?",
+            preferredStyle: .alert
+        )
+        ac.addAction(UIAlertAction(title: "Xóa", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            self.vongQuay.startAnimating()
+            DichVuDongBo.dungChung.xoaBanNhapToRoi(draftId: item.id) { [weak self] res in
+                guard let self else { return }
+                self.vongQuay.stopAnimating()
+                switch res {
+                case .success:
+                    self.taiDanhSach()
+                case .failure(let loi):
+                    let tb = UIAlertController(title: "Không xóa được", message: loi.localizedDescription, preferredStyle: .alert)
+                    tb.addAction(UIAlertAction(title: "Đóng", style: .default))
+                    self.present(tb, animated: true)
+                }
+            }
+        })
+        ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
+        present(ac, animated: true)
     }
 }

@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS dmx_users (
   cho_dung_bot INTEGER NOT NULL DEFAULT 0,
   cho_xem_thi_dua_tinh INTEGER NOT NULL DEFAULT 0,
   cho_xem_don_hang_xa INTEGER NOT NULL DEFAULT 0,
+  cho_chot_tuyen_to_roi INTEGER NOT NULL DEFAULT 0,
   is_active INTEGER NOT NULL DEFAULT 1,
   token_version INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
@@ -208,3 +209,20 @@ CREATE TABLE IF NOT EXISTS dmx_fb_messenger_threads (
   PRIMARY KEY (page_id, sender_psid)
 );
 CREATE INDEX IF NOT EXISTS idx_dmx_fb_threads_updated ON dmx_fb_messenger_threads(page_id, ngay_cap_nhat DESC);
+
+-- 17. Bản nháp phân tuyến phát tờ rơi chờ người giữ quyền Chốt tuyến xem xét & áp dụng
+CREATE TABLE IF NOT EXISTS dmx_flyer_drafts (
+  id TEXT PRIMARY KEY,
+  tieu_de TEXT NOT NULL DEFAULT '',
+  ghi_chu TEXT NOT NULL DEFAULT '',
+  so_tuyen INTEGER NOT NULL DEFAULT 0,
+  so_buoi INTEGER NOT NULL DEFAULT 0,
+  nguoi_gui_id TEXT NOT NULL,
+  nguoi_gui_ten TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  trang_thai TEXT NOT NULL DEFAULT 'pending',
+  duyet_boi TEXT NOT NULL DEFAULT '',
+  ngay_tao TEXT NOT NULL,
+  ngay_cap_nhat TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_dmx_flyer_drafts_created ON dmx_flyer_drafts(ngay_tao DESC);

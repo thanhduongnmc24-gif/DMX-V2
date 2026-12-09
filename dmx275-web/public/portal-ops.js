@@ -1177,6 +1177,7 @@
       if ($('ci-history-count')) $('ci-history-count').textContent = String(ciState.history.length);
 
       applyCIGroupUI();
+      renderCIRouteChips();
       renderCIHistory();
       switchCISubtab(ciState.subtab);
     } catch (err) {
@@ -1242,6 +1243,55 @@
     }
 
     updateCIStaffMeta();
+  }
+
+  function renderCIRouteChips() {
+    const wrap = $('ci-route-chips');
+    const metaEl = $('ci-route-meta');
+    if (!wrap) return;
+
+    const rawTuyen = Array.isArray(ciState.schedule?.cacTuyen) ? ciState.schedule.cacTuyen : [];
+    const routes = [];
+    if (rawTuyen.length > 0) {
+      const sorted = [...rawTuyen].sort((a, b) => Number(a?.soThuTu || 0) - Number(b?.soThuTu || 0));
+      const seen = new Set();
+      for (let i = 0; i < sorted.length; i++) {
+        const t = sorted[i] || {};
+        const stt = Number(t.soThuTu || i + 1);
+        const key = Number.isFinite(stt) && stt > 0 ? `Tuyến ${stt}` : String(t.ten || `Tuyến ${i + 1}`).trim();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        routes.push({
+          value: key,
+          label: key,
+          title: String(t.ten || key).trim(),
+        });
+      }
+      if (metaEl) {
+        const nguoi = ciState.schedule?.updatedBy ? ` • duyệt bởi ${ciState.schedule.updatedBy}` : '';
+        metaEl.textContent = `🛣️ Đang áp dụng ${routes.length} tuyến chính thức từ App${nguoi}`;
+      }
+    } else {
+      for (let i = 1; i <= 4; i++) {
+        routes.push({ value: `Tuyến ${i}`, label: `Tuyến ${i}`, title: `Tuyến ${i}` });
+      }
+      routes.push({ value: 'Tuyến khác', label: 'Khác', title: 'Tuyến khác' });
+      if (metaEl) {
+        metaEl.textContent = 'Chưa có kế hoạch phân tuyến chính thức từ App (đang hiển thị mặc định).';
+      }
+    }
+
+    if (!routes.some((r) => r.value === ciState.selectedRoute)) {
+      ciState.selectedRoute = routes[0]?.value || 'Tuyến 1';
+      localStorage.setItem('dmx275_ci_route', ciState.selectedRoute);
+    }
+
+    wrap.innerHTML = routes
+      .map(
+        (r) =>
+          `<button type="button" class="ops-chip${r.value === ciState.selectedRoute ? ' active' : ''}" data-route="${escapeHtml(r.value)}" title="${escapeHtml(r.title)}">${escapeHtml(r.label)}</button>`
+      )
+      .join('');
   }
 
   function selectCIRouteByName(routeName) {
@@ -1537,17 +1587,13 @@
   });
   $('ci-staff-custom')?.addEventListener('input', updateCIStaffMeta);
 
-  document.querySelectorAll('#ci-route-chips .ops-chip').forEach((chip) => {
-    if (chip.dataset.route === ciState.selectedRoute) {
-      document.querySelectorAll('#ci-route-chips .ops-chip').forEach((c) => c.classList.remove('active'));
-      chip.classList.add('active');
-    }
-    chip.addEventListener('click', () => {
-      document.querySelectorAll('#ci-route-chips .ops-chip').forEach((c) => c.classList.remove('active'));
-      chip.classList.add('active');
-      ciState.selectedRoute = chip.dataset.route;
-      localStorage.setItem('dmx275_ci_route', ciState.selectedRoute);
-    });
+  $('ci-route-chips')?.addEventListener('click', (e) => {
+    const chip = e.target?.closest?.('.ops-chip');
+    if (!chip || !chip.dataset.route) return;
+    document.querySelectorAll('#ci-route-chips .ops-chip').forEach((c) => c.classList.remove('active'));
+    chip.classList.add('active');
+    ciState.selectedRoute = chip.dataset.route;
+    localStorage.setItem('dmx275_ci_route', ciState.selectedRoute);
   });
 
   $('btn-ci-gps')?.addEventListener('click', () => {

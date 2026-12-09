@@ -1105,7 +1105,8 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
                 let soDungBot = ds.filter(\.duocDungBotLine).count
                 let soThiDuaTinh = ds.filter(\.duocXemThiDuaTinh).count
                 let soDonHangXa = ds.filter(\.duocXemDonHangXa).count
-                self.nhanTomTat.text = "👥 \(ds.count) tài khoản (\(soAdmin) Admin · \(soThuong) thường)\n🤖 Bot: \(soDungBot)   •   📊 Thi đua: \(soThiDuaTinh)   •   📍 ĐH Xã: \(soDonHangXa)"
+                let nguoiChot = ds.first(where: \.duocChotTuyenToRoi)?.tenDangNhap ?? DichVuDongBo.taiKhoanAdminGoc
+                self.nhanTomTat.text = "👥 \(ds.count) tài khoản (\(soAdmin) Admin · \(soThuong) thường)  •  👑 Chốt tuyến: \(nguoiChot)\n🤖 Bot: \(soDungBot)   •   📊 Thi đua: \(soThiDuaTinh)   •   📍 ĐH Xã: \(soDonHangXa)"
                 self.bang.reloadData()
             case .failure(let loi):
                 self.hienThongBao(tieuDe: "Lỗi tải danh sách", noiDung: loi.localizedDescription)
@@ -1214,11 +1215,18 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
         let trangThaiBot = tk.duocDungBotLine ? "Đang bật" : "Đã khóa"
         let trangThaiThiDuaTinh = tk.duocXemThiDuaTinh ? "Đang hiện" : "Đang ẩn"
         let trangThaiDonHangXa = tk.duocXemDonHangXa ? "Đang hiện" : "Đang ẩn"
+        let trangThaiChotTuyen = tk.duocChotTuyenToRoi ? "Chính (duy nhất)" : "Chỉ gửi nháp"
         var cacMuc: [MucChonDMX] = [
             MucChonDMX(tieuDe: "🔑 Đổi mật khẩu cho \"\(tk.tenDangNhap)\"") { [weak self] in
                 self?.moHopThoaiDoiMatKhau(cho: tk)
             }
         ]
+
+        if !tk.duocChotTuyenToRoi {
+            cacMuc.append(MucChonDMX(tieuDe: "👑 Giao quyền duy nhất Chốt tuyến phát tờ rơi") { [weak self] in
+                self?.xacNhanGiaoQuyenChotTuyen(cho: tk)
+            })
+        }
 
         if !tk.laAdminGoc {
             if tk.duocDungBotLine {
@@ -1269,7 +1277,7 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
 
         hienMenuChon(
             tieuDe: "Tài khoản: \(tk.tenDangNhap)",
-            thongDiep: "Quyền: \(vaiTro)  •  Bot LINE: \(trangThaiBot)\nThi đua Tỉnh: \(trangThaiThiDuaTinh)  •  Đơn hàng Xã: \(trangThaiDonHangXa)",
+            thongDiep: "Quyền: \(vaiTro)  •  Bot LINE: \(trangThaiBot)\nThi đua Tỉnh: \(trangThaiThiDuaTinh)  •  Đơn hàng Xã: \(trangThaiDonHangXa)\nChốt tuyến tờ rơi: \(trangThaiChotTuyen)",
             cacMuc: cacMuc
         )
     }
@@ -1383,6 +1391,35 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
         }
     }
 
+    private func xacNhanGiaoQuyenChotTuyen(cho tk: ThongTinTaiKhoanDMX) {
+        let nguoiCu = danhSach.first(where: \.duocChotTuyenToRoi)?.tenDangNhap ?? DichVuDongBo.taiKhoanAdminGoc
+        let hoi = UIAlertController(
+            title: "👑 Giao quyền Chốt tuyến cho \"\(tk.tenDangNhap)\"?",
+            message: "Chỉ 1 tài khoản duy nhất được quyền chốt & đẩy tuyến chính thức lên web DMX275. Quyền này sẽ chuyển từ \"\(nguoiCu)\" sang \"\(tk.tenDangNhap)\" (các tài khoản khác chỉ tạo & gửi bản nháp).",
+            preferredStyle: .alert
+        )
+        hoi.addAction(UIAlertAction(title: "Chuyển quyền ngay", style: .default) { [weak self] _ in
+            guard let self else { return }
+            self.vongQuay.startAnimating()
+            DichVuDongBo.dungChung.adminGiaoQuyenChotTuyenToRoi(taiKhoan: tk) { [weak self] kq in
+                guard let self else { return }
+                self.vongQuay.stopAnimating()
+                switch kq {
+                case .success:
+                    self.taiDanhSach()
+                    self.hienThongBao(
+                        tieuDe: "👑 Đã chuyển quyền Chốt tuyến",
+                        noiDung: "Từ giờ chỉ duy nhất \"\(tk.tenDangNhap)\" được chốt & duyệt bản nháp tuyến phát tờ rơi lên web DMX275."
+                    )
+                case .failure(let loi):
+                    self.hienThongBao(tieuDe: "Chưa chuyển được quyền", noiDung: loi.localizedDescription)
+                }
+            }
+        })
+        hoi.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
+        present(hoi, animated: true)
+    }
+
     private func xacNhanXoaTaiKhoan(_ tk: ThongTinTaiKhoanDMX) {
         guard !tk.laAdminGoc else { return }
         let hoi = UIAlertController(
@@ -1429,6 +1466,7 @@ private final class TaiKhoanQuanTriCell: UITableViewCell {
     private let badgeBot = UILabel()
     private let badgeThiDua = UILabel()
     private let badgeDonHang = UILabel()
+    private let badgeChotTuyen = UILabel()
 
     private let nhanNgayTao = UILabel()
     private let nhanDangNhap = UILabel()
@@ -1479,12 +1517,13 @@ private final class TaiKhoanQuanTriCell: UITableViewCell {
         vach1.backgroundColor = BangMauBCTD.vienThe
         vach1.heightAnchor.constraint(equalToConstant: 0.7).isActive = true
 
-        // 3 dòng quyền xếp dọc thẳng hàng (mỗi quyền 1 dòng, badge căn phải thẳng trục)
+        // 4 dòng quyền xếp dọc thẳng hàng (mỗi quyền 1 dòng, badge căn phải thẳng trục)
         let dongBot = taoHangQuyen(tieuDe: "🤖 Bot LINE", badge: badgeBot)
         let dongThiDua = taoHangQuyen(tieuDe: "📊 Thi đua Tỉnh", badge: badgeThiDua)
         let dongDonHang = taoHangQuyen(tieuDe: "📍 Đơn hàng Xã", badge: badgeDonHang)
+        let dongChotTuyen = taoHangQuyen(tieuDe: "🛣️ Chốt tuyến tờ rơi", badge: badgeChotTuyen)
 
-        let nganQuyen = UIStackView(arrangedSubviews: [dongBot, dongThiDua, dongDonHang])
+        let nganQuyen = UIStackView(arrangedSubviews: [dongBot, dongThiDua, dongDonHang, dongChotTuyen])
         nganQuyen.axis = .vertical
         nganQuyen.spacing = 6
 
@@ -1576,6 +1615,7 @@ private final class TaiKhoanQuanTriCell: UITableViewCell {
         toMauBadge(badgeBot, dangBat: tk.duocDungBotLine, chuBat: "Bật", chuTat: "Khóa")
         toMauBadge(badgeThiDua, dangBat: tk.duocXemThiDuaTinh, chuBat: "Hiện", chuTat: "Ẩn")
         toMauBadge(badgeDonHang, dangBat: tk.duocXemDonHangXa, chuBat: "Hiện", chuTat: "Ẩn")
+        toMauBadge(badgeChotTuyen, dangBat: tk.duocChotTuyenToRoi, chuBat: "👑 Chính", chuTat: "Nháp")
 
         nhanNgayTao.text = "Tạo: \(tk.ngayTao)"
         nhanDangNhap.text = "Đăng nhập: \(tk.dangNhapCuoi)"
