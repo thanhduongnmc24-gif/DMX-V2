@@ -1,5 +1,13 @@
 const LINE_REPLY_URL = "https://api.line.me/v2/bot/message/reply";
 const LINE_PUSH_URL = "https://api.line.me/v2/bot/message/push";
+const FB_GRAPH_API_BASE = "https://graph.facebook.com/v21.0";
+const FB_AI_BOT_METADATA = "dmx_ai_bot";
+const FB_GEMINI_MODELS = [
+  { model: "gemini-3.5-flash", thinking: { thinkingLevel: "minimal" } },
+  { model: "gemini-3.6-flash", thinking: { thinkingLevel: "minimal" } },
+  { model: "gemini-3.5-flash-lite", thinking: { thinkingLevel: "minimal" } },
+  { model: "gemini-2.5-flash", thinking: { thinkingBudget: 0 } },
+];
 
 const DEFAULT_DMX275_URL = "https://dmx275.pages.dev";
 const DMX_EMAIL_SUFFIX = "@dmx.internal.duongnt.io.vn";
@@ -569,6 +577,8 @@ export default {
         mode: "cloudflare-d1-r2",
         oaRole: "commands-only",
         lineConfigured: Boolean(env.LINE_CHANNEL_SECRET && env.LINE_CHANNEL_ACCESS_TOKEN),
+        fbMessengerConfigured: Boolean(env.DB),
+        fbGlobalAppSecretConfigured: Boolean(String(env.FB_APP_SECRET || "").trim()),
         d1Configured: Boolean(env.DB),
         r2Configured: Boolean(env.R2_IMAGES),
         authConfigured: Boolean(String(env.JWT_SECRET || "").trim().length >= 16),
@@ -576,7 +586,19 @@ export default {
     }
 
     if (request.method === "GET" && url.pathname === "/") {
-      return new Response("DMX LINE Bot OA & API (100% Cloudflare D1 + R2) is running", { status: 200 });
+      return new Response("DMX LINE Bot OA, Messenger AI & API (100% Cloudflare D1 + R2) is running", { status: 200 });
+    }
+
+    if (request.method === "GET" && url.pathname === "/fb/privacy") {
+      return renderFacebookLegalHtml("privacy");
+    }
+
+    if (request.method === "GET" && url.pathname === "/fb/terms") {
+      return renderFacebookLegalHtml("terms");
+    }
+
+    if (url.pathname === "/fb/webhook") {
+      return handleFacebookWebhook(request, env, ctx);
     }
 
     if (request.method === "GET" && url.pathname.startsWith("/r2/img/")) {
@@ -630,10 +652,12 @@ async function donDuLieuTamHetHan(env) {
   try {
     const isoNow = new Date().toISOString();
     const expiredWindow = Date.now() - RATE_LIMIT_WINDOW_MS * 2;
+    const fbThreadCutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
     await env.DB.batch([
       env.DB.prepare("DELETE FROM dmx_line_ma_lien_ket WHERE het_han <= ?").bind(isoNow),
       env.DB.prepare("DELETE FROM dmx_line_ma_gan_nhom WHERE het_han <= ?").bind(isoNow),
       env.DB.prepare("DELETE FROM dmx_login_attempts WHERE window_start < ? AND locked_until < ?").bind(expiredWindow, Date.now()),
+      env.DB.prepare("DELETE FROM dmx_fb_messenger_threads WHERE ngay_cap_nhat < ?").bind(fbThreadCutoff),
     ]);
   } catch (error) {
     console.error("Clean expired D1 temp rows error", error);
@@ -3102,6 +3126,10 @@ async function handleDmxApi(request, env, url) {
       }
     }
 
+    if (path.startsWith("/api/dmx/fb-messenger/")) {
+      return handleDmxFacebookMessengerApi(request, env, url, user);
+    }
+
     return jsonResponse({ loi: "Không tìm thấy API yêu cầu." }, 404);
   } catch (error) {
     console.error("DMX API error", error);
@@ -3125,6 +3153,8 @@ async function deleteR2Prefix(env, prefix) {
 async function deleteDmxUserAndData(env, userId) {
   const db = getDb(env);
   await db.batch([
+    db.prepare("DELETE FROM dmx_fb_messenger_threads WHERE page_id IN (SELECT page_id FROM dmx_fb_messenger_pages WHERE nguoi_dung_id = ?)").bind(userId),
+    db.prepare("DELETE FROM dmx_fb_messenger_pages WHERE nguoi_dung_id = ?").bind(userId),
     db.prepare("DELETE FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ?").bind(userId),
     db.prepare("DELETE FROM dmx_line_anh_da_gui WHERE nguoi_dung_id = ?").bind(userId),
     db.prepare("DELETE FROM dmx_line_anh_bao_cao WHERE nguoi_dung_id = ?").bind(userId),
@@ -3139,4 +3169,960 @@ async function deleteDmxUserAndData(env, userId) {
   ]);
   await deleteR2Prefix(env, `bot-anh/${userId}/`).catch(() => {});
   return true;
+}
+
+// ==========================================
+// FACEBOOK MESSENGER AI AUTO-REPLY (META WEBHOOK + D1 + GEMINI)
+// ==========================================
+
+async function deriveFbAesKey(env) {
+  const secret = getJwtSecret(env);
+  const hash = await crypto.subtle.digest("SHA-256", encoder.encode(`dmx-fb-messenger-v1:${secret}`));
+  return crypto.subtle.importKey("raw", hash, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+async function encryptFbSecret(env, plaintext) {
+  const clean = String(plaintext || "").trim();
+  if (!clean) return "";
+  const key = await deriveFbAesKey(env);
+  const iv = new Uint8Array(12);
+  crypto.getRandomValues(iv);
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encoder.encode(clean));
+  return `v1:${base64UrlEncode(iv)}.${base64UrlEncode(new Uint8Array(ct))}`;
+}
+
+async function decryptFbSecret(env, encoded) {
+  const raw = String(encoded || "").trim();
+  if (!raw || !raw.startsWith("v1:")) return "";
+  const parts = raw.slice(3).split(".");
+  if (parts.length !== 2) return "";
+  try {
+    const key = await deriveFbAesKey(env);
+    const iv = base64UrlDecodeToBytes(parts[0]);
+    const ct = base64UrlDecodeToBytes(parts[1]);
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+    return decoder.decode(pt);
+  } catch {
+    return "";
+  }
+}
+
+async function verifyFacebookSignature(rawBody, signatureHeader, appSecret) {
+  const sig = String(signatureHeader || "").trim();
+  const secret = String(appSecret || "").trim();
+  if (!sig.startsWith("sha256=") || !secret) return false;
+  const providedHex = sig.slice(7).toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(providedHex)) return false;
+  try {
+    const key = await importHmacKey(secret);
+    const mac = await crypto.subtle.sign("HMAC", key, encoder.encode(rawBody));
+    const expectedHex = bytesToHex(new Uint8Array(mac)).toLowerCase();
+    return timingSafeEqualStr(providedHex, expectedHex);
+  } catch {
+    return false;
+  }
+}
+
+function renderFacebookLegalHtml(kind) {
+  const isPrivacy = kind === "privacy";
+  const title = isPrivacy ? "Chính sách Quyền riêng tư — Trợ lý AI Messenger DMX" : "Điều khoản Dịch vụ — Trợ lý AI Messenger DMX";
+  const body = isPrivacy
+    ? `<h1>Chính sách Quyền riêng tư (Privacy Policy)</h1>
+       <p>Ứng dụng Trợ lý AI Messenger của Siêu thị Điện Máy Xanh chỉ sử dụng tin nhắn khách hàng gửi đến Fanpage nhằm tự động tư vấn sản phẩm, khuyến mãi, trả góp và kết nối nhân viên hỗ trợ.</p>
+       <ul>
+         <li><strong>Dữ liệu thu thập:</strong> Nội dung tin nhắn gần nhất (tối đa 12 lượt hội thoại) và tên hiển thị Messenger để trả lời đúng ngữ cảnh.</li>
+         <li><strong>Lưu trữ &amp; xóa dữ liệu:</strong> Lịch sử hội thoại ngắn tự động xóa sau 30 ngày. Khách hàng có thể nhắn trực tiếp vào Fanpage yêu cầu xóa lịch sử bất kỳ lúc nào.</li>
+         <li><strong>Không chia sẻ thương mại:</strong> Không bán hoặc chia sẻ dữ liệu khách hàng cho bên thứ ba ngoài hạ tầng xử lý AI (Google Gemini API) và Meta Messenger Platform để phản hồi tin nhắn.</li>
+       </ul>`
+    : `<h1>Điều khoản Dịch vụ (Terms of Service)</h1>
+       <p>Trợ lý AI Messenger hỗ trợ tư vấn nhanh thông tin sản phẩm, khuyến mãi và giờ mở cửa của siêu thị. Giá bán và tồn kho cuối cùng được xác nhận bởi nhân viên siêu thị tại thời điểm đặt hàng.</p>`;
+  const html = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:720px;margin:32px auto;padding:0 16px;line-height:1.6;color:#1f2937}h1{color:#0b5ed7;font-size:22px}</style></head><body>${body}</body></html>`;
+  return new Response(html, {
+    status: 200,
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=3600" },
+  });
+}
+
+function isAllowedFacebookCdnUrl(rawUrl) {
+  if (!isHttpsUrl(rawUrl)) return false;
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return host.endsWith(".fbcdn.net") || host === "fbcdn.net" || host.endsWith(".fbsbx.com") || host === "fbsbx.com";
+  } catch {
+    return false;
+  }
+}
+
+async function fetchFacebookImageInlineData(imageUrl) {
+  if (!isAllowedFacebookCdnUrl(imageUrl)) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(imageUrl, { signal: controller.signal });
+    if (!res.ok) return null;
+    const ct = String(res.headers.get("content-type") || "").toLowerCase();
+    const mime = ct.includes("png") ? "image/png" : ct.includes("webp") ? "image/webp" : "image/jpeg";
+    const buf = await res.arrayBuffer();
+    if (!buf || buf.byteLength === 0 || buf.byteLength > 2_500_000) return null;
+    if (!isAllowedImageBytes(buf)) return null;
+    const bytes = new Uint8Array(buf);
+    let binary = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return { mime_type: mime, data: btoa(binary) };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function loadUserGeminiKeys(env, userId) {
+  const keys = [];
+  const pushKey = raw => {
+    const k = String(raw || "").trim();
+    if (k && k.length >= 20 && !keys.includes(k)) keys.push(k);
+  };
+  if (env.DB && userId) {
+    try {
+      const { results } = await env.DB
+        .prepare("SELECT cai_dat FROM dmx_sieu_thi WHERE nguoi_dung_id = ? ORDER BY ngay_cap_nhat DESC LIMIT 5")
+        .bind(userId)
+        .all();
+      for (const row of results || []) {
+        let cfg = {};
+        try { cfg = JSON.parse(String(row.cai_dat || "{}")); } catch { cfg = {}; }
+        pushKey(cfg.geminiApiKey);
+        pushKey(cfg.geminiApiKey2);
+        pushKey(cfg.geminiApiKey3);
+      }
+    } catch (err) {
+      console.error("Load Gemini keys from D1 error", err);
+    }
+  }
+  pushKey(env.GEMINI_API_KEY);
+  return keys;
+}
+
+function buildFacebookSystemPrompt(pageRow, customerName = "") {
+  const tenST = String(pageRow.ten_sieu_thi || pageRow.ten_fanpage || "Siêu thị Điện Máy Xanh").trim();
+  const diaChi = String(pageRow.dia_chi || "").trim();
+  const gioMoCua = String(pageRow.gio_mo_cua || "08:00 - 22:00 hàng ngày").trim();
+  const hotline = String(pageRow.hotline || "").trim();
+  const giongDieu = String(pageRow.giong_dieu || "thân thiện, lịch sự, xưng em và gọi khách là anh/chị, ngắn gọn dễ hiểu").trim();
+  const kienThuc = String(pageRow.kien_thuc || "").trim();
+
+  const lines = [
+    `Bạn là nhân viên tư vấn chăm sóc khách hàng trên Facebook Messenger của "${tenST}".`,
+    `Phong cách trả lời: ${giongDieu}.`,
+    customerName ? `Tên khách hàng hiện tại: ${customerName} (có thể gọi tự nhiên là anh/chị ${customerName}).` : "",
+    diaChi ? `Địa chỉ siêu thị: ${diaChi}.` : "",
+    gioMoCua ? `Giờ mở cửa: ${gioMoCua}.` : "",
+    hotline ? `Hotline / Zalo tư vấn trực tiếp: ${hotline}.` : "",
+    kienThuc ? `\nKHO KIẾN THỨC & CHƯƠNG TRÌNH KHUYẾN MÃI HIỆN CÓ:\n${kienThuc}` : "",
+    `\nQUY TẮC BẮT BUỘC:`,
+    `1. Trả lời bằng tiếng Việt tự nhiên, ngắn gọn (thường 2-4 câu, tối đa 600 ký tự), không dùng bảng Markdown hay ký tự ** thừa.`,
+    `2. TUYỆT ĐỐI KHÔNG tự bịa giá bán, mã giảm giá, quà tặng hoặc tồn kho không có trong kho kiến thức ở trên.`,
+    `3. Nếu khách hỏi giá cụ thể, tồn kho từng model hoặc chương trình chưa có trong kho kiến thức: hãy lịch sự hỏi rõ model/nhu cầu hoặc xin SĐT (Zalo) để nhân viên siêu thị kiểm tra chính xác và báo giá ưu đãi tốt nhất ngay.`,
+    `4. Nếu khách gửi ảnh sản phẩm, hãy nhận diện sản phẩm trong ảnh và tư vấn ngắn gọn dựa trên thông tin có sẵn, rồi mời khách để lại SĐT/nhu cầu để nhân viên báo giá chính xác tại siêu thị.`,
+    `5. Nếu khách đã để lại số điện thoại hoặc yêu cầu nhân viên gọi lại: cảm ơn khách, xác nhận đã ghi nhận thông tin và nhân viên siêu thị sẽ liên hệ hỗ trợ ngay.`,
+  ].filter(Boolean);
+  return lines.join("\n");
+}
+
+async function generateFacebookAiReply({ pageRow, history = [], userText = "", imageInline = null, geminiKeys = [], customerName = "" }) {
+  if (!geminiKeys.length) {
+    throw new Error("Chưa có Gemini API Key trong cài đặt siêu thị.");
+  }
+  const systemInstruction = buildFacebookSystemPrompt(pageRow, customerName);
+  const contents = [];
+  for (const item of history.slice(-8)) {
+    const role = item.role === "model" ? "model" : "user";
+    const text = String(item.text || "").trim();
+    if (!text) continue;
+    contents.push({ role, parts: [{ text }] });
+  }
+  const currentParts = [];
+  if (userText) {
+    currentParts.push({ text: userText });
+  } else if (imageInline) {
+    currentParts.push({ text: "Khách hàng vừa gửi hình ảnh sản phẩm này, hãy nhận diện ngắn gọn và tư vấn/hỏi nhu cầu cho khách." });
+  }
+  if (imageInline) {
+    currentParts.push({ inline_data: imageInline });
+  }
+  if (!currentParts.length) {
+    throw new Error("Tin nhắn trống.");
+  }
+  contents.push({ role: "user", parts: currentParts });
+
+  const t0 = Date.now();
+  let lastErr = "Không kết nối được Gemini.";
+
+  for (let mIdx = 0; mIdx < FB_GEMINI_MODELS.length; mIdx++) {
+    const { model, thinking } = FB_GEMINI_MODELS[mIdx];
+    for (let kIdx = 0; kIdx < Math.min(3, geminiKeys.length); kIdx++) {
+      const apiKey = geminiKeys[(mIdx + kIdx) % geminiKeys.length];
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 14000);
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": apiKey,
+            },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemInstruction }] },
+              contents,
+              generationConfig: {
+                temperature: 0.35,
+                maxOutputTokens: 512,
+                thinkingConfig: thinking,
+              },
+            }),
+            signal: controller.signal,
+          }
+        );
+        clearTimeout(timer);
+        if (!res.ok) {
+          const errTxt = await res.text().catch(() => "");
+          lastErr = `Gemini HTTP ${res.status}: ${errTxt.slice(0, 180)}`;
+          if (res.status === 503 || res.status === 500 || res.status === 502 || res.status === 504) {
+            break; // Chuyển ngay sang model tiếp theo
+          }
+          continue;
+        }
+        const data = await res.json();
+        const parts = data?.candidates?.[0]?.content?.parts || [];
+        const nonThought = parts.filter(p => p && p.thought !== true && typeof p.text === "string");
+        const reply = (nonThought.length ? nonThought : parts)
+          .map(p => (typeof p?.text === "string" ? p.text : ""))
+          .join("\n")
+          .replace(/\*\*/g, "")
+          .trim();
+        if (reply) {
+          return { text: reply.slice(0, 1800), model, elapsedMs: Date.now() - t0 };
+        }
+        lastErr = "Gemini trả về phản hồi rỗng.";
+      } catch (err) {
+        clearTimeout(timer);
+        lastErr = err instanceof Error ? err.message : "Lỗi kết nối Gemini.";
+        break;
+      }
+    }
+  }
+  throw new Error(lastErr);
+}
+
+async function sendFacebookSenderAction(pageToken, recipientPsid, action = "typing_on") {
+  try {
+    await fetch(`${FB_GRAPH_API_BASE}/me/messages`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${pageToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        recipient: { id: recipientPsid },
+        sender_action: action,
+      }),
+    });
+  } catch {}
+}
+
+async function fetchFacebookUserName(pageToken, psid) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const res = await fetch(
+      `${FB_GRAPH_API_BASE}/${encodeURIComponent(psid)}?fields=first_name,last_name`,
+      {
+        headers: { Authorization: `Bearer ${pageToken}` },
+        signal: controller.signal,
+      }
+    );
+    if (!res.ok) return "";
+    const data = await res.json();
+    return [data?.last_name, data?.first_name].filter(Boolean).join(" ").trim();
+  } catch {
+    return "";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function sendFacebookTextMessage(pageToken, recipientPsid, text) {
+  const res = await fetch(`${FB_GRAPH_API_BASE}/me/messages`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${pageToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      messaging_type: "RESPONSE",
+      recipient: { id: recipientPsid },
+      message: {
+        text: String(text || "").slice(0, 1950),
+        metadata: FB_AI_BOT_METADATA,
+      },
+    }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    console.error("Facebook send message failed", res.status, JSON.stringify(body).slice(0, 240));
+    return { ok: false, messageId: "", error: body?.error?.message || `HTTP ${res.status}` };
+  }
+  return { ok: true, messageId: String(body?.message_id || "") };
+}
+
+function extractVietnamesePhones(text) {
+  const matches = String(text || "").match(/(?:\+?84|0)(?:3|5|7|8|9)(?:[\s.\-]?\d){8}\b/g) || [];
+  const normalized = [];
+  for (const raw of matches) {
+    const digits = raw.replace(/\D/g, "");
+    const phone = digits.startsWith("84") && digits.length === 11 ? `0${digits.slice(2)}` : digits;
+    if (phone.length === 10 && !normalized.includes(phone)) normalized.push(phone);
+  }
+  return normalized;
+}
+
+async function notifyOwnerLineForMessengerLead(env, pageRow, customerName, phones, userText) {
+  if (!env.DB || !env.LINE_CHANNEL_ACCESS_TOKEN || Number(pageRow.bao_tin_line_khi_co_sdt || 0) !== 1) return;
+  try {
+    const link = await env.DB
+      .prepare("SELECT line_user_id FROM dmx_line_lien_ket WHERE nguoi_dung_id = ? LIMIT 1")
+      .bind(pageRow.nguoi_dung_id)
+      .first();
+    if (!link?.line_user_id) return;
+    const pageLabel = String(pageRow.ten_fanpage || pageRow.ten_sieu_thi || pageRow.page_id);
+    const khachLabel = customerName || "Khách Messenger";
+    const msg = [
+      `📩 KHÁCH MESSENGER ĐỂ LẠI SĐT`,
+      `• Fanpage: ${pageLabel}`,
+      `• Khách: ${khachLabel}`,
+      `• SĐT: ${phones.join(", ")}`,
+      `• Tin nhắn: "${String(userText || "").slice(0, 260)}"`,
+    ].join("\n");
+    await pushReport(env.LINE_CHANNEL_ACCESS_TOKEN, link.line_user_id, { text: msg });
+  } catch (err) {
+    console.error("LINE lead alert failed", err);
+  }
+}
+
+async function handleFacebookWebhook(request, env, ctx) {
+  const url = new URL(request.url);
+  if (request.method === "GET") {
+    const mode = url.searchParams.get("hub.mode") || "";
+    const verifyToken = url.searchParams.get("hub.verify_token") || "";
+    const challenge = url.searchParams.get("hub.challenge") || "";
+    if (mode !== "subscribe" || !verifyToken || !challenge) {
+      return new Response("Forbidden", { status: 403 });
+    }
+    const envVerify = String(env.FB_VERIFY_TOKEN || "").trim();
+    if (envVerify && (await timingSafeEqualSecret(verifyToken, envVerify))) {
+      return new Response(challenge, { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+    }
+    if (env.DB) {
+      try {
+        const { results } = await env.DB
+          .prepare("SELECT verify_token FROM dmx_fb_messenger_pages WHERE verify_token <> ''")
+          .all();
+        for (const row of results || []) {
+          if (await timingSafeEqualSecret(verifyToken, String(row.verify_token || ""))) {
+            return new Response(challenge, { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+          }
+        }
+      } catch (err) {
+        console.error("FB verify token query error", err);
+      }
+    }
+    return new Response("Forbidden", { status: 403 });
+  }
+
+  if (request.method !== "POST") {
+    return new Response("Method Not Allowed", { status: 405 });
+  }
+
+  const rawBody = await request.text();
+  let payload;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    return new Response("Invalid JSON", { status: 400 });
+  }
+
+  const entries = Array.isArray(payload?.entry) ? payload.entry : [];
+  const signature = request.headers.get("x-hub-signature-256") || "";
+  const candidateSecrets = [];
+  const envSecret = String(env.FB_APP_SECRET || "").trim();
+  if (envSecret) candidateSecrets.push(envSecret);
+
+  if (env.DB && entries.length) {
+    const pageIds = [...new Set(entries.map(e => String(e?.id || "").trim()).filter(Boolean))];
+    for (const pid of pageIds.slice(0, 5)) {
+      const row = await env.DB
+        .prepare("SELECT app_secret_enc FROM dmx_fb_messenger_pages WHERE page_id = ? LIMIT 1")
+        .bind(pid)
+        .first()
+        .catch(() => null);
+      if (row?.app_secret_enc) {
+        const dec = await decryptFbSecret(env, row.app_secret_enc);
+        if (dec && !candidateSecrets.includes(dec)) candidateSecrets.push(dec);
+      }
+    }
+  }
+
+  if (!candidateSecrets.length) {
+    return new Response("Facebook App Secret is not configured", { status: 503 });
+  }
+
+  let sigValid = false;
+  for (const sec of candidateSecrets) {
+    if (await verifyFacebookSignature(rawBody, signature, sec)) {
+      sigValid = true;
+      break;
+    }
+  }
+  if (!sigValid) {
+    return new Response("Invalid signature", { status: 401 });
+  }
+
+  if (payload?.object !== "page") {
+    return new Response("EVENT_RECEIVED", { status: 200 });
+  }
+
+  ctx.waitUntil(processFacebookWebhookEntries(entries, env));
+  return new Response("EVENT_RECEIVED", { status: 200 });
+}
+
+async function processFacebookWebhookEntries(entries, env) {
+  if (!env.DB) return;
+  for (const entry of entries || []) {
+    const pageId = String(entry?.id || "").trim();
+    const events = Array.isArray(entry?.messaging) ? entry.messaging : [];
+    if (!pageId || !events.length) continue;
+
+    const pageRow = await env.DB
+      .prepare("SELECT * FROM dmx_fb_messenger_pages WHERE page_id = ? LIMIT 1")
+      .bind(pageId)
+      .first()
+      .catch(() => null);
+    if (!pageRow || !pageRow.page_access_token_enc) continue;
+
+    for (const ev of events) {
+      await handleFacebookMessagingEvent(pageRow, ev, env).catch(err => {
+        console.error("FB messaging event error", pageId, err);
+      });
+    }
+  }
+}
+
+async function handleFacebookMessagingEvent(pageRow, event, env) {
+  const db = env.DB;
+  const pageId = String(pageRow.page_id);
+  const isoNow = new Date().toISOString();
+
+  // 1. Phát hiện nhân viên trả lời tay (message_echoes) -> tự tạm dừng AI để không cướp lời
+  if (event?.message?.is_echo === true) {
+    const customerPsid = String(event?.recipient?.id || "").trim();
+    if (!customerPsid || customerPsid === pageId) return;
+    if (String(event?.message?.metadata || "") === FB_AI_BOT_METADATA) return;
+
+    const existing = await db
+      .prepare("SELECT * FROM dmx_fb_messenger_threads WHERE page_id = ? AND sender_psid = ? LIMIT 1")
+      .bind(pageId, customerPsid)
+      .first();
+    const echoMid = String(event?.message?.mid || "");
+    const prevBotMid = String(existing?.mid_cuoi || "").split("|")[1] || "";
+    if (echoMid && prevBotMid && echoMid === prevBotMid) return;
+
+    let history = [];
+    try { history = JSON.parse(String(existing?.lich_su_json || "[]")); } catch { history = []; }
+    if (!Array.isArray(history)) history = [];
+    const staffText = String(event?.message?.text || "").trim();
+    if (staffText) {
+      history.push({ role: "model", text: `[Nhân viên]: ${staffText.slice(0, 600)}`, ts: Date.now() });
+      if (history.length > 12) history = history.slice(-12);
+    }
+
+    const pauseMins = Math.max(0, Math.min(1440, Number(pageRow.phut_tam_dung_khi_nv_tra_loi ?? 60)));
+    const tamDungDen = pauseMins > 0 ? Date.now() + pauseMins * 60_000 : 0;
+
+    await db
+      .prepare(
+        `INSERT INTO dmx_fb_messenger_threads (page_id, sender_psid, ten_khach, lich_su_json, tam_dung_den, mid_cuoi, da_bao_sdt, ngay_cap_nhat)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(page_id, sender_psid) DO UPDATE SET
+           lich_su_json = excluded.lich_su_json,
+           tam_dung_den = excluded.tam_dung_den,
+           ngay_cap_nhat = excluded.ngay_cap_nhat`
+      )
+      .bind(
+        pageId,
+        customerPsid,
+        String(existing?.ten_khach || ""),
+        JSON.stringify(history),
+        tamDungDen,
+        String(existing?.mid_cuoi || ""),
+        Number(existing?.da_bao_sdt || 0),
+        isoNow
+      )
+      .run();
+    return;
+  }
+
+  // 2. Chỉ xử lý tin nhắn đến từ khách hàng (message hoặc postback) khi AI đang bật
+  if (Number(pageRow.bat_ai) !== 1) return;
+  const senderPsid = String(event?.sender?.id || "").trim();
+  if (!senderPsid || senderPsid === pageId) return;
+
+  const isMsg = Boolean(event?.message && !event.message.is_echo);
+  const isPostback = Boolean(event?.postback);
+  if (!isMsg && !isPostback) return;
+
+  const userText = isMsg
+    ? String(event.message.text || "").trim()
+    : String(event.postback.title || event.postback.payload || "").trim();
+
+  let imageUrl = "";
+  if (isMsg && Array.isArray(event.message.attachments)) {
+    const imgAtt = event.message.attachments.find(a => a?.type === "image" && a?.payload?.url);
+    if (imgAtt?.payload?.url) imageUrl = String(imgAtt.payload.url);
+  }
+  // Bỏ qua sticker/like rỗng để tránh spam khách
+  if (!userText && !imageUrl) return;
+
+  const incomingMid = String(event?.message?.mid || `pb_${event?.timestamp || Date.now()}`);
+  const existing = await db
+    .prepare("SELECT * FROM dmx_fb_messenger_threads WHERE page_id = ? AND sender_psid = ? LIMIT 1")
+    .bind(pageId, senderPsid)
+    .first();
+
+  const [prevInMid, prevBotMid] = String(existing?.mid_cuoi || "").split("|");
+  if (incomingMid && prevInMid && incomingMid === prevInMid) {
+    return; // Chống Meta retry gửi trùng tin
+  }
+
+  let history = [];
+  try { history = JSON.parse(String(existing?.lich_su_json || "[]")); } catch { history = []; }
+  if (!Array.isArray(history)) history = [];
+
+  const phones = extractVietnamesePhones(userText);
+  const tamDungDen = Number(existing?.tam_dung_den || 0);
+
+  // Nếu nhân viên đang tiếp quản hội thoại -> chỉ lưu tin nhắn khách vào ngữ cảnh, không tự trả lời
+  if (tamDungDen > Date.now()) {
+    const recordedText = userText || "[Khách gửi hình ảnh]";
+    history.push({ role: "user", text: recordedText.slice(0, 600), ts: Date.now() });
+    if (history.length > 12) history = history.slice(-12);
+    await db
+      .prepare(
+        `INSERT INTO dmx_fb_messenger_threads (page_id, sender_psid, ten_khach, lich_su_json, tam_dung_den, mid_cuoi, da_bao_sdt, ngay_cap_nhat)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(page_id, sender_psid) DO UPDATE SET
+           lich_su_json = excluded.lich_su_json,
+           mid_cuoi = excluded.mid_cuoi,
+           ngay_cap_nhat = excluded.ngay_cap_nhat`
+      )
+      .bind(
+        pageId,
+        senderPsid,
+        String(existing?.ten_khach || ""),
+        JSON.stringify(history),
+        tamDungDen,
+        `${incomingMid}|${prevBotMid || ""}`,
+        Number(existing?.da_bao_sdt || 0),
+        isoNow
+      )
+      .run();
+    return;
+  }
+
+  // Đánh dấu sớm incomingMid để tránh trùng lặp nếu Meta gửi song song
+  await db
+    .prepare(
+      `INSERT INTO dmx_fb_messenger_threads (page_id, sender_psid, ten_khach, lich_su_json, tam_dung_den, mid_cuoi, da_bao_sdt, ngay_cap_nhat)
+       VALUES (?, ?, ?, ?, 0, ?, ?, ?)
+       ON CONFLICT(page_id, sender_psid) DO UPDATE SET
+         mid_cuoi = excluded.mid_cuoi,
+         ngay_cap_nhat = excluded.ngay_cap_nhat`
+    )
+    .bind(
+      pageId,
+      senderPsid,
+      String(existing?.ten_khach || ""),
+      JSON.stringify(history),
+      `${incomingMid}|${prevBotMid || ""}`,
+      Number(existing?.da_bao_sdt || 0),
+      isoNow
+    )
+    .run();
+
+  const pageToken = await decryptFbSecret(env, pageRow.page_access_token_enc);
+  if (!pageToken) return;
+
+  // Bật hiệu ứng đang nhập (...) ngay cho khách thấy phản hồi tức thì
+  sendFacebookSenderAction(pageToken, senderPsid, "typing_on").catch(() => {});
+
+  let customerName = String(existing?.ten_khach || "");
+  if (!customerName) {
+    customerName = await fetchFacebookUserName(pageToken, senderPsid);
+  }
+
+  const [geminiKeys, imageInline] = await Promise.all([
+    loadUserGeminiKeys(env, pageRow.nguoi_dung_id),
+    imageUrl ? fetchFacebookImageInlineData(imageUrl) : Promise.resolve(null),
+  ]);
+
+  if (!geminiKeys.length) {
+    console.error("No Gemini API keys available for user", pageRow.nguoi_dung_id);
+    return;
+  }
+
+  const aiResult = await generateFacebookAiReply({
+    pageRow,
+    history,
+    userText,
+    imageInline,
+    geminiKeys,
+    customerName,
+  });
+
+  const sent = await sendFacebookTextMessage(pageToken, senderPsid, aiResult.text);
+  if (!sent.ok) return;
+
+  history.push({ role: "user", text: (userText || "[Khách gửi hình ảnh]").slice(0, 600), ts: Date.now() });
+  history.push({ role: "model", text: aiResult.text.slice(0, 800), ts: Date.now() });
+  if (history.length > 12) history = history.slice(-12);
+
+  let daBaoSdt = Number(existing?.da_bao_sdt || 0);
+  if (phones.length > 0) {
+    await notifyOwnerLineForMessengerLead(env, pageRow, customerName, phones, userText);
+    daBaoSdt = 1;
+  }
+
+  const doneIso = new Date().toISOString();
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE dmx_fb_messenger_threads
+         SET ten_khach = ?, lich_su_json = ?, mid_cuoi = ?, da_bao_sdt = ?, ngay_cap_nhat = ?
+         WHERE page_id = ? AND sender_psid = ?`
+      )
+      .bind(customerName, JSON.stringify(history), `${incomingMid}|${sent.messageId}`, daBaoSdt, doneIso, pageId, senderPsid),
+    db
+      .prepare(
+        `UPDATE dmx_fb_messenger_pages
+         SET tong_tin_da_tra_loi = COALESCE(tong_tin_da_tra_loi, 0) + 1,
+             lan_tra_loi_cuoi = ?,
+             ngay_cap_nhat = ?
+         WHERE page_id = ?`
+      )
+      .bind(doneIso, doneIso, pageId),
+  ]);
+}
+
+function serializeFacebookPageRow(row, threads = []) {
+  const now = Date.now();
+  return {
+    page_id: String(row.page_id || ""),
+    ten_fanpage: String(row.ten_fanpage || ""),
+    co_token: Boolean(String(row.page_access_token_enc || "").trim()),
+    token_cuoi: String(row.token_cuoi || ""),
+    co_app_secret: Number(row.co_app_secret || 0) === 1 || Boolean(String(row.app_secret_enc || "").trim()),
+    verify_token: String(row.verify_token || ""),
+    bat_ai: Number(row.bat_ai || 0) === 1,
+    ten_sieu_thi: String(row.ten_sieu_thi || ""),
+    dia_chi: String(row.dia_chi || ""),
+    gio_mo_cua: String(row.gio_mo_cua || "08:00 - 22:00 hàng ngày"),
+    hotline: String(row.hotline || ""),
+    kien_thuc: String(row.kien_thuc || ""),
+    giong_dieu: String(row.giong_dieu || ""),
+    phut_tam_dung_khi_nv_tra_loi: Number(row.phut_tam_dung_khi_nv_tra_loi ?? 60),
+    bao_tin_line_khi_co_sdt: Number(row.bao_tin_line_khi_co_sdt ?? 1) === 1,
+    tong_tin_da_tra_loi: Number(row.tong_tin_da_tra_loi || 0),
+    lan_tra_loi_cuoi: String(row.lan_tra_loi_cuoi || ""),
+    ngay_cap_nhat: String(row.ngay_cap_nhat || ""),
+    hoi_thoai_gan_day: threads.map(t => {
+      let tinCuoi = "";
+      try {
+        const arr = JSON.parse(String(t.lich_su_json || "[]"));
+        if (Array.isArray(arr) && arr.length) {
+          tinCuoi = String(arr[arr.length - 1]?.text || "").slice(0, 120);
+        }
+      } catch {}
+      const tamDungDen = Number(t.tam_dung_den || 0);
+      return {
+        sender_psid: String(t.sender_psid || ""),
+        ten_khach: String(t.ten_khach || ""),
+        tin_cuoi: tinCuoi,
+        tam_dung_den: tamDungDen,
+        dang_tam_dung: tamDungDen > now,
+        da_bao_sdt: Number(t.da_bao_sdt || 0) === 1,
+        ngay_cap_nhat: String(t.ngay_cap_nhat || ""),
+      };
+    }),
+  };
+}
+
+async function handleDmxFacebookMessengerApi(request, env, url, user) {
+  const db = getDb(env);
+  const path = url.pathname;
+  const method = request.method.toUpperCase();
+  const origin = `${url.protocol}//${url.host}`;
+
+  if (method === "GET" && path === "/api/dmx/fb-messenger/pages") {
+    const { results: pageRows } = await db
+      .prepare("SELECT * FROM dmx_fb_messenger_pages WHERE nguoi_dung_id = ? ORDER BY ngay_cap_nhat DESC")
+      .bind(user.id)
+      .all();
+    const pages = [];
+    for (const row of pageRows || []) {
+      const { results: threadRows } = await db
+        .prepare("SELECT * FROM dmx_fb_messenger_threads WHERE page_id = ? ORDER BY ngay_cap_nhat DESC LIMIT 12")
+        .bind(row.page_id)
+        .all();
+      pages.push(serializeFacebookPageRow(row, threadRows || []));
+    }
+    return jsonResponse({
+      pages,
+      webhook_url: `${origin}/fb/webhook`,
+      privacy_url: `${origin}/fb/privacy`,
+      terms_url: `${origin}/fb/terms`,
+      global_app_secret_set: Boolean(String(env.FB_APP_SECRET || "").trim()),
+    });
+  }
+
+  if (method === "POST" && path === "/api/dmx/fb-messenger/pages") {
+    const body = await request.json().catch(() => ({}));
+    const pageId = String(body?.page_id || "").trim();
+    if (!/^\d{5,30}$/.test(pageId)) {
+      return jsonResponse({ loi: "Page ID Facebook không hợp lệ (chỉ gồm chữ số)." }, 400);
+    }
+    const existing = await db
+      .prepare("SELECT * FROM dmx_fb_messenger_pages WHERE page_id = ? LIMIT 1")
+      .bind(pageId)
+      .first();
+    if (existing && String(existing.nguoi_dung_id) !== user.id && !user.laAdmin) {
+      return jsonResponse({ loi: "Fanpage này đã được gắn vào tài khoản khác." }, 403);
+    }
+
+    const rawToken = String(body?.page_access_token || "").trim();
+    let tokenEnc = String(existing?.page_access_token_enc || "");
+    let tokenCuoi = String(existing?.token_cuoi || "");
+    if (rawToken) {
+      tokenEnc = await encryptFbSecret(env, rawToken);
+      tokenCuoi = rawToken.slice(-4);
+    }
+
+    const rawAppSecret = String(body?.app_secret || "").trim();
+    let appSecretEnc = String(existing?.app_secret_enc || "");
+    let coAppSecret = Number(existing?.co_app_secret || 0);
+    if (rawAppSecret) {
+      appSecretEnc = await encryptFbSecret(env, rawAppSecret);
+      coAppSecret = 1;
+    }
+
+    const batAi = typeof body?.bat_ai === "boolean" ? (body.bat_ai ? 1 : 0) : Number(existing?.bat_ai ?? 0);
+    if (batAi === 1 && !tokenEnc) {
+      return jsonResponse({ loi: "Vui lòng nhập Page Access Token trước khi bật AI trả lời Messenger." }, 400);
+    }
+
+    const verifyToken =
+      String(existing?.verify_token || "").trim() ||
+      String(body?.verify_token || "").trim() ||
+      `dmx_fb_${generateSaltHex(12)}`;
+
+    const tenFanpage = String(body?.ten_fanpage ?? existing?.ten_fanpage ?? `Fanpage ${pageId}`).trim().slice(0, 120);
+    const tenSieuThi = String(body?.ten_sieu_thi ?? existing?.ten_sieu_thi ?? tenFanpage).trim().slice(0, 160);
+    const diaChi = String(body?.dia_chi ?? existing?.dia_chi ?? "").trim().slice(0, 300);
+    const gioMoCua = String(body?.gio_mo_cua ?? existing?.gio_mo_cua ?? "08:00 - 22:00 hàng ngày").trim().slice(0, 120);
+    const hotline = String(body?.hotline ?? existing?.hotline ?? "").trim().slice(0, 80);
+    const kienThuc = String(body?.kien_thuc ?? existing?.kien_thuc ?? "").trim().slice(0, 12000);
+    const giongDieu = String(
+      body?.giong_dieu ?? existing?.giong_dieu ?? "thân thiện, lịch sự, xưng em và gọi khách là anh/chị, ngắn gọn dễ hiểu"
+    )
+      .trim()
+      .slice(0, 400);
+    const phutTamDung = Math.max(0, Math.min(1440, Number(body?.phut_tam_dung_khi_nv_tra_loi ?? existing?.phut_tam_dung_khi_nv_tra_loi ?? 60) || 0));
+    const baoTinLine =
+      typeof body?.bao_tin_line_khi_co_sdt === "boolean"
+        ? body.bao_tin_line_khi_co_sdt
+          ? 1
+          : 0
+        : Number(existing?.bao_tin_line_khi_co_sdt ?? 1);
+
+    const isoNow = new Date().toISOString();
+    const ownerId = existing ? String(existing.nguoi_dung_id) : user.id;
+
+    await db
+      .prepare(
+        `INSERT INTO dmx_fb_messenger_pages (
+           page_id, nguoi_dung_id, ten_fanpage, page_access_token_enc, token_cuoi,
+           app_secret_enc, co_app_secret, verify_token, bat_ai,
+           ten_sieu_thi, dia_chi, gio_mo_cua, hotline, kien_thuc, giong_dieu,
+           phut_tam_dung_khi_nv_tra_loi, bao_tin_line_khi_co_sdt,
+           tong_tin_da_tra_loi, lan_tra_loi_cuoi, ngay_tao, ngay_cap_nhat
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?)
+         ON CONFLICT(page_id) DO UPDATE SET
+           ten_fanpage = excluded.ten_fanpage,
+           page_access_token_enc = excluded.page_access_token_enc,
+           token_cuoi = excluded.token_cuoi,
+           app_secret_enc = excluded.app_secret_enc,
+           co_app_secret = excluded.co_app_secret,
+           verify_token = excluded.verify_token,
+           bat_ai = excluded.bat_ai,
+           ten_sieu_thi = excluded.ten_sieu_thi,
+           dia_chi = excluded.dia_chi,
+           gio_mo_cua = excluded.gio_mo_cua,
+           hotline = excluded.hotline,
+           kien_thuc = excluded.kien_thuc,
+           giong_dieu = excluded.giong_dieu,
+           phut_tam_dung_khi_nv_tra_loi = excluded.phut_tam_dung_khi_nv_tra_loi,
+           bao_tin_line_khi_co_sdt = excluded.bao_tin_line_khi_co_sdt,
+           ngay_cap_nhat = excluded.ngay_cap_nhat`
+      )
+      .bind(
+        pageId,
+        ownerId,
+        tenFanpage,
+        tokenEnc,
+        tokenCuoi,
+        appSecretEnc,
+        coAppSecret,
+        verifyToken,
+        batAi,
+        tenSieuThi,
+        diaChi,
+        gioMoCua,
+        hotline,
+        kienThuc,
+        giongDieu,
+        phutTamDung,
+        baoTinLine,
+        isoNow,
+        isoNow
+      )
+      .run();
+
+    const saved = await db
+      .prepare("SELECT * FROM dmx_fb_messenger_pages WHERE page_id = ? LIMIT 1")
+      .bind(pageId)
+      .first();
+    return jsonResponse({
+      ok: true,
+      page: serializeFacebookPageRow(saved, []),
+      webhook_url: `${origin}/fb/webhook`,
+      privacy_url: `${origin}/fb/privacy`,
+      terms_url: `${origin}/fb/terms`,
+    });
+  }
+
+  if (method === "DELETE" && path === "/api/dmx/fb-messenger/pages") {
+    const pageId = String(url.searchParams.get("page_id") || "").trim();
+    if (!/^\d{5,30}$/.test(pageId)) {
+      return jsonResponse({ loi: "Page ID không hợp lệ." }, 400);
+    }
+    const existing = await db
+      .prepare("SELECT nguoi_dung_id FROM dmx_fb_messenger_pages WHERE page_id = ? LIMIT 1")
+      .bind(pageId)
+      .first();
+    if (!existing) return jsonResponse({ loi: "Không tìm thấy Fanpage." }, 404);
+    if (String(existing.nguoi_dung_id) !== user.id && !user.laAdmin) {
+      return jsonResponse({ loi: "Bạn không có quyền xóa cấu hình Fanpage này." }, 403);
+    }
+    await db.batch([
+      db.prepare("DELETE FROM dmx_fb_messenger_threads WHERE page_id = ?").bind(pageId),
+      db.prepare("DELETE FROM dmx_fb_messenger_pages WHERE page_id = ?").bind(pageId),
+    ]);
+    return jsonResponse({ ok: true });
+  }
+
+  if (method === "POST" && path === "/api/dmx/fb-messenger/test") {
+    const body = await request.json().catch(() => ({}));
+    const cauHoi = String(body?.cau_hoi || "").trim();
+    if (!cauHoi) {
+      return jsonResponse({ loi: "Vui lòng nhập câu hỏi khách hàng để thử AI." }, 400);
+    }
+    const pageId = String(body?.page_id || "").trim();
+    let pageRow = null;
+    if (pageId) {
+      pageRow = await db
+        .prepare("SELECT * FROM dmx_fb_messenger_pages WHERE page_id = ? AND nguoi_dung_id = ? LIMIT 1")
+        .bind(pageId, user.id)
+        .first();
+    }
+    const effectivePage = {
+      ten_fanpage: String(body?.ten_fanpage ?? pageRow?.ten_fanpage ?? "Fanpage Điện Máy Xanh"),
+      ten_sieu_thi: String(body?.ten_sieu_thi ?? pageRow?.ten_sieu_thi ?? "Siêu thị Điện Máy Xanh"),
+      dia_chi: String(body?.dia_chi ?? pageRow?.dia_chi ?? ""),
+      gio_mo_cua: String(body?.gio_mo_cua ?? pageRow?.gio_mo_cua ?? "08:00 - 22:00 hàng ngày"),
+      hotline: String(body?.hotline ?? pageRow?.hotline ?? ""),
+      kien_thuc: String(body?.kien_thuc ?? pageRow?.kien_thuc ?? ""),
+      giong_dieu: String(body?.giong_dieu ?? pageRow?.giong_dieu ?? ""),
+    };
+    const geminiKeys = await loadUserGeminiKeys(env, user.id);
+    if (!geminiKeys.length) {
+      return jsonResponse({ loi: "Tài khoản chưa lưu Gemini API Key trong Cài đặt siêu thị (chưa đồng bộ lên mây)." }, 400);
+    }
+    const result = await generateFacebookAiReply({
+      pageRow: effectivePage,
+      history: [],
+      userText: cauHoi,
+      imageInline: null,
+      geminiKeys,
+      customerName: "Minh",
+    });
+    return jsonResponse({
+      ok: true,
+      tra_loi: result.text,
+      model: result.model,
+      thoi_gian_ms: result.elapsedMs,
+    });
+  }
+
+  if (method === "POST" && path === "/api/dmx/fb-messenger/thread-control") {
+    const body = await request.json().catch(() => ({}));
+    const pageId = String(body?.page_id || "").trim();
+    const senderPsid = String(body?.sender_psid || "").trim();
+    const hanhDong = String(body?.hanh_dong || "").trim().toLowerCase();
+    if (!pageId || !senderPsid) {
+      return jsonResponse({ loi: "Thiếu page_id hoặc sender_psid." }, 400);
+    }
+    const pageRow = await db
+      .prepare("SELECT nguoi_dung_id FROM dmx_fb_messenger_pages WHERE page_id = ? LIMIT 1")
+      .bind(pageId)
+      .first();
+    if (!pageRow || (String(pageRow.nguoi_dung_id) !== user.id && !user.laAdmin)) {
+      return jsonResponse({ loi: "Không có quyền thao tác hội thoại này." }, 403);
+    }
+    const isoNow = new Date().toISOString();
+    if (hanhDong === "resume") {
+      await db
+        .prepare("UPDATE dmx_fb_messenger_threads SET tam_dung_den = 0, ngay_cap_nhat = ? WHERE page_id = ? AND sender_psid = ?")
+        .bind(isoNow, pageId, senderPsid)
+        .run();
+    } else if (hanhDong === "pause") {
+      const mins = Math.max(5, Math.min(1440, Number(body?.so_phut || 60)));
+      await db
+        .prepare("UPDATE dmx_fb_messenger_threads SET tam_dung_den = ?, ngay_cap_nhat = ? WHERE page_id = ? AND sender_psid = ?")
+        .bind(Date.now() + mins * 60_000, isoNow, pageId, senderPsid)
+        .run();
+    } else if (hanhDong === "clear") {
+      await db
+        .prepare("DELETE FROM dmx_fb_messenger_threads WHERE page_id = ? AND sender_psid = ?")
+        .bind(pageId, senderPsid)
+        .run();
+    } else {
+      return jsonResponse({ loi: "Hành động không hợp lệ (resume/pause/clear)." }, 400);
+    }
+    return jsonResponse({ ok: true });
+  }
+
+  return jsonResponse({ loi: "Không tìm thấy API AI Messenger yêu cầu." }, 404);
 }

@@ -1183,3 +1183,306 @@ test("Admin cho_xem_thi_dua_tinh and cho_xem_don_hang_xa tab permissions default
   assert.equal(refreshed.cho_xem_thi_dua_tinh, true);
   assert.equal(refreshed.cho_xem_don_hang_xa, true);
 });
+
+async function signFacebookBody(body, appSecret) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(appSecret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
+  const hex = Array.from(new Uint8Array(sig), b => b.toString(16).padStart(2, "0")).join("");
+  return `sha256=${hex}`;
+}
+
+test("Facebook Messenger AI: encrypted token storage, webhook HMAC, Gemini reply, dedup, human takeover, and LINE lead alert", async () => {
+  const DB = createTestD1();
+  const env = {
+    DB,
+    JWT_SECRET,
+    DMX_ADMIN_INIT_PASS: "Admin#2026",
+    LINE_CHANNEL_ACCESS_TOKEN: "line-access-token-test",
+  };
+  const admin = (await loginAs(env, "duongnt", "Admin#2026")).data;
+
+  // Store Gemini API Key in user's D1 store settings + link personal LINE for lead alert
+  const stores = await (await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/stores", {
+      headers: { Authorization: `Bearer ${admin.access_token}` },
+    }),
+    env,
+    {}
+  )).json();
+  const storeId = stores.sieuThi[0].id;
+  await DB.prepare("UPDATE dmx_sieu_thi SET cai_dat = ? WHERE id = ?")
+    .bind(JSON.stringify({ geminiApiKey: "AQ.TestKeyForMessengerAI1234567890" }), storeId)
+    .run();
+  const nowIso = new Date().toISOString();
+  await DB.prepare("INSERT INTO dmx_line_lien_ket VALUES (?, ?, ?, ?)").bind("U_OWNER_LINE", admin.user_id, nowIso, nowIso).run();
+
+  // 1. Privacy & Terms pages return 200 HTML for Meta App Review
+  const privacyRes = await worker.fetch(new Request("https://dmx-line-bot.example/fb/privacy"), env, {});
+  assert.equal(privacyRes.status, 200);
+  assert.match(await privacyRes.text(), /Chính sách Quyền riêng tư/);
+
+  // 2. Save Fanpage AI config via authenticated API
+  const pageId = "102938475612345";
+  const rawPageToken = "EAA_SECRET_PAGE_TOKEN_9876543210_XY99";
+  const rawAppSecret = "fb_app_secret_super_private_12345";
+  const saveRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/fb-messenger/pages", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        page_id: pageId,
+        ten_fanpage: "Điện Máy Xanh 275 Quang Trung",
+        page_access_token: rawPageToken,
+        app_secret: rawAppSecret,
+        bat_ai: true,
+        ten_sieu_thi: "ĐMX 275 Quang Trung",
+        dia_chi: "275 Quang Trung",
+        hotline: "0901234567",
+        kien_thuc: "Tivi Samsung 55 inch trả góp 0% trong 6 tháng.",
+        phut_tam_dung_khi_nv_tra_loi: 60,
+        bao_tin_line_khi_co_sdt: true,
+      }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(saveRes.status, 200);
+  const savedJson = await saveRes.json();
+  assert.equal(savedJson.page.co_token, true);
+  assert.equal(savedJson.page.token_cuoi, "XY99");
+  assert.equal(savedJson.page.co_app_secret, true);
+  assert.equal(savedJson.page.bat_ai, true);
+  assert.equal(JSON.stringify(savedJson).includes(rawPageToken), false);
+  assert.equal(JSON.stringify(savedJson).includes(rawAppSecret), false);
+  const verifyToken = savedJson.page.verify_token;
+  assert.match(verifyToken, /^dmx_fb_[0-9a-f]{24}$/);
+
+  // Verify encrypted at rest in D1 (no plaintext stored)
+  const rawRow = await DB.prepare("SELECT page_access_token_enc, app_secret_enc FROM dmx_fb_messenger_pages WHERE page_id = ?").bind(pageId).first();
+  assert.equal(rawRow.page_access_token_enc.startsWith("v1:"), true);
+  assert.equal(rawRow.page_access_token_enc.includes(rawPageToken), false);
+  assert.equal(rawRow.app_secret_enc.startsWith("v1:"), true);
+  assert.equal(rawRow.app_secret_enc.includes(rawAppSecret), false);
+
+  // 3. GET /fb/webhook verifies challenge correctly and rejects bad verify_token
+  const verifyOk = await worker.fetch(
+    new Request(`https://dmx-line-bot.example/fb/webhook?hub.mode=subscribe&hub.verify_token=${verifyToken}&hub.challenge=CHALLENGE_OK_99`),
+    env,
+    {}
+  );
+  assert.equal(verifyOk.status, 200);
+  assert.equal(await verifyOk.text(), "CHALLENGE_OK_99");
+
+  const verifyBad = await worker.fetch(
+    new Request("https://dmx-line-bot.example/fb/webhook?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=123"),
+    env,
+    {}
+  );
+  assert.equal(verifyBad.status, 403);
+
+  // 4. POST /fb/webhook rejects invalid HMAC signature (401)
+  const msgPayload = JSON.stringify({
+    object: "page",
+    entry: [
+      {
+        id: pageId,
+        messaging: [
+          {
+            sender: { id: "PSID_KHACH_1" },
+            recipient: { id: pageId },
+            timestamp: Date.now(),
+            message: { mid: "mid_in_001", text: "Tivi 55 inch có trả góp 0% không? Gọi mình 0912 345 678 nhé" },
+          },
+        ],
+      },
+    ],
+  });
+  const badSigRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/fb/webhook", {
+      method: "POST",
+      headers: { "x-hub-signature-256": "sha256=0000000000000000000000000000000000000000000000000000000000000000" },
+      body: msgPayload,
+    }),
+    env,
+    { waitUntil: () => {} }
+  );
+  assert.equal(badSigRes.status, 401);
+
+  // 5. Valid signed webhook triggers Gemini reply, Meta send with bot metadata, and LINE phone alert
+  const fbSentMessages = [];
+  const linePushes = [];
+  let geminiCalls = 0;
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (input, options = {}) => {
+    const u = new URL(input);
+    if (u.hostname === "generativelanguage.googleapis.com") {
+      geminiCalls++;
+      return Response.json({
+        candidates: [{ content: { parts: [{ text: "Dạ chào anh/chị! Tivi Samsung 55 inch bên em có trả góp 0% trong 6 tháng ạ. Em đã ghi nhận SĐT và nhân viên sẽ gọi hỗ trợ ngay!" }] } }],
+      });
+    }
+    if (u.hostname === "graph.facebook.com" && u.pathname.endsWith("/me/messages")) {
+      const body = JSON.parse(options.body);
+      if (body.message) {
+        fbSentMessages.push(body);
+        return Response.json({ recipient_id: body.recipient.id, message_id: `mid_bot_${fbSentMessages.length}` });
+      }
+      return Response.json({ recipient_id: body.recipient.id });
+    }
+    if (u.hostname === "graph.facebook.com" && u.pathname.includes("PSID_KHACH_1")) {
+      return Response.json({ first_name: "Nam", last_name: "Nguyễn" });
+    }
+    if (u.hostname === "api.line.me" && u.pathname.endsWith("/push")) {
+      linePushes.push(JSON.parse(options.body));
+      return Response.json({});
+    }
+    throw new Error(`Unexpected fetch: ${u.toString()}`);
+  };
+
+  try {
+    const tasks = [];
+    const okRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/fb/webhook", {
+        method: "POST",
+        headers: { "x-hub-signature-256": await signFacebookBody(msgPayload, rawAppSecret) },
+        body: msgPayload,
+      }),
+      env,
+      { waitUntil: p => tasks.push(p) }
+    );
+    assert.equal(okRes.status, 200);
+    await Promise.all(tasks);
+
+    assert.equal(geminiCalls, 1);
+    assert.equal(fbSentMessages.length, 1);
+    assert.equal(fbSentMessages[0].recipient.id, "PSID_KHACH_1");
+    assert.equal(fbSentMessages[0].message.metadata, "dmx_ai_bot");
+    assert.match(fbSentMessages[0].message.text, /trả góp 0%/);
+    assert.equal(linePushes.length, 1);
+    assert.equal(linePushes[0].to, "U_OWNER_LINE");
+    assert.match(linePushes[0].messages[0].text, /0912345678/);
+
+    // 6. Deduplication: re-sending exact same mid_in_001 does NOT double-reply
+    const dupTasks = [];
+    await worker.fetch(
+      new Request("https://dmx-line-bot.example/fb/webhook", {
+        method: "POST",
+        headers: { "x-hub-signature-256": await signFacebookBody(msgPayload, rawAppSecret) },
+        body: msgPayload,
+      }),
+      env,
+      { waitUntil: p => dupTasks.push(p) }
+    );
+    await Promise.all(dupTasks);
+    assert.equal(geminiCalls, 1);
+    assert.equal(fbSentMessages.length, 1);
+
+    // 7. Echo from our own bot (metadata=dmx_ai_bot) must NOT pause AI
+    const botEchoPayload = JSON.stringify({
+      object: "page",
+      entry: [{
+        id: pageId,
+        messaging: [{
+          sender: { id: pageId },
+          recipient: { id: "PSID_KHACH_1" },
+          message: { is_echo: true, mid: "mid_bot_1", text: "Bot reply", metadata: "dmx_ai_bot" },
+        }],
+      }],
+    });
+    const echoBotTasks = [];
+    await worker.fetch(
+      new Request("https://dmx-line-bot.example/fb/webhook", {
+        method: "POST",
+        headers: { "x-hub-signature-256": await signFacebookBody(botEchoPayload, rawAppSecret) },
+        body: botEchoPayload,
+      }),
+      env,
+      { waitUntil: p => echoBotTasks.push(p) }
+    );
+    await Promise.all(echoBotTasks);
+    const threadAfterBotEcho = await DB.prepare("SELECT tam_dung_den FROM dmx_fb_messenger_threads WHERE page_id = ? AND sender_psid = ?").bind(pageId, "PSID_KHACH_1").first();
+    assert.equal(Number(threadAfterBotEcho.tam_dung_den), 0);
+
+    // 8. Echo from human staff pauses AI -> subsequent customer message must NOT trigger Gemini
+    const staffEchoPayload = JSON.stringify({
+      object: "page",
+      entry: [{
+        id: pageId,
+        messaging: [{
+          sender: { id: pageId },
+          recipient: { id: "PSID_KHACH_1" },
+          message: { is_echo: true, mid: "mid_staff_1", text: "Em là nhân viên Tuấn, để em kiểm tra kho ạ" },
+        }],
+      }],
+    });
+    const staffTasks = [];
+    await worker.fetch(
+      new Request("https://dmx-line-bot.example/fb/webhook", {
+        method: "POST",
+        headers: { "x-hub-signature-256": await signFacebookBody(staffEchoPayload, rawAppSecret) },
+        body: staffEchoPayload,
+      }),
+      env,
+      { waitUntil: p => staffTasks.push(p) }
+    );
+    await Promise.all(staffTasks);
+
+    const followUpPayload = JSON.stringify({
+      object: "page",
+      entry: [{
+        id: pageId,
+        messaging: [{
+          sender: { id: "PSID_KHACH_1" },
+          recipient: { id: pageId },
+          message: { mid: "mid_in_002", text: "Ok cảm ơn Tuấn nhé" },
+        }],
+      }],
+    });
+    const followTasks = [];
+    await worker.fetch(
+      new Request("https://dmx-line-bot.example/fb/webhook", {
+        method: "POST",
+        headers: { "x-hub-signature-256": await signFacebookBody(followUpPayload, rawAppSecret) },
+        body: followUpPayload,
+      }),
+      env,
+      { waitUntil: p => followTasks.push(p) }
+    );
+    await Promise.all(followTasks);
+    assert.equal(geminiCalls, 1); // Still 1: AI respected human takeover!
+
+    // 9. Resume AI via thread-control API and test /api/dmx/fb-messenger/test endpoint
+    const resumeRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/fb-messenger/thread-control", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ page_id: pageId, sender_psid: "PSID_KHACH_1", hanh_dong: "resume" }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(resumeRes.status, 200);
+
+    const testRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/fb-messenger/test", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ page_id: pageId, cau_hoi: "Siêu thị mở cửa đến mấy giờ?" }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(testRes.status, 200);
+    const testJson = await testRes.json();
+    assert.equal(testJson.ok, true);
+    assert.equal(geminiCalls, 2);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});

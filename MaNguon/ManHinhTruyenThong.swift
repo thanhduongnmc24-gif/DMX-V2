@@ -1315,6 +1315,7 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
         ngan.addArrangedSubview(taoTheVideoKetQua())
         ngan.addArrangedSubview(taoTheBaiDangFacebook())
         ngan.addArrangedSubview(taoTheDangFanpageFacebook())
+        ngan.addArrangedSubview(taoTheAIMessengerFanpage())
 
         dungKhungGoogleFlow()
     }
@@ -5311,6 +5312,42 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
 
         doiCheDoDangFB()
         return the
+    }
+
+    private func taoTheAIMessengerFanpage() -> UIView {
+        let (the, stack) = taoKhungThe(tieuDe: "7. AI Tự Trả Lời Messenger Fanpage (24/7)")
+
+        let moTa = UILabel()
+        moTa.font = .systemFont(ofSize: 13)
+        moTa.textColor = BangMauBCTD.chuPhu
+        moTa.numberOfLines = 0
+        moTa.text = "Tự động dùng Gemini AI trả lời tin nhắn khách hàng trên Messenger Fanpage qua Cloudflare Worker, tự tạm dừng khi nhân viên nhắn tay và báo về Bot LINE khi khách để lại SĐT."
+        stack.addArrangedSubview(moTa)
+
+        let nutMo = UIButton(type: .system)
+        nutMo.setTitle("🤖 Thiết lập & Bật AI Trả Lời Messenger", for: .normal)
+        nutMo.titleLabel?.font = .systemFont(ofSize: 15, weight: .bold)
+        nutMo.titleLabel?.numberOfLines = 0
+        nutMo.setTitleColor(.white, for: .normal)
+        nutMo.backgroundColor = BangMauBCTD.xanhChuDaoDam
+        nutMo.layer.cornerRadius = 11
+        nutMo.contentEdgeInsets = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        nutMo.addTarget(self, action: #selector(bamMoCaiDatAIMessenger), for: .touchUpInside)
+        stack.addArrangedSubview(nutMo)
+
+        return the
+    }
+
+    @objc private func bamMoCaiDatAIMessenger() {
+        view.endEditing(true)
+        let dangChon = danhSachFanpageFB.first(where: { $0.pageId == pageIdFBDangChon })
+        let vc = ManHinhCauHinhAIMessenger(
+            pageIdMacDinh: dangChon?.pageId,
+            tenFanpageMacDinh: dangChon?.tenFanpage
+        )
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .pageSheet
+        present(nav, animated: true)
     }
 
     @objc private func napLaiDanhSachFanpageFB() {

@@ -1262,6 +1262,61 @@ final class DichVuDongBo {
         guiWorkerDMX(path: "/api/dmx/ops/flyer-plan", method: "POST", bodyDict: payload, hoanTat: hoanTat)
     }
 
+    // MARK: - 7B. AI Tự Trả Lời Tin Nhắn Khách Hàng Messenger Fanpage (Cloudflare Worker + D1 + Gemini)
+
+    func taiCauHinhAIMessenger(
+        hoanTat: @escaping (Result<PhanHoiDanhSachAIMessenger, Error>) -> Void
+    ) {
+        guiWorkerDMX(path: "/api/dmx/fb-messenger/pages", method: "GET", hoanTat: hoanTat)
+    }
+
+    func luuCauHinhAIMessenger(
+        payload: [String: Any],
+        hoanTat: @escaping (Result<PhanHoiLuuAIMessenger, Error>) -> Void
+    ) {
+        guiWorkerDMX(path: "/api/dmx/fb-messenger/pages", method: "POST", bodyDict: payload, hoanTat: hoanTat)
+    }
+
+    func xoaCauHinhAIMessenger(
+        pageId: String,
+        hoanTat: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guiWorkerDMXKhongCanDuLieu(
+            path: "/api/dmx/fb-messenger/pages",
+            queryItems: [URLQueryItem(name: "page_id", value: pageId)],
+            method: "DELETE",
+            hoanTat: hoanTat
+        )
+    }
+
+    func thuTraLoiAIMessenger(
+        payload: [String: Any],
+        hoanTat: @escaping (Result<PhanHoiThuAIMessenger, Error>) -> Void
+    ) {
+        guiWorkerDMX(path: "/api/dmx/fb-messenger/test", method: "POST", bodyDict: payload, hoanTat: hoanTat)
+    }
+
+    func dieuKhienHoiThoaiMessenger(
+        pageId: String,
+        senderPsid: String,
+        hanhDong: String,
+        soPhut: Int = 60,
+        hoanTat: @escaping (Result<Void, Error>) -> Void
+    ) {
+        let payload: [String: Any] = [
+            "page_id": pageId,
+            "sender_psid": senderPsid,
+            "hanh_dong": hanhDong,
+            "so_phut": soPhut
+        ]
+        guiWorkerDMXKhongCanDuLieu(
+            path: "/api/dmx/fb-messenger/thread-control",
+            method: "POST",
+            bodyDict: payload,
+            hoanTat: hoanTat
+        )
+    }
+
     // MARK: - 8. Quản lý Phiên, Token Refresh & HTTP Client cho Cloudflare Worker
 
     private func damBaoUserId(hoanTat: @escaping (String?) -> Void) {

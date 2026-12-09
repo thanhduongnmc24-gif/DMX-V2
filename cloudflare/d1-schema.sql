@@ -168,3 +168,43 @@ CREATE TABLE IF NOT EXISTS dmx_sync_meta (
 );
 INSERT OR IGNORE INTO dmx_sync_meta (id, data_ver, sched_ver, updated_at)
 VALUES (1, 1, 1, '1970-01-01T00:00:00.000Z');
+
+-- 15. Cấu hình AI tự động trả lời tin nhắn khách hàng Messenger theo từng Fanpage
+CREATE TABLE IF NOT EXISTS dmx_fb_messenger_pages (
+  page_id TEXT PRIMARY KEY,
+  nguoi_dung_id TEXT NOT NULL,
+  ten_fanpage TEXT NOT NULL DEFAULT '',
+  page_access_token_enc TEXT NOT NULL DEFAULT '',
+  token_cuoi TEXT NOT NULL DEFAULT '',
+  app_secret_enc TEXT NOT NULL DEFAULT '',
+  co_app_secret INTEGER NOT NULL DEFAULT 0,
+  verify_token TEXT NOT NULL DEFAULT '',
+  bat_ai INTEGER NOT NULL DEFAULT 0,
+  ten_sieu_thi TEXT NOT NULL DEFAULT '',
+  dia_chi TEXT NOT NULL DEFAULT '',
+  gio_mo_cua TEXT NOT NULL DEFAULT '08:00 - 22:00 hàng ngày',
+  hotline TEXT NOT NULL DEFAULT '',
+  kien_thuc TEXT NOT NULL DEFAULT '',
+  giong_dieu TEXT NOT NULL DEFAULT 'thân thiện, lịch sự, xưng em và gọi khách là anh/chị, ngắn gọn dễ hiểu',
+  phut_tam_dung_khi_nv_tra_loi INTEGER NOT NULL DEFAULT 60,
+  bao_tin_line_khi_co_sdt INTEGER NOT NULL DEFAULT 1,
+  tong_tin_da_tra_loi INTEGER NOT NULL DEFAULT 0,
+  lan_tra_loi_cuoi TEXT NOT NULL DEFAULT '',
+  ngay_tao TEXT NOT NULL,
+  ngay_cap_nhat TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_dmx_fb_pages_user ON dmx_fb_messenger_pages(nguoi_dung_id, ngay_cap_nhat DESC);
+
+-- 16. Lịch sử hội thoại ngắn & trạng thái nhân viên tiếp quản cho từng khách Messenger
+CREATE TABLE IF NOT EXISTS dmx_fb_messenger_threads (
+  page_id TEXT NOT NULL,
+  sender_psid TEXT NOT NULL,
+  ten_khach TEXT NOT NULL DEFAULT '',
+  lich_su_json TEXT NOT NULL DEFAULT '[]',
+  tam_dung_den INTEGER NOT NULL DEFAULT 0,
+  mid_cuoi TEXT NOT NULL DEFAULT '',
+  da_bao_sdt INTEGER NOT NULL DEFAULT 0,
+  ngay_cap_nhat TEXT NOT NULL,
+  PRIMARY KEY (page_id, sender_psid)
+);
+CREATE INDEX IF NOT EXISTS idx_dmx_fb_threads_updated ON dmx_fb_messenger_threads(page_id, ngay_cap_nhat DESC);
