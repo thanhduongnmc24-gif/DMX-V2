@@ -3675,7 +3675,8 @@ function detectDmxCategoryAndSearch(text) {
   if (/\b(loc\s*nuoc|may\s*loc|nong\s*lanh\s*ro)\b/.test(f)) {
     return { catId: "may-loc-nuoc", searchKey: "" };
   }
-  if (/\b(dien\s*thoai|smartphone|iphone|samsung\s*galaxy|redmi|xiaomi|oppo|vivo|realme)\b/.test(f)) {
+  const fForPhoneCat = f.replace(/\b(?:so\s+dien\s+thoai|dien\s+thoai\s+(?:cua\s+hang|sieu\s+thi|shop|hotline|lien\s+he|ho\s+tro|tong\s+dai))\b/g, " ");
+  if (/\b(dien\s*thoai|smartphone|iphone|samsung\s*galaxy|redmi|xiaomi|oppo|vivo|realme)\b/.test(fForPhoneCat)) {
     return { catId: "dien-thoai", searchKey: "" };
   }
   if (/\b(laptop|macbook|may\s*tinh\s*xach\s*tay)\b/.test(f)) {
