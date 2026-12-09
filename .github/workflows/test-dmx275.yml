@@ -1,0 +1,32 @@
+name: Kiem thu Web DMX275
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'dmx275-web/**'
+      - '.github/workflows/test-dmx275.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-dmx275:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Tai ma nguon
+        uses: actions/checkout@v4
+
+      - name: Cai Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Chay kiem thu DMX275
+        working-directory: dmx275-web
+        run: |
+          node --test tests/portal.test.mjs
