@@ -1102,9 +1102,15 @@ final class KhoPhienTruyenThong {
 // MARK: - Màn hình Tab Truyền thông
 
 final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate, UITextViewDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
-    private let thanhChuyenCheDo = UISegmentedControl(items: ["📝 Tạo nội dung", "🌊 Google Flow"])
+    private let thanhChuyenCheDo = UISegmentedControl(items: ["📝 Tạo bài", "🌊 Flow", "📘 Đăng bài", "🤖 AI Mess"])
     private let khungTaoNoiDung = UIView()
     private let khungGoogleFlow = UIView()
+    private let khungDangBaiFB = UIView()
+    private let cuonDangBaiFB = UIScrollView()
+    private let nganDangBaiFB = UIStackView()
+    private let khungAIMessenger = UIView()
+    private lazy var manHinhAIMessengerNhung = ManHinhCauHinhAIMessenger(laTabNhung: true)
+    private var daNhungAIMessenger = false
     private let cuon = UIScrollView()
     private let ngan = UIStackView()
 
@@ -1172,6 +1178,7 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
     private var danhSachPhongCach: [PhongCachThietKe] = KhoPhongCachThietKe.dungChung.layTatCaPhongCach()
     private var idPhongCachDangChon: String = "don_gian"
     private var dangChonAnhChoPhongCach = false
+    private var dangChonAnhDangFB = false
     private let nutChonPhongCach = UIButton(type: .system)
     private let nutThemPhongCachTuAnh = UIButton(type: .system)
     private let nutXoaPhongCachTuyChinh = UIButton(type: .system)
@@ -1204,9 +1211,32 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
     private let nutCopyBaiDang = UIButton(type: .system)
     private var chiSoPhongCachHienTai = 0
 
-    // Tự đăng bài lên Fanpage Facebook (khóa Keychain cục bộ tách theo tài khoản)
+    // Tự đăng bài lên Fanpage Facebook (ưu tiên dùng chung Token AI Messenger trên Cloudflare + Keychain dự phòng)
+    private struct MucFanpageDangBai {
+        let pageId: String
+        let tenFanpage: String
+        let tokenCuoi: String
+        let dungTokenMessengerCloud: Bool
+        let coTrongKeychain: Bool
+        let batAiMessenger: Bool
+
+        var moTaNguon: String {
+            let duoi = tokenCuoi.isEmpty ? "••••" : "••••\(tokenCuoi)"
+            return dungTokenMessengerCloud ? "Token Messenger \(duoi)" : "Keychain \(duoi)"
+        }
+    }
+
+    private var danhSachPageMessengerCloud: [CauHinhAIMessengerPage] = []
     private var danhSachFanpageFB: [ThongTinFanpageFacebook] = []
+    private var danhSachFanpageHopNhat: [MucFanpageDangBai] = []
+    private var dangTaiFanpageMessengerCloud = false
     private var pageIdFBDangChon: String = ""
+    private let anhXemTruocDangFB = UIImageView()
+    private let nhanTomTatMediaDangFB = UILabel()
+    private let oNoiDungDangFB = UITextView()
+    private let nutChonAnhDangFB = UIButton(type: .system)
+    private let nutMoTabAIMessengerTuDangBai = UIButton(type: .system)
+    private var dangDongBoTextFB = false
     private let nhanTaiKhoanFB = UILabel()
     private let nutChonFanpageFB = UIButton(type: .system)
     private let nutQuanLyKhoaFB = UIButton(type: .system)
@@ -1233,6 +1263,7 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
         NotificationCenter.default.addObserver(self, selector: #selector(luuPhienKhiVaoNen), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(napLaiDanhSachFanpageFB), name: .duLieuDMXDaDongBo, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(napLaiDanhSachFanpageFB), name: .taiKhoanDMXBiDangXuat, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(napLaiDanhSachFanpageFB), name: .cauHinhAIMessengerDaCapNhat, object: nil)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -1255,6 +1286,8 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
 
     private func dungGiaoDien() {
         thanhChuyenCheDo.selectedSegmentIndex = 0
+        thanhChuyenCheDo.setTitleTextAttributes([.font: UIFont.systemFont(ofSize: 11.5, weight: .semibold)], for: .normal)
+        thanhChuyenCheDo.setTitleTextAttributes([.font: UIFont.systemFont(ofSize: 11.5, weight: .bold)], for: .selected)
         thanhChuyenCheDo.translatesAutoresizingMaskIntoConstraints = false
         thanhChuyenCheDo.addTarget(self, action: #selector(doiCheDoTab), for: .valueChanged)
         view.addSubview(thanhChuyenCheDo)
@@ -1262,18 +1295,29 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
         khungTaoNoiDung.translatesAutoresizingMaskIntoConstraints = false
         khungTaoNoiDung.backgroundColor = BangMauBCTD.nenTrang
         khungGoogleFlow.translatesAutoresizingMaskIntoConstraints = false
-        // Luôn giữ khungGoogleFlow không ẩn phía sau khungTaoNoiDung để WKWebView chạy JS/layout/tải ảnh 100% ngầm mà không cần mở tab Flow
+        // Luôn giữ khungGoogleFlow không ẩn phía sau các tab khác để WKWebView chạy JS/layout/tải ảnh 100% ngầm mà không cần mở tab Flow
         khungGoogleFlow.isHidden = false
         khungGoogleFlow.isUserInteractionEnabled = false
+
+        khungDangBaiFB.translatesAutoresizingMaskIntoConstraints = false
+        khungDangBaiFB.backgroundColor = BangMauBCTD.nenThePhu
+        khungDangBaiFB.isHidden = true
+
+        khungAIMessenger.translatesAutoresizingMaskIntoConstraints = false
+        khungAIMessenger.backgroundColor = BangMauBCTD.nenThePhu
+        khungAIMessenger.isHidden = true
+
         view.addSubview(khungGoogleFlow)
+        view.addSubview(khungDangBaiFB)
+        view.addSubview(khungAIMessenger)
         view.addSubview(khungTaoNoiDung)
         view.bringSubviewToFront(thanhChuyenCheDo)
 
         NSLayoutConstraint.activate([
             thanhChuyenCheDo.topAnchor.constraint(equalTo: view.topAnchor, constant: 4),
-            thanhChuyenCheDo.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
-            thanhChuyenCheDo.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
-            thanhChuyenCheDo.heightAnchor.constraint(equalToConstant: 30),
+            thanhChuyenCheDo.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
+            thanhChuyenCheDo.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
+            thanhChuyenCheDo.heightAnchor.constraint(equalToConstant: 32),
 
             khungTaoNoiDung.topAnchor.constraint(equalTo: thanhChuyenCheDo.bottomAnchor, constant: 6),
             khungTaoNoiDung.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -1283,7 +1327,17 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
             khungGoogleFlow.topAnchor.constraint(equalTo: thanhChuyenCheDo.bottomAnchor, constant: 4),
             khungGoogleFlow.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             khungGoogleFlow.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            khungGoogleFlow.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            khungGoogleFlow.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            khungDangBaiFB.topAnchor.constraint(equalTo: thanhChuyenCheDo.bottomAnchor, constant: 6),
+            khungDangBaiFB.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            khungDangBaiFB.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            khungDangBaiFB.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            khungAIMessenger.topAnchor.constraint(equalTo: thanhChuyenCheDo.bottomAnchor, constant: 6),
+            khungAIMessenger.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            khungAIMessenger.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            khungAIMessenger.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
 
         cuon.translatesAutoresizingMaskIntoConstraints = false
@@ -1314,10 +1368,9 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
         ngan.addArrangedSubview(taoTheAnhKetQua())
         ngan.addArrangedSubview(taoTheVideoKetQua())
         ngan.addArrangedSubview(taoTheBaiDangFacebook())
-        ngan.addArrangedSubview(taoTheDangFanpageFacebook())
-        ngan.addArrangedSubview(taoTheAIMessengerFanpage())
 
         dungKhungGoogleFlow()
+        dungKhungDangBaiFB()
     }
 
     private func dungKhungGoogleFlow() {
@@ -1718,19 +1771,76 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
 
     @objc private func doiCheDoTab() {
         view.endEditing(true)
-        let dangMoFlow = (thanhChuyenCheDo.selectedSegmentIndex == 1)
-        khungTaoNoiDung.isHidden = dangMoFlow
+        let idx = thanhChuyenCheDo.selectedSegmentIndex
+        khungTaoNoiDung.isHidden = (idx != 0)
+        khungDangBaiFB.isHidden = (idx != 2)
+        khungAIMessenger.isHidden = (idx != 3)
+
+        // Luôn giữ khungGoogleFlow không ẩn để WKWebView chạy nền ổn định
         khungGoogleFlow.isHidden = false
-        khungGoogleFlow.isUserInteractionEnabled = dangMoFlow
-        if dangMoFlow {
+        khungGoogleFlow.isUserInteractionEnabled = (idx == 1)
+
+        switch idx {
+        case 1:
             view.bringSubviewToFront(khungGoogleFlow)
             if !daTaiTrangFlow {
                 taiTrangGoogleFlow()
             }
-        } else {
+        case 2:
+            view.bringSubviewToFront(khungDangBaiFB)
+            dongBoXemTruocDangBaiFB()
+            napLaiDanhSachFanpageFB()
+        case 3:
+            nhungManHinhAIMessengerNeuCan()
+            view.bringSubviewToFront(khungAIMessenger)
+        default:
             view.bringSubviewToFront(khungTaoNoiDung)
         }
         view.bringSubviewToFront(thanhChuyenCheDo)
+    }
+
+    private func nhungManHinhAIMessengerNeuCan() {
+        guard !daNhungAIMessenger else { return }
+        daNhungAIMessenger = true
+        let child = manHinhAIMessengerNhung
+        addChild(child)
+        child.view.translatesAutoresizingMaskIntoConstraints = false
+        khungAIMessenger.addSubview(child.view)
+        NSLayoutConstraint.activate([
+            child.view.topAnchor.constraint(equalTo: khungAIMessenger.topAnchor),
+            child.view.leadingAnchor.constraint(equalTo: khungAIMessenger.leadingAnchor),
+            child.view.trailingAnchor.constraint(equalTo: khungAIMessenger.trailingAnchor),
+            child.view.bottomAnchor.constraint(equalTo: khungAIMessenger.bottomAnchor)
+        ])
+        child.didMove(toParent: self)
+    }
+
+    private func dungKhungDangBaiFB() {
+        cuonDangBaiFB.translatesAutoresizingMaskIntoConstraints = false
+        cuonDangBaiFB.keyboardDismissMode = .interactive
+        cuonDangBaiFB.alwaysBounceVertical = true
+        khungDangBaiFB.addSubview(cuonDangBaiFB)
+
+        nganDangBaiFB.axis = .vertical
+        nganDangBaiFB.spacing = 14
+        nganDangBaiFB.translatesAutoresizingMaskIntoConstraints = false
+        cuonDangBaiFB.addSubview(nganDangBaiFB)
+
+        NSLayoutConstraint.activate([
+            cuonDangBaiFB.topAnchor.constraint(equalTo: khungDangBaiFB.topAnchor),
+            cuonDangBaiFB.leadingAnchor.constraint(equalTo: khungDangBaiFB.leadingAnchor),
+            cuonDangBaiFB.trailingAnchor.constraint(equalTo: khungDangBaiFB.trailingAnchor),
+            cuonDangBaiFB.bottomAnchor.constraint(equalTo: khungDangBaiFB.bottomAnchor),
+
+            nganDangBaiFB.topAnchor.constraint(equalTo: cuonDangBaiFB.contentLayoutGuide.topAnchor, constant: 8),
+            nganDangBaiFB.leadingAnchor.constraint(equalTo: cuonDangBaiFB.frameLayoutGuide.leadingAnchor, constant: 14),
+            nganDangBaiFB.trailingAnchor.constraint(equalTo: cuonDangBaiFB.frameLayoutGuide.trailingAnchor, constant: -14),
+            nganDangBaiFB.bottomAnchor.constraint(equalTo: cuonDangBaiFB.contentLayoutGuide.bottomAnchor, constant: -28)
+        ])
+
+        nganDangBaiFB.addArrangedSubview(taoTheXemTruocNoiDungDangFB())
+        nganDangBaiFB.addArrangedSubview(taoTheDangFanpageFacebook())
+        dongBoXemTruocDangBaiFB()
     }
 
     private func taiTrangGoogleFlow() {
@@ -1803,9 +1913,10 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
         anhKetQua = anhDaCatVien
         anhKetQuaView.image = anhDaCatVien
         theAnhKetQua.isHidden = false
+        dongBoXemTruocDangBaiFB()
         hienToastFlow("Đã lấy ảnh gốc \(nguon) (\(pxW)×\(pxH) px) về mục 4 ✓", mauNen: BangMauBCTD.xanhLaDam.withAlphaComponent(0.92))
 
-        if thanhChuyenCheDo.selectedSegmentIndex != 0 {
+        if thanhChuyenCheDo.selectedSegmentIndex == 1 {
             thanhChuyenCheDo.selectedSegmentIndex = 0
             doiCheDoTab()
         }
@@ -3947,7 +4058,8 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
             try data.write(to: destURL, options: .atomic)
             videoKetQuaURL = destURL
             capNhatGiaoDienVideoKetQua(url: destURL)
-            if thanhChuyenCheDo.selectedSegmentIndex != 0 {
+            dongBoXemTruocDangBaiFB()
+            if thanhChuyenCheDo.selectedSegmentIndex == 1 {
                 thanhChuyenCheDo.selectedSegmentIndex = 0
                 doiCheDoTab()
             }
@@ -5208,11 +5320,136 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
         nutCopyBaiDang.addTarget(self, action: #selector(bamCopyBaiDang), for: .touchUpInside)
         stack.addArrangedSubview(nutCopyBaiDang)
 
+        let nutSangTabDangBai = UIButton(type: .system)
+        nutSangTabDangBai.setTitle("📘 Sang tab Đăng bài Fanpage →", for: .normal)
+        nutSangTabDangBai.titleLabel?.font = .systemFont(ofSize: 14.5, weight: .bold)
+        nutSangTabDangBai.backgroundColor = BangMauBCTD.xanhChuDao
+        nutSangTabDangBai.setTitleColor(.white, for: .normal)
+        nutSangTabDangBai.layer.cornerRadius = 10
+        nutSangTabDangBai.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        nutSangTabDangBai.addTarget(self, action: #selector(bamMoTabDangBaiFB), for: .touchUpInside)
+        stack.addArrangedSubview(nutSangTabDangBai)
+
         return the
     }
 
+    private func taoTheXemTruocNoiDungDangFB() -> UIView {
+        let (the, stack) = taoKhungThe(tieuDe: "1. Nội dung & Ảnh/Video sắp đăng")
+
+        anhXemTruocDangFB.contentMode = .scaleAspectFit
+        anhXemTruocDangFB.backgroundColor = BangMauBCTD.nenThePhu
+        anhXemTruocDangFB.layer.cornerRadius = 10
+        anhXemTruocDangFB.layer.borderWidth = 1
+        anhXemTruocDangFB.layer.borderColor = BangMauBCTD.vienThe.cgColor
+        anhXemTruocDangFB.clipsToBounds = true
+        anhXemTruocDangFB.heightAnchor.constraint(equalToConstant: 170).isActive = true
+        anhXemTruocDangFB.isHidden = true
+        stack.addArrangedSubview(anhXemTruocDangFB)
+
+        nhanTomTatMediaDangFB.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        nhanTomTatMediaDangFB.textColor = BangMauBCTD.chuPhu
+        nhanTomTatMediaDangFB.numberOfLines = 0
+        stack.addArrangedSubview(nhanTomTatMediaDangFB)
+
+        nutChonAnhDangFB.setTitle("🖼️ Chọn ảnh từ máy", for: .normal)
+        nutChonAnhDangFB.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
+        nutChonAnhDangFB.setTitleColor(BangMauBCTD.xanhChuDao, for: .normal)
+        nutChonAnhDangFB.backgroundColor = BangMauBCTD.nenTrang
+        nutChonAnhDangFB.layer.cornerRadius = 9
+        nutChonAnhDangFB.layer.borderWidth = 1.1
+        nutChonAnhDangFB.layer.borderColor = BangMauBCTD.xanhChuDao.cgColor
+        nutChonAnhDangFB.contentEdgeInsets = UIEdgeInsets(top: 9, left: 10, bottom: 9, right: 10)
+        nutChonAnhDangFB.addTarget(self, action: #selector(bamChonAnhDangFBTuMay), for: .touchUpInside)
+
+        let nutVeTaoBai = UIButton(type: .system)
+        nutVeTaoBai.setTitle("📝 Tạo ảnh/bài bằng AI", for: .normal)
+        nutVeTaoBai.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
+        nutVeTaoBai.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutVeTaoBai.backgroundColor = BangMauBCTD.nenHeaderPhu
+        nutVeTaoBai.layer.cornerRadius = 9
+        nutVeTaoBai.layer.borderWidth = 1
+        nutVeTaoBai.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+        nutVeTaoBai.contentEdgeInsets = UIEdgeInsets(top: 9, left: 10, bottom: 9, right: 10)
+        nutVeTaoBai.addTarget(self, action: #selector(bamMoTabTaoBai), for: .touchUpInside)
+
+        let hangNutMedia = UIStackView(arrangedSubviews: [nutChonAnhDangFB, nutVeTaoBai])
+        hangNutMedia.axis = .horizontal
+        hangNutMedia.spacing = 8
+        hangNutMedia.distribution = .fillEqually
+        stack.addArrangedSubview(hangNutMedia)
+
+        stack.addArrangedSubview(taoNhanNho("Nội dung bài đăng (tự đồng bộ từ tab 📝 Tạo bài, có thể sửa trực tiếp):"))
+        oNoiDungDangFB.font = .systemFont(ofSize: 14)
+        oNoiDungDangFB.textColor = BangMauBCTD.chuChinh
+        oNoiDungDangFB.backgroundColor = BangMauBCTD.nenThePhu
+        oNoiDungDangFB.layer.cornerRadius = 10
+        oNoiDungDangFB.layer.borderWidth = 1
+        oNoiDungDangFB.layer.borderColor = BangMauBCTD.vienDam.cgColor
+        oNoiDungDangFB.textContainerInset = UIEdgeInsets(top: 9, left: 9, bottom: 9, right: 9)
+        oNoiDungDangFB.heightAnchor.constraint(equalToConstant: 150).isActive = true
+        oNoiDungDangFB.delegate = self
+        stack.addArrangedSubview(oNoiDungDangFB)
+
+        return the
+    }
+
+    private func dongBoXemTruocDangBaiFB() {
+        let coAnh = (anhKetQua != nil)
+        let coVideo = (videoKetQuaURL != nil && FileManager.default.fileExists(atPath: videoKetQuaURL!.path))
+        anhXemTruocDangFB.image = anhKetQua
+        anhXemTruocDangFB.isHidden = !coAnh
+
+        if coAnh && coVideo {
+            nhanTomTatMediaDangFB.text = "✅ Đã sẵn sàng cả Ảnh poster và Video Google Flow để đăng."
+            nhanTomTatMediaDangFB.textColor = BangMauBCTD.xanhLaDam
+        } else if coAnh {
+            nhanTomTatMediaDangFB.text = "🖼️ Đang đính kèm ảnh poster ở trên (hoặc bấm Chọn ảnh từ máy để đổi)."
+            nhanTomTatMediaDangFB.textColor = BangMauBCTD.xanhLaDam
+        } else if coVideo {
+            nhanTomTatMediaDangFB.text = "🎬 Đã có Video Google Flow — chọn “🎬 Video + Bài” bên dưới để đăng."
+            nhanTomTatMediaDangFB.textColor = BangMauBCTD.xanhChuDaoDam
+        } else {
+            nhanTomTatMediaDangFB.text = "ℹ️ Chưa có ảnh/video. Bạn có thể chọn ảnh từ máy, tạo ở tab 📝 Tạo bài hoặc chọn “📝 Chỉ chữ”."
+            nhanTomTatMediaDangFB.textColor = BangMauBCTD.chuPhu
+        }
+
+        let noiDung = layNoiDungBaiDangThucTe()
+        if !dangDongBoTextFB && oNoiDungDangFB.text != noiDung {
+            dangDongBoTextFB = true
+            oNoiDungDangFB.text = noiDung
+            dangDongBoTextFB = false
+        }
+    }
+
+    @objc private func bamChonAnhDangFBTuMay() {
+        view.endEditing(true)
+        dangChonAnhChoPhongCach = false
+        dangChonAnhDangFB = true
+        var config = PHPickerConfiguration(photoLibrary: .shared())
+        config.selectionLimit = 1
+        config.filter = .images
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = self
+        present(picker, animated: true)
+    }
+
+    @objc private func bamMoTabTaoBai() {
+        thanhChuyenCheDo.selectedSegmentIndex = 0
+        doiCheDoTab()
+    }
+
+    @objc private func bamMoTabDangBaiFB() {
+        thanhChuyenCheDo.selectedSegmentIndex = 2
+        doiCheDoTab()
+    }
+
+    @objc private func bamMoTabAIMessenger() {
+        thanhChuyenCheDo.selectedSegmentIndex = 3
+        doiCheDoTab()
+    }
+
     private func taoTheDangFanpageFacebook() -> UIView {
-        let (the, stack) = taoKhungThe(tieuDe: "6. Tự đăng bài lên Fanpage Facebook")
+        let (the, stack) = taoKhungThe(tieuDe: "2. Chọn Fanpage & Đăng bài (dùng luôn Token Messenger)")
 
         nhanTaiKhoanFB.font = .systemFont(ofSize: 12, weight: .semibold)
         nhanTaiKhoanFB.textColor = BangMauBCTD.xanhChuDaoDam
@@ -5235,19 +5472,35 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
         nutChonFanpageFB.addTarget(self, action: #selector(bamNutChonFanpageKhiChuaCo), for: .touchUpInside)
         stack.addArrangedSubview(nutChonFanpageFB)
 
-        nutQuanLyKhoaFB.setTitle("🔐 Quản lý khóa Fanpage (Keychain • Face ID)", for: .normal)
-        nutQuanLyKhoaFB.titleLabel?.font = .systemFont(ofSize: 13.5, weight: .bold)
+        nutMoTabAIMessengerTuDangBai.setTitle("🤖 Quản lý Token ở tab AI Mess", for: .normal)
+        nutMoTabAIMessengerTuDangBai.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .bold)
+        nutMoTabAIMessengerTuDangBai.titleLabel?.numberOfLines = 0
+        nutMoTabAIMessengerTuDangBai.backgroundColor = BangMauBCTD.nenHeaderPhu
+        nutMoTabAIMessengerTuDangBai.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutMoTabAIMessengerTuDangBai.layer.cornerRadius = 10
+        nutMoTabAIMessengerTuDangBai.layer.borderWidth = 1.1
+        nutMoTabAIMessengerTuDangBai.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+        nutMoTabAIMessengerTuDangBai.contentEdgeInsets = UIEdgeInsets(top: 9, left: 8, bottom: 9, right: 8)
+        nutMoTabAIMessengerTuDangBai.addTarget(self, action: #selector(bamMoTabAIMessenger), for: .touchUpInside)
+
+        nutQuanLyKhoaFB.setTitle("🔐 Keychain dự phòng", for: .normal)
+        nutQuanLyKhoaFB.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .bold)
         nutQuanLyKhoaFB.titleLabel?.numberOfLines = 0
         nutQuanLyKhoaFB.titleLabel?.lineBreakMode = .byWordWrapping
         nutQuanLyKhoaFB.titleLabel?.adjustsFontSizeToFitWidth = false
         nutQuanLyKhoaFB.backgroundColor = BangMauBCTD.nenTrang
         nutQuanLyKhoaFB.setTitleColor(BangMauBCTD.xanhChuDao, for: .normal)
         nutQuanLyKhoaFB.layer.cornerRadius = 10
-        nutQuanLyKhoaFB.layer.borderWidth = 1.2
+        nutQuanLyKhoaFB.layer.borderWidth = 1.1
         nutQuanLyKhoaFB.layer.borderColor = BangMauBCTD.xanhChuDao.cgColor
-        nutQuanLyKhoaFB.contentEdgeInsets = UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
+        nutQuanLyKhoaFB.contentEdgeInsets = UIEdgeInsets(top: 9, left: 8, bottom: 9, right: 8)
         nutQuanLyKhoaFB.addTarget(self, action: #selector(bamMoQuanLyKhoaFB), for: .touchUpInside)
-        stack.addArrangedSubview(nutQuanLyKhoaFB)
+
+        let hangQuanLyToken = UIStackView(arrangedSubviews: [nutMoTabAIMessengerTuDangBai, nutQuanLyKhoaFB])
+        hangQuanLyToken.axis = .horizontal
+        hangQuanLyToken.spacing = 8
+        hangQuanLyToken.distribution = .fillEqually
+        stack.addArrangedSubview(hangQuanLyToken)
 
         stack.addArrangedSubview(taoNhanNho("Nội dung đính kèm khi đăng:"))
         chonLoaiDinhKemFB.selectedSegmentIndex = 0
@@ -5303,7 +5556,7 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
         nhanTrangThaiDangFB.numberOfLines = 0
         nhanTrangThaiDangFB.lineBreakMode = .byWordWrapping
         nhanTrangThaiDangFB.adjustsFontSizeToFitWidth = false
-        nhanTrangThaiDangFB.text = "Khóa Fanpage lưu riêng trong iOS Keychain của tài khoản đang đăng nhập, không đồng bộ đám mây."
+        nhanTrangThaiDangFB.text = "Tự động dùng Page Access Token đã lưu ở tab 🤖 AI Mess (Cloudflare) để đăng ảnh & bài viết mà không cần nhập lại."
         let hangTrangThaiFB = UIStackView(arrangedSubviews: [vongQuayDangFB, nhanTrangThaiDangFB])
         hangTrangThaiFB.axis = .horizontal
         hangTrangThaiFB.spacing = 8
@@ -5314,67 +5567,96 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
         return the
     }
 
-    private func taoTheAIMessengerFanpage() -> UIView {
-        let (the, stack) = taoKhungThe(tieuDe: "7. AI Tự Trả Lời Messenger Fanpage (24/7)")
-
-        let moTa = UILabel()
-        moTa.font = .systemFont(ofSize: 13)
-        moTa.textColor = BangMauBCTD.chuPhu
-        moTa.numberOfLines = 0
-        moTa.text = "Tự động dùng Gemini AI trả lời tin nhắn khách hàng trên Messenger Fanpage qua Cloudflare Worker, tự tạm dừng khi nhân viên nhắn tay và báo về Bot LINE khi khách để lại SĐT."
-        stack.addArrangedSubview(moTa)
-
-        let nutMo = UIButton(type: .system)
-        nutMo.setTitle("🤖 Thiết lập & Bật AI Trả Lời Messenger", for: .normal)
-        nutMo.titleLabel?.font = .systemFont(ofSize: 15, weight: .bold)
-        nutMo.titleLabel?.numberOfLines = 0
-        nutMo.setTitleColor(.white, for: .normal)
-        nutMo.backgroundColor = BangMauBCTD.xanhChuDaoDam
-        nutMo.layer.cornerRadius = 11
-        nutMo.contentEdgeInsets = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
-        nutMo.addTarget(self, action: #selector(bamMoCaiDatAIMessenger), for: .touchUpInside)
-        stack.addArrangedSubview(nutMo)
-
-        return the
-    }
-
     @objc private func bamMoCaiDatAIMessenger() {
-        view.endEditing(true)
-        let dangChon = danhSachFanpageFB.first(where: { $0.pageId == pageIdFBDangChon })
-        let vc = ManHinhCauHinhAIMessenger(
-            pageIdMacDinh: dangChon?.pageId,
-            tenFanpageMacDinh: dangChon?.tenFanpage
-        )
-        let nav = UINavigationController(rootViewController: vc)
-        nav.modalPresentationStyle = .pageSheet
-        present(nav, animated: true)
+        bamMoTabAIMessenger()
     }
 
     @objc private func napLaiDanhSachFanpageFB() {
-        let tenTK = KhoKeychainFacebookFanpage.dungChung.tenHienThiTaiKhoanHienTai
-        nhanTaiKhoanFB.text = "🛡️ Keychain cục bộ • Tài khoản: \(tenTK) (chỉ trên máy này)"
         danhSachFanpageFB = KhoKeychainFacebookFanpage.dungChung.layDanhSachFanpage()
-        if !danhSachFanpageFB.contains(where: { $0.pageId == pageIdFBDangChon }) {
-            let luuGanNhat = KhoKeychainFacebookFanpage.dungChung.layPageIdDangChon() ?? ""
-            if danhSachFanpageFB.contains(where: { $0.pageId == luuGanNhat }) {
-                pageIdFBDangChon = luuGanNhat
-            } else {
-                pageIdFBDangChon = danhSachFanpageFB.first?.pageId ?? ""
+        xayDungDanhSachFanpageHopNhat()
+
+        guard !dangTaiFanpageMessengerCloud else { return }
+        dangTaiFanpageMessengerCloud = true
+        DichVuDongBo.dungChung.taiCauHinhAIMessenger { [weak self] kq in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.dangTaiFanpageMessengerCloud = false
+                if case .success(let res) = kq {
+                    self.danhSachPageMessengerCloud = res.pages
+                }
+                self.xayDungDanhSachFanpageHopNhat()
             }
         }
+    }
+
+    private func xayDungDanhSachFanpageHopNhat() {
+        var ketQua: [MucFanpageDangBai] = []
+        var daCoIds = Set<String>()
+
+        for mp in danhSachPageMessengerCloud where mp.coToken {
+            let ten = mp.tenFanpage.trimmingCharacters(in: .whitespacesAndNewlines)
+            let coKC = danhSachFanpageFB.contains(where: { $0.pageId == mp.pageId })
+            ketQua.append(MucFanpageDangBai(
+                pageId: mp.pageId,
+                tenFanpage: ten.isEmpty ? "Fanpage \(mp.pageId)" : ten,
+                tokenCuoi: mp.tokenCuoi,
+                dungTokenMessengerCloud: true,
+                coTrongKeychain: coKC,
+                batAiMessenger: mp.batAi
+            ))
+            daCoIds.insert(mp.pageId)
+        }
+
+        for kc in danhSachFanpageFB where !daCoIds.contains(kc.pageId) {
+            let duoi = kc.moTaTokenAn.replacingOccurrences(of: "••••", with: "")
+            ketQua.append(MucFanpageDangBai(
+                pageId: kc.pageId,
+                tenFanpage: kc.tenFanpage,
+                tokenCuoi: duoi,
+                dungTokenMessengerCloud: false,
+                coTrongKeychain: true,
+                batAiMessenger: false
+            ))
+            daCoIds.insert(kc.pageId)
+        }
+
+        danhSachFanpageHopNhat = ketQua
+        if !danhSachFanpageHopNhat.contains(where: { $0.pageId == pageIdFBDangChon }) {
+            let luuGanNhat = KhoKeychainFacebookFanpage.dungChung.layPageIdDangChon() ?? ""
+            if danhSachFanpageHopNhat.contains(where: { $0.pageId == luuGanNhat }) {
+                pageIdFBDangChon = luuGanNhat
+            } else {
+                pageIdFBDangChon = danhSachFanpageHopNhat.first?.pageId ?? ""
+            }
+        }
+
+        let soMessenger = danhSachFanpageHopNhat.filter { $0.dungTokenMessengerCloud }.count
+        if soMessenger > 0 {
+            nhanTaiKhoanFB.text = "🤖 Tự dùng chung Token từ tab AI Mess (\(soMessenger) Fanpage đồng bộ Cloudflare — không cần nhập lại)"
+            nhanTaiKhoanFB.textColor = BangMauBCTD.xanhLaDam
+        } else if !danhSachFanpageHopNhat.isEmpty {
+            let tenTK = KhoKeychainFacebookFanpage.dungChung.tenHienThiTaiKhoanHienTai
+            nhanTaiKhoanFB.text = "🛡️ Đang dùng khóa cục bộ Keychain • Tài khoản: \(tenTK)"
+            nhanTaiKhoanFB.textColor = BangMauBCTD.xanhChuDaoDam
+        } else {
+            nhanTaiKhoanFB.text = "⚠️ Chưa có Fanpage kết nối. Hãy thêm Page ID & Token ở tab 🤖 AI Mess để dùng chung cho cả AI & Đăng bài."
+            nhanTaiKhoanFB.textColor = BangMauBCTD.camPhanTich
+        }
+
         capNhatMenuFanpageFB()
     }
 
     private func capNhatMenuFanpageFB() {
-        if danhSachFanpageFB.isEmpty {
+        if danhSachFanpageHopNhat.isEmpty {
             nutChonFanpageFB.menu = nil
             nutChonFanpageFB.showsMenuAsPrimaryAction = false
-            nutChonFanpageFB.setTitle("📘 Chưa kết nối Fanpage — Chạm để thêm khóa FB", for: .normal)
+            nutChonFanpageFB.setTitle("🤖 Chưa có Fanpage — Chạm để sang tab AI Mess cài Token", for: .normal)
             return
         }
-        let actions = danhSachFanpageFB.map { page in
-            UIAction(
-                title: "\(page.tenFanpage) (\(page.moTaTokenAn))",
+        let actions = danhSachFanpageHopNhat.map { page in
+            let icon = page.dungTokenMessengerCloud ? "🤖" : "🔐"
+            return UIAction(
+                title: "\(icon) \(page.tenFanpage) (\(page.moTaNguon))",
                 state: page.pageId == pageIdFBDangChon ? .on : .off
             ) { [weak self] _ in
                 guard let self else { return }
@@ -5385,14 +5667,15 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
         }
         nutChonFanpageFB.menu = UIMenu(title: "Chọn Fanpage đăng bài", children: actions)
         nutChonFanpageFB.showsMenuAsPrimaryAction = true
-        if let dangChon = danhSachFanpageFB.first(where: { $0.pageId == pageIdFBDangChon }) {
-            nutChonFanpageFB.setTitle("📘 \(dangChon.tenFanpage) (\(dangChon.moTaTokenAn)) ▾", for: .normal)
+        if let dangChon = danhSachFanpageHopNhat.first(where: { $0.pageId == pageIdFBDangChon }) {
+            let icon = dangChon.dungTokenMessengerCloud ? "🤖" : "🔐"
+            nutChonFanpageFB.setTitle("\(icon) \(dangChon.tenFanpage) • \(dangChon.moTaNguon) ▾", for: .normal)
         }
     }
 
     @objc private func bamNutChonFanpageKhiChuaCo() {
-        if danhSachFanpageFB.isEmpty {
-            bamMoQuanLyKhoaFB()
+        if danhSachFanpageHopNhat.isEmpty {
+            bamMoTabAIMessenger()
         }
     }
 
@@ -5445,22 +5728,26 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
 
     private func layNoiDungBaiDangThucTe() -> String {
         let raw = (oBaiDangFB.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if raw == Self.goiYMacDinhBaiDangFB { return "" }
+        if raw == Self.goiYMacDinhBaiDangFB
+            || raw.hasPrefix("✍️ Đang tự động viết")
+            || raw.hasPrefix("✍️ Đang viết lại") {
+            return ""
+        }
         return raw
     }
 
     @objc private func bamDangLenFanpageFB() {
         view.endEditing(true)
         guard !dangDangBaiFB else { return }
-        guard let fanpage = danhSachFanpageFB.first(where: { $0.pageId == pageIdFBDangChon }) else {
+        guard let fanpage = danhSachFanpageHopNhat.first(where: { $0.pageId == pageIdFBDangChon }) else {
             let tb = UIAlertController(
-                title: "Chưa kết nối Fanpage Facebook",
-                message: "Tài khoản này chưa lưu khóa Fanpage nào trong Keychain trên máy. Bạn có muốn mở mục Quản lý khóa FB để thêm không?",
+                title: "Chưa có Fanpage Facebook",
+                message: "Bạn chưa cấu hình Page ID & Token nào. Hãy mở tab 🤖 AI Mess để lưu Token một lần duy nhất — dùng chung cho cả AI trả lời Messenger lẫn Đăng bài!",
                 preferredStyle: .alert
             )
             tb.addAction(UIAlertAction(title: "Để sau", style: .cancel))
-            tb.addAction(UIAlertAction(title: "Mở Quản lý khóa FB", style: .default) { [weak self] _ in
-                self?.bamMoQuanLyKhoaFB()
+            tb.addAction(UIAlertAction(title: "Mở tab 🤖 AI Mess", style: .default) { [weak self] _ in
+                self?.bamMoTabAIMessenger()
             })
             present(tb, animated: true)
             return
@@ -5474,21 +5761,34 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
 
         if loai == 0 {
             guard let img = anhKetQua else {
-                hienThongBao(tieuDe: "Chưa có ảnh poster", noiDung: "Hãy tạo ảnh truyền thông trước hoặc chuyển sang chế độ “🎬 Video + Bài” / “📝 Chỉ chữ”.")
+                hienThongBao(tieuDe: "Chưa có ảnh để đăng", noiDung: "Hãy bấm “🖼️ Chọn ảnh từ máy” ở mục 1, tạo ảnh ở tab 📝 Tạo bài, hoặc chuyển sang “📝 Chỉ chữ”.")
                 return
             }
             anhGui = img
             tenCheDo = "🖼️ Ảnh poster + Bài viết"
         } else if loai == 1 {
             guard let vUrl = videoKetQuaURL, FileManager.default.fileExists(atPath: vUrl.path) else {
-                hienThongBao(tieuDe: "Chưa có video", noiDung: "Hãy tạo video Google Flow trước hoặc chuyển sang chế độ “🖼️ Ảnh + Bài” / “📝 Chỉ chữ”.")
+                hienThongBao(tieuDe: "Chưa có video", noiDung: "Hãy tạo video Google Flow trước hoặc chuyển sang “🖼️ Ảnh + Bài” / “📝 Chỉ chữ”.")
+                return
+            }
+            if !fanpage.coTrongKeychain {
+                let tb = UIAlertController(
+                    title: "Cần đồng bộ Token về máy để đăng Video",
+                    message: "Ảnh và bài viết chữ dùng trực tiếp Token AI Messenger trên Cloudflare. Riêng Video dung lượng lớn cần tải thẳng từ iPhone, bạn chỉ cần sang tab 🤖 AI Mess dán lại Token rồi bấm Lưu 1 lần là máy sẽ tự lưu vào Keychain.",
+                    preferredStyle: .alert
+                )
+                tb.addAction(UIAlertAction(title: "Đóng", style: .cancel))
+                tb.addAction(UIAlertAction(title: "Mở tab 🤖 AI Mess", style: .default) { [weak self] _ in
+                    self?.bamMoTabAIMessenger()
+                })
+                present(tb, animated: true)
                 return
             }
             videoGui = vUrl
             tenCheDo = "🎬 Video + Bài viết"
         } else {
             guard !noiDung.isEmpty else {
-                hienThongBao(tieuDe: "Chưa có nội dung bài viết", noiDung: "Hãy tạo bài viết Facebook hoặc nhập nội dung vào ô bài đăng ở mục 5 trước khi đăng.")
+                hienThongBao(tieuDe: "Chưa có nội dung bài viết", noiDung: "Hãy nhập nội dung vào ô bài đăng ở mục 1 hoặc tạo bài ở tab 📝 Tạo bài trước khi đăng.")
                 return
             }
             tenCheDo = "📝 Chỉ bài viết"
@@ -5534,9 +5834,13 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
             ? "(Không kèm chữ)"
             : String(noiDung.prefix(160)) + (noiDung.count > 160 ? "…" : "")
 
+        let nguonToken = fanpage.dungTokenMessengerCloud && videoGui == nil
+            ? "Token AI Messenger (Cloudflare)"
+            : "Keychain cục bộ"
+
         let hopXacNhan = UIAlertController(
             title: tieuDeXacNhan,
-            message: "Fanpage: \(fanpage.tenFanpage)\nHình thức: \(tenCheDo)\n\(dongThoiGian)\n\nNội dung:\n\(tomTatNoiDung)",
+            message: "Fanpage: \(fanpage.tenFanpage)\nNguồn khóa: \(nguonToken)\nHình thức: \(tenCheDo)\n\(dongThoiGian)\n\nNội dung:\n\(tomTatNoiDung)",
             preferredStyle: .alert
         )
         hopXacNhan.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
@@ -5552,8 +5856,37 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
         present(hopXacNhan, animated: true)
     }
 
+    private func nenAnhThanhBase64ChoMessengerPublish(_ anh: UIImage) -> String? {
+        return autoreleasepool {
+            let maxSide: CGFloat = 1800
+            let w = anh.size.width * anh.scale
+            let h = anh.size.height * anh.scale
+            let kichThuoc: CGSize
+            if max(w, h) > maxSide, w > 10, h > 10 {
+                let scale = maxSide / max(w, h)
+                kichThuoc = CGSize(width: (w * scale).rounded(), height: (h * scale).rounded())
+            } else {
+                kichThuoc = CGSize(width: max(1, w.rounded()), height: max(1, h.rounded()))
+            }
+            let fmt = UIGraphicsImageRendererFormat()
+            fmt.scale = 1.0
+            fmt.opaque = true
+            let anhVe = UIGraphicsImageRenderer(size: kichThuoc, format: fmt).image { ctx in
+                UIColor.white.setFill()
+                ctx.fill(CGRect(origin: .zero, size: kichThuoc))
+                anh.draw(in: CGRect(origin: .zero, size: kichThuoc))
+            }
+            for q in [CGFloat(0.86), 0.72, 0.58] {
+                if let data = anhVe.jpegData(compressionQuality: q), data.count <= 6_500_000 {
+                    return data.base64EncodedString()
+                }
+            }
+            return anhVe.jpegData(compressionQuality: 0.45)?.base64EncodedString()
+        }
+    }
+
     private func thucThiDangLenFanpageFB(
-        fanpage: ThongTinFanpageFacebook,
+        fanpage: MucFanpageDangBai,
         noiDung: String,
         anh: UIImage?,
         videoURL: URL?,
@@ -5562,6 +5895,7 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
         dangDangBaiFB = true
         nutDangLenFanpageFB.isEnabled = false
         nutQuanLyKhoaFB.isEnabled = false
+        nutMoTabAIMessengerTuDangBai.isEnabled = false
         vongQuayDangFB.startAnimating()
         nhanTrangThaiDangFB.textColor = BangMauBCTD.xanhChuDao
         let hanhDongText: String
@@ -5577,60 +5911,122 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
         }
         nhanTrangThaiDangFB.text = hanhDongText
 
+        let xuLyKetQuaDang: (Result<(postId: String, duongDanBai: URL?, laBanNhap: Bool, laHenGio: Bool, mocHenGio: Date?), Error>) -> Void = { [weak self] ketQua in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.dangDangBaiFB = false
+                self.nutDangLenFanpageFB.isEnabled = true
+                self.nutQuanLyKhoaFB.isEnabled = true
+                self.nutMoTabAIMessengerTuDangBai.isEnabled = true
+                self.vongQuayDangFB.stopAnimating()
+
+                switch ketQua {
+                case .success(let kq):
+                    let dinhDang = DateFormatter()
+                    dinhDang.locale = Locale(identifier: "vi_VN")
+                    dinhDang.dateFormat = "HH:mm dd/MM/yyyy"
+                    let tieuDeTB: String
+                    let thongDiep: String
+                    let tenNutMo: String
+                    if kq.laBanNhap {
+                        tieuDeTB = "🔒 Đã lưu Bản nháp thử nghiệm"
+                        thongDiep = "✅ Bài thử đã lưu vào mục Bản nháp của Fanpage \"\(fanpage.tenFanpage)\" (Mã: \(kq.postId)). Chỉ quản trị viên mới thấy trong Meta Business Suite → Nội dung → Bản nháp, khách hàng hoàn toàn không thấy."
+                        tenNutMo = "🌐 Mở mục Bản nháp (Business Suite)"
+                    } else if kq.laHenGio, let moc = kq.mocHenGio {
+                        tieuDeTB = "⏰ Đã hẹn giờ đăng bài"
+                        thongDiep = "✅ Đã hẹn giờ đăng lên Fanpage \"\(fanpage.tenFanpage)\" lúc \(dinhDang.string(from: moc))."
+                        tenNutMo = "🌐 Mở mục Bài đã lên lịch"
+                    } else {
+                        tieuDeTB = "✅ Đã đăng công khai lên Facebook"
+                        thongDiep = "✅ Đã đăng thành công lên Fanpage \"\(fanpage.tenFanpage)\"!"
+                        tenNutMo = "🌐 Mở bài trên Facebook"
+                    }
+                    self.nhanTrangThaiDangFB.textColor = BangMauBCTD.xanhLaDam
+                    self.nhanTrangThaiDangFB.text = thongDiep
+
+                    let tb = UIAlertController(title: tieuDeTB, message: thongDiep, preferredStyle: .alert)
+                    if let urlBai = kq.duongDanBai {
+                        tb.addAction(UIAlertAction(title: tenNutMo, style: .default) { _ in
+                            UIApplication.shared.open(urlBai)
+                        })
+                    }
+                    tb.addAction(UIAlertAction(title: "Đóng", style: .cancel))
+                    self.present(tb, animated: true)
+
+                case .failure(let loi):
+                    self.nhanTrangThaiDangFB.textColor = .systemRed
+                    self.nhanTrangThaiDangFB.text = "⚠️ \(loi.localizedDescription)"
+                    self.hienThongBao(tieuDe: "Chưa đăng được lên Facebook", noiDung: loi.localizedDescription)
+                }
+            }
+        }
+
+        // Ưu tiên đăng qua Cloudflare Worker bằng chính Page Access Token đã lưu ở tab AI Messenger (không cần Keychain trên máy)
+        if videoURL == nil, fanpage.dungTokenMessengerCloud {
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                guard let self else { return }
+                var payload: [String: Any] = [
+                    "page_id": fanpage.pageId,
+                    "message": noiDung
+                ]
+                let mocHenGio: Date?
+                switch cheDo {
+                case .banNhapChiMinhToi:
+                    payload["che_do"] = "draft"
+                    mocHenGio = nil
+                case .congKhaiNgay:
+                    payload["che_do"] = "public"
+                    mocHenGio = nil
+                case .henGio(let moc):
+                    payload["che_do"] = "schedule"
+                    payload["scheduled_publish_time"] = Int(moc.timeIntervalSince1970)
+                    mocHenGio = moc
+                }
+                if let anh {
+                    guard let b64 = self.nenAnhThanhBase64ChoMessengerPublish(anh), !b64.isEmpty else {
+                        xuLyKetQuaDang(.failure(NSError.dmx("Không nén được ảnh poster để gửi lên Fanpage.")))
+                        return
+                    }
+                    payload["image_base64"] = b64
+                }
+
+                DichVuDongBo.dungChung.dangBaiFacebookQuaMessengerToken(payload: payload) { kq in
+                    switch kq {
+                    case .success(let res):
+                        xuLyKetQuaDang(.success((
+                            postId: res.postId,
+                            duongDanBai: URL(string: res.postUrl),
+                            laBanNhap: res.laBanNhap,
+                            laHenGio: res.laHenGio,
+                            mocHenGio: mocHenGio
+                        )))
+                    case .failure(let loi):
+                        xuLyKetQuaDang(.failure(loi))
+                    }
+                }
+            }
+            return
+        }
+
+        // Dự phòng (hoặc đăng Video): gửi trực tiếp bằng Token lưu trong iOS Keychain
         DichVuFacebookFanpage.dungChung.dangBaiLenFanpage(
             pageId: fanpage.pageId,
             noiDung: noiDung,
             anh: anh,
             videoURL: videoURL,
             cheDo: cheDo
-        ) { [weak self] ketQua in
-            guard let self else { return }
-            self.dangDangBaiFB = false
-            self.nutDangLenFanpageFB.isEnabled = true
-            self.nutQuanLyKhoaFB.isEnabled = true
-            self.vongQuayDangFB.stopAnimating()
-
+        ) { ketQua in
             switch ketQua {
             case .success(let kq):
-                let dinhDang = DateFormatter()
-                dinhDang.locale = Locale(identifier: "vi_VN")
-                dinhDang.dateFormat = "HH:mm dd/MM/yyyy"
-                let tieuDeTB: String
-                let thongDiep: String
-                let tenNutMo: String
-                if kq.laBanNhap {
-                    tieuDeTB = "🔒 Đã lưu Bản nháp thử nghiệm"
-                    thongDiep = "✅ Bài thử đã lưu vào mục Bản nháp của Fanpage \"\(fanpage.tenFanpage)\" (Mã: \(kq.postId)). Chỉ quản trị viên mới thấy trong Meta Business Suite → Nội dung → Bản nháp, khách hàng hoàn toàn không thấy."
-                    tenNutMo = "🌐 Mở mục Bản nháp (Business Suite)"
-                } else if kq.laHenGio, let moc = kq.thoiGianHenGio {
-                    tieuDeTB = "⏰ Đã hẹn giờ đăng bài"
-                    thongDiep = "✅ Đã hẹn giờ đăng lên Fanpage \"\(fanpage.tenFanpage)\" lúc \(dinhDang.string(from: moc))."
-                    tenNutMo = "🌐 Mở mục Bài đã lên lịch"
-                } else {
-                    tieuDeTB = "✅ Đã đăng công khai lên Facebook"
-                    thongDiep = "✅ Đã đăng thành công lên Fanpage \"\(fanpage.tenFanpage)\"!"
-                    tenNutMo = "🌐 Mở bài trên Facebook"
-                }
-                self.nhanTrangThaiDangFB.textColor = BangMauBCTD.xanhLaDam
-                self.nhanTrangThaiDangFB.text = thongDiep
-
-                let tb = UIAlertController(
-                    title: tieuDeTB,
-                    message: thongDiep,
-                    preferredStyle: .alert
-                )
-                if let urlBai = kq.duongDanBai {
-                    tb.addAction(UIAlertAction(title: tenNutMo, style: .default) { _ in
-                        UIApplication.shared.open(urlBai)
-                    })
-                }
-                tb.addAction(UIAlertAction(title: "Đóng", style: .cancel))
-                self.present(tb, animated: true)
-
+                xuLyKetQuaDang(.success((
+                    postId: kq.postId,
+                    duongDanBai: kq.duongDanBai,
+                    laBanNhap: kq.laBanNhap,
+                    laHenGio: kq.laHenGio,
+                    mocHenGio: kq.thoiGianHenGio
+                )))
             case .failure(let loi):
-                self.nhanTrangThaiDangFB.textColor = .systemRed
-                self.nhanTrangThaiDangFB.text = "⚠️ \(loi.localizedDescription)"
-                self.hienThongBao(tieuDe: "Chưa đăng được lên Facebook", noiDung: loi.localizedDescription)
+                xuLyKetQuaDang(.failure(loi))
             }
         }
     }
@@ -5702,6 +6098,7 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
     @objc private func bamThemPhongCachTuAnh() {
         view.endEditing(true)
         dangChonAnhChoPhongCach = true
+        dangChonAnhDangFB = false
         var config = PHPickerConfiguration(photoLibrary: .shared())
         config.selectionLimit = 1
         config.filter = .images
@@ -5792,6 +6189,7 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
     @objc private func bamNhapAnhMau() {
         view.endEditing(true)
         dangChonAnhChoPhongCach = false
+        dangChonAnhDangFB = false
         var config = PHPickerConfiguration(photoLibrary: .shared())
         config.selectionLimit = 1
         config.filter = .images
@@ -5813,7 +6211,9 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
 
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         let laChonAnhPhongCach = dangChonAnhChoPhongCach
+        let laChonAnhDangFB = dangChonAnhDangFB
         dangChonAnhChoPhongCach = false
+        dangChonAnhDangFB = false
         picker.dismiss(animated: true)
         guard let provider = results.first?.itemProvider,
               provider.canLoadObject(ofClass: UIImage.self) else { return }
@@ -5823,6 +6223,15 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
                 guard let self else { return }
                 if laChonAnhPhongCach {
                     self.xuLyAnhTaoPhongCachMoi(img)
+                    return
+                }
+                if laChonAnhDangFB {
+                    self.anhKetQua = img
+                    self.anhKetQuaView.image = img
+                    self.theAnhKetQua.isHidden = false
+                    self.chonLoaiDinhKemFB.selectedSegmentIndex = 0
+                    self.dongBoXemTruocDangBaiFB()
+                    self.luuPhienLamViec(ngayLapTuc: true)
                     return
                 }
                 self.anhMau = img
@@ -6219,6 +6628,7 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
                 self.anhKetQua = anhSach
                 self.anhKetQuaView.image = anhSach
                 self.theAnhKetQua.isHidden = false
+                self.dongBoXemTruocDangBaiFB()
             } else if case .failure(let err) = kqAnh {
                 cacLoi.append("Ảnh: \(err.localizedDescription)")
             }
@@ -6254,6 +6664,7 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
                 self.anhKetQua = anhSach
                 self.anhKetQuaView.image = anhSach
                 self.theAnhKetQua.isHidden = false
+                self.dongBoXemTruocDangBaiFB()
                 self.datTrangThaiDangTai(false, thongDiep: "✅ Đã tạo xong ảnh truyền thông mới!", mau: BangMauBCTD.xanhLaDam)
                 self.luuPhienLamViec(ngayLapTuc: true)
             case .failure(let err):
@@ -6313,6 +6724,7 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
         case 1: oBaiDangFB.text = baiDang.chuyenNghiep
         default: oBaiDangFB.text = baiDang.chotSale
         }
+        dongBoXemTruocDangBaiFB()
     }
 
     @objc private func doiPhongCachBai() {
@@ -6324,7 +6736,20 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
     func textViewDidChange(_ textView: UITextView) {
         if textView === oBaiDangFB {
             luuLaiBaiDangHienTaiTuTextView()
+            if !dangDongBoTextFB {
+                dangDongBoTextFB = true
+                oNoiDungDangFB.text = layNoiDungBaiDangThucTe()
+                dangDongBoTextFB = false
+            }
             lenLichLuuPhien()
+        } else if textView === oNoiDungDangFB {
+            if !dangDongBoTextFB {
+                dangDongBoTextFB = true
+                oBaiDangFB.text = oNoiDungDangFB.text
+                dangDongBoTextFB = false
+                luuLaiBaiDangHienTaiTuTextView()
+                lenLichLuuPhien()
+            }
         } else if textView === oDiemNoiBat {
             khiThayDoiThongTinSanPham()
         } else if textView === oPromptFlow {
@@ -6420,6 +6845,7 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
         if coBai {
             hienThiBaiDangTheoPhongCachHienTai()
         }
+        dongBoXemTruocDangBaiFB()
 
         if phien.anhKetQua != nil || phien.videoKetQuaURL != nil || coBai {
             let df = DateFormatter()
@@ -6458,6 +6884,7 @@ final class ManHinhTruyenThong: UIViewController, PHPickerViewControllerDelegate
             self.chonPhongCachBai.selectedSegmentIndex = 0
             self.chiSoPhongCachHienTai = 0
             self.oBaiDangFB.text = "Nội dung bài đăng Facebook theo 3 phong cách (Hài hước, Chuyên nghiệp, Chốt sale) sẽ hiển thị ở đây sau khi tạo."
+            self.dongBoXemTruocDangBaiFB()
             self.napDuLieuTabHienTaiLenGiaoDien()
             self.nhanTrangThai.text = "Đã tạo phiên làm việc mới."
             self.nhanTrangThai.textColor = BangMauBCTD.chuPhu

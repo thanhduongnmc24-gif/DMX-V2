@@ -5376,5 +5376,219 @@ async function handleDmxFacebookMessengerApi(request, env, url, user, ctx = null
     return jsonResponse({ ok: true });
   }
 
+  if (method === "POST" && path === "/api/dmx/fb-messenger/publish") {
+    const body = await request.json().catch(() => ({}));
+    const pageId = String(body?.page_id || "").trim();
+    if (!/^\d{5,30}$/.test(pageId)) {
+      return jsonResponse({ loi: "Page ID Facebook không hợp lệ." }, 400);
+    }
+
+    const pageRow = await db
+      .prepare("SELECT * FROM dmx_fb_messenger_pages WHERE page_id = ? LIMIT 1")
+      .bind(pageId)
+      .first();
+    if (!pageRow) {
+      return jsonResponse({ loi: "Không tìm thấy Fanpage này trong cấu hình AI Messenger." }, 404);
+    }
+    if (String(pageRow.nguoi_dung_id) !== user.id && !user.laAdmin) {
+      return jsonResponse({ loi: "Bạn không có quyền đăng bài lên Fanpage này." }, 403);
+    }
+
+    const pageToken = await decryptFbSecret(env, pageRow.page_access_token_enc);
+    if (!pageToken) {
+      return jsonResponse(
+        { loi: "Fanpage này chưa lưu Page Access Token trong tab 🤖 AI Mess. Hãy dán Token và bấm Lưu trước." },
+        400
+      );
+    }
+
+    const message = String(body?.message || "").trim().slice(0, 20000);
+    const cheDoRaw = String(body?.che_do || "draft").trim().toLowerCase();
+    const cheDo = cheDoRaw === "public" || cheDoRaw === "schedule" ? cheDoRaw : "draft";
+    let scheduledTs = 0;
+    if (cheDo === "schedule") {
+      scheduledTs = Math.floor(Number(body?.scheduled_publish_time || 0));
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (!Number.isFinite(scheduledTs) || scheduledTs < nowSec + 600) {
+        return jsonResponse({ loi: "Facebook yêu cầu thời gian hẹn giờ phải cách hiện tại ít nhất 10 phút." }, 400);
+      }
+      if (scheduledTs > nowSec + 30 * 86400) {
+        return jsonResponse({ loi: "Facebook chỉ hỗ trợ hẹn giờ đăng tối đa 30 ngày tới." }, 400);
+      }
+    }
+
+    let imageBytes = null;
+    let imageMime = "image/jpeg";
+    let imageExt = "jpg";
+    const rawImageB64 = String(body?.image_base64 || "").trim();
+    if (rawImageB64) {
+      const cleanedB64 = rawImageB64.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, "").replace(/\s+/g, "");
+      if (cleanedB64.length > 12_000_000) {
+        return jsonResponse({ loi: "Ảnh đính kèm quá lớn (tối đa 8 MB). Hãy chọn hoặc nén ảnh nhỏ hơn." }, 400);
+      }
+      try {
+        const bin = atob(cleanedB64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        if (bytes.byteLength > 8_500_000) {
+          return jsonResponse({ loi: "Ảnh đính kèm vượt quá giới hạn 8 MB." }, 400);
+        }
+        if (!isAllowedImageBytes(bytes)) {
+          return jsonResponse({ loi: "Định dạng ảnh không hợp lệ (chỉ hỗ trợ JPEG, PNG, WebP)." }, 400);
+        }
+        imageBytes = bytes;
+        if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+          imageMime = "image/png";
+          imageExt = "png";
+        } else if (bytes.length >= 12 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) {
+          imageMime = "image/webp";
+          imageExt = "webp";
+        }
+      } catch {
+        return jsonResponse({ loi: "Dữ liệu ảnh base64 không hợp lệ." }, 400);
+      }
+    }
+
+    if (!imageBytes && !message) {
+      return jsonResponse({ loi: "Vui lòng nhập nội dung bài viết hoặc chọn ảnh trước khi đăng." }, 400);
+    }
+
+    const translateGraphError = (errObj, httpStatus) => {
+      const code = Number(errObj?.code || 0);
+      const rawMsg = String(errObj?.message || "").trim();
+      const lower = rawMsg.toLowerCase();
+      if (code === 190) {
+        return "Page Access Token trong tab 🤖 AI Mess đã hết hạn hoặc bị thu hồi (mã 190). Hãy tạo lại Token mới trên Meta Developers rồi cập nhật ở tab 🤖 AI Mess.";
+      }
+      if (
+        code === 200 ||
+        code === 10 ||
+        lower.includes("pages_manage_posts") ||
+        lower.includes("permission") ||
+        lower.includes("not authorized")
+      ) {
+        return (
+          "Token AI Messenger hiện tại chưa có quyền đăng bài lên Trang (pages_manage_posts).\n\n" +
+          "Cách bật dùng chung 1 Token cho cả AI Messenger & Đăng bài:\n" +
+          "1. Mở Meta Developers → Công cụ → Graph API Explorer (chọn ứng dụng của bạn).\n" +
+          "2. Thêm quyền: pages_messaging, pages_manage_posts, pages_read_engagement → chọn Fanpage → Tạo Page Access Token.\n" +
+          "3. Dán Token mới đó vào tab 🤖 AI Mess → bấm Lưu.\n\n" +
+          (rawMsg ? `Chi tiết Meta (mã ${code || httpStatus}): ${rawMsg}` : `HTTP ${httpStatus}`)
+        );
+      }
+      if (code === 100 && lower.includes("schedule")) {
+        return "Thời gian hẹn giờ không hợp lệ (Facebook yêu cầu từ 10 phút đến 30 ngày tới).";
+      }
+      return rawMsg ? `Facebook từ chối đăng bài (mã ${code || httpStatus}): ${rawMsg}` : `Facebook trả về lỗi HTTP ${httpStatus}.`;
+    };
+
+    const parseFbJson = async res => {
+      const text = await res.text().catch(() => "");
+      let parsed = null;
+      try {
+        parsed = text ? JSON.parse(text) : null;
+      } catch {}
+      return { ok: res.ok && !parsed?.error, status: res.status, data: parsed };
+    };
+
+    let postId = "";
+    try {
+      if (!imageBytes) {
+        // Chỉ đăng chữ -> /{page_id}/feed
+        const form = new URLSearchParams();
+        form.set("access_token", pageToken);
+        form.set("message", message);
+        if (cheDo === "draft") {
+          form.set("published", "false");
+          form.set("unpublished_content_type", "DRAFT");
+        } else if (cheDo === "schedule") {
+          form.set("published", "false");
+          form.set("scheduled_publish_time", String(scheduledTs));
+        }
+        const fbRes = await fetch(`${FB_GRAPH_API_BASE}/${encodeURIComponent(pageId)}/feed`, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: form.toString(),
+        });
+        const parsed = await parseFbJson(fbRes);
+        if (!parsed.ok) {
+          return jsonResponse({ loi: translateGraphError(parsed.data?.error, parsed.status) }, 400);
+        }
+        postId = String(parsed.data?.id || "");
+      } else if (cheDo === "draft") {
+        // Ảnh + Bản nháp: Bước 1 tải ảnh tạm lên /{page_id}/photos (published=false, temporary=true)
+        const fd = new FormData();
+        fd.append("access_token", pageToken);
+        fd.append("published", "false");
+        fd.append("temporary", "true");
+        fd.append("source", new Blob([imageBytes], { type: imageMime }), `poster.${imageExt}`);
+        const step1Res = await fetch(`${FB_GRAPH_API_BASE}/${encodeURIComponent(pageId)}/photos`, {
+          method: "POST",
+          body: fd,
+        });
+        const step1 = await parseFbJson(step1Res);
+        if (!step1.ok || !step1.data?.id) {
+          return jsonResponse({ loi: translateGraphError(step1.data?.error, step1.status) }, 400);
+        }
+        // Bước 2 tạo bài viết nháp gắn media_fbid vào /{page_id}/feed
+        const form = new URLSearchParams();
+        form.set("access_token", pageToken);
+        form.set("published", "false");
+        form.set("unpublished_content_type", "DRAFT");
+        form.set("attached_media[0]", JSON.stringify({ media_fbid: String(step1.data.id) }));
+        if (message) form.set("message", message);
+        const step2Res = await fetch(`${FB_GRAPH_API_BASE}/${encodeURIComponent(pageId)}/feed`, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: form.toString(),
+        });
+        const step2 = await parseFbJson(step2Res);
+        if (!step2.ok) {
+          return jsonResponse({ loi: translateGraphError(step2.data?.error, step2.status) }, 400);
+        }
+        postId = String(step2.data?.id || step1.data.id || "");
+      } else {
+        // Ảnh + Công khai / Hẹn giờ -> /{page_id}/photos
+        const fd = new FormData();
+        fd.append("access_token", pageToken);
+        if (message) fd.append("caption", message);
+        if (cheDo === "schedule") {
+          fd.append("published", "false");
+          fd.append("scheduled_publish_time", String(scheduledTs));
+        }
+        fd.append("source", new Blob([imageBytes], { type: imageMime }), `poster.${imageExt}`);
+        const fbRes = await fetch(`${FB_GRAPH_API_BASE}/${encodeURIComponent(pageId)}/photos`, {
+          method: "POST",
+          body: fd,
+        });
+        const parsed = await parseFbJson(fbRes);
+        if (!parsed.ok) {
+          return jsonResponse({ loi: translateGraphError(parsed.data?.error, parsed.status) }, 400);
+        }
+        postId = String(parsed.data?.post_id || parsed.data?.id || "");
+      }
+    } catch (err) {
+      return jsonResponse({ loi: `Không kết nối được Meta Graph API: ${String(err?.message || err)}` }, 502);
+    }
+
+    const postUrl =
+      cheDo === "draft"
+        ? `https://business.facebook.com/latest/posts/draft_posts?asset_id=${encodeURIComponent(pageId)}`
+        : cheDo === "schedule"
+        ? `https://business.facebook.com/latest/posts/scheduled_posts?asset_id=${encodeURIComponent(pageId)}`
+        : postId
+        ? `https://www.facebook.com/${encodeURIComponent(postId)}`
+        : `https://www.facebook.com/${encodeURIComponent(pageId)}`;
+
+    return jsonResponse({
+      ok: true,
+      post_id: postId || pageId,
+      post_url: postUrl,
+      la_ban_nhap: cheDo === "draft",
+      la_hen_gio: cheDo === "schedule",
+      ten_fanpage: String(pageRow.ten_fanpage || `Fanpage ${pageId}`),
+    });
+  }
+
   return jsonResponse({ loi: "Không tìm thấy API AI Messenger yêu cầu." }, 404);
 }

@@ -1317,6 +1317,19 @@ final class DichVuDongBo {
         )
     }
 
+    func dangBaiFacebookQuaMessengerToken(
+        payload: [String: Any],
+        hoanTat: @escaping (Result<PhanHoiDangBaiMessengerFB, Error>) -> Void
+    ) {
+        guiWorkerDMX(
+            path: "/api/dmx/fb-messenger/publish",
+            method: "POST",
+            bodyDict: payload,
+            timeout: 65,
+            hoanTat: hoanTat
+        )
+    }
+
     // MARK: - 8. Quản lý Phiên, Token Refresh & HTTP Client cho Cloudflare Worker
 
     private func damBaoUserId(hoanTat: @escaping (String?) -> Void) {
@@ -1490,6 +1503,7 @@ final class DichVuDongBo {
         bodyDict: Any? = nil,
         bodyData: Data? = nil,
         sieuThiId: String? = nil,
+        timeout: TimeInterval = 22,
         thuLai: Bool = true,
         hoanTat: @escaping (Result<T, Error>) -> Void
     ) {
@@ -1505,7 +1519,7 @@ final class DichVuDongBo {
         }
         var req = URLRequest(url: url)
         req.httpMethod = method
-        req.timeoutInterval = 22
+        req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -1536,6 +1550,7 @@ final class DichVuDongBo {
                         bodyDict: bodyDict,
                         bodyData: bodyData,
                         sieuThiId: sieuThiId,
+                        timeout: timeout,
                         thuLai: false,
                         hoanTat: hoanTat
                     )
@@ -1669,6 +1684,7 @@ extension Notification.Name {
     static let taiKhoanDMXBiDangXuat = Notification.Name("taiKhoanDMXBiDangXuat")
     static let sieuThiDMXDaThayDoi = Notification.Name("sieuThiDMXDaThayDoi")
     static let quyenTaiKhoanDMXDaThayDoi = Notification.Name("quyenTaiKhoanDMXDaThayDoi")
+    static let cauHinhAIMessengerDaCapNhat = Notification.Name("cauHinhAIMessengerDaCapNhat")
 }
 
 extension NSError {

@@ -180,11 +180,40 @@ struct PhanHoiThuAIMessenger: Codable {
     }
 }
 
+struct PhanHoiDangBaiMessengerFB: Codable {
+    let ok: Bool
+    let postId: String
+    let postUrl: String
+    let laBanNhap: Bool
+    let laHenGio: Bool
+    let tenFanpage: String
+
+    enum CodingKeys: String, CodingKey {
+        case ok
+        case postId = "post_id"
+        case postUrl = "post_url"
+        case laBanNhap = "la_ban_nhap"
+        case laHenGio = "la_hen_gio"
+        case tenFanpage = "ten_fanpage"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ok = (try? c.decode(Bool.self, forKey: .ok)) ?? false
+        postId = (try? c.decode(String.self, forKey: .postId)) ?? ""
+        postUrl = (try? c.decode(String.self, forKey: .postUrl)) ?? ""
+        laBanNhap = (try? c.decode(Bool.self, forKey: .laBanNhap)) ?? false
+        laHenGio = (try? c.decode(Bool.self, forKey: .laHenGio)) ?? false
+        tenFanpage = (try? c.decode(String.self, forKey: .tenFanpage)) ?? ""
+    }
+}
+
 // MARK: - Màn hình Thiết lập & Điều khiển AI Trả Lời Messenger Fanpage
 
 final class ManHinhCauHinhAIMessenger: UIViewController {
     private let pageIdMacDinh: String?
     private let tenFanpageMacDinh: String?
+    private let laTabNhung: Bool
 
     private var danhSachPage: [CauHinhAIMessengerPage] = []
     private var pageDangChon: CauHinhAIMessengerPage?
@@ -234,15 +263,17 @@ final class ManHinhCauHinhAIMessenger: UIViewController {
 
     private let nganHoiThoai = UIStackView()
 
-    init(pageIdMacDinh: String? = nil, tenFanpageMacDinh: String? = nil) {
+    init(pageIdMacDinh: String? = nil, tenFanpageMacDinh: String? = nil, laTabNhung: Bool = false) {
         self.pageIdMacDinh = pageIdMacDinh
         self.tenFanpageMacDinh = tenFanpageMacDinh
+        self.laTabNhung = laTabNhung
         super.init(nibName: nil, bundle: nil)
     }
 
     required init?(coder: NSCoder) {
         self.pageIdMacDinh = nil
         self.tenFanpageMacDinh = nil
+        self.laTabNhung = false
         super.init(coder: coder)
     }
 
@@ -251,8 +282,10 @@ final class ManHinhCauHinhAIMessenger: UIViewController {
         title = "🤖 AI Trả Lời Messenger"
         view.backgroundColor = BangMauBCTD.nenThePhu
 
-        navigationItem.leftBarButtonItem = UIBarButtonItem(title: "Đóng", style: .done, target: self, action: #selector(bamDong))
-        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .refresh, target: self, action: #selector(taiDuLieu))
+        if !laTabNhung {
+            navigationItem.leftBarButtonItem = UIBarButtonItem(title: "Đóng", style: .done, target: self, action: #selector(bamDong))
+            navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .refresh, target: self, action: #selector(taiDuLieu))
+        }
 
         dungGiaoDien()
         taiDuLieu()
@@ -273,13 +306,14 @@ final class ManHinhCauHinhAIMessenger: UIViewController {
         ngan.translatesAutoresizingMaskIntoConstraints = false
         cuon.addSubview(ngan)
 
+        let topRef = laTabNhung ? view.topAnchor : view.safeAreaLayoutGuide.topAnchor
         NSLayoutConstraint.activate([
-            cuon.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            cuon.topAnchor.constraint(equalTo: topRef),
             cuon.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             cuon.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             cuon.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
-            ngan.topAnchor.constraint(equalTo: cuon.contentLayoutGuide.topAnchor, constant: 12),
+            ngan.topAnchor.constraint(equalTo: cuon.contentLayoutGuide.topAnchor, constant: laTabNhung ? 8 : 12),
             ngan.leadingAnchor.constraint(equalTo: cuon.frameLayoutGuide.leadingAnchor, constant: 14),
             ngan.trailingAnchor.constraint(equalTo: cuon.frameLayoutGuide.trailingAnchor, constant: -14),
             ngan.bottomAnchor.constraint(equalTo: cuon.contentLayoutGuide.bottomAnchor, constant: -32)
@@ -384,6 +418,20 @@ final class ManHinhCauHinhAIMessenger: UIViewController {
         nutNapKeychain.contentEdgeInsets = UIEdgeInsets(top: 9, left: 10, bottom: 9, right: 10)
         nutNapKeychain.addTarget(self, action: #selector(bamNapTuKeychainFB), for: .touchUpInside)
         stack.addArrangedSubview(nutNapKeychain)
+
+        if laTabNhung {
+            let nutTaiLai = UIButton(type: .system)
+            nutTaiLai.setTitle("🔄 Đồng bộ trạng thái & hội thoại từ Cloudflare", for: .normal)
+            nutTaiLai.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .semibold)
+            nutTaiLai.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+            nutTaiLai.backgroundColor = BangMauBCTD.nenHeaderPhu
+            nutTaiLai.layer.cornerRadius = 9
+            nutTaiLai.layer.borderWidth = 1
+            nutTaiLai.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+            nutTaiLai.contentEdgeInsets = UIEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
+            nutTaiLai.addTarget(self, action: #selector(taiDuLieu), for: .touchUpInside)
+            stack.addArrangedSubview(nutTaiLai)
+        }
 
         let lbBat = UILabel()
         lbBat.text = "Bật AI tự động trả lời khách hàng"
@@ -669,7 +717,7 @@ final class ManHinhCauHinhAIMessenger: UIViewController {
 
     // MARK: - Nạp dữ liệu & Cập nhật giao diện
 
-    @objc private func taiDuLieu() {
+    @objc func taiDuLieu() {
         vongQuay.startAnimating()
         nhanTrangThaiLuu.text = "Đang đồng bộ cấu hình AI Messenger từ Cloudflare..."
         nhanTrangThaiLuu.textColor = BangMauBCTD.chuPhu
@@ -1019,8 +1067,15 @@ final class ManHinhCauHinhAIMessenger: UIViewController {
                     if let saved = res.page {
                         self.pageDangChon = saved
                     }
-                    self.nhanTrangThaiLuu.text = "✅ Đã lưu cấu hình AI Messenger thành công!"
+                    // Tự động đồng bộ luôn Token vào Keychain cục bộ để đăng cả Video + Bài ở tab Đăng bài
+                    if !tok.isEmpty {
+                        let tenKC = (self.oTenFanpage.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let tenFinal = tenKC.isEmpty ? (res.page?.tenFanpage ?? "Fanpage \(pageId)") : tenKC
+                        _ = KhoKeychainFacebookFanpage.dungChung.luuFanpage(pageId: pageId, tenFanpage: tenFinal, token: tok)
+                    }
+                    self.nhanTrangThaiLuu.text = "✅ Đã lưu cấu hình AI Messenger (dùng chung luôn cho tab Đăng bài)!"
                     self.nhanTrangThaiLuu.textColor = BangMauBCTD.xanhLaDam
+                    NotificationCenter.default.post(name: .cauHinhAIMessengerDaCapNhat, object: nil)
                     self.taiDuLieu()
                 case .failure(let loi):
                     self.nhanTrangThaiLuu.text = "❌ \(loi.localizedDescription)"
@@ -1048,6 +1103,7 @@ final class ManHinhCauHinhAIMessenger: UIViewController {
                     switch kq {
                     case .success:
                         self.pageDangChon = nil
+                        NotificationCenter.default.post(name: .cauHinhAIMessengerDaCapNhat, object: nil)
                         self.taiDuLieu()
                     case .failure(let loi):
                         self.hienThongBao(tieuDe: "Xóa thất bại", noiDung: loi.localizedDescription)

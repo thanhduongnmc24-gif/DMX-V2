@@ -1765,3 +1765,130 @@ test("POST /api/dmx/fb-messenger/test remembers multi-turn context (ti vi -> 5 t
     globalThis.fetch = oldFetch;
   }
 });
+
+test("POST /api/dmx/fb-messenger/publish posts text/photo drafts & public posts using encrypted Messenger token and translates pages_manage_posts error", async () => {
+  const DB = createTestD1();
+  const R2_IMAGES = createMemoryR2();
+  const env = { DB, R2_IMAGES, JWT_SECRET, DMX_ADMIN_INIT_PASS: "Admin#2026" };
+  const admin = (await loginAs(env, "duongnt", "Admin#2026")).data;
+  const pageId = "1449566091582159";
+  const secretToken = "EAAG_MESSENGER_SHARED_TOKEN_ZDZD";
+
+  // 1. Lưu cấu hình AI Messenger với Page Access Token
+  const saveRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/fb-messenger/pages", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        page_id: pageId,
+        ten_fanpage: "Anh Hai Coder",
+        page_access_token: secretToken,
+        bat_ai: true,
+      }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(saveRes.status, 200);
+
+  const calls = [];
+  let forcePermError = false;
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(typeof url === "string" ? url : url.url);
+    assert.equal(u.hostname, "graph.facebook.com");
+    if (forcePermError) {
+      return Response.json(
+        { error: { code: 200, message: "(#200) Requires pages_manage_posts permission to manage the object" } },
+        { status: 403 }
+      );
+    }
+    if (u.pathname.endsWith(`/${pageId}/photos`)) {
+      assert.ok(init.body instanceof FormData);
+      const tokenSent = init.body.get("access_token");
+      assert.equal(tokenSent, secretToken);
+      const published = init.body.get("published");
+      const temporary = init.body.get("temporary");
+      const caption = init.body.get("caption");
+      const source = init.body.get("source");
+      assert.ok(source && source.size > 0);
+      calls.push({ endpoint: "photos", published, temporary, caption });
+      return Response.json({ id: "MEDIA_FBID_999", post_id: `${pageId}_88888` });
+    }
+    if (u.pathname.endsWith(`/${pageId}/feed`)) {
+      const params = new URLSearchParams(String(init.body || ""));
+      assert.equal(params.get("access_token"), secretToken);
+      calls.push({
+        endpoint: "feed",
+        message: params.get("message"),
+        published: params.get("published"),
+        unpublished_content_type: params.get("unpublished_content_type"),
+        attached_media: params.get("attached_media[0]"),
+      });
+      return Response.json({ id: `${pageId}_77777` });
+    }
+    throw new Error(`Unexpected Graph call: ${u.toString()}`);
+  };
+
+  // Minimal valid JPEG header bytes -> base64
+  const fakeJpegB64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]).toString("base64");
+
+  const publish = async payload =>
+    worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/fb-messenger/publish", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ page_id: pageId, ...payload }),
+      }),
+      env,
+      {}
+    );
+
+  try {
+    // 2. Đăng ảnh + caption chế độ Bản nháp (2 bước: /photos temporary -> /feed DRAFT)
+    const rDraft = await publish({
+      message: "Sale lớn Tivi 4K cuối tuần!",
+      image_base64: fakeJpegB64,
+      che_do: "draft",
+    });
+    assert.equal(rDraft.status, 200);
+    const dDraft = await rDraft.json();
+    assert.equal(dDraft.ok, true);
+    assert.equal(dDraft.la_ban_nhap, true);
+    assert.equal(dDraft.post_id, `${pageId}_77777`);
+    assert.match(dDraft.post_url, /draft_posts/);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].endpoint, "photos");
+    assert.equal(calls[0].published, "false");
+    assert.equal(calls[0].temporary, "true");
+    assert.equal(calls[1].endpoint, "feed");
+    assert.equal(calls[1].unpublished_content_type, "DRAFT");
+    assert.equal(calls[1].attached_media, JSON.stringify({ media_fbid: "MEDIA_FBID_999" }));
+
+    // 3. Đăng ảnh + caption Công khai (/photos trực tiếp)
+    calls.length = 0;
+    const rPub = await publish({
+      message: "Bài công khai siêu hot",
+      image_base64: `data:image/jpeg;base64,${fakeJpegB64}`,
+      che_do: "public",
+    });
+    assert.equal(rPub.status, 200);
+    const dPub = await rPub.json();
+    assert.equal(dPub.ok, true);
+    assert.equal(dPub.la_ban_nhap, false);
+    assert.equal(dPub.post_id, `${pageId}_88888`);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].endpoint, "photos");
+    assert.equal(calls[0].caption, "Bài công khai siêu hot");
+
+    // 4. Lỗi thiếu quyền pages_manage_posts -> dịch rõ tiếng Việt
+    forcePermError = true;
+    const rErr = await publish({ message: "Test quyền", che_do: "public" });
+    assert.equal(rErr.status, 400);
+    const dErr = await rErr.json();
+    assert.match(dErr.loi, /pages_manage_posts/);
+    assert.match(dErr.loi, /AI Mess/);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
