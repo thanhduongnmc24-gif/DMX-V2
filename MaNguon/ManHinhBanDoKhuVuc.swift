@@ -433,11 +433,13 @@ private final class GhimDiaDiemAnnotation: NSObject, MKAnnotation {
 private final class TuyenPhatToRoiPolyline: MKPolyline {
     var laVienNen: Bool = false
     var mauTuyen: UIColor = BangMauBCTD.xanhDatVach
+    var dangChinhSua: Bool = false
 }
 
 private final class VongBanKinhToRoiCircle: MKCircle {}
 
 private final class GhimNhanTuyenAnnotation: NSObject, MKAnnotation {
+    let tuyenId: String
     let soThuTu: Int
     let tenTuyen: String
     let moTa: String
@@ -447,11 +449,51 @@ private final class GhimNhanTuyenAnnotation: NSObject, MKAnnotation {
     var title: String? { tenTuyen }
     var subtitle: String? { moTa }
 
-    init(soThuTu: Int, tenTuyen: String, moTa: String, mauTuyen: UIColor, coordinate: CLLocationCoordinate2D) {
+    init(tuyenId: String = "", soThuTu: Int, tenTuyen: String, moTa: String, mauTuyen: UIColor, coordinate: CLLocationCoordinate2D) {
+        self.tuyenId = tuyenId
         self.soThuTu = soThuTu
         self.tenTuyen = tenTuyen
         self.moTa = moTa
         self.mauTuyen = mauTuyen
+        self.coordinate = coordinate
+    }
+}
+
+private final class GhimDiemTuyenAnnotation: NSObject, MKAnnotation {
+    let tuyenId: String
+    let diemId: String
+    var soThuTu: Int
+    var tenDiem: String
+    var diaChi: String
+    var mauTuyen: UIColor
+    var dangChinhSua: Bool
+    @objc dynamic var coordinate: CLLocationCoordinate2D
+
+    var title: String? { "#\(soThuTu) \(tenDiem)" }
+    var subtitle: String? {
+        if dangChinhSua {
+            return diaChi.isEmpty ? "Giữ & kéo ghim để dời • Chạm nút bút để sửa/xóa" : "\(diaChi) • Giữ & kéo để dời"
+        }
+        return diaChi.isEmpty ? "Điểm dừng phát tờ rơi #\(soThuTu)" : diaChi
+    }
+
+    init(
+        tuyenId: String,
+        diemId: String,
+        soThuTu: Int,
+        tenDiem: String,
+        diaChi: String,
+        mauTuyen: UIColor,
+        dangChinhSua: Bool,
+        coordinate: CLLocationCoordinate2D
+    ) {
+        self.tuyenId = tuyenId
+        self.diemId = diemId
+        self.soThuTu = soThuTu
+        self.tenDiem = tenDiem
+        self.diaChi = diaChi
+        self.mauTuyen = mauTuyen
+        self.dangChinhSua = dangChinhSua
         self.coordinate = coordinate
     }
 }
@@ -1447,7 +1489,7 @@ private final class BoToiUuTuyenPhatToRoi {
 
 // MARK: - Màn Hình Chính Tích Hợp Google Maps & Quét Bán Kính
 
-final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationManagerDelegate, UITextFieldDelegate {
+final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationManagerDelegate, UITextFieldDelegate, UIGestureRecognizerDelegate {
 
     private enum KieuNenBanDo: Int {
         case googleDuongPho = 0
@@ -1458,6 +1500,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     private static let khoaViDoLuu = "dmx_bando_tam_lat_v1"
     private static let khoaKinhDoLuu = "dmx_bando_tam_lon_v1"
     private static let khoaBanKinhLuu = "dmx_bando_bankinh_v1"
+    private static let khoaDaChinhTuyenThuCong = "dmx_bando_da_chinh_tuyen_thu_cong_v1"
 
     // Trạng thái dữ liệu
     private let quanLyViTri = CLLocationManager()
@@ -1496,9 +1539,10 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     private let nhanTrangThaiQuet = UILabel()
     private let nutLocDoiThu = UIButton(type: .system)
     private let nutCauHinhGoogleKey = UIButton(type: .system)
+    private let nutThemTuyenMoiHeader = UIButton(type: .system)
     private var cacNutBanKinhNhanh: [UIButton] = []
 
-    // Khối Bản đồ
+    // Khối Bản đồ & Thanh chỉnh sửa tuyến phát tờ rơi trực tiếp
     private let khungBanDo = UIView()
     private var rangBuocChieuCaoBanDo: NSLayoutConstraint?
     private let banDo = MKMapView()
@@ -1508,6 +1552,24 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     private let nutPhongToBanDo = UIButton(type: .system)
     private let nhanGoiYBanDo = UILabel()
     private var cheDoTrangThaiPhat: Bool = false
+
+    private var dangChinhSuaTuyen: Bool = false
+    private var tuyenDangChinhId: String? = nil
+    private var lichSuChinhTuyen: [TuyenPhatToRoiMaTran] = []
+    private var daChinhSuaTuyenThuCong: Bool = false
+    private var henBamDuongWorkItem: DispatchWorkItem? = nil
+    private var chamThemDiemBanDo: UITapGestureRecognizer? = nil
+    private var dangBamDuongChinhTuyen: Bool = false
+    private var dangKeoGhimDiem: Bool = false
+
+    private let khungThanhChinhTuyen = UIView()
+    private let nhanTieuDeChinhTuyen = UILabel()
+    private let nhanGoiYChinhTuyen = UILabel()
+    private let vongQuayChinhTuyen = UIActivityIndicatorView(style: .medium)
+    private let nutDanhSachDiemChinh = UIButton(type: .system)
+    private let nutHoanTacChinh = UIButton(type: .system)
+    private let nutBamDuongChinh = UIButton(type: .system)
+    private let nutLuuXongChinh = UIButton(type: .system)
 
     // Dữ liệu check-in đồng bộ từ PWA (Google Sheet BC-Phát tờ rơi)
     private var dsCheckInPWA: [BanGhiCheckInPWA] = KhoCheckInPWADongBo.dungChung.taiDanhSachLuu()
@@ -1536,6 +1598,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     private let nhanTomTatTuyen = UILabel()
     private let nhanKhungGioVang = UILabel()
     private let nutChiDanTuyenToiUu = UIButton(type: .system)
+    private let nutChinhSuaTuyenTrongKhung = UIButton(type: .system)
     private let nutMoGoogleMapsTuyen = UIButton(type: .system)
     private let nutCopyKeHoach = UIButton(type: .system)
 
@@ -1585,10 +1648,11 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         apDungLopNenBanDo()
         dungLaiThanhSieuThiDaLuu()
         capNhatThongKeKPI()
-        if !thongBaoQuetLuu.isEmpty {
+        if !thongBaoQuetLuu.isEmpty && !thongBaoQuetLuu.contains("đối thủ") && !thongBaoQuetLuu.contains("chợ") {
             nhanTrangThaiQuet.text = thongBaoQuetLuu
         }
         capNhatNutCheDoTrangThaiPhat()
+        capNhatNutChinhTuyenBanDo()
         capNhatTamVaVongTronTrenBanDo(diChuyenCamera: true)
         capNhatKhungTuyenPhatToRoi()
         capNhatGiaoDienMaTran()
@@ -1624,6 +1688,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         khoiLichNV = KhoMaTranPhatToRoi.dungChung.taiKhoiNV()
         keHoachMaTran = KhoMaTranPhatToRoi.dungChung.taiKeHoach()
         cauHinhPhanTuyen = KhoMaTranPhatToRoi.dungChung.taiCauHinhPhanTuyen()
+        daChinhSuaTuyenThuCong = ud.bool(forKey: Self.khoaDaChinhTuyenThuCong)
 
         // Khôi phục toàn bộ kết quả quét khu vực lần trước (tự áp dụng bộ lọc loại trừ đối thủ mới nhất)
         if let banLuu = KhoKetQuaQuetKhuVuc.dungChung.taiKetQuaDaLuu() {
@@ -1707,9 +1772,9 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
 
         nganChinh.addArrangedSubview(taoTheDieuKhienQuet())
         nganChinh.addArrangedSubview(taoTheBanDo())
+        nganChinh.addArrangedSubview(taoThanhChinhSuaTuyen())
         nganChinh.addArrangedSubview(taoThanhChuThichTuyenBanDo())
         nganChinh.addArrangedSubview(taoKhungChiTietTuyenDangChon())
-        nganChinh.addArrangedSubview(taoKhungThongKeKPI())
         nganChinh.addArrangedSubview(taoTheTuyenPhatToRoi())
         nganChinh.addArrangedSubview(taoTheMaTranPhatToRoi())
 
@@ -1736,33 +1801,23 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         let the = taoKhungThe()
 
         let tieuDe = UILabel()
-        tieuDe.text = "QUÉT KHU VỰC & PHÁT TỜ RƠI"
+        tieuDe.text = "TUYẾN ĐƯỜNG PHÁT TỜ RƠI"
         tieuDe.font = .systemFont(ofSize: 12.5, weight: .heavy)
         tieuDe.textColor = BangMauBCTD.xanhChuDaoDam
 
-        nutLocDoiThu.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
-        nutLocDoiThu.setTitleColor(LoaiDiaDiemQuet.doiThu.mauChuDao, for: .normal)
-        nutLocDoiThu.backgroundColor = LoaiDiaDiemQuet.doiThu.mauNenNhat
-        nutLocDoiThu.layer.cornerRadius = 7
-        nutLocDoiThu.layer.borderWidth = 1
-        nutLocDoiThu.layer.borderColor = LoaiDiaDiemQuet.doiThu.mauChuDao.withAlphaComponent(0.35).cgColor
-        nutLocDoiThu.contentEdgeInsets = UIEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
-        nutLocDoiThu.setContentHuggingPriority(.required, for: .horizontal)
-        nutLocDoiThu.setContentCompressionResistancePriority(.required, for: .horizontal)
-        nutLocDoiThu.addTarget(self, action: #selector(bamQuanLyLocDoiThu), for: .touchUpInside)
-        capNhatNutLocDoiThu()
+        nutThemTuyenMoiHeader.setTitle("＋ Thêm tuyến", for: .normal)
+        nutThemTuyenMoiHeader.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        nutThemTuyenMoiHeader.setTitleColor(BangMauBCTD.xanhDatChu, for: .normal)
+        nutThemTuyenMoiHeader.backgroundColor = BangMauBCTD.xanhDatPill
+        nutThemTuyenMoiHeader.layer.cornerRadius = 7
+        nutThemTuyenMoiHeader.layer.borderWidth = 1
+        nutThemTuyenMoiHeader.layer.borderColor = BangMauBCTD.xanhDatVach.withAlphaComponent(0.45).cgColor
+        nutThemTuyenMoiHeader.contentEdgeInsets = UIEdgeInsets(top: 4, left: 9, bottom: 4, right: 9)
+        nutThemTuyenMoiHeader.setContentHuggingPriority(.required, for: .horizontal)
+        nutThemTuyenMoiHeader.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nutThemTuyenMoiHeader.addTarget(self, action: #selector(bamThemTuyenPhatMoi), for: .touchUpInside)
 
-        nutCauHinhGoogleKey.setTitle("🔑 Key GG", for: .normal)
-        nutCauHinhGoogleKey.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
-        nutCauHinhGoogleKey.setTitleColor(BangMauBCTD.chuPhu, for: .normal)
-        nutCauHinhGoogleKey.backgroundColor = BangMauBCTD.nenHeaderPhu
-        nutCauHinhGoogleKey.layer.cornerRadius = 7
-        nutCauHinhGoogleKey.contentEdgeInsets = UIEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
-        nutCauHinhGoogleKey.setContentHuggingPriority(.required, for: .horizontal)
-        nutCauHinhGoogleKey.setContentCompressionResistancePriority(.required, for: .horizontal)
-        nutCauHinhGoogleKey.addTarget(self, action: #selector(bamCaiDatGoogleKey), for: .touchUpInside)
-
-        let hangTieuDe = UIStackView(arrangedSubviews: [tieuDe, UIView(), nutLocDoiThu, nutCauHinhGoogleKey])
+        let hangTieuDe = UIStackView(arrangedSubviews: [tieuDe, UIView(), nutThemTuyenMoiHeader])
         hangTieuDe.axis = .horizontal
         hangTieuDe.spacing = 6
         hangTieuDe.alignment = .center
@@ -1850,7 +1905,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         hangSieuThi.spacing = 6
         hangSieuThi.alignment = .center
 
-        nhanGoiYSieuThi.text = "Mẹo: Tìm địa chỉ hoặc chạm giữ bản đồ để chọn siêu thị → bấm \"＋ Lưu siêu thị\" (chọn được nhiều điểm để quét cùng lúc, chạm giữ thẻ để xóa)."
+        nhanGoiYSieuThi.text = "Mẹo: Tìm siêu thị hoặc chạm giữ bản đồ để đặt tâm xuất phát → bấm \"🔍 Tạo tuyến gợi ý\" hoặc \"✏️ Chỉnh tuyến\" để tự vẽ/sửa tuyến đường phát tờ rơi."
         nhanGoiYSieuThi.font = .systemFont(ofSize: 11, weight: .medium)
         nhanGoiYSieuThi.textColor = BangMauBCTD.chuMo
         nhanGoiYSieuThi.numberOfLines = 0
@@ -1891,8 +1946,8 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         nhanMet.setContentHuggingPriority(.required, for: .horizontal)
         nhanMet.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        nutQuetKhuVuc.setTitle("🔍 Quét khu vực", for: .normal)
-        nutQuetKhuVuc.titleLabel?.font = .systemFont(ofSize: 14, weight: .heavy)
+        nutQuetKhuVuc.setTitle("🔍 Tạo tuyến gợi ý", for: .normal)
+        nutQuetKhuVuc.titleLabel?.font = .systemFont(ofSize: 13.5, weight: .heavy)
         nutQuetKhuVuc.setTitleColor(.white, for: .normal)
         nutQuetKhuVuc.backgroundColor = BangMauBCTD.xanhChuDao
         nutQuetKhuVuc.layer.cornerRadius = 10
@@ -1930,7 +1985,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         }
         capNhatNutBanKinhNhanh()
 
-        nhanTrangThaiQuet.text = "Chọn siêu thị hoặc chạm giữ bản đồ để đặt tâm, nhập bán kính rồi bấm Quét khu vực."
+        nhanTrangThaiQuet.text = "Bản đồ chỉ hiển thị các tuyến đường phát tờ rơi. Chọn tuyến hoặc bấm \"✏️ Chỉnh tuyến\" để thêm/dời/xóa điểm dừng."
         nhanTrangThaiQuet.font = .systemFont(ofSize: 12, weight: .medium)
         nhanTrangThaiQuet.textColor = BangMauBCTD.chuPhu
         nhanTrangThaiQuet.numberOfLines = 0
@@ -2008,6 +2063,20 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         nhanGiu.minimumPressDuration = 0.45
         banDo.addGestureRecognizer(nhanGiu)
 
+        let chamThemDiem = UITapGestureRecognizer(target: self, action: #selector(xuLyChamBanDoThemDiem(_:)))
+        chamThemDiem.numberOfTapsRequired = 1
+        chamThemDiem.cancelsTouchesInView = false
+        chamThemDiem.delegate = self
+        if let dsCuChi = banDo.gestureRecognizers {
+            for g in dsCuChi {
+                if let tap2 = g as? UITapGestureRecognizer, tap2.numberOfTapsRequired == 2 {
+                    chamThemDiem.require(toFail: tap2)
+                }
+            }
+        }
+        banDo.addGestureRecognizer(chamThemDiem)
+        chamThemDiemBanDo = chamThemDiem
+
         chonKieuBanDo.selectedSegmentIndex = 0
         chonKieuBanDo.backgroundColor = UIColor.white.withAlphaComponent(0.92)
         chonKieuBanDo.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
@@ -2017,14 +2086,16 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         chonKieuBanDo.addTarget(self, action: #selector(doiKieuBanDo), for: .valueChanged)
         khungBanDo.addSubview(chonKieuBanDo)
 
-        nutBatTatTuyen.setTitle("🛣️ Tuyến: Bật", for: .normal)
-        nutBatTatTuyen.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
+        nutBatTatTuyen.setTitle("✏️ Chỉnh tuyến", for: .normal)
+        nutBatTatTuyen.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .heavy)
         nutBatTatTuyen.setTitleColor(.white, for: .normal)
-        nutBatTatTuyen.backgroundColor = BangMauBCTD.xanhDatVach.withAlphaComponent(0.94)
+        nutBatTatTuyen.backgroundColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.95)
         nutBatTatTuyen.layer.cornerRadius = 8
-        nutBatTatTuyen.contentEdgeInsets = UIEdgeInsets(top: 5, left: 9, bottom: 5, right: 9)
+        nutBatTatTuyen.layer.borderWidth = 1.2
+        nutBatTatTuyen.layer.borderColor = UIColor.white.withAlphaComponent(0.85).cgColor
+        nutBatTatTuyen.contentEdgeInsets = UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
         nutBatTatTuyen.translatesAutoresizingMaskIntoConstraints = false
-        nutBatTatTuyen.addTarget(self, action: #selector(bamBatTatTuyen), for: .touchUpInside)
+        nutBatTatTuyen.addTarget(self, action: #selector(bamChinhSuaTuyenTrenBanDo), for: .touchUpInside)
         khungBanDo.addSubview(nutBatTatTuyen)
 
         nutCheDoTrangThaiPhat.setTitle("📍 Trạng thái phát", for: .normal)
@@ -2080,6 +2151,87 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         ])
 
         return khungBanDo
+    }
+
+    private func taoThanhChinhSuaTuyen() -> UIView {
+        khungThanhChinhTuyen.backgroundColor = BangMauBCTD.vangNhatNen
+        khungThanhChinhTuyen.layer.cornerRadius = 13
+        khungThanhChinhTuyen.layer.borderWidth = 1.6
+        khungThanhChinhTuyen.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+        khungThanhChinhTuyen.isHidden = true
+
+        nhanTieuDeChinhTuyen.font = .systemFont(ofSize: 13, weight: .heavy)
+        nhanTieuDeChinhTuyen.textColor = BangMauBCTD.chuChinh
+        nhanTieuDeChinhTuyen.numberOfLines = 0
+        nhanTieuDeChinhTuyen.lineBreakMode = .byWordWrapping
+
+        vongQuayChinhTuyen.color = BangMauBCTD.xanhChuDao
+        vongQuayChinhTuyen.hidesWhenStopped = true
+
+        let hangTren = UIStackView(arrangedSubviews: [nhanTieuDeChinhTuyen, vongQuayChinhTuyen])
+        hangTren.axis = .horizontal
+        hangTren.spacing = 6
+        hangTren.alignment = .center
+
+        nhanGoiYChinhTuyen.text = "👆 Chạm bản đồ để thêm điểm dừng • Giữ & kéo ghim số để dời • Chạm ghim để đổi tên / xóa"
+        nhanGoiYChinhTuyen.font = .systemFont(ofSize: 11.5, weight: .semibold)
+        nhanGoiYChinhTuyen.textColor = BangMauBCTD.chuPhu
+        nhanGoiYChinhTuyen.numberOfLines = 0
+        nhanGoiYChinhTuyen.lineBreakMode = .byWordWrapping
+
+        for nut in [nutDanhSachDiemChinh, nutHoanTacChinh, nutBamDuongChinh, nutLuuXongChinh] {
+            nut.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .heavy)
+            nut.titleLabel?.numberOfLines = 1
+            nut.titleLabel?.adjustsFontSizeToFitWidth = true
+            nut.titleLabel?.minimumScaleFactor = 0.78
+            nut.layer.cornerRadius = 9
+            nut.contentEdgeInsets = UIEdgeInsets(top: 7, left: 6, bottom: 7, right: 6)
+            nut.heightAnchor.constraint(equalToConstant: 35).isActive = true
+        }
+
+        nutDanhSachDiemChinh.setTitle("📋 Điểm & Tên", for: .normal)
+        nutDanhSachDiemChinh.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutDanhSachDiemChinh.backgroundColor = BangMauBCTD.nenThe
+        nutDanhSachDiemChinh.layer.borderWidth = 1
+        nutDanhSachDiemChinh.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+        nutDanhSachDiemChinh.addTarget(self, action: #selector(bamMoSheetChinhTuyenDangChinh), for: .touchUpInside)
+
+        nutHoanTacChinh.setTitle("↩️ Hoàn tác", for: .normal)
+        nutHoanTacChinh.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
+        nutHoanTacChinh.backgroundColor = BangMauBCTD.nenThe
+        nutHoanTacChinh.layer.borderWidth = 1
+        nutHoanTacChinh.layer.borderColor = BangMauBCTD.vienDam.cgColor
+        nutHoanTacChinh.addTarget(self, action: #selector(bamHoanTacChinhTuyen), for: .touchUpInside)
+
+        nutBamDuongChinh.setTitle("🛣️ Bám đường", for: .normal)
+        nutBamDuongChinh.setTitleColor(.white, for: .normal)
+        nutBamDuongChinh.backgroundColor = BangMauBCTD.xanhChuDao
+        nutBamDuongChinh.addTarget(self, action: #selector(bamBamDuongTuyenDangChinh), for: .touchUpInside)
+
+        nutLuuXongChinh.setTitle("✅ Lưu xong", for: .normal)
+        nutLuuXongChinh.setTitleColor(.white, for: .normal)
+        nutLuuXongChinh.backgroundColor = BangMauBCTD.xanhLaDam
+        nutLuuXongChinh.addTarget(self, action: #selector(bamLuuXongChinhTuyen), for: .touchUpInside)
+
+        let hangNut = UIStackView(arrangedSubviews: [nutDanhSachDiemChinh, nutHoanTacChinh, nutBamDuongChinh, nutLuuXongChinh])
+        hangNut.axis = .horizontal
+        hangNut.spacing = 6
+        hangNut.distribution = .fillEqually
+
+        let stack = UIStackView(arrangedSubviews: [hangTren, nhanGoiYChinhTuyen, hangNut])
+        stack.axis = .vertical
+        stack.spacing = 7
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        khungThanhChinhTuyen.addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: khungThanhChinhTuyen.topAnchor, constant: 10),
+            stack.leadingAnchor.constraint(equalTo: khungThanhChinhTuyen.leadingAnchor, constant: 11),
+            stack.trailingAnchor.constraint(equalTo: khungThanhChinhTuyen.trailingAnchor, constant: -11),
+            stack.bottomAnchor.constraint(equalTo: khungThanhChinhTuyen.bottomAnchor, constant: -10)
+        ])
+
+        return khungThanhChinhTuyen
     }
 
     private func taoKhungChiTietTuyenDangChon() -> UIView {
@@ -2307,6 +2459,19 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         nutChiDanTuyenToiUu.contentEdgeInsets = UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
         nutChiDanTuyenToiUu.addTarget(self, action: #selector(bamXemChiDanTuyenToiUu), for: .touchUpInside)
 
+        nutChinhSuaTuyenTrongKhung.setTitle("✏️ Chỉnh tuyến này trên bản đồ", for: .normal)
+        nutChinhSuaTuyenTrongKhung.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .heavy)
+        nutChinhSuaTuyenTrongKhung.titleLabel?.numberOfLines = 0
+        nutChinhSuaTuyenTrongKhung.titleLabel?.lineBreakMode = .byWordWrapping
+        nutChinhSuaTuyenTrongKhung.titleLabel?.adjustsFontSizeToFitWidth = false
+        nutChinhSuaTuyenTrongKhung.setTitleColor(BangMauBCTD.chuTrenNenVang, for: .normal)
+        nutChinhSuaTuyenTrongKhung.backgroundColor = BangMauBCTD.vangSang
+        nutChinhSuaTuyenTrongKhung.layer.cornerRadius = 10
+        nutChinhSuaTuyenTrongKhung.layer.borderWidth = 1
+        nutChinhSuaTuyenTrongKhung.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+        nutChinhSuaTuyenTrongKhung.contentEdgeInsets = UIEdgeInsets(top: 9, left: 10, bottom: 9, right: 10)
+        nutChinhSuaTuyenTrongKhung.addTarget(self, action: #selector(bamChinhSuaTuyenTrongKhung), for: .touchUpInside)
+
         nutMoGoogleMapsTuyen.setTitle("🗺️ Dẫn đường GG Maps", for: .normal)
         nutMoGoogleMapsTuyen.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .heavy)
         nutMoGoogleMapsTuyen.titleLabel?.numberOfLines = 0
@@ -2318,7 +2483,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         nutMoGoogleMapsTuyen.contentEdgeInsets = UIEdgeInsets(top: 9, left: 8, bottom: 9, right: 8)
         nutMoGoogleMapsTuyen.addTarget(self, action: #selector(bamMoGoogleMapsTuyen), for: .touchUpInside)
 
-        nutCopyKeHoach.setTitle("📋 Sao chép kế hoạch", for: .normal)
+        nutCopyKeHoach.setTitle("📋 Sao chép tuyến", for: .normal)
         nutCopyKeHoach.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .bold)
         nutCopyKeHoach.titleLabel?.numberOfLines = 0
         nutCopyKeHoach.titleLabel?.lineBreakMode = .byWordWrapping
@@ -2336,8 +2501,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         hangNut.spacing = 8
         hangNut.distribution = .fillEqually
 
-        // Đã bỏ danh sách bảng 1, 2, 3, 4... bên dưới cho giao diện gọn sạch
-        let stack = UIStackView(arrangedSubviews: [nhanTieuDeKhungTuyen, cuonChonTuyenChiDan, nhanTomTatTuyen, nhanKhungGioVang, nutChiDanTuyenToiUu, hangNut])
+        let stack = UIStackView(arrangedSubviews: [nhanTieuDeKhungTuyen, cuonChonTuyenChiDan, nhanTomTatTuyen, nhanKhungGioVang, nutChinhSuaTuyenTrongKhung, nutChiDanTuyenToiUu, hangNut])
         stack.axis = .vertical
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -2459,6 +2623,9 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         let ghimCu = banDo.annotations.filter { $0 is GhimDiaDiemAnnotation }
         banDo.removeAnnotations(ghimCu)
 
+        let ghimDiemTuyenCu = banDo.annotations.filter { $0 is GhimDiemTuyenAnnotation }
+        banDo.removeAnnotations(ghimDiemTuyenCu)
+
         let duongCu = banDo.overlays.filter { $0 is MKPolyline }
         banDo.removeOverlays(duongCu)
 
@@ -2473,111 +2640,111 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
 
         let tapTuyenNhanSu = danhSachTuyenIdCuaNhanSuDangLoc()
 
-        // Ở chế độ thường: hiển thị các ghim POI quét được (Đối thủ, ĐMX, Trường, Chợ, Khác).
-        // Ở chế độ "Trạng thái phát tờ rơi": ẨN SẠCH các ghim POI, CHỈ hiện Tuyến đường + Vị trí + Tên nhân viên/PG đã check-in!
-        if !cheDoTrangThaiPhat {
-            var banDoSTT: [String: Int] = [:]
-            if hienTuyenToRoi {
-                if let locID = tuyenDangLocTrenBanDo,
-                   let tuyenChon = keHoachMaTran?.cacTuyen.first(where: { $0.id == locID }) {
-                    for (i, d) in tuyenChon.cacDiemMucTieu.enumerated() {
-                        banDoSTT[d.id] = i + 1
-                    }
-                } else if let tuyen = ketQuaTuyen {
-                    for d in tuyen.cacDiemDung {
-                        if let stt = d.soThuTuTuyen {
-                            banDoSTT[d.id] = stt
-                        }
-                    }
+        // Bản đồ khu vực CHỈ hiển thị các tuyến đường phát tờ rơi (không hiển thị ghim đối thủ, chợ, trường học, ĐMX/TGDĐ, khác)
+        let cacTuyen = keHoachMaTran?.cacTuyen ?? []
+        if !cacTuyen.isEmpty {
+            let locHieuLuc = dangChinhSuaTuyen ? tuyenDangChinhId : tuyenDangLocTrenBanDo
+            for tuyen in cacTuyen {
+                if let locID = locHieuLuc, locID != tuyen.id { continue }
+                if locHieuLuc == nil, let tapNS = tapTuyenNhanSu, !tapNS.contains(tuyen.id) { continue }
+
+                let dangChinhNay = dangChinhSuaTuyen && (tuyenDangChinhId == tuyen.id)
+                let coords = tuyen.toaDoVeBanDo.compactMap { pair -> CLLocationCoordinate2D? in
+                    guard pair.count >= 2 else { return nil }
+                    return CLLocationCoordinate2D(latitude: pair[0], longitude: pair[1])
                 }
-            }
-
-            let dsGhim: [GhimDiaDiemAnnotation] = tatCaDiaDiem.map { item in
-                var banSao = item
-                banSao.soThuTuTuyen = banDoSTT[item.id]
-                return GhimDiaDiemAnnotation(diaDiem: banSao)
-            }
-            banDo.addAnnotations(dsGhim)
-        }
-
-        if hienTuyenToRoi || cheDoTrangThaiPhat {
-            // Vẽ từng tuyến bằng đường thực tế bám sát bản đồ (toaDoVeBanDo) với màu riêng & nhãn T1/T2...
-            let cacTuyenCoToaDo = (keHoachMaTran?.cacTuyen ?? []).filter { $0.toaDoVeBanDo.count >= 2 }
-            if !cacTuyenCoToaDo.isEmpty {
-                for tuyen in cacTuyenCoToaDo {
-                    if let locID = tuyenDangLocTrenBanDo, locID != tuyen.id { continue }
-                    if tuyenDangLocTrenBanDo == nil, let tapNS = tapTuyenNhanSu, !tapNS.contains(tuyen.id) { continue }
-                    let coords = tuyen.toaDoVeBanDo.compactMap { pair -> CLLocationCoordinate2D? in
-                        guard pair.count >= 2 else { return nil }
-                        return CLLocationCoordinate2D(latitude: pair[0], longitude: pair[1])
-                    }
-                    guard coords.count >= 2 else { continue }
+                if coords.count >= 2 {
                     let vien = TuyenPhatToRoiPolyline(coordinates: coords, count: coords.count)
                     vien.laVienNen = true
                     vien.mauTuyen = tuyen.mauTuyen
+                    vien.dangChinhSua = dangChinhNay
                     let loi = TuyenPhatToRoiPolyline(coordinates: coords, count: coords.count)
                     loi.laVienNen = false
                     loi.mauTuyen = tuyen.mauTuyen
+                    loi.dangChinhSua = dangChinhNay
                     banDo.addOverlay(vien, level: .aboveLabels)
                     banDo.addOverlay(loi, level: .aboveLabels)
 
-                    // Đặt nhãn T1 / T2 / T3 / T4 ở điểm giữa tuyến bám đường thực tế
-                    let midIdx = max(1, coords.count / 2)
-                    let kmStr = BoDanDuongTuyenThucTe.dinhDangKhoangCach(tuyen.tongQuangDuongMet)
-                    let xmStr = BoDanDuongTuyenThucTe.dinhDangPhut(tuyen.thoiGianXeMayPhut)
-                    let dbStr = BoDanDuongTuyenThucTe.dinhDangPhut(tuyen.thoiGianDiBoPhut)
-                    let nhanAnn = GhimNhanTuyenAnnotation(
-                        soThuTu: tuyen.soThuTu,
-                        tenTuyen: tuyen.ten,
-                        moTa: "\(kmStr) • 🛵 \(xmStr) • 🚶 \(dbStr)",
-                        mauTuyen: tuyen.mauTuyen,
-                        coordinate: coords[midIdx]
-                    )
-                    banDo.addAnnotation(nhanAnn)
+                    // Đặt nhãn T1 / T2 / T3... ở điểm giữa tuyến khi không ở chế độ kéo thả chỉnh điểm
+                    if !dangChinhNay {
+                        let midIdx = max(1, coords.count / 2)
+                        let kmStr = BoDanDuongTuyenThucTe.dinhDangKhoangCach(tuyen.tongQuangDuongMet)
+                        let xmStr = BoDanDuongTuyenThucTe.dinhDangPhut(tuyen.thoiGianXeMayPhut)
+                        let dbStr = BoDanDuongTuyenThucTe.dinhDangPhut(tuyen.thoiGianDiBoPhut)
+                        let nhanAnn = GhimNhanTuyenAnnotation(
+                            tuyenId: tuyen.id,
+                            soThuTu: tuyen.soThuTu,
+                            tenTuyen: tuyen.ten,
+                            moTa: "\(kmStr) • 🛵 \(xmStr) • 🚶 \(dbStr)",
+                            mauTuyen: tuyen.mauTuyen,
+                            coordinate: coords[midIdx]
+                        )
+                        banDo.addAnnotation(nhanAnn)
+                    }
                 }
-            } else if let tuyen = ketQuaTuyen, tuyen.toaDoDuongDi.count >= 2 {
-                let vien = TuyenPhatToRoiPolyline(coordinates: tuyen.toaDoDuongDi, count: tuyen.toaDoDuongDi.count)
-                vien.laVienNen = true
-                let loi = TuyenPhatToRoiPolyline(coordinates: tuyen.toaDoDuongDi, count: tuyen.toaDoDuongDi.count)
-                loi.laVienNen = false
-                banDo.addOverlay(vien, level: .aboveLabels)
-                banDo.addOverlay(loi, level: .aboveLabels)
+
+                // Hiển thị các điểm dừng đánh số 1, 2, 3... của tuyến khi đang chọn riêng 1 tuyến hoặc đang chỉnh tuyến
+                if dangChinhNay || locHieuLuc == tuyen.id {
+                    let dsGhimDiem: [GhimDiemTuyenAnnotation] = tuyen.cacDiemMucTieu.enumerated().map { idx, d in
+                        GhimDiemTuyenAnnotation(
+                            tuyenId: tuyen.id,
+                            diemId: d.id,
+                            soThuTu: idx + 1,
+                            tenDiem: d.ten,
+                            diaChi: d.diaChi,
+                            mauTuyen: tuyen.mauTuyen,
+                            dangChinhSua: dangChinhNay,
+                            coordinate: CLLocationCoordinate2D(latitude: d.viDo, longitude: d.kinhDo)
+                        )
+                    }
+                    if !dsGhimDiem.isEmpty {
+                        banDo.addAnnotations(dsGhimDiem)
+                    }
+                }
             }
+        } else if let tuyen = ketQuaTuyen, tuyen.toaDoDuongDi.count >= 2 {
+            let vien = TuyenPhatToRoiPolyline(coordinates: tuyen.toaDoDuongDi, count: tuyen.toaDoDuongDi.count)
+            vien.laVienNen = true
+            let loi = TuyenPhatToRoiPolyline(coordinates: tuyen.toaDoDuongDi, count: tuyen.toaDoDuongDi.count)
+            loi.laVienNen = false
+            banDo.addOverlay(vien, level: .aboveLabels)
+            banDo.addOverlay(loi, level: .aboveLabels)
         }
 
-        // Hiển thị các ghim nhân viên/PG đã check-in từ PWA (luôn kèm thẻ tên trực tiếp trên bản đồ!)
-        let sttTuyenLoc: Int? = {
-            if let locID = tuyenDangLocTrenBanDo {
-                return keHoachMaTran?.cacTuyen.first(where: { $0.id == locID })?.soThuTu
-            }
-            return nil
-        }()
-        let tenNSLocKey = tenNhanSuDangLoc.map { KhoCheckInPWADongBo.tenChuanHoaKhongCa($0) }
-        let dsPWALoc = dsCheckInPWA.filter { bc in
-            if let tenKey = tenNSLocKey, !tenKey.isEmpty {
-                let k = bc.tenChuanHoa
-                if !(k == tenKey || k.contains(tenKey) || tenKey.contains(k)) { return false }
-            }
-            if let stt = sttTuyenLoc, let bcStt = bc.soThuTuTuyen, bcStt != stt {
-                return false
-            }
-            return true
-        }
-        let ghimPWA = dsPWALoc.compactMap { GhimCheckInPWAAnnotation(banGhi: $0) }
-        if !ghimPWA.isEmpty {
-            banDo.addAnnotations(ghimPWA)
-        }
-
-        // Hiển thị thêm các ghim bằng chứng nội bộ (nếu có)
-        if let kh = keHoachMaTran {
-            let idsO = Set(kh.cacO.map { $0.id })
-            let dsBC = KhoBangChungPhatToRoi.dungChung.layTatCa().filter { bc in
-                guard idsO.contains(bc.oMaTranId) else { return false }
-                if let locID = tuyenDangLocTrenBanDo, locID != bc.tuyenId { return false }
+        // Tạm ẩn các ghim check-in khi đang chỉnh tuyến để không che cản thao tác chạm/kéo ghim
+        if !dangChinhSuaTuyen {
+            let sttTuyenLoc: Int? = {
+                if let locID = tuyenDangLocTrenBanDo {
+                    return keHoachMaTran?.cacTuyen.first(where: { $0.id == locID })?.soThuTu
+                }
+                return nil
+            }()
+            let tenNSLocKey = tenNhanSuDangLoc.map { KhoCheckInPWADongBo.tenChuanHoaKhongCa($0) }
+            let dsPWALoc = dsCheckInPWA.filter { bc in
+                if let tenKey = tenNSLocKey, !tenKey.isEmpty {
+                    let k = bc.tenChuanHoa
+                    if !(k == tenKey || k.contains(tenKey) || tenKey.contains(k)) { return false }
+                }
+                if let stt = sttTuyenLoc, let bcStt = bc.soThuTuTuyen, bcStt != stt {
+                    return false
+                }
                 return true
             }
-            if !dsBC.isEmpty {
-                banDo.addAnnotations(dsBC.map { GhimBangChungAnnotation(bangChung: $0) })
+            let ghimPWA = dsPWALoc.compactMap { GhimCheckInPWAAnnotation(banGhi: $0) }
+            if !ghimPWA.isEmpty {
+                banDo.addAnnotations(ghimPWA)
+            }
+
+            if let kh = keHoachMaTran {
+                let idsO = Set(kh.cacO.map { $0.id })
+                let dsBC = KhoBangChungPhatToRoi.dungChung.layTatCa().filter { bc in
+                    guard idsO.contains(bc.oMaTranId) else { return false }
+                    if let locID = tuyenDangLocTrenBanDo, locID != bc.tuyenId { return false }
+                    return true
+                }
+                if !dsBC.isEmpty {
+                    banDo.addAnnotations(dsBC.map { GhimBangChungAnnotation(bangChung: $0) })
+                }
             }
         }
     }
@@ -2711,20 +2878,19 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     }
 
     @objc private func bamBatTatTuyen() {
-        hienTuyenToRoi.toggle()
-        nutBatTatTuyen.setTitle(hienTuyenToRoi ? "🛣️ Tuyến: Bật" : "🛣️ Tuyến: Ẩn", for: .normal)
-        nutBatTatTuyen.backgroundColor = (hienTuyenToRoi ? BangMauBCTD.xanhDatVach : BangMauBCTD.chuMo).withAlphaComponent(0.94)
-        veLaiGhimVaTuyenTrenBanDo()
+        bamChinhSuaTuyenTrenBanDo()
     }
 
     @objc private func bamCheDoTrangThaiPhat() {
+        if dangChinhSuaTuyen {
+            ketThucCheDoChinhSuaTuyen(luuVaDongBo: true)
+        }
         cheDoTrangThaiPhat.toggle()
         if cheDoTrangThaiPhat {
             hienTuyenToRoi = true
-            nutBatTatTuyen.setTitle("🛣️ Tuyến: Bật", for: .normal)
-            nutBatTatTuyen.backgroundColor = BangMauBCTD.xanhDatVach.withAlphaComponent(0.94)
         }
         capNhatNutCheDoTrangThaiPhat()
+        capNhatNutChinhTuyenBanDo()
         capNhatTamVaVongTronTrenBanDo(diChuyenCamera: false)
         veLaiGhimVaTuyenTrenBanDo()
         if cheDoTrangThaiPhat {
@@ -2903,6 +3069,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     }
 
     @objc private func xuLyChamGiuBanDo(_ gesture: UILongPressGestureRecognizer) {
+        guard !dangChinhSuaTuyen else { return }
         guard gesture.state == .began else { return }
         let diem = gesture.location(in: banDo)
         let toaDo = banDo.convert(diem, toCoordinateFrom: banDo)
@@ -2991,6 +3158,30 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         view.endEditing(true)
         guard !dangQuet else { return }
 
+        if dangChinhSuaTuyen {
+            ketThucCheDoChinhSuaTuyen(luuVaDongBo: true)
+        }
+
+        if daChinhSuaTuyenThuCong, let kh = keHoachMaTran, !kh.cacTuyen.isEmpty {
+            let ac = UIAlertController(
+                title: "Tạo lại tuyến phát tờ rơi gợi ý?",
+                message: "Bạn đang có \(kh.cacTuyen.count) tuyến đã chỉnh sửa thủ công. Quét tạo tuyến gợi ý mới sẽ thay thế các tuyến hiện tại.",
+                preferredStyle: .alert
+            )
+            ac.addAction(UIAlertAction(title: "Giữ tuyến hiện tại", style: .cancel))
+            ac.addAction(UIAlertAction(title: "Tạo tuyến gợi ý mới", style: .destructive) { [weak self] _ in
+                guard let self else { return }
+                self.datCoDaChinhTuyenThuCong(false)
+                self.thucHienQuetTaoTuyenGoiY()
+            })
+            present(ac, animated: true)
+            return
+        }
+
+        thucHienQuetTaoTuyenGoiY()
+    }
+
+    private func thucHienQuetTaoTuyenGoiY() {
         let soNhap = Double((oNhapBanKinh.text ?? "").filter { $0.isNumber }) ?? banKinhMet
         guard soNhap >= 100 && soNhap <= 20000 else {
             hienThongBao(tieuDe: "Bán kính chưa hợp lệ", noiDung: "Vui lòng nhập bán kính từ 100 mét đến 20.000 mét (20 km).")
@@ -3011,13 +3202,13 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         nutQuetKhuVuc.isEnabled = false
         nutQuetKhuVuc.alpha = 0.65
         vongQuayQuet.startAnimating()
-        nhanTrangThaiQuet.text = "Đang quét đối thủ, ĐMX/TGDĐ, trường học, chợ & điểm khác trong bán kính \(Int(banKinhMet)) m..."
+        nhanTrangThaiQuet.text = "Đang tìm điểm dừng & tạo tuyến phát tờ rơi gợi ý trong bán kính \(Int(banKinhMet)) m..."
 
         DichVuQuetKhuVuc.dungChung.quetNhieuTam(
             cacTam: cacTamToaDo,
             banKinhMet: banKinhMet,
-            capNhatTrangThai: { [weak self] msg in
-                self?.nhanTrangThaiQuet.text = msg
+            capNhatTrangThai: { [weak self] _ in
+                self?.nhanTrangThaiQuet.text = "Đang tính toán lộ trình phát tờ rơi quanh siêu thị..."
             },
             hoanThanh: { [weak self] dsKetQua, nguon in
                 guard let self = self else { return }
@@ -3031,13 +3222,13 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
 
                 if dsKetQua.isEmpty {
                     self.ketQuaTuyen = nil
-                    self.ketThucQuet(thongBao: "Không tìm thấy địa điểm nào trong bán kính \(Int(self.banKinhMet)) m. Thử tăng bán kính lên nhé!")
+                    self.ketThucQuet(thongBao: "Chưa tự động tạo được tuyến gợi ý trong \(Int(self.banKinhMet)) m. Bạn có thể bấm \"✏️ Chỉnh tuyến\" để tự chấm tuyến trên bản đồ!")
                     return
                 }
 
                 let bkPhat = self.cauHinhPhanTuyen.banKinhPhatHieuLuc(banKinhQuetMet: self.banKinhMet)
                 let tenXuatPhat = self.tenXuatPhatHienTai()
-                self.nhanTrangThaiQuet.text = "Đã tìm thấy \(dsKetQua.count) địa điểm. Đang tính tuyến đường bám sát bản đồ (bán kính phát \(Int(bkPhat))m)..."
+                self.nhanTrangThaiQuet.text = "Đang tối ưu & bám sát đường đi thực tế cho tuyến phát tờ rơi (bán kính \(Int(bkPhat))m)..."
                 BoToiUuTuyenPhatToRoi.dungChung.tinhTuyenHieuQuaNhat(
                     tam: diemXuatPhat,
                     tenDiemXuatPhat: tenXuatPhat,
@@ -3046,15 +3237,9 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
                 ) { [weak self] tuyen in
                     guard let self = self else { return }
                     self.ketQuaTuyen = tuyen
-                    let soDT = dsKetQua.filter { $0.loai == .doiThu }.count
-                    let soMWG = dsKetQua.filter { $0.loai == .heThongMWG }.count
-                    let soTH = dsKetQua.filter { $0.loai == .truongHoc }.count
-                    let soCho = dsKetQua.filter { $0.loai == .cho }.count
-                    let soKhac = dsKetQua.filter { $0.loai == .khac }.count
-                    let chuoiNguon = nguon.isEmpty ? "" : " • Nguồn: \(nguon.joined(separator: ", "))"
-                    let nhanTam = cacTamInfo.count > 1 ? "\(cacTamInfo.count) điểm, bán kính \(Int(self.banKinhMet))m" : "bán kính \(Int(self.banKinhMet))m"
+                    let nhanTam = cacTamInfo.count > 1 ? "\(cacTamInfo.count) siêu thị, bán kính \(Int(self.banKinhMet))m" : "bán kính \(Int(self.banKinhMet))m"
                     self.ketThucQuet(
-                        thongBao: "Hoàn tất lúc \(self.thoiGianQuetGanNhat) (\(nhanTam)): \(soDT) đối thủ, \(soMWG) ĐMX/TGDĐ, \(soTH) trường, \(soCho) chợ, \(soKhac) khác\(chuoiNguon)."
+                        thongBao: "✅ Đã tạo tuyến phát tờ rơi gợi ý lúc \(self.thoiGianQuetGanNhat) (\(nhanTam)). Bấm \"✏️ Chỉnh tuyến\" để tùy chỉnh thêm/dời/xóa điểm."
                     )
                 }
             }
@@ -3088,7 +3273,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         veLaiGhimVaTuyenTrenBanDo()
         capNhatKhungTuyenPhatToRoi()
         if !tatCaDiaDiem.isEmpty {
-            bamTaoMaTranXoayVong()
+            taoMaTranXoayVong(buocTaoLaiTuyenTuDong: true)
         }
     }
 
@@ -3113,7 +3298,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             $0.removeFromSuperview()
         }
 
-        let cacTuyen = (keHoachMaTran?.cacTuyen ?? []).filter { $0.cacToaDo.count >= 2 }
+        let cacTuyen = keHoachMaTran?.cacTuyen ?? []
         let coTuyenDon = (ketQuaTuyen != nil && !(ketQuaTuyen?.cacDiemDung.isEmpty ?? true))
 
         guard !cacTuyen.isEmpty || coTuyenDon else {
@@ -3123,7 +3308,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
 
         khungTuyenToRoi.isHidden = false
         let bkPhat = cauHinhPhanTuyen.banKinhPhatHieuLuc(banKinhQuetMet: banKinhMet)
-        nhanKhungGioVang.text = "  ⏰ Khung giờ vàng: Sáng 06:30–09:00 (Chợ + Trường) • Chiều 16:00–18:00 (Tan trường + Chợ chiều + Đối thủ)"
+        nhanKhungGioVang.text = "  ⏰ Khung giờ vàng phát tờ rơi: Sáng 06:30–09:00 • Chiều 16:00–18:00"
 
         if !cacTuyen.isEmpty {
             cuonChonTuyenChiDan.isHidden = false
@@ -3149,9 +3334,11 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
                 let km = BoDanDuongTuyenThucTe.dinhDangKhoangCach(tuyenChon.tongQuangDuongMet)
                 let xm = BoDanDuongTuyenThucTe.dinhDangPhut(tuyenChon.thoiGianXeMayPhut)
                 let db = BoDanDuongTuyenThucTe.dinhDangPhut(tuyenChon.thoiGianDiBoPhut)
-                let trangThai = tuyenChon.laDuongThucTe ? "bám sát đường thực tế" : "đang bám đường thực tế..."
+                let trangThai = tuyenChon.cacDiemMucTieu.isEmpty
+                    ? "chưa có điểm dừng"
+                    : (tuyenChon.laDuongThucTe ? "bám sát đường thực tế" : "đang bám đường thực tế...")
                 let dsQua = tuyenChon.cacDiemMucTieu.isEmpty
-                    ? tuyenChon.moTaDiemNong
+                    ? "Bấm “✏️ Chỉnh tuyến này” rồi chạm bản đồ để thêm các điểm phát"
                     : tuyenChon.cacDiemMucTieu.prefix(5).map { $0.ten }.joined(separator: " → ") + (tuyenChon.cacDiemMucTieu.count > 5 ? " (+\(tuyenChon.cacDiemMucTieu.count - 5))" : "")
 
                 nhanTieuDeKhungTuyen.text = "🛣️ \(tuyenChon.ten.uppercased()) ĐANG CHỌN"
@@ -3163,17 +3350,19 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
                 🛵 Xe máy: ~\(xm)  |  🚶 Đi bộ: ~\(db)
                 📍 Đi qua (\(tuyenChon.cacDiemMucTieu.count) điểm): \(dsQua)
                 """
+                nutChinhSuaTuyenTrongKhung.setTitle("✏️ Chỉnh sửa \(tuyenChon.ten) (thêm/dời/xóa điểm)", for: .normal)
                 nutChiDanTuyenToiUu.setTitle("🧭 Xem chỉ dẫn rẽ trái/phải — \(tuyenChon.ten)", for: .normal)
                 nutChiDanTuyenToiUu.backgroundColor = tuyenChon.mauTuyen
                 nutMoGoogleMapsTuyen.setTitle("🗺️ GG Maps (\(tuyenChon.ten))", for: .normal)
             } else {
-                nhanTieuDeKhungTuyen.text = "🛣️ CHỌN TUYẾN & XEM CHỈ DẪN PHÁT TỜ RƠI"
+                nhanTieuDeKhungTuyen.text = "🛣️ CÁC TUYẾN ĐƯỜNG PHÁT TỜ RƠI (\(cacTuyen.count) TUYẾN)"
                 nhanTieuDeKhungTuyen.textColor = BangMauBCTD.xanhDatChu
                 khungTuyenToRoi.layer.borderColor = BangMauBCTD.xanhDatVach.withAlphaComponent(0.45).cgColor
                 nhanTomTatTuyen.text = """
                 🚩 Xuất phát: \(tenXuatPhatHienTai()) • Bán kính phát: \(BoDanDuongTuyenThucTe.dinhDangKhoangCach(bkPhat))
-                👆 Hãy chạm chọn 1 tuyến ở hàng trên (\(cacTuyen.map { $0.ten }.joined(separator: ", "))) rồi bấm “Xem chỉ dẫn rẽ trái/phải” để dẫn đường chi tiết theo đúng tuyến đó.
+                👆 Chạm chọn 1 tuyến ở hàng trên (\(cacTuyen.map { $0.ten }.joined(separator: ", "))) để xem chi tiết, chỉ dẫn hoặc chỉnh sửa điểm dừng.
                 """
+                nutChinhSuaTuyenTrongKhung.setTitle("✏️ Chọn tuyến để chỉnh sửa / Thêm tuyến mới", for: .normal)
                 nutChiDanTuyenToiUu.setTitle("🧭 Chọn tuyến ở trên để xem chỉ dẫn rẽ trái/phải", for: .normal)
                 nutChiDanTuyenToiUu.backgroundColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.75)
                 nutMoGoogleMapsTuyen.setTitle("🗺️ Dẫn đường GG Maps", for: .normal)
@@ -3184,14 +3373,15 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             let xm = BoDanDuongTuyenThucTe.dinhDangPhut(tuyen.thoiGianXeMayPhut)
             let db = BoDanDuongTuyenThucTe.dinhDangPhut(tuyen.thoiGianDiBoPhut)
             let cheDoDuong = tuyen.laDuongThucTe ? "bám sát đường thực tế" : "ước lượng"
-            nhanTieuDeKhungTuyen.text = "🛣️ TUYẾN ĐƯỜNG PHÁT TỜ RƠI HIỆU QUẢ NHẤT"
+            nhanTieuDeKhungTuyen.text = "🛣️ TUYẾN ĐƯỜNG PHÁT TỜ RƠI GỢI Ý"
             nhanTieuDeKhungTuyen.textColor = BangMauBCTD.xanhDatChu
             nhanTomTatTuyen.text = """
             🚩 Xuất phát: \(tenXuatPhatHienTai()) • Bán kính phát: \(BoDanDuongTuyenThucTe.dinhDangKhoangCach(bkPhat))
             📏 Quãng đường: \(km) (\(cheDoDuong))
             🛵 Xe máy: ~\(xm)  |  🚶 Đi bộ: ~\(db)
-            📍 Đi qua \(tuyen.cacDiemDung.count) điểm nóng
+            📍 Đi qua \(tuyen.cacDiemDung.count) điểm dừng
             """
+            nutChinhSuaTuyenTrongKhung.setTitle("✏️ Chỉnh sửa tuyến này trên bản đồ", for: .normal)
             nutChiDanTuyenToiUu.setTitle("🧭 Xem chỉ dẫn rẽ trái/phải & Xuất ảnh", for: .normal)
             nutChiDanTuyenToiUu.backgroundColor = BangMauBCTD.xanhChuDao
             nutMoGoogleMapsTuyen.setTitle("🗺️ Dẫn đường GG Maps", for: .normal)
@@ -3200,10 +3390,11 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
 
     @objc private func bamChonTuyenTrongKhungChiDan(_ sender: UIButton) {
         guard let id = sender.accessibilityIdentifier else { return }
+        if dangChinhSuaTuyen && tuyenDangChinhId != id {
+            ketThucCheDoChinhSuaTuyen(luuVaDongBo: true)
+        }
         tuyenDangLocTrenBanDo = (tuyenDangLocTrenBanDo == id) ? nil : id
         hienTuyenToRoi = true
-        nutBatTatTuyen.setTitle("🛣️ Tuyến: Bật", for: .normal)
-        nutBatTatTuyen.backgroundColor = BangMauBCTD.xanhDatVach.withAlphaComponent(0.94)
         dungLaiThanhChuThichTuyen()
         capNhatKhungChiTietTuyenDangChon()
         capNhatKhungTuyenPhatToRoi()
@@ -3301,14 +3492,21 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     }
 
     @objc private func bamXemChiDanTuyenToiUu() {
-        let cacTuyen = (keHoachMaTran?.cacTuyen ?? []).filter { $0.cacToaDo.count >= 2 }
-        if !cacTuyen.isEmpty {
-            // Bắt buộc chỉ dẫn theo đúng tuyến đang chọn; nếu chưa chọn tuyến thì mở menu chọn tuyến ngay!
-            if let locID = tuyenDangLocTrenBanDo,
-               let tuyenChon = cacTuyen.first(where: { $0.id == locID }) {
-                moPopupChiTietTuyen(tuyenChon)
+        let tatCaTuyen = keHoachMaTran?.cacTuyen ?? []
+        if let locID = tuyenDangLocTrenBanDo,
+           let tuyenChon = tatCaTuyen.first(where: { $0.id == locID }) {
+            if tuyenChon.cacToaDo.count < 2 || tuyenChon.cacDiemMucTieu.isEmpty {
+                hienThongBao(
+                    tieuDe: "Tuyến chưa có điểm dừng",
+                    noiDung: "“\(tuyenChon.ten)” hiện chưa có điểm dừng nào. Hãy bấm “✏️ Chỉnh tuyến” và chạm trực tiếp lên bản đồ để thêm điểm dừng phát tờ rơi."
+                )
                 return
             }
+            moPopupChiTietTuyen(tuyenChon)
+            return
+        }
+        let cacTuyen = tatCaTuyen.filter { $0.cacToaDo.count >= 2 }
+        if !cacTuyen.isEmpty {
             let ac = UIAlertController(
                 title: "Chọn tuyến xem chỉ dẫn rẽ trái/phải",
                 message: "Hãy chọn 1 tuyến phát tờ rơi bên dưới để xem lộ trình chi tiết (xuất phát, rẽ trái/rẽ phải, xe máy/đi bộ).",
@@ -3388,37 +3586,51 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     }
 
     @objc private func bamCopyKeHoach() {
-        let soDT = tatCaDiaDiem.filter { $0.loai == .doiThu }.count
-        let soMWG = tatCaDiaDiem.filter { $0.loai == .heThongMWG }.count
-        let soTH = tatCaDiaDiem.filter { $0.loai == .truongHoc }.count
-        let soCho = tatCaDiaDiem.filter { $0.loai == .cho }.count
-        let soKhac = tatCaDiaDiem.filter { $0.loai == .khac }.count
         let dsTenTam = danhSachTamDangChonDeQuet().map { $0.ten }.joined(separator: ", ")
         let bkPhat = cauHinhPhanTuyen.banKinhPhatHieuLuc(banKinhQuetMet: banKinhMet)
 
         var dong: [String] = [
-            "📍 BÁO CÁO QUÉT KHU VỰC & TUYẾN PHÁT TỜ RƠI",
-            "• Tâm quét: \(dsTenTam)",
-            "• Bán kính quét: \(Int(banKinhMet)) m • Bán kính phát tờ rơi: \(Int(bkPhat)) m",
-            "• Đối thủ điện máy/gia dụng: \(soDT)",
-            "• Cửa hàng ĐMX / TGDĐ: \(soMWG)",
-            "• Trường học: \(soTH)",
-            "• Chợ: \(soCho)",
-            "• Khác (ăn uống, shop, thú cưng...): \(soKhac)"
+            "🛣️ KẾ HOẠCH TUYẾN ĐƯỜNG PHÁT TỜ RƠI",
+            "• Xuất phát: \(dsTenTam)",
+            "• Bán kính phát tờ rơi: \(BoDanDuongTuyenThucTe.dinhDangKhoangCach(bkPhat))"
         ]
 
-        if let tuyen = ketQuaTuyen, !tuyen.cacDiemDung.isEmpty {
-            dong.append("")
-            dong.append("🛣️ TUYẾN PHÁT TỜ RƠI HIỆU QUẢ NHẤT (\(BoDanDuongTuyenThucTe.dinhDangKhoangCach(tuyen.tongQuangDuongMet)) • 🛵 Xe máy ~\(BoDanDuongTuyenThucTe.dinhDangPhut(tuyen.thoiGianXeMayPhut)) • 🚶 Đi bộ ~\(BoDanDuongTuyenThucTe.dinhDangPhut(tuyen.thoiGianDiBoPhut))):")
-            for (idx, d) in tuyen.cacDiemDung.enumerated() {
-                let kc = Int(round(d.khoangCachMet))
-                dong.append("\(idx + 1). [\(d.loai.tieuDe)] \(d.ten) (cách tâm \(kc)m)")
+        let cacTuyen = keHoachMaTran?.cacTuyen ?? []
+        if !cacTuyen.isEmpty {
+            let danhSachCopy: [TuyenPhatToRoiMaTran]
+            if let locID = tuyenDangLocTrenBanDo,
+               let mot = cacTuyen.first(where: { $0.id == locID }) {
+                danhSachCopy = [mot]
+            } else {
+                danhSachCopy = cacTuyen
             }
-            dong.append("⏰ Khung giờ vàng: Sáng 06:30–09:00 (Chợ + Trường) | Chiều 16:00–18:00 (Tan trường + Chợ chiều + Khu đối thủ)")
+            for t in danhSachCopy {
+                let km = BoDanDuongTuyenThucTe.dinhDangKhoangCach(t.tongQuangDuongMet)
+                let xm = BoDanDuongTuyenThucTe.dinhDangPhut(t.thoiGianXeMayPhut)
+                let db = BoDanDuongTuyenThucTe.dinhDangPhut(t.thoiGianDiBoPhut)
+                dong.append("")
+                dong.append("📍 \(t.ten) (\(km) • 🛵 ~\(xm) • 🚶 ~\(db)):")
+                if t.cacDiemMucTieu.isEmpty {
+                    dong.append("   • \(t.moTaDiemNong)")
+                } else {
+                    for (idx, d) in t.cacDiemMucTieu.enumerated() {
+                        let dc = d.diaChi.isEmpty ? "" : " — \(d.diaChi)"
+                        dong.append("   \(idx + 1). \(d.ten)\(dc)")
+                    }
+                }
+            }
+        } else if let tuyen = ketQuaTuyen, !tuyen.cacDiemDung.isEmpty {
+            dong.append("")
+            dong.append("🛣️ TUYẾN PHÁT TỜ RƠI (\(BoDanDuongTuyenThucTe.dinhDangKhoangCach(tuyen.tongQuangDuongMet)) • 🛵 ~\(BoDanDuongTuyenThucTe.dinhDangPhut(tuyen.thoiGianXeMayPhut)) • 🚶 ~\(BoDanDuongTuyenThucTe.dinhDangPhut(tuyen.thoiGianDiBoPhut))):")
+            for (idx, d) in tuyen.cacDiemDung.enumerated() {
+                dong.append("   \(idx + 1). \(d.ten)")
+            }
         }
+        dong.append("")
+        dong.append("⏰ Khung giờ vàng: Sáng 06:30–09:00 | Chiều 16:00–18:00")
 
         UIPasteboard.general.string = dong.joined(separator: "\n")
-        hienThongBao(tieuDe: "Đã sao chép", noiDung: "Đã sao chép báo cáo quét khu vực và tuyến phát tờ rơi để dán vào nhóm LINE/Zalo.")
+        hienThongBao(tieuDe: "Đã sao chép", noiDung: "Đã sao chép danh sách tuyến đường phát tờ rơi để gửi vào nhóm LINE/Zalo.")
     }
 
     @objc private func bamCaiDatGoogleKey() {
@@ -3481,6 +3693,24 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         nhanTrangThaiQuet.text = "Không lấy được GPS lúc này (\(error.localizedDescription)). Bạn có thể tìm địa chỉ hoặc chạm giữ bản đồ."
     }
 
+    // MARK: - UIGestureRecognizerDelegate
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if gestureRecognizer === chamThemDiemBanDo {
+            guard dangChinhSuaTuyen else { return false }
+            var v: UIView? = touch.view
+            while let cur = v {
+                if cur is MKAnnotationView || cur is UIControl {
+                    return false
+                }
+                if cur === banDo { break }
+                v = cur.superview
+            }
+            return true
+        }
+        return true
+    }
+
     // MARK: - MKMapViewDelegate
 
     func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
@@ -3506,11 +3736,11 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         if let poly = overlay as? TuyenPhatToRoiPolyline {
             let r = MKPolylineRenderer(polyline: poly)
             if poly.laVienNen {
-                r.strokeColor = UIColor.white.withAlphaComponent(0.95)
-                r.lineWidth = 7.5
+                r.strokeColor = UIColor.white.withAlphaComponent(0.96)
+                r.lineWidth = poly.dangChinhSua ? 9.2 : 7.5
             } else {
                 r.strokeColor = poly.mauTuyen
-                r.lineWidth = 4.6
+                r.lineWidth = poly.dangChinhSua ? 5.6 : 4.6
             }
             r.lineJoin = .round
             r.lineCap = .round
@@ -3558,6 +3788,30 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             return view
         }
 
+        if let diemAnn = annotation as? GhimDiemTuyenAnnotation {
+            let id = "GhimDiemTuyenPhat"
+            let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? MKMarkerAnnotationView)
+                ?? MKMarkerAnnotationView(annotation: diemAnn, reuseIdentifier: id)
+            view.annotation = diemAnn
+            view.markerTintColor = diemAnn.mauTuyen
+            view.glyphTintColor = .white
+            view.glyphText = "\(diemAnn.soThuTu)"
+            view.glyphImage = nil
+            view.displayPriority = .required
+            view.canShowCallout = true
+            view.isDraggable = diemAnn.dangChinhSua
+
+            let nutSua = UIButton(type: .system)
+            nutSua.tag = 950
+            let cfg = UIImage.SymbolConfiguration(pointSize: 18, weight: .bold)
+            nutSua.setImage(UIImage(systemName: diemAnn.dangChinhSua ? "pencil.circle.fill" : "ellipsis.circle.fill", withConfiguration: cfg), for: .normal)
+            nutSua.tintColor = diemAnn.mauTuyen
+            nutSua.frame = CGRect(x: 0, y: 0, width: 32, height: 32)
+            view.rightCalloutAccessoryView = nutSua
+            view.leftCalloutAccessoryView = nil
+            return view
+        }
+
         if let nhanTuyen = annotation as? GhimNhanTuyenAnnotation {
             let id = "GhimNhanTuyen"
             let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? MKMarkerAnnotationView)
@@ -3569,6 +3823,17 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             view.glyphImage = nil
             view.displayPriority = .required
             view.canShowCallout = true
+            if !nhanTuyen.tuyenId.isEmpty {
+                let nutSuaTuyen = UIButton(type: .system)
+                nutSuaTuyen.tag = 960
+                let cfg = UIImage.SymbolConfiguration(pointSize: 18, weight: .bold)
+                nutSuaTuyen.setImage(UIImage(systemName: "pencil.circle.fill", withConfiguration: cfg), for: .normal)
+                nutSuaTuyen.tintColor = nhanTuyen.mauTuyen
+                nutSuaTuyen.frame = CGRect(x: 0, y: 0, width: 32, height: 32)
+                view.rightCalloutAccessoryView = nutSuaTuyen
+            } else {
+                view.rightCalloutAccessoryView = nil
+            }
             return view
         }
 
@@ -3585,47 +3850,37 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             return view
         }
 
-        if let ddAnn = annotation as? GhimDiaDiemAnnotation {
-            let id = "GhimDiaDiem"
-            let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? MKMarkerAnnotationView)
-                ?? MKMarkerAnnotationView(annotation: ddAnn, reuseIdentifier: id)
-            view.annotation = ddAnn
-            view.markerTintColor = ddAnn.diaDiem.loai.mauChuDao
-            view.glyphTintColor = .white
-            if let stt = ddAnn.diaDiem.soThuTuTuyen {
-                view.glyphText = "\(stt)"
-                view.glyphImage = nil
-                view.displayPriority = .required
-            } else {
-                view.glyphText = nil
-                view.glyphImage = UIImage(systemName: ddAnn.diaDiem.loai.bieuTuongSF)
-                view.displayPriority = .defaultHigh
-            }
-            view.canShowCallout = true
-
-            let nutChiDuong = UIButton(type: .detailDisclosure)
-            nutChiDuong.tag = 902
-            nutChiDuong.setImage(UIImage(systemName: "arrow.triangle.turn.up.right.diamond.fill"), for: .normal)
-            nutChiDuong.tintColor = BangMauBCTD.xanhChuDao
-            view.rightCalloutAccessoryView = nutChiDuong
-
-            if ddAnn.diaDiem.loai == .doiThu {
-                let nutLoaiTru = UIButton(type: .system)
-                nutLoaiTru.tag = 901
-                nutLoaiTru.setImage(UIImage(systemName: "nosign"), for: .normal)
-                nutLoaiTru.tintColor = .systemRed
-                nutLoaiTru.frame = CGRect(x: 0, y: 0, width: 30, height: 30)
-                view.leftCalloutAccessoryView = nutLoaiTru
-            } else {
-                view.leftCalloutAccessoryView = nil
-            }
-            return view
-        }
-
         return nil
     }
 
+    func mapView(_ mapView: MKMapView, annotationView view: MKAnnotationView, didChange newState: MKAnnotationView.DragState, fromOldState oldState: MKAnnotationView.DragState) {
+        guard let diemAnn = view.annotation as? GhimDiemTuyenAnnotation else { return }
+        switch newState {
+        case .starting:
+            dangKeoGhimDiem = true
+            view.dragState = .dragging
+        case .ending:
+            dangKeoGhimDiem = false
+            view.dragState = .none
+            capNhatToaDoDiemSauKhiKeo(tuyenId: diemAnn.tuyenId, diemId: diemAnn.diemId, toaDoMoi: diemAnn.coordinate)
+        case .canceling:
+            dangKeoGhimDiem = false
+            view.dragState = .none
+        default:
+            break
+        }
+    }
+
     func mapView(_ mapView: MKMapView, annotationView view: MKAnnotationView, calloutAccessoryControlTapped control: UIControl) {
+        if let diemAnn = view.annotation as? GhimDiemTuyenAnnotation {
+            moMenuThaoTacDiemTuyen(tuyenId: diemAnn.tuyenId, diemId: diemAnn.diemId, nguonView: view)
+            return
+        }
+        if let nhanTuyen = view.annotation as? GhimNhanTuyenAnnotation, !nhanTuyen.tuyenId.isEmpty {
+            mapView.deselectAnnotation(nhanTuyen, animated: false)
+            batCheDoChinhSuaTuyen(id: nhanTuyen.tuyenId)
+            return
+        }
         if let ddAnn = view.annotation as? GhimDiaDiemAnnotation {
             if control.tag == 901 && ddAnn.diaDiem.loai == .doiThu {
                 hienMenuThaoTacDoiThu(ddAnn.diaDiem, nguonView: view)
@@ -4240,9 +4495,24 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             let title = st == 0 ? "Tự động theo số nhân sự/tuyến" : "Chia \(st) tuyến quanh siêu thị"
             return UIAction(title: title, state: (st == cauHinhPhanTuyen.soTuyenMongMuon) ? .on : .off) { [weak self] _ in
                 guard let self else { return }
-                self.cauHinhPhanTuyen.soTuyenMongMuon = st
-                KhoMaTranPhatToRoi.dungChung.luuCauHinhPhanTuyen(self.cauHinhPhanTuyen)
-                self.bamTaoMaTranXoayVong()
+                let apDung = {
+                    self.cauHinhPhanTuyen.soTuyenMongMuon = st
+                    KhoMaTranPhatToRoi.dungChung.luuCauHinhPhanTuyen(self.cauHinhPhanTuyen)
+                    self.datCoDaChinhTuyenThuCong(false)
+                    self.taoMaTranXoayVong(buocTaoLaiTuyenTuDong: true)
+                }
+                if self.daChinhSuaTuyenThuCong, let cu = self.keHoachMaTran, !cu.cacTuyen.isEmpty {
+                    let ac = UIAlertController(
+                        title: "Chia lại số tuyến tự động?",
+                        message: "Bạn đã chỉnh sửa tuyến thủ công. Đổi chế độ chia số tuyến sẽ tạo lại các tuyến mới.",
+                        preferredStyle: .alert
+                    )
+                    ac.addAction(UIAlertAction(title: "Giữ tuyến đã chỉnh", style: .cancel))
+                    ac.addAction(UIAlertAction(title: "Chia lại tuyến", style: .destructive) { _ in apDung() })
+                    self.present(ac, animated: true)
+                } else {
+                    apDung()
+                }
             }
         })
 
@@ -4325,6 +4595,10 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     }
 
     @objc private func bamTaoMaTranXoayVong() {
+        taoMaTranXoayVong(buocTaoLaiTuyenTuDong: false)
+    }
+
+    private func taoMaTranXoayVong(buocTaoLaiTuyenTuDong: Bool) {
         let dau = danhSachTamDangChonDeQuet().first?.toaDo ?? tamQuet
         let tenXuatPhat = tenXuatPhatHienTai()
         let bkPhat = cauHinhPhanTuyen.banKinhPhatHieuLuc(banKinhQuetMet: banKinhMet)
@@ -4337,7 +4611,10 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         )
 
         let cacTuyen: [TuyenPhatToRoiMaTran]
-        if !tatCaDiaDiem.isEmpty {
+        if !buocTaoLaiTuyenTuDong, daChinhSuaTuyenThuCong, let cu = keHoachMaTran, !cu.cacTuyen.isEmpty {
+            // Bảo toàn 100% các tuyến phát tờ rơi người dùng đã tự chỉnh sửa!
+            cacTuyen = cu.cacTuyen
+        } else if !tatCaDiaDiem.isEmpty {
             cacTuyen = BoLapMaTranToRoiXoayVong.taoCacTuyenTuKetQuaQuet(
                 tamLat: dau.latitude,
                 tamLon: dau.longitude,
@@ -4346,7 +4623,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
                 soTuyenMongMuon: soTuyenCanChia,
                 tenDiemXuatPhat: tenXuatPhat
             )
-        } else if let cu = keHoachMaTran, !cu.cacTuyen.isEmpty, cu.cacTuyen.count == soTuyenCanChia {
+        } else if let cu = keHoachMaTran, !cu.cacTuyen.isEmpty, (daChinhSuaTuyenThuCong || cu.cacTuyen.count == soTuyenCanChia) {
             cacTuyen = cu.cacTuyen
         } else {
             cacTuyen = BoLapMaTranToRoiXoayVong.taoCacTuyenTuKetQuaQuet(
@@ -4734,8 +5011,6 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             }) {
                 tuyenDangLocTrenBanDo = buoiDau.tuyenId
                 hienTuyenToRoi = true
-                nutBatTatTuyen.setTitle("🛣️ Tuyến: Bật", for: .normal)
-                nutBatTatTuyen.backgroundColor = BangMauBCTD.xanhDatVach.withAlphaComponent(0.94)
             }
         } else {
             tuyenDangLocTrenBanDo = nil
@@ -5051,39 +5326,52 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             nganChuThichTuyen.removeArrangedSubview($0)
             $0.removeFromSuperview()
         }
-        let cacTuyen = (keHoachMaTran?.cacTuyen ?? []).filter { $0.cacToaDo.count >= 2 }
-        cuonChuThichTuyen.isHidden = cacTuyen.isEmpty
-        guard !cacTuyen.isEmpty else { return }
+        let cacTuyen = keHoachMaTran?.cacTuyen ?? []
+        cuonChuThichTuyen.isHidden = false
 
-        let nutTatCa = UIButton(type: .system)
-        let dangChonAll = (tuyenDangLocTrenBanDo == nil)
-        nutTatCa.setTitle("Tất cả (\(cacTuyen.count) tuyến)", for: .normal)
-        nutTatCa.titleLabel?.font = .systemFont(ofSize: 12, weight: .bold)
-        nutTatCa.setTitleColor(dangChonAll ? .white : BangMauBCTD.chuChinh, for: .normal)
-        nutTatCa.backgroundColor = dangChonAll ? BangMauBCTD.xanhChuDao : BangMauBCTD.nenThe
-        nutTatCa.layer.cornerRadius = 9
-        nutTatCa.layer.borderWidth = 1
-        nutTatCa.layer.borderColor = (dangChonAll ? BangMauBCTD.xanhChuDaoDam : BangMauBCTD.vienDam).cgColor
-        nutTatCa.contentEdgeInsets = UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
-        nutTatCa.accessibilityIdentifier = "ALL"
-        nutTatCa.addTarget(self, action: #selector(bamLocTuyenTrenBanDo(_:)), for: .touchUpInside)
-        nganChuThichTuyen.addArrangedSubview(nutTatCa)
+        if !cacTuyen.isEmpty {
+            let nutTatCa = UIButton(type: .system)
+            let dangChonAll = (tuyenDangLocTrenBanDo == nil)
+            nutTatCa.setTitle("Tất cả (\(cacTuyen.count) tuyến)", for: .normal)
+            nutTatCa.titleLabel?.font = .systemFont(ofSize: 12, weight: .bold)
+            nutTatCa.setTitleColor(dangChonAll ? .white : BangMauBCTD.chuChinh, for: .normal)
+            nutTatCa.backgroundColor = dangChonAll ? BangMauBCTD.xanhChuDao : BangMauBCTD.nenThe
+            nutTatCa.layer.cornerRadius = 9
+            nutTatCa.layer.borderWidth = 1
+            nutTatCa.layer.borderColor = (dangChonAll ? BangMauBCTD.xanhChuDaoDam : BangMauBCTD.vienDam).cgColor
+            nutTatCa.contentEdgeInsets = UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
+            nutTatCa.accessibilityIdentifier = "ALL"
+            nutTatCa.addTarget(self, action: #selector(bamLocTuyenTrenBanDo(_:)), for: .touchUpInside)
+            nganChuThichTuyen.addArrangedSubview(nutTatCa)
 
-        for t in cacTuyen {
-            let dangChon = (tuyenDangLocTrenBanDo == t.id)
-            let nut = UIButton(type: .system)
-            nut.setTitle("● Tuyến \(t.soThuTu)", for: .normal)
-            nut.titleLabel?.font = .systemFont(ofSize: 12, weight: .heavy)
-            nut.setTitleColor(dangChon ? .white : t.mauTuyen, for: .normal)
-            nut.backgroundColor = dangChon ? t.mauTuyen : BangMauBCTD.nenThe
-            nut.layer.cornerRadius = 9
-            nut.layer.borderWidth = 1.4
-            nut.layer.borderColor = t.mauTuyen.cgColor
-            nut.contentEdgeInsets = UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
-            nut.accessibilityIdentifier = t.id
-            nut.addTarget(self, action: #selector(bamLocTuyenTrenBanDo(_:)), for: .touchUpInside)
-            nganChuThichTuyen.addArrangedSubview(nut)
+            for t in cacTuyen {
+                let dangChon = (tuyenDangLocTrenBanDo == t.id)
+                let nut = UIButton(type: .system)
+                nut.setTitle("● Tuyến \(t.soThuTu)", for: .normal)
+                nut.titleLabel?.font = .systemFont(ofSize: 12, weight: .heavy)
+                nut.setTitleColor(dangChon ? .white : t.mauTuyen, for: .normal)
+                nut.backgroundColor = dangChon ? t.mauTuyen : BangMauBCTD.nenThe
+                nut.layer.cornerRadius = 9
+                nut.layer.borderWidth = 1.4
+                nut.layer.borderColor = t.mauTuyen.cgColor
+                nut.contentEdgeInsets = UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
+                nut.accessibilityIdentifier = t.id
+                nut.addTarget(self, action: #selector(bamLocTuyenTrenBanDo(_:)), for: .touchUpInside)
+                nganChuThichTuyen.addArrangedSubview(nut)
+            }
         }
+
+        let nutThemChip = UIButton(type: .system)
+        nutThemChip.setTitle("＋ Tuyến mới", for: .normal)
+        nutThemChip.titleLabel?.font = .systemFont(ofSize: 12, weight: .heavy)
+        nutThemChip.setTitleColor(BangMauBCTD.xanhDatChu, for: .normal)
+        nutThemChip.backgroundColor = BangMauBCTD.xanhDatPill
+        nutThemChip.layer.cornerRadius = 9
+        nutThemChip.layer.borderWidth = 1.2
+        nutThemChip.layer.borderColor = BangMauBCTD.xanhDatVach.cgColor
+        nutThemChip.contentEdgeInsets = UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
+        nutThemChip.addTarget(self, action: #selector(bamThemTuyenPhatMoi), for: .touchUpInside)
+        nganChuThichTuyen.addArrangedSubview(nutThemChip)
     }
 
     private func capNhatKhungChiTietTuyenDangChon() {
@@ -5135,6 +5423,11 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
 
     @objc private func bamLocTuyenTrenBanDo(_ sender: UIButton) {
         let id = sender.accessibilityIdentifier ?? "ALL"
+        if dangChinhSuaTuyen {
+            if id == "ALL" || tuyenDangChinhId != id {
+                ketThucCheDoChinhSuaTuyen(luuVaDongBo: true)
+            }
+        }
         if id == "ALL" {
             tuyenDangLocTrenBanDo = nil
         } else {
@@ -5151,10 +5444,11 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
 
     @objc private func bamXemTuyenTrenBanDoTuMaTran(_ sender: UIControl) {
         guard let id = sender.accessibilityIdentifier else { return }
+        if dangChinhSuaTuyen && tuyenDangChinhId != id {
+            ketThucCheDoChinhSuaTuyen(luuVaDongBo: true)
+        }
         tuyenDangLocTrenBanDo = id
         hienTuyenToRoi = true
-        nutBatTatTuyen.setTitle("🛣️ Tuyến: Bật", for: .normal)
-        nutBatTatTuyen.backgroundColor = BangMauBCTD.xanhDatVach.withAlphaComponent(0.94)
         dungLaiThanhChuThichTuyen()
         capNhatKhungTuyenPhatToRoi()
         capNhatKhungChiTietTuyenDangChon()
@@ -5228,6 +5522,676 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
 
         UIPasteboard.general.string = dong.joined(separator: "\n")
         hienThongBao(tieuDe: "Đã sao chép", noiDung: "Đã sao chép toàn bộ Ma trận phát tờ rơi xoay vòng tuần này để gửi nhóm LINE/Zalo.")
+    }
+
+    // MARK: - Chỉnh Sửa Tuyến Đường Phát Tờ Rơi Trực Tiếp Trên Bản Đồ & Sheet Chi Tiết
+
+    private func datCoDaChinhTuyenThuCong(_ giaTri: Bool) {
+        daChinhSuaTuyenThuCong = giaTri
+        UserDefaults.standard.set(giaTri, forKey: Self.khoaDaChinhTuyenThuCong)
+    }
+
+    private func capNhatNutChinhTuyenBanDo() {
+        if dangChinhSuaTuyen {
+            nutBatTatTuyen.setTitle("✅ Xong chỉnh", for: .normal)
+            nutBatTatTuyen.setTitleColor(.white, for: .normal)
+            nutBatTatTuyen.backgroundColor = BangMauBCTD.xanhLaDam.withAlphaComponent(0.96)
+            nutBatTatTuyen.layer.borderColor = UIColor.white.cgColor
+        } else {
+            nutBatTatTuyen.setTitle("✏️ Chỉnh tuyến", for: .normal)
+            nutBatTatTuyen.setTitleColor(.white, for: .normal)
+            nutBatTatTuyen.backgroundColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.95)
+            nutBatTatTuyen.layer.borderColor = UIColor.white.withAlphaComponent(0.85).cgColor
+        }
+    }
+
+    private func capNhatThanhChinhSuaTuyen() {
+        khungThanhChinhTuyen.isHidden = !dangChinhSuaTuyen
+        capNhatNutChinhTuyenBanDo()
+        guard dangChinhSuaTuyen,
+              let editId = tuyenDangChinhId,
+              let tuyen = keHoachMaTran?.cacTuyen.first(where: { $0.id == editId }) else {
+            return
+        }
+        let km = BoDanDuongTuyenThucTe.dinhDangKhoangCach(tuyen.tongQuangDuongMet)
+        let soDiem = tuyen.cacDiemMucTieu.count
+        let trangThai = dangBamDuongChinhTuyen
+            ? " • Đang bám đường..."
+            : (soDiem > 0 ? " • \(km)" : " • Chưa có điểm")
+        nhanTieuDeChinhTuyen.text = "✏️ Đang chỉnh: \(tuyen.ten) (\(soDiem) điểm\(trangThai))"
+        khungThanhChinhTuyen.layer.borderColor = tuyen.mauTuyen.cgColor
+
+        nutHoanTacChinh.isEnabled = !lichSuChinhTuyen.isEmpty
+        nutHoanTacChinh.alpha = lichSuChinhTuyen.isEmpty ? 0.45 : 1.0
+        nutBamDuongChinh.isEnabled = (soDiem >= 1 && !dangBamDuongChinhTuyen)
+        nutBamDuongChinh.alpha = (soDiem >= 1 && !dangBamDuongChinhTuyen) ? 1.0 : 0.5
+        if dangBamDuongChinhTuyen {
+            vongQuayChinhTuyen.startAnimating()
+        } else {
+            vongQuayChinhTuyen.stopAnimating()
+        }
+    }
+
+    private func damBaoCoKeHoachDeChinh() -> KeHoachMaTranTuan {
+        if let kh = keHoachMaTran, !kh.cacTuyen.isEmpty {
+            return kh
+        }
+        let dau = danhSachTamDangChonDeQuet().first?.toaDo ?? tamQuet
+        let tuyenDau = TuyenPhatToRoiMaTran(
+            id: "tuyen_tuy_chinh_\(Int(Date().timeIntervalSince1970))",
+            soThuTu: 1,
+            ten: "Tuyến 1 — Tự chỉnh",
+            moTaDiemNong: "Chạm bản đồ để thêm điểm dừng phát tờ rơi",
+            soDiemNong: 0,
+            cacToaDo: [[dau.latitude, dau.longitude]],
+            cacDiemMucTieu: [],
+            tenDiemXuatPhat: tenXuatPhatHienTai()
+        )
+        let khMoi = BoLapMaTranToRoiXoayVong.lapMaTranTuan(
+            cacTuyen: [tuyenDau],
+            khoiPG: khoiLichPG,
+            khoiNV: khoiLichNV,
+            cauHinh: cauHinhPhanTuyen,
+            giuTrangThaiCu: keHoachMaTran
+        )
+        keHoachMaTran = khMoi
+        KhoMaTranPhatToRoi.dungChung.luuKeHoach(khMoi)
+        return khMoi
+    }
+
+    @objc private func bamThemTuyenPhatMoi() {
+        let ac = UIAlertController(
+            title: "Tạo tuyến phát tờ rơi mới",
+            message: "Đặt tên cho tuyến đường mới (sau khi tạo bạn chạm trực tiếp lên bản đồ để chấm các điểm phát).",
+            preferredStyle: .alert
+        )
+        let sttMoi = (keHoachMaTran?.cacTuyen.count ?? 0) + 1
+        ac.addTextField { tf in
+            tf.placeholder = "VD: Tuyến \(sttMoi) — Đường Quang Trung"
+            tf.text = "Tuyến \(sttMoi)"
+            tf.clearButtonMode = .whileEditing
+        }
+        ac.addAction(UIAlertAction(title: "Tạo & Chấm điểm ngay", style: .default) { [weak self, weak ac] _ in
+            guard let self else { return }
+            let tenRaw = (ac?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let tenChuan = tenRaw.isEmpty ? "Tuyến \(sttMoi)" : tenRaw
+            self.taoTuyenPhatMoiVaChinh(ten: tenChuan)
+        })
+        ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        present(ac, animated: true)
+    }
+
+    private func taoTuyenPhatMoiVaChinh(ten: String) {
+        let dau = danhSachTamDangChonDeQuet().first?.toaDo ?? tamQuet
+        let sttMoi = (keHoachMaTran?.cacTuyen.count ?? 0) + 1
+        let tuyenMoi = TuyenPhatToRoiMaTran(
+            id: "tuyen_tc_\(UUID().uuidString.prefix(8))",
+            soThuTu: sttMoi,
+            ten: ten,
+            moTaDiemNong: "Chạm bản đồ để thêm điểm dừng phát tờ rơi",
+            soDiemNong: 0,
+            cacToaDo: [[dau.latitude, dau.longitude]],
+            cacDiemMucTieu: [],
+            tenDiemXuatPhat: tenXuatPhatHienTai()
+        )
+        if var khCu = keHoachMaTran {
+            khCu.cacTuyen.append(tuyenMoi)
+            keHoachMaTran = khCu
+            KhoMaTranPhatToRoi.dungChung.luuKeHoach(khCu)
+        } else {
+            let khMoi = BoLapMaTranToRoiXoayVong.lapMaTranTuan(
+                cacTuyen: [tuyenMoi],
+                khoiPG: khoiLichPG,
+                khoiNV: khoiLichNV,
+                cauHinh: cauHinhPhanTuyen,
+                giuTrangThaiCu: nil
+            )
+            keHoachMaTran = khMoi
+            KhoMaTranPhatToRoi.dungChung.luuKeHoach(khMoi)
+        }
+        datCoDaChinhTuyenThuCong(true)
+        capNhatGiaoDienMaTran()
+        batCheDoChinhSuaTuyen(id: tuyenMoi.id)
+    }
+
+    @objc private func bamChinhSuaTuyenTrenBanDo() {
+        if dangChinhSuaTuyen {
+            ketThucCheDoChinhSuaTuyen(luuVaDongBo: true)
+            return
+        }
+        moMenuChonTuyenDeChinh(nguonView: nutBatTatTuyen)
+    }
+
+    @objc private func bamChinhSuaTuyenTrongKhung() {
+        if let locID = tuyenDangLocTrenBanDo,
+           let kh = keHoachMaTran,
+           kh.cacTuyen.contains(where: { $0.id == locID }) {
+            batCheDoChinhSuaTuyen(id: locID)
+            return
+        }
+        moMenuChonTuyenDeChinh(nguonView: nutChinhSuaTuyenTrongKhung)
+    }
+
+    private func moMenuChonTuyenDeChinh(nguonView: UIView) {
+        let cacTuyen = keHoachMaTran?.cacTuyen ?? []
+        if cacTuyen.isEmpty {
+            let kh = damBaoCoKeHoachDeChinh()
+            if let dau = kh.cacTuyen.first {
+                batCheDoChinhSuaTuyen(id: dau.id)
+            }
+            return
+        }
+        if let locID = tuyenDangLocTrenBanDo,
+           cacTuyen.contains(where: { $0.id == locID }) {
+            batCheDoChinhSuaTuyen(id: locID)
+            return
+        }
+
+        let ac = UIAlertController(
+            title: "Chỉnh sửa tuyến phát tờ rơi",
+            message: "Chọn 1 tuyến để thêm/dời/xóa điểm dừng trực tiếp trên bản đồ hoặc tạo tuyến mới.",
+            preferredStyle: .actionSheet
+        )
+        for t in cacTuyen {
+            let km = BoDanDuongTuyenThucTe.dinhDangKhoangCach(t.tongQuangDuongMet)
+            let moTa = t.cacDiemMucTieu.isEmpty ? "chưa có điểm" : "\(t.cacDiemMucTieu.count) điểm • \(km)"
+            ac.addAction(UIAlertAction(title: "✏️ \(t.ten) (\(moTa))", style: .default) { [weak self] _ in
+                self?.batCheDoChinhSuaTuyen(id: t.id)
+            })
+        }
+        ac.addAction(UIAlertAction(title: "＋ Tạo tuyến phát tờ rơi mới", style: .default) { [weak self] _ in
+            self?.bamThemTuyenPhatMoi()
+        })
+        ac.addAction(UIAlertAction(title: "Đóng", style: .cancel))
+        if let pop = ac.popoverPresentationController {
+            pop.sourceView = nguonView
+            pop.sourceRect = nguonView.bounds
+        }
+        present(ac, animated: true)
+    }
+
+    private func batCheDoChinhSuaTuyen(id: String) {
+        guard let kh = keHoachMaTran,
+              let tuyen = kh.cacTuyen.first(where: { $0.id == id }) else { return }
+        if cheDoTrangThaiPhat {
+            cheDoTrangThaiPhat = false
+            capNhatNutCheDoTrangThaiPhat()
+            capNhatTamVaVongTronTrenBanDo(diChuyenCamera: false)
+        }
+        dangChinhSuaTuyen = true
+        tuyenDangChinhId = tuyen.id
+        tuyenDangLocTrenBanDo = tuyen.id
+        lichSuChinhTuyen = []
+        if !dangPhongToBanDo {
+            rangBuocChieuCaoBanDo?.constant = 440
+            UIView.animate(withDuration: 0.22) {
+                self.view.layoutIfNeeded()
+            }
+        }
+        capNhatThanhChinhSuaTuyen()
+        dungLaiThanhChuThichTuyen()
+        capNhatKhungTuyenPhatToRoi()
+        veLaiGhimVaTuyenTrenBanDo()
+        if tuyen.toaDoVeBanDo.count >= 2 {
+            zoomVaoTuyen(id: tuyen.id)
+        }
+        cuonChinh.setContentOffset(CGPoint(x: 0, y: max(0, khungBanDo.frame.minY - 8)), animated: true)
+        nhanTrangThaiQuet.text = "✏️ Đang chỉnh “\(tuyen.ten)”: Chạm bản đồ để thêm điểm • Giữ & kéo ghim số để dời • Chạm ghim để đổi tên / xóa."
+    }
+
+    private func ketThucCheDoChinhSuaTuyen(luuVaDongBo: Bool) {
+        guard dangChinhSuaTuyen else { return }
+        let idVuaChinh = tuyenDangChinhId
+        henBamDuongWorkItem?.cancel()
+        henBamDuongWorkItem = nil
+        dangChinhSuaTuyen = false
+        tuyenDangChinhId = nil
+        lichSuChinhTuyen = []
+        dangBamDuongChinhTuyen = false
+        vongQuayChinhTuyen.stopAnimating()
+
+        if !dangPhongToBanDo {
+            rangBuocChieuCaoBanDo?.constant = 360
+            UIView.animate(withDuration: 0.2) {
+                self.view.layoutIfNeeded()
+            }
+        }
+
+        capNhatThanhChinhSuaTuyen()
+        dungLaiThanhChuThichTuyen()
+        capNhatKhungTuyenPhatToRoi()
+        veLaiGhimVaTuyenTrenBanDo()
+
+        if luuVaDongBo, let id = idVuaChinh, var kh = keHoachMaTran {
+            dongBoTenTuyenVaoCacO(trong: &kh)
+            keHoachMaTran = kh
+            KhoMaTranPhatToRoi.dungChung.luuKeHoach(kh)
+            capNhatGiaoDienMaTran()
+            if let t = kh.cacTuyen.first(where: { $0.id == id }), !t.laDuongThucTe, t.cacToaDo.count >= 2 {
+                chayBamDuongChoTuyen(id: id, dongBoDMXSauKhiXong: true)
+            } else {
+                dongBoLichLenDMX275Nen()
+            }
+            nhanTrangThaiQuet.text = "✅ Đã lưu thay đổi tuyến phát tờ rơi và tự động đồng bộ lên DMX275."
+        }
+    }
+
+    @objc private func bamLuuXongChinhTuyen() {
+        ketThucCheDoChinhSuaTuyen(luuVaDongBo: true)
+    }
+
+    @objc private func bamHoanTacChinhTuyen() {
+        guard dangChinhSuaTuyen,
+              let banTruoc = lichSuChinhTuyen.popLast() else { return }
+        capNhatTuyenSauChinhSua(banTruoc, luuLichSu: false, henBamDuong: true)
+    }
+
+    @objc private func bamBamDuongTuyenDangChinh() {
+        guard let editId = tuyenDangChinhId else { return }
+        chayBamDuongChoTuyen(id: editId, dongBoDMXSauKhiXong: false)
+    }
+
+    @objc private func bamMoSheetChinhTuyenDangChinh() {
+        guard let editId = tuyenDangChinhId ?? tuyenDangLocTrenBanDo,
+              let kh = keHoachMaTran,
+              let tuyen = kh.cacTuyen.first(where: { $0.id == editId }) else { return }
+        moSheetChinhSuaTuyen(tuyen)
+    }
+
+    private func moSheetChinhSuaTuyen(_ tuyen: TuyenPhatToRoiMaTran) {
+        let dau = danhSachTamDangChonDeQuet().first?.toaDo ?? tamQuet
+        let tongTuyen = keHoachMaTran?.cacTuyen.count ?? 1
+        let vc = HopChinhSuaTuyenPhatToRoiViewController(
+            tuyen: tuyen,
+            tamToaDo: dau,
+            coTheXoaTuyen: tongTuyen > 1,
+            khiLuu: { [weak self] tuyenMoi in
+                guard let self else { return }
+                self.capNhatTuyenSauChinhSua(tuyenMoi, luuLichSu: true, henBamDuong: false)
+                self.capNhatGiaoDienMaTran()
+                if tuyenMoi.cacToaDo.count >= 2 {
+                    self.chayBamDuongChoTuyen(id: tuyenMoi.id, dongBoDMXSauKhiXong: true)
+                } else {
+                    self.dongBoLichLenDMX275Nen()
+                }
+            },
+            khiChinhTrenBanDo: { [weak self] tuyenMoi in
+                guard let self else { return }
+                self.capNhatTuyenSauChinhSua(tuyenMoi, luuLichSu: true, henBamDuong: true)
+                self.batCheDoChinhSuaTuyen(id: tuyenMoi.id)
+            },
+            khiXoaTuyen: { [weak self] in
+                self?.xoaTuyenPhat(id: tuyen.id)
+            }
+        )
+        let nav = UINavigationController(rootViewController: vc)
+        if let sheet = nav.sheetPresentationController {
+            sheet.detents = [.large()]
+            sheet.prefersGrabberVisible = true
+        }
+        present(nav, animated: true)
+    }
+
+    @objc private func xuLyChamBanDoThemDiem(_ gesture: UITapGestureRecognizer) {
+        guard dangChinhSuaTuyen,
+              gesture.state == .ended,
+              let editId = tuyenDangChinhId,
+              let kh = keHoachMaTran,
+              var tuyen = kh.cacTuyen.first(where: { $0.id == editId }) else { return }
+
+        let diemTap = gesture.location(in: banDo)
+        let toaDo = banDo.convert(diemTap, toCoordinateFrom: banDo)
+        let sttMoi = tuyen.cacDiemMucTieu.count + 1
+        let diemIdMoi = "diem_\(UUID().uuidString.prefix(8))"
+        let tenTam = "Điểm #\(sttMoi)"
+        let diemMoi = DiemMucTieuTuyen(
+            id: diemIdMoi,
+            ten: tenTam,
+            diaChi: "",
+            loaiRaw: "Tự chọn",
+            viDo: toaDo.latitude,
+            kinhDo: toaDo.longitude
+        )
+
+        let banTruoc = tuyen
+        tuyen.cacDiemMucTieu.append(diemMoi)
+        tinhUocLuongNhanhChoTuyen(&tuyen)
+        lichSuChinhTuyen.append(banTruoc)
+        if lichSuChinhTuyen.count > 25 { lichSuChinhTuyen.removeFirst() }
+        capNhatTuyenSauChinhSua(tuyen, luuLichSu: false, henBamDuong: true)
+
+        // Tự động tra tên đường / khu vực chạy nền để hiển thị tên đẹp thay cho "Điểm #N"
+        traTenDiaChiChoDiem(tuyenId: editId, diemId: diemIdMoi, tenMacDinhCu: tenTam, toaDo: toaDo)
+    }
+
+    private func capNhatToaDoDiemSauKhiKeo(tuyenId: String, diemId: String, toaDoMoi: CLLocationCoordinate2D) {
+        guard let kh = keHoachMaTran,
+              var tuyen = kh.cacTuyen.first(where: { $0.id == tuyenId }),
+              let idxDiem = tuyen.cacDiemMucTieu.firstIndex(where: { $0.id == diemId }) else { return }
+
+        let banTruoc = tuyen
+        let tenCu = tuyen.cacDiemMucTieu[idxDiem].ten
+        tuyen.cacDiemMucTieu[idxDiem].viDo = toaDoMoi.latitude
+        tuyen.cacDiemMucTieu[idxDiem].kinhDo = toaDoMoi.longitude
+        tinhUocLuongNhanhChoTuyen(&tuyen)
+        lichSuChinhTuyen.append(banTruoc)
+        if lichSuChinhTuyen.count > 25 { lichSuChinhTuyen.removeFirst() }
+        capNhatTuyenSauChinhSua(tuyen, luuLichSu: false, henBamDuong: true)
+
+        if tenCu.hasPrefix("Điểm #") || tuyen.cacDiemMucTieu[idxDiem].loaiRaw == "Tự chọn" {
+            traTenDiaChiChoDiem(tuyenId: tuyenId, diemId: diemId, tenMacDinhCu: tenCu, toaDo: toaDoMoi)
+        }
+    }
+
+    private func traTenDiaChiChoDiem(tuyenId: String, diemId: String, tenMacDinhCu: String, toaDo: CLLocationCoordinate2D) {
+        let loc = CLLocation(latitude: toaDo.latitude, longitude: toaDo.longitude)
+        CLGeocoder().reverseGeocodeLocation(loc) { [weak self] placemarks, _ in
+            guard let self, let pm = placemarks?.first else { return }
+            let tenDuong = [pm.subThoroughfare, pm.thoroughfare].compactMap { $0 }.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            let khuVuc = [pm.subLocality, pm.locality].compactMap { $0 }.joined(separator: ", ").trimmingCharacters(in: .whitespacesAndNewlines)
+            let tenMoi = !tenDuong.isEmpty ? tenDuong : (!khuVuc.isEmpty ? khuVuc : (pm.name ?? ""))
+            guard !tenMoi.isEmpty else { return }
+
+            DispatchQueue.main.async {
+                guard var kh = self.keHoachMaTran,
+                      let tIdx = kh.cacTuyen.firstIndex(where: { $0.id == tuyenId }),
+                      let dIdx = kh.cacTuyen[tIdx].cacDiemMucTieu.firstIndex(where: { $0.id == diemId }) else { return }
+                // Chỉ tự đổi tên nếu người dùng chưa tự đặt tên riêng
+                if kh.cacTuyen[tIdx].cacDiemMucTieu[dIdx].ten == tenMacDinhCu {
+                    kh.cacTuyen[tIdx].cacDiemMucTieu[dIdx].ten = tenMoi
+                }
+                if kh.cacTuyen[tIdx].cacDiemMucTieu[dIdx].diaChi.isEmpty && !khuVuc.isEmpty {
+                    kh.cacTuyen[tIdx].cacDiemMucTieu[dIdx].diaChi = khuVuc
+                }
+                let tenCacDiem = kh.cacTuyen[tIdx].cacDiemMucTieu.prefix(4).map { $0.ten }.joined(separator: ", ")
+                if !tenCacDiem.isEmpty {
+                    kh.cacTuyen[tIdx].moTaDiemNong = tenCacDiem
+                }
+                self.dongBoTenTuyenVaoCacO(trong: &kh)
+                self.keHoachMaTran = kh
+                KhoMaTranPhatToRoi.dungChung.luuKeHoach(kh)
+                if !self.dangKeoGhimDiem {
+                    self.veLaiGhimVaTuyenTrenBanDo()
+                }
+                self.capNhatKhungTuyenPhatToRoi()
+                self.capNhatThanhChinhSuaTuyen()
+            }
+        }
+    }
+
+    private func moMenuThaoTacDiemTuyen(tuyenId: String, diemId: String, nguonView: UIView) {
+        guard let kh = keHoachMaTran,
+              let tuyen = kh.cacTuyen.first(where: { $0.id == tuyenId }),
+              let idx = tuyen.cacDiemMucTieu.firstIndex(where: { $0.id == diemId }) else { return }
+        let diem = tuyen.cacDiemMucTieu[idx]
+        let dc = diem.diaChi.isEmpty ? "" : "\n\(diem.diaChi)"
+        let ac = UIAlertController(
+            title: "Điểm #\(idx + 1): \(diem.ten)",
+            message: "\(tuyen.ten)\(dc)",
+            preferredStyle: .actionSheet
+        )
+        ac.addAction(UIAlertAction(title: "✏️ Đổi tên điểm dừng", style: .default) { [weak self] _ in
+            self?.moHopDoiTenDiemTuyen(tuyenId: tuyenId, diemId: diemId)
+        })
+        if idx > 0 {
+            ac.addAction(UIAlertAction(title: "⬆️ Đưa lên trước (thành Điểm #\(idx))", style: .default) { [weak self] _ in
+                self?.doiThuTuDiemTuyen(tuyenId: tuyenId, tu: idx, den: idx - 1)
+            })
+        }
+        if idx < tuyen.cacDiemMucTieu.count - 1 {
+            ac.addAction(UIAlertAction(title: "⬇️ Đưa xuống sau (thành Điểm #\(idx + 2))", style: .default) { [weak self] _ in
+                self?.doiThuTuDiemTuyen(tuyenId: tuyenId, tu: idx, den: idx + 1)
+            })
+        }
+        if !dangChinhSuaTuyen {
+            ac.addAction(UIAlertAction(title: "✏️ Bật chế độ kéo / thêm điểm cho tuyến này", style: .default) { [weak self] _ in
+                self?.batCheDoChinhSuaTuyen(id: tuyenId)
+            })
+        }
+        ac.addAction(UIAlertAction(title: "🗺️ Dẫn đường Google Maps đến điểm này", style: .default) { [weak self] _ in
+            self?.moGoogleMapsDanDuong(den: CLLocationCoordinate2D(latitude: diem.viDo, longitude: diem.kinhDo))
+        })
+        ac.addAction(UIAlertAction(title: "🗑️ Xóa điểm này khỏi tuyến", style: .destructive) { [weak self] _ in
+            self?.xoaDiemKhoiTuyen(tuyenId: tuyenId, diemId: diemId)
+        })
+        ac.addAction(UIAlertAction(title: "Đóng", style: .cancel))
+        if let pop = ac.popoverPresentationController {
+            pop.sourceView = nguonView
+            pop.sourceRect = nguonView.bounds
+        }
+        present(ac, animated: true)
+    }
+
+    private func moHopDoiTenDiemTuyen(tuyenId: String, diemId: String) {
+        guard let kh = keHoachMaTran,
+              let tuyen = kh.cacTuyen.first(where: { $0.id == tuyenId }),
+              let diem = tuyen.cacDiemMucTieu.first(where: { $0.id == diemId }) else { return }
+        let ac = UIAlertController(title: "Đổi tên điểm dừng", message: "Nhập tên đường, khu dân cư hoặc mốc phát tờ rơi dễ nhớ.", preferredStyle: .alert)
+        ac.addTextField { tf in
+            tf.placeholder = "Tên điểm dừng..."
+            tf.text = diem.ten
+            tf.clearButtonMode = .whileEditing
+        }
+        ac.addAction(UIAlertAction(title: "Lưu", style: .default) { [weak self, weak ac] _ in
+            guard let self,
+                  let khMoi = self.keHoachMaTran,
+                  var t = khMoi.cacTuyen.first(where: { $0.id == tuyenId }),
+                  let i = t.cacDiemMucTieu.firstIndex(where: { $0.id == diemId }) else { return }
+            let tenMoi = (ac?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !tenMoi.isEmpty else { return }
+            t.cacDiemMucTieu[i].ten = tenMoi
+            self.tinhUocLuongNhanhChoTuyen(&t, giuDuongThucTe: true)
+            self.capNhatTuyenSauChinhSua(t, luuLichSu: true, henBamDuong: false)
+            self.capNhatGiaoDienMaTran()
+            if !self.dangChinhSuaTuyen {
+                self.dongBoLichLenDMX275Nen()
+            }
+        })
+        ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        present(ac, animated: true)
+    }
+
+    private func doiThuTuDiemTuyen(tuyenId: String, tu: Int, den: Int) {
+        guard let kh = keHoachMaTran,
+              var tuyen = kh.cacTuyen.first(where: { $0.id == tuyenId }),
+              tu >= 0 && tu < tuyen.cacDiemMucTieu.count,
+              den >= 0 && den < tuyen.cacDiemMucTieu.count else { return }
+        let muc = tuyen.cacDiemMucTieu.remove(at: tu)
+        tuyen.cacDiemMucTieu.insert(muc, at: den)
+        tinhUocLuongNhanhChoTuyen(&tuyen)
+        capNhatTuyenSauChinhSua(tuyen, luuLichSu: true, henBamDuong: true)
+    }
+
+    private func xoaDiemKhoiTuyen(tuyenId: String, diemId: String) {
+        guard let kh = keHoachMaTran,
+              var tuyen = kh.cacTuyen.first(where: { $0.id == tuyenId }) else { return }
+        tuyen.cacDiemMucTieu.removeAll { $0.id == diemId }
+        tinhUocLuongNhanhChoTuyen(&tuyen)
+        capNhatTuyenSauChinhSua(tuyen, luuLichSu: true, henBamDuong: true)
+    }
+
+    private func xoaTuyenPhat(id: String) {
+        guard var kh = keHoachMaTran, kh.cacTuyen.count > 1 else {
+            hienThongBao(tieuDe: "Không thể xóa tuyến cuối", noiDung: "Cần giữ lại ít nhất 1 tuyến đường phát tờ rơi.")
+            return
+        }
+        if dangChinhSuaTuyen && tuyenDangChinhId == id {
+            ketThucCheDoChinhSuaTuyen(luuVaDongBo: false)
+        }
+        kh.cacTuyen.removeAll { $0.id == id }
+        kh.cacO.removeAll { $0.tuyenId == id }
+        // Đánh lại số thứ tự 1...N sạch đẹp
+        kh.cacTuyen = kh.cacTuyen.enumerated().map { idx, t in
+            TuyenPhatToRoiMaTran(
+                id: t.id,
+                soThuTu: idx + 1,
+                ten: t.ten,
+                moTaDiemNong: t.moTaDiemNong,
+                soDiemNong: t.soDiemNong,
+                cacToaDo: t.cacToaDo,
+                cacDiemMucTieu: t.cacDiemMucTieu,
+                tenDiemXuatPhat: t.tenDiemXuatPhat,
+                toaDoDuongThucTe: t.toaDoDuongThucTe,
+                laDuongThucTe: t.laDuongThucTe,
+                tongQuangDuongMet: t.tongQuangDuongMet,
+                thoiGianXeMayPhut: t.thoiGianXeMayPhut,
+                thoiGianDiBoPhut: t.thoiGianDiBoPhut,
+                chiDanTungBuoc: t.chiDanTungBuoc
+            )
+        }
+        if tuyenDangLocTrenBanDo == id {
+            tuyenDangLocTrenBanDo = nil
+        }
+        datCoDaChinhTuyenThuCong(true)
+        keHoachMaTran = kh
+        KhoMaTranPhatToRoi.dungChung.luuKeHoach(kh)
+        capNhatGiaoDienMaTran()
+        dongBoLichLenDMX275Nen()
+    }
+
+    private func tinhUocLuongNhanhChoTuyen(_ tuyen: inout TuyenPhatToRoiMaTran, giuDuongThucTe: Bool = false) {
+        let dau = danhSachTamDangChonDeQuet().first?.toaDo ?? tamQuet
+        let tenXP = tenXuatPhatHienTai()
+        tuyen.tenDiemXuatPhat = tenXP
+        var coords: [[Double]] = [[dau.latitude, dau.longitude]]
+        for d in tuyen.cacDiemMucTieu {
+            coords.append([d.viDo, d.kinhDo])
+        }
+        tuyen.cacToaDo = coords
+        tuyen.soDiemNong = tuyen.cacDiemMucTieu.count
+        if tuyen.cacDiemMucTieu.isEmpty {
+            tuyen.moTaDiemNong = "Chạm bản đồ để thêm điểm dừng phát tờ rơi"
+        } else {
+            let dsTen = tuyen.cacDiemMucTieu.prefix(4).map { $0.ten }.joined(separator: ", ")
+            tuyen.moTaDiemNong = tuyen.cacDiemMucTieu.count > 4 ? "\(dsTen) (+\(tuyen.cacDiemMucTieu.count - 4) điểm)" : dsTen
+        }
+
+        if !giuDuongThucTe {
+            tuyen.toaDoDuongThucTe = []
+            tuyen.laDuongThucTe = false
+            var tongMet = 0.0
+            var buoc: [BuocChiDanTuyen] = [
+                BuocChiDanTuyen(stt: 1, hanhDong: "🚩 Xuất phát", noiDung: "Bắt đầu từ \(tenXP)", khoangCachMet: 0, laDiemDung: false)
+            ]
+            for i in 1..<coords.count {
+                let p1 = CLLocation(latitude: coords[i - 1][0], longitude: coords[i - 1][1])
+                let p2 = CLLocation(latitude: coords[i][0], longitude: coords[i][1])
+                let seg = p1.distance(from: p2) * 1.28
+                tongMet += seg
+                if i - 1 < tuyen.cacDiemMucTieu.count {
+                    let d = tuyen.cacDiemMucTieu[i - 1]
+                    buoc.append(BuocChiDanTuyen(
+                        stt: buoc.count + 1,
+                        hanhDong: "📍 Điểm #\(i)",
+                        noiDung: "Đến \(d.ten) • ước lượng \(BoDanDuongTuyenThucTe.dinhDangKhoangCach(seg))",
+                        khoangCachMet: seg,
+                        laDiemDung: true
+                    ))
+                }
+            }
+            tuyen.tongQuangDuongMet = tongMet
+            tuyen.thoiGianXeMayPhut = tuyen.cacDiemMucTieu.isEmpty ? 0 : BoDanDuongTuyenThucTe.tinhThoiGianXeMayPhut(quangDuongMet: tongMet)
+            tuyen.thoiGianDiBoPhut = tuyen.cacDiemMucTieu.isEmpty ? 0 : BoDanDuongTuyenThucTe.tinhThoiGianDiBoPhut(quangDuongMet: tongMet)
+            tuyen.chiDanTungBuoc = buoc
+        }
+    }
+
+    private func dongBoTenTuyenVaoCacO(trong kh: inout KeHoachMaTranTuan) {
+        let banDoTuyen = Dictionary(uniqueKeysWithValues: kh.cacTuyen.map { ($0.id, $0) })
+        kh.cacO = kh.cacO.map { o in
+            guard let t = banDoTuyen[o.tuyenId] else { return o }
+            return OMaTranPhatToRoi(
+                id: o.id,
+                thuIndex: o.thuIndex,
+                buoi: o.buoi,
+                tuyenId: o.tuyenId,
+                tenTuyen: t.ten,
+                moTaTuyen: t.moTaDiemNong,
+                danhSachPG: o.danhSachPG,
+                danhSachNV: o.danhSachNV,
+                daPhat: o.daPhat
+            )
+        }
+    }
+
+    private func capNhatTuyenSauChinhSua(_ tuyenMoi: TuyenPhatToRoiMaTran, luuLichSu: Bool, henBamDuong: Bool) {
+        guard var kh = keHoachMaTran,
+              let idx = kh.cacTuyen.firstIndex(where: { $0.id == tuyenMoi.id }) else { return }
+        if luuLichSu && dangChinhSuaTuyen && tuyenDangChinhId == tuyenMoi.id {
+            lichSuChinhTuyen.append(kh.cacTuyen[idx])
+            if lichSuChinhTuyen.count > 25 { lichSuChinhTuyen.removeFirst() }
+        }
+        kh.cacTuyen[idx] = tuyenMoi
+        dongBoTenTuyenVaoCacO(trong: &kh)
+        keHoachMaTran = kh
+        datCoDaChinhTuyenThuCong(true)
+        KhoMaTranPhatToRoi.dungChung.luuKeHoach(kh)
+
+        veLaiGhimVaTuyenTrenBanDo()
+        dungLaiThanhChuThichTuyen()
+        capNhatKhungTuyenPhatToRoi()
+        capNhatThanhChinhSuaTuyen()
+
+        if henBamDuong && tuyenMoi.cacToaDo.count >= 2 {
+            henBamDuongWorkItem?.cancel()
+            let idCanBam = tuyenMoi.id
+            let work = DispatchWorkItem { [weak self] in
+                self?.chayBamDuongChoTuyen(id: idCanBam, dongBoDMXSauKhiXong: false)
+            }
+            henBamDuongWorkItem = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+        }
+    }
+
+    private func chayBamDuongChoTuyen(id: String, dongBoDMXSauKhiXong: Bool) {
+        guard let kh = keHoachMaTran,
+              let tuyen = kh.cacTuyen.first(where: { $0.id == id }),
+              tuyen.cacToaDo.count >= 2 else { return }
+
+        phienDanDuongID += 1
+        let phienHienTai = phienDanDuongID
+        let tenXP = tenXuatPhatHienTai()
+        let soToaDoGoc = tuyen.cacToaDo
+
+        if dangChinhSuaTuyen && tuyenDangChinhId == id {
+            dangBamDuongChinhTuyen = true
+            capNhatThanhChinhSuaTuyen()
+        }
+
+        BoDanDuongTuyenThucTe.dungChung.tinhDuongThucTeChoMotTuyen(
+            tuyen: tuyen,
+            tenDiemXuatPhat: tenXP
+        ) { [weak self] daBamDuong in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if self.dangChinhSuaTuyen && self.tuyenDangChinhId == id {
+                    self.dangBamDuongChinhTuyen = false
+                }
+                guard self.phienDanDuongID == phienHienTai,
+                      var khMoi = self.keHoachMaTran,
+                      let idx = khMoi.cacTuyen.firstIndex(where: { $0.id == id }),
+                      khMoi.cacTuyen[idx].cacToaDo == soToaDoGoc else {
+                    self.capNhatThanhChinhSuaTuyen()
+                    return
+                }
+                // Giữ tên & tên điểm mới nhất nếu người dùng hoặc geocoder vừa cập nhật trong lúc đang tính đường
+                var banHopNhat = daBamDuong
+                banHopNhat.ten = khMoi.cacTuyen[idx].ten
+                banHopNhat.moTaDiemNong = khMoi.cacTuyen[idx].moTaDiemNong
+                banHopNhat.cacDiemMucTieu = khMoi.cacTuyen[idx].cacDiemMucTieu
+                khMoi.cacTuyen[idx] = banHopNhat
+                self.keHoachMaTran = khMoi
+                KhoMaTranPhatToRoi.dungChung.luuKeHoach(khMoi)
+                if !self.dangKeoGhimDiem {
+                    self.veLaiGhimVaTuyenTrenBanDo()
+                }
+                self.capNhatKhungTuyenPhatToRoi()
+                self.capNhatThanhChinhSuaTuyen()
+                if dongBoDMXSauKhiXong {
+                    self.dongBoLichLenDMX275Nen()
+                }
+            }
+        }
     }
 
 }
@@ -5607,5 +6571,398 @@ private final class HopQuanLyLoaiTruDoiThuViewController: UITableViewController 
             return UISwipeActionsConfiguration(actions: [kp])
         }
         return nil
+    }
+}
+
+// MARK: - Hộp Chỉnh Sửa Tuyến Đường & Danh Sách Điểm Dừng Phát Tờ Rơi
+
+private final class HopChinhSuaTuyenPhatToRoiViewController: UITableViewController {
+    private var tuyen: TuyenPhatToRoiMaTran
+    private let tamToaDo: CLLocationCoordinate2D
+    private let coTheXoaTuyen: Bool
+    private let khiLuu: (TuyenPhatToRoiMaTran) -> Void
+    private let khiChinhTrenBanDo: (TuyenPhatToRoiMaTran) -> Void
+    private let khiXoaTuyen: () -> Void
+
+    init(
+        tuyen: TuyenPhatToRoiMaTran,
+        tamToaDo: CLLocationCoordinate2D,
+        coTheXoaTuyen: Bool,
+        khiLuu: @escaping (TuyenPhatToRoiMaTran) -> Void,
+        khiChinhTrenBanDo: @escaping (TuyenPhatToRoiMaTran) -> Void,
+        khiXoaTuyen: @escaping () -> Void
+    ) {
+        self.tuyen = tuyen
+        self.tamToaDo = tamToaDo
+        self.coTheXoaTuyen = coTheXoaTuyen
+        self.khiLuu = khiLuu
+        self.khiChinhTrenBanDo = khiChinhTrenBanDo
+        self.khiXoaTuyen = khiXoaTuyen
+        super.init(style: .insetGrouped)
+    }
+
+    required init?(coder: NSCoder) { fatalError("Khong ho tro coder") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "✏️ Chỉnh sửa tuyến"
+        view.backgroundColor = BangMauBCTD.nenTrang
+        navigationItem.leftBarButtonItem = UIBarButtonItem(title: "Hủy", style: .plain, target: self, action: #selector(bamHuy))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Lưu", style: .done, target: self, action: #selector(bamLuu))
+        tableView.setEditing(true, animated: false)
+        tableView.allowsSelectionDuringEditing = true
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 56
+    }
+
+    @objc private func bamHuy() {
+        dismiss(animated: true)
+    }
+
+    @objc private func bamLuu() {
+        dongBoToaDoVaThongKe()
+        let ketQua = tuyen
+        let luuCallback = khiLuu
+        dismiss(animated: true) {
+            luuCallback(ketQua)
+        }
+    }
+
+    private func dongBoToaDoVaThongKe(giuDuongThucTe: Bool = false) {
+        var coords: [[Double]] = [[tamToaDo.latitude, tamToaDo.longitude]]
+        for d in tuyen.cacDiemMucTieu {
+            coords.append([d.viDo, d.kinhDo])
+        }
+        tuyen.cacToaDo = coords
+        tuyen.soDiemNong = tuyen.cacDiemMucTieu.count
+        if tuyen.cacDiemMucTieu.isEmpty {
+            tuyen.moTaDiemNong = "Chạm bản đồ để thêm điểm dừng phát tờ rơi"
+        } else if tuyen.moTaDiemNong.isEmpty || tuyen.moTaDiemNong.hasPrefix("Chạm bản đồ") {
+            let top = tuyen.cacDiemMucTieu.prefix(4).map { $0.ten }.joined(separator: ", ")
+            tuyen.moTaDiemNong = tuyen.cacDiemMucTieu.count > 4 ? "\(top) (+\(tuyen.cacDiemMucTieu.count - 4) điểm)" : top
+        }
+        if !giuDuongThucTe {
+            tuyen.toaDoDuongThucTe = []
+            tuyen.laDuongThucTe = false
+            var tongMet = 0.0
+            for i in 1..<coords.count {
+                let p1 = CLLocation(latitude: coords[i - 1][0], longitude: coords[i - 1][1])
+                let p2 = CLLocation(latitude: coords[i][0], longitude: coords[i][1])
+                tongMet += p1.distance(from: p2) * 1.28
+            }
+            tuyen.tongQuangDuongMet = tongMet
+            tuyen.thoiGianXeMayPhut = tuyen.cacDiemMucTieu.isEmpty ? 0 : BoDanDuongTuyenThucTe.tinhThoiGianXeMayPhut(quangDuongMet: tongMet)
+            tuyen.thoiGianDiBoPhut = tuyen.cacDiemMucTieu.isEmpty ? 0 : BoDanDuongTuyenThucTe.tinhThoiGianDiBoPhut(quangDuongMet: tongMet)
+        }
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int {
+        return 3
+    }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        switch section {
+        case 0:
+            return "Thông tin tuyến phát tờ rơi"
+        case 1:
+            return "📍 Các điểm dừng theo thứ tự (\(tuyen.cacDiemMucTieu.count)) — Kéo ≡ để đổi thứ tự"
+        default:
+            return "Thao tác tuyến"
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        if section == 1 {
+            return "Chạm vào 1 điểm dừng để đổi tên. Kéo biểu tượng ≡ bên phải để sắp xếp lại thứ tự đi. Bấm nút đỏ bên trái để xóa điểm."
+        }
+        return nil
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        switch section {
+        case 0: return 3
+        case 1: return max(1, tuyen.cacDiemMucTieu.count)
+        default: return coTheXoaTuyen ? 4 : 3
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
+        return indexPath.section == 1 && !tuyen.cacDiemMucTieu.isEmpty
+    }
+
+    override func tableView(_ tableView: UITableView, canMoveRowAt indexPath: IndexPath) -> Bool {
+        return indexPath.section == 1 && tuyen.cacDiemMucTieu.count > 1
+    }
+
+    override func tableView(_ tableView: UITableView, targetIndexPathForMoveFromRowAt sourceIndexPath: IndexPath, toProposedIndexPath proposedDestinationIndexPath: IndexPath) -> IndexPath {
+        if proposedDestinationIndexPath.section != 1 {
+            let row = proposedDestinationIndexPath.section < 1 ? 0 : max(0, tuyen.cacDiemMucTieu.count - 1)
+            return IndexPath(row: row, section: 1)
+        }
+        return proposedDestinationIndexPath
+    }
+
+    override func tableView(_ tableView: UITableView, moveRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath) {
+        guard sourceIndexPath.section == 1, destinationIndexPath.section == 1,
+              sourceIndexPath.row < tuyen.cacDiemMucTieu.count else { return }
+        let item = tuyen.cacDiemMucTieu.remove(at: sourceIndexPath.row)
+        let dich = min(destinationIndexPath.row, tuyen.cacDiemMucTieu.count)
+        tuyen.cacDiemMucTieu.insert(item, at: dich)
+        dongBoToaDoVaThongKe()
+        tableView.reloadData()
+    }
+
+    override func tableView(_ tableView: UITableView, commit editingStyle: UITableViewCell.EditingStyle, forRowAt indexPath: IndexPath) {
+        if editingStyle == .delete && indexPath.section == 1 && indexPath.row < tuyen.cacDiemMucTieu.count {
+            tuyen.cacDiemMucTieu.remove(at: indexPath.row)
+            dongBoToaDoVaThongKe()
+            tableView.reloadData()
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let id = "CellChinhTuyen"
+        let cell = tableView.dequeueReusableCell(withIdentifier: id)
+            ?? UITableViewCell(style: .subtitle, reuseIdentifier: id)
+        cell.accessoryType = .none
+        cell.textLabel?.numberOfLines = 0
+        cell.detailTextLabel?.numberOfLines = 0
+
+        if indexPath.section == 0 {
+            if indexPath.row == 0 {
+                cell.textLabel?.text = "🏷️ Tên tuyến: \(tuyen.ten)"
+                cell.textLabel?.font = .systemFont(ofSize: 14, weight: .bold)
+                cell.textLabel?.textColor = tuyen.mauTuyen
+                cell.detailTextLabel?.text = "Chạm để đổi tên tuyến"
+                cell.detailTextLabel?.textColor = BangMauBCTD.chuMo
+                cell.selectionStyle = .default
+            } else if indexPath.row == 1 {
+                cell.textLabel?.text = "📝 Ghi chú tuyến"
+                cell.textLabel?.font = .systemFont(ofSize: 13.5, weight: .semibold)
+                cell.textLabel?.textColor = BangMauBCTD.chuChinh
+                cell.detailTextLabel?.text = tuyen.moTaDiemNong.isEmpty ? "Chạm để nhập mô tả khu vực phát" : tuyen.moTaDiemNong
+                cell.detailTextLabel?.textColor = BangMauBCTD.chuPhu
+                cell.selectionStyle = .default
+            } else {
+                let km = BoDanDuongTuyenThucTe.dinhDangKhoangCach(tuyen.tongQuangDuongMet)
+                let xm = BoDanDuongTuyenThucTe.dinhDangPhut(tuyen.thoiGianXeMayPhut)
+                let db = BoDanDuongTuyenThucTe.dinhDangPhut(tuyen.thoiGianDiBoPhut)
+                cell.textLabel?.text = "🚩 Xuất phát: \(tuyen.tenDiemXuatPhat.isEmpty ? "Siêu thị" : tuyen.tenDiemXuatPhat)"
+                cell.textLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
+                cell.textLabel?.textColor = BangMauBCTD.chuChinh
+                cell.detailTextLabel?.text = tuyen.cacDiemMucTieu.isEmpty
+                    ? "Chưa có điểm dừng nào"
+                    : "📏 \(km) • 🛵 ~\(xm) • 🚶 ~\(db)"
+                cell.detailTextLabel?.textColor = BangMauBCTD.chuPhu
+                cell.selectionStyle = .none
+            }
+            return cell
+        }
+
+        if indexPath.section == 1 {
+            if tuyen.cacDiemMucTieu.isEmpty {
+                cell.textLabel?.text = "Chưa có điểm dừng nào. Hãy chọn \"📍 Thêm điểm trên bản đồ\" hoặc \"🔍 Tìm đường/địa chỉ\" bên dưới."
+                cell.textLabel?.font = .systemFont(ofSize: 13, weight: .medium)
+                cell.textLabel?.textColor = BangMauBCTD.chuMo
+                cell.detailTextLabel?.text = nil
+                cell.selectionStyle = .none
+            } else {
+                let d = tuyen.cacDiemMucTieu[indexPath.row]
+                cell.textLabel?.text = "#\(indexPath.row + 1)  \(d.ten)"
+                cell.textLabel?.font = .systemFont(ofSize: 14, weight: .bold)
+                cell.textLabel?.textColor = BangMauBCTD.chuChinh
+                let toaDoText = String(format: "%.5f, %.5f", d.viDo, d.kinhDo)
+                cell.detailTextLabel?.text = d.diaChi.isEmpty ? "Chạm để đổi tên • \(toaDoText)" : "\(d.diaChi) • Chạm để đổi tên"
+                cell.detailTextLabel?.font = .systemFont(ofSize: 11.5, weight: .regular)
+                cell.detailTextLabel?.textColor = BangMauBCTD.chuPhu
+                cell.selectionStyle = .default
+            }
+            return cell
+        }
+
+        cell.detailTextLabel?.text = nil
+        cell.selectionStyle = .default
+        switch indexPath.row {
+        case 0:
+            cell.textLabel?.text = "🔍 Tìm tên đường / địa chỉ để thêm điểm"
+            cell.textLabel?.font = .systemFont(ofSize: 14, weight: .bold)
+            cell.textLabel?.textColor = BangMauBCTD.xanhChuDao
+        case 1:
+            cell.textLabel?.text = "📍 Chấm / kéo điểm trực tiếp trên bản đồ"
+            cell.textLabel?.font = .systemFont(ofSize: 14, weight: .bold)
+            cell.textLabel?.textColor = BangMauBCTD.xanhLaDam
+        case 2:
+            cell.textLabel?.text = "🔄 Đảo ngược chiều đi của tuyến"
+            cell.textLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+            cell.textLabel?.textColor = tuyen.cacDiemMucTieu.count >= 2 ? BangMauBCTD.chuChinh : BangMauBCTD.chuMo
+        default:
+            cell.textLabel?.text = "🗑️ Xóa tuyến này"
+            cell.textLabel?.font = .systemFont(ofSize: 14, weight: .bold)
+            cell.textLabel?.textColor = BangMauBCTD.doYeuChu
+        }
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+
+        if indexPath.section == 0 {
+            if indexPath.row == 0 {
+                moHopSuaChuoi(tieuDe: "Đổi tên tuyến", giaTriCu: tuyen.ten, goiY: "VD: Tuyến 1 — Đường Quang Trung") { [weak self] moi in
+                    guard let self, !moi.isEmpty else { return }
+                    self.tuyen.ten = moi
+                    self.tableView.reloadSections(IndexSet(integer: 0), with: .none)
+                }
+            } else if indexPath.row == 1 {
+                moHopSuaChuoi(tieuDe: "Ghi chú / khu vực phát", giaTriCu: tuyen.moTaDiemNong, goiY: "VD: Trục đường chính & khu dân cư phía Đông") { [weak self] moi in
+                    guard let self else { return }
+                    self.tuyen.moTaDiemNong = moi
+                    self.tableView.reloadSections(IndexSet(integer: 0), with: .none)
+                }
+            }
+            return
+        }
+
+        if indexPath.section == 1 && indexPath.row < tuyen.cacDiemMucTieu.count {
+            let d = tuyen.cacDiemMucTieu[indexPath.row]
+            let ac = UIAlertController(title: "Sửa điểm dừng #\(indexPath.row + 1)", message: nil, preferredStyle: .alert)
+            ac.addTextField { tf in
+                tf.placeholder = "Tên điểm dừng..."
+                tf.text = d.ten
+                tf.clearButtonMode = .whileEditing
+            }
+            ac.addTextField { tf in
+                tf.placeholder = "Địa chỉ / ghi chú (tùy chọn)..."
+                tf.text = d.diaChi
+                tf.clearButtonMode = .whileEditing
+            }
+            ac.addAction(UIAlertAction(title: "Lưu", style: .default) { [weak self, weak ac] _ in
+                guard let self, indexPath.row < self.tuyen.cacDiemMucTieu.count else { return }
+                let tenMoi = (ac?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let dcMoi = (ac?.textFields?.count ?? 0) > 1 ? (ac?.textFields?[1].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : d.diaChi
+                if !tenMoi.isEmpty {
+                    self.tuyen.cacDiemMucTieu[indexPath.row].ten = tenMoi
+                }
+                self.tuyen.cacDiemMucTieu[indexPath.row].diaChi = dcMoi
+                self.tableView.reloadRows(at: [indexPath], with: .none)
+            })
+            ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+            present(ac, animated: true)
+            return
+        }
+
+        if indexPath.section == 2 {
+            switch indexPath.row {
+            case 0:
+                moHopTimDiaChiThemDiem()
+            case 1:
+                dongBoToaDoVaThongKe()
+                let ketQua = tuyen
+                let chinhCallback = khiChinhTrenBanDo
+                dismiss(animated: true) {
+                    chinhCallback(ketQua)
+                }
+            case 2:
+                guard tuyen.cacDiemMucTieu.count >= 2 else { return }
+                tuyen.cacDiemMucTieu.reverse()
+                dongBoToaDoVaThongKe()
+                tableView.reloadData()
+            default:
+                let ac = UIAlertController(
+                    title: "Xóa “\(tuyen.ten)”?",
+                    message: "Tuyến này và các lịch phân công gắn với tuyến này sẽ bị xóa khỏi bản đồ.",
+                    preferredStyle: .alert
+                )
+                ac.addAction(UIAlertAction(title: "Xóa tuyến", style: .destructive) { [weak self] _ in
+                    guard let self else { return }
+                    let xoaCallback = self.khiXoaTuyen
+                    self.dismiss(animated: true) {
+                        xoaCallback()
+                    }
+                })
+                ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+                present(ac, animated: true)
+            }
+        }
+    }
+
+    private func moHopSuaChuoi(tieuDe: String, giaTriCu: String, goiY: String, khiLuu: @escaping (String) -> Void) {
+        let ac = UIAlertController(title: tieuDe, message: nil, preferredStyle: .alert)
+        ac.addTextField { tf in
+            tf.placeholder = goiY
+            tf.text = giaTriCu
+            tf.clearButtonMode = .whileEditing
+        }
+        ac.addAction(UIAlertAction(title: "Lưu", style: .default) { [weak ac] _ in
+            let text = (ac?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            khiLuu(text)
+        })
+        ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        present(ac, animated: true)
+    }
+
+    private func moHopTimDiaChiThemDiem() {
+        let ac = UIAlertController(
+            title: "Thêm điểm dừng vào tuyến",
+            message: "Nhập tên đường, khu dân cư, ngã tư hoặc địa chỉ gần siêu thị để tìm và thêm vào tuyến.",
+            preferredStyle: .alert
+        )
+        ac.addTextField { tf in
+            tf.placeholder = "VD: Đường Quang Trung, Ngã tư..."
+            tf.clearButtonMode = .whileEditing
+        }
+        ac.addAction(UIAlertAction(title: "Tìm", style: .default) { [weak self, weak ac] _ in
+            guard let self else { return }
+            let tuKhoa = (ac?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !tuKhoa.isEmpty else { return }
+            self.timVaChonDiaChiThemDiem(tuKhoa: tuKhoa)
+        })
+        ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        present(ac, animated: true)
+    }
+
+    private func timVaChonDiaChiThemDiem(tuKhoa: String) {
+        let req = MKLocalSearch.Request()
+        req.naturalLanguageQuery = tuKhoa
+        req.region = MKCoordinateRegion(center: tamToaDo, latitudinalMeters: 10000, longitudinalMeters: 10000)
+        MKLocalSearch(request: req).start { [weak self] resp, _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let items = Array((resp?.mapItems ?? []).prefix(6))
+                guard !items.isEmpty else {
+                    let tb = UIAlertController(title: "Không tìm thấy địa điểm", message: "Thử nhập rõ hơn tên đường kèm quận/huyện, hoặc chọn \"Chấm điểm trực tiếp trên bản đồ\".", preferredStyle: .alert)
+                    tb.addAction(UIAlertAction(title: "OK", style: .default))
+                    self.present(tb, animated: true)
+                    return
+                }
+                let chon = UIAlertController(title: "Chọn điểm dừng muốn thêm", message: "Kết quả cho “\(tuKhoa)”", preferredStyle: .actionSheet)
+                for item in items {
+                    let ten = item.name ?? tuKhoa
+                    let dc = [item.placemark.thoroughfare, item.placemark.subLocality, item.placemark.locality].compactMap { $0 }.joined(separator: ", ")
+                    let nhan = dc.isEmpty ? ten : "\(ten) — \(dc)"
+                    chon.addAction(UIAlertAction(title: "📍 \(nhan)", style: .default) { [weak self] _ in
+                        guard let self else { return }
+                        let c = item.placemark.coordinate
+                        let diemMoi = DiemMucTieuTuyen(
+                            id: "diem_\(UUID().uuidString.prefix(8))",
+                            ten: ten,
+                            diaChi: dc,
+                            loaiRaw: "Tự chọn",
+                            viDo: c.latitude,
+                            kinhDo: c.longitude
+                        )
+                        self.tuyen.cacDiemMucTieu.append(diemMoi)
+                        self.dongBoToaDoVaThongKe()
+                        self.tableView.reloadData()
+                    })
+                }
+                chon.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+                if let pop = chon.popoverPresentationController {
+                    pop.sourceView = self.view
+                    pop.sourceRect = CGRect(x: self.view.bounds.midX, y: self.view.bounds.midY, width: 1, height: 1)
+                }
+                self.present(chon, animated: true)
+            }
+        }
     }
 }
