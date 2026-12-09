@@ -1493,7 +1493,7 @@ private final class BoToiUuTuyenPhatToRoi {
 
 // MARK: - Màn Hình Chính Tích Hợp Google Maps & Quét Bán Kính
 
-final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationManagerDelegate, UITextFieldDelegate, UIGestureRecognizerDelegate {
+final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationManagerDelegate, UITextFieldDelegate, UIGestureRecognizerDelegate, MKLocalSearchCompleterDelegate {
 
     private enum KieuNenBanDo: Int {
         case googleDuongPho = 0
@@ -1566,6 +1566,12 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     private let oTimDiaChi = UITextField()
     private let nutTimDiaChi = UIButton(type: .system)
     private let nutViTriToi = UIButton(type: .system)
+    private let boGoiYDiaChi = MKLocalSearchCompleter()
+    private var dsGoiYTimKiem: [MKLocalSearchCompletion] = []
+    private var dsKetQuaTimDiaChi: [MKMapItem] = []
+    private let khungKetQuaTimDiaChi = UIView()
+    private let nhanTieuDeKetQuaTim = UILabel()
+    private let nganKetQuaTimDiaChi = UIStackView()
     private let nutLuuSieuThi = UIButton(type: .system)
     private let cuonSieuThiDaLuu = UIScrollView()
     private let nganSieuThiDaLuu = UIStackView()
@@ -1578,6 +1584,8 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     private let nutCauHinhGoogleKey = UIButton(type: .system)
     private let nutThemTuyenMoiHeader = UIButton(type: .system)
     private var cacNutBanKinhNhanh: [UIButton] = []
+    private let nutChonBanKinhPhatQuet = UIButton(type: .system)
+    private var cacNutBanKinhPhatNhanh: [UIButton] = []
 
     // Khối Bản đồ & Thanh chỉnh sửa tuyến phát tờ rơi trực tiếp
     private let khungBanDo = UIView()
@@ -1681,6 +1689,8 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         view.backgroundColor = BangMauBCTD.nenTrang
         khoiPhucTrangThaiDaLuu()
         cauHinhViTri()
+        boGoiYDiaChi.delegate = self
+        boGoiYDiaChi.resultTypes = [.address, .pointOfInterest]
         taoGiaoDien()
         apDungLopNenBanDo()
         dungLaiThanhSieuThiDaLuu()
@@ -2161,6 +2171,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         oTimDiaChi.clearButtonMode = .whileEditing
         oTimDiaChi.returnKeyType = .search
         oTimDiaChi.delegate = self
+        oTimDiaChi.addTarget(self, action: #selector(tuKhoaTimDiaChiThayDoi), for: .editingChanged)
         oTimDiaChi.setContentHuggingPriority(.defaultLow, for: .horizontal)
         oTimDiaChi.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         oTimDiaChi.heightAnchor.constraint(equalToConstant: 38).isActive = true
@@ -2193,6 +2204,46 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         hangTim.axis = .horizontal
         hangTim.spacing = 6
         hangTim.alignment = .center
+
+        // Danh sách gợi ý / kết quả tìm địa điểm để người dùng chạm chọn rồi mới bắt đầu quét
+        khungKetQuaTimDiaChi.backgroundColor = BangMauBCTD.nenThePhu
+        khungKetQuaTimDiaChi.layer.cornerRadius = 10
+        khungKetQuaTimDiaChi.layer.borderWidth = 1.2
+        khungKetQuaTimDiaChi.layer.borderColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.45).cgColor
+        khungKetQuaTimDiaChi.isHidden = true
+
+        nhanTieuDeKetQuaTim.text = "📍 Chọn 1 địa điểm để đặt tâm & bắt đầu quét:"
+        nhanTieuDeKetQuaTim.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        nhanTieuDeKetQuaTim.textColor = BangMauBCTD.xanhChuDaoDam
+        nhanTieuDeKetQuaTim.numberOfLines = 0
+
+        let nutDongKetQuaTim = UIButton(type: .system)
+        nutDongKetQuaTim.setTitle("✖️ Đóng", for: .normal)
+        nutDongKetQuaTim.titleLabel?.font = .systemFont(ofSize: 11, weight: .bold)
+        nutDongKetQuaTim.setTitleColor(BangMauBCTD.chuPhu, for: .normal)
+        nutDongKetQuaTim.setContentHuggingPriority(.required, for: .horizontal)
+        nutDongKetQuaTim.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nutDongKetQuaTim.addTarget(self, action: #selector(anDanhSachKetQuaTimDiaChi), for: .touchUpInside)
+
+        let hangTieuDeKQ = UIStackView(arrangedSubviews: [nhanTieuDeKetQuaTim, nutDongKetQuaTim])
+        hangTieuDeKQ.axis = .horizontal
+        hangTieuDeKQ.spacing = 6
+        hangTieuDeKQ.alignment = .center
+
+        nganKetQuaTimDiaChi.axis = .vertical
+        nganKetQuaTimDiaChi.spacing = 5
+
+        let stackKQTim = UIStackView(arrangedSubviews: [hangTieuDeKQ, nganKetQuaTimDiaChi])
+        stackKQTim.axis = .vertical
+        stackKQTim.spacing = 6
+        stackKQTim.translatesAutoresizingMaskIntoConstraints = false
+        khungKetQuaTimDiaChi.addSubview(stackKQTim)
+        NSLayoutConstraint.activate([
+            stackKQTim.topAnchor.constraint(equalTo: khungKetQuaTimDiaChi.topAnchor, constant: 8),
+            stackKQTim.leadingAnchor.constraint(equalTo: khungKetQuaTimDiaChi.leadingAnchor, constant: 9),
+            stackKQTim.trailingAnchor.constraint(equalTo: khungKetQuaTimDiaChi.trailingAnchor, constant: -9),
+            stackKQTim.bottomAnchor.constraint(equalTo: khungKetQuaTimDiaChi.bottomAnchor, constant: -8)
+        ])
 
         // Hàng 2: Chọn & lưu nhiều vị trí siêu thị của mình
         nutLuuSieuThi.setTitle("＋ Lưu siêu thị", for: .normal)
@@ -2236,10 +2287,10 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         nhanGoiYSieuThi.textColor = BangMauBCTD.chuMo
         nhanGoiYSieuThi.numberOfLines = 0
 
-        // Hàng 3: Nhập bán kính (mét) + Nút Quét khu vực
+        // Hàng 3: Nhập bán kính quét (mét) + Nút Quét khu vực
         let nhanBK = UILabel()
-        nhanBK.text = "Bán kính:"
-        nhanBK.font = .systemFont(ofSize: 13, weight: .bold)
+        nhanBK.text = "BK quét:"
+        nhanBK.font = .systemFont(ofSize: 12.5, weight: .bold)
         nhanBK.textColor = BangMauBCTD.chuChinh
         nhanBK.setContentHuggingPriority(.required, for: .horizontal)
         nhanBK.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -2311,12 +2362,78 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         }
         capNhatNutBanKinhNhanh()
 
-        nhanTrangThaiQuet.text = "Mẹo: Chạm giữ bản đồ để đặt tâm xuất phát, hoặc bấm “🔍 Tạo tuyến gợi ý” / “✏️ Chỉnh tuyến”."
+        // Hàng 5: Chọn Bán kính phát tờ rơi (độc lập hoặc theo bán kính quét)
+        let khungBKPhat = UIView()
+        khungBKPhat.backgroundColor = BangMauBCTD.xanhDatNenDong
+        khungBKPhat.layer.cornerRadius = 10
+        khungBKPhat.layer.borderWidth = 1
+        khungBKPhat.layer.borderColor = BangMauBCTD.xanhDatVach.withAlphaComponent(0.45).cgColor
+
+        let nhanBKPhat = UILabel()
+        nhanBKPhat.text = "🎯 Bán kính phát tờ rơi:"
+        nhanBKPhat.font = .systemFont(ofSize: 12, weight: .heavy)
+        nhanBKPhat.textColor = BangMauBCTD.xanhDatChu
+        nhanBKPhat.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        nutChonBanKinhPhatQuet.setTitle("Theo quét ▾", for: .normal)
+        nutChonBanKinhPhatQuet.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        nutChonBanKinhPhatQuet.setTitleColor(BangMauBCTD.xanhDatChu, for: .normal)
+        nutChonBanKinhPhatQuet.backgroundColor = BangMauBCTD.nenThe
+        nutChonBanKinhPhatQuet.layer.cornerRadius = 8
+        nutChonBanKinhPhatQuet.layer.borderWidth = 1
+        nutChonBanKinhPhatQuet.layer.borderColor = BangMauBCTD.xanhDatVach.withAlphaComponent(0.6).cgColor
+        nutChonBanKinhPhatQuet.contentEdgeInsets = UIEdgeInsets(top: 5, left: 9, bottom: 5, right: 9)
+        nutChonBanKinhPhatQuet.setContentHuggingPriority(.required, for: .horizontal)
+        nutChonBanKinhPhatQuet.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nutChonBanKinhPhatQuet.showsMenuAsPrimaryAction = true
+
+        let hangTieuDeBKPhat = UIStackView(arrangedSubviews: [nhanBKPhat, nutChonBanKinhPhatQuet])
+        hangTieuDeBKPhat.axis = .horizontal
+        hangTieuDeBKPhat.spacing = 6
+        hangTieuDeBKPhat.alignment = .center
+
+        let mucBKPhat: [(Int, String)] = [(0, "Theo quét"), (500, "500m"), (1000, "1km"), (1500, "1.5km"), (2000, "2km"), (3000, "3km")]
+        let hangChonNhanhPhat = UIStackView()
+        hangChonNhanhPhat.axis = .horizontal
+        hangChonNhanhPhat.spacing = 5
+        hangChonNhanhPhat.distribution = .fillEqually
+        cacNutBanKinhPhatNhanh = []
+
+        for (met, nhan) in mucBKPhat {
+            let btn = UIButton(type: .system)
+            btn.tag = met
+            btn.setTitle(nhan, for: .normal)
+            btn.titleLabel?.font = .systemFont(ofSize: 11, weight: .bold)
+            btn.titleLabel?.numberOfLines = 1
+            btn.titleLabel?.adjustsFontSizeToFitWidth = true
+            btn.titleLabel?.minimumScaleFactor = 0.78
+            btn.layer.cornerRadius = 7
+            btn.layer.borderWidth = 1
+            btn.heightAnchor.constraint(equalToConstant: 27).isActive = true
+            btn.addTarget(self, action: #selector(bamChonBanKinhPhatNhanh(_:)), for: .touchUpInside)
+            cacNutBanKinhPhatNhanh.append(btn)
+            hangChonNhanhPhat.addArrangedSubview(btn)
+        }
+        capNhatNutBanKinhPhatNhanh()
+
+        let stackBKPhat = UIStackView(arrangedSubviews: [hangTieuDeBKPhat, hangChonNhanhPhat])
+        stackBKPhat.axis = .vertical
+        stackBKPhat.spacing = 6
+        stackBKPhat.translatesAutoresizingMaskIntoConstraints = false
+        khungBKPhat.addSubview(stackBKPhat)
+        NSLayoutConstraint.activate([
+            stackBKPhat.topAnchor.constraint(equalTo: khungBKPhat.topAnchor, constant: 8),
+            stackBKPhat.leadingAnchor.constraint(equalTo: khungBKPhat.leadingAnchor, constant: 9),
+            stackBKPhat.trailingAnchor.constraint(equalTo: khungBKPhat.trailingAnchor, constant: -9),
+            stackBKPhat.bottomAnchor.constraint(equalTo: khungBKPhat.bottomAnchor, constant: -8)
+        ])
+
+        nhanTrangThaiQuet.text = "Nhập tên siêu thị/địa chỉ rồi chọn 1 địa điểm trong danh sách để tự động quét khu vực."
         nhanTrangThaiQuet.font = .systemFont(ofSize: 11.5, weight: .medium)
         nhanTrangThaiQuet.textColor = BangMauBCTD.chuPhu
         nhanTrangThaiQuet.numberOfLines = 0
 
-        let stack = UIStackView(arrangedSubviews: [hangTieuDe, hangTim, hangSieuThi, hangBanKinh, hangChonNhanh, nhanTrangThaiQuet])
+        let stack = UIStackView(arrangedSubviews: [hangTieuDe, hangTim, khungKetQuaTimDiaChi, hangSieuThi, hangBanKinh, hangChonNhanh, khungBKPhat, nhanTrangThaiQuet])
         stack.axis = .vertical
         stack.spacing = 7
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -3196,6 +3313,22 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         }
     }
 
+    @objc private func bamChonBanKinhPhatNhanh(_ sender: UIButton) {
+        view.endEditing(true)
+        apDungBanKinhPhatToRoi(Double(sender.tag))
+    }
+
+    private func capNhatNutBanKinhPhatNhanh() {
+        let giaTriLuu = cauHinhPhanTuyen.banKinhPhatToRoiMet
+        for btn in cacNutBanKinhPhatNhanh {
+            let tagMet = Double(btn.tag)
+            let dangChon = (tagMet == 0 && giaTriLuu <= 0) || (tagMet > 0 && abs(giaTriLuu - tagMet) < 1)
+            btn.backgroundColor = dangChon ? BangMauBCTD.xanhDatVach : BangMauBCTD.nenThe
+            btn.setTitleColor(dangChon ? .white : BangMauBCTD.xanhDatChu, for: .normal)
+            btn.layer.borderColor = (dangChon ? BangMauBCTD.xanhDatVach : BangMauBCTD.xanhDatVach.withAlphaComponent(0.4)).cgColor
+        }
+    }
+
     @objc private func doiKieuBanDo() {
         kieuNenBanDo = KieuNenBanDo(rawValue: chonKieuBanDo.selectedSegmentIndex) ?? .googleDuongPho
         apDungLopNenBanDo()
@@ -3508,29 +3641,245 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         }
     }
 
+    @objc private func anDanhSachKetQuaTimDiaChi() {
+        dsGoiYTimKiem = []
+        dsKetQuaTimDiaChi = []
+        nganKetQuaTimDiaChi.arrangedSubviews.forEach {
+            nganKetQuaTimDiaChi.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+        khungKetQuaTimDiaChi.isHidden = true
+    }
+
+    @objc private func tuKhoaTimDiaChiThayDoi() {
+        let tuKhoa = (oTimDiaChi.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard tuKhoa.count >= 2 else {
+            anDanhSachKetQuaTimDiaChi()
+            return
+        }
+        if let toaDoTrucTiep = BoPhanTichLinkGoogleMaps.trichToaDoTrucTiep(tu: tuKhoa) {
+            hienDanhSachToaDoTrucTiep(toaDoTrucTiep, nguonText: tuKhoa)
+            return
+        }
+        boGoiYDiaChi.region = MKCoordinateRegion(center: tamQuet, latitudinalMeters: 150000, longitudinalMeters: 150000)
+        boGoiYDiaChi.queryFragment = tuKhoa
+    }
+
+    func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+        let tuKhoa = (oTimDiaChi.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard tuKhoa.count >= 2 else {
+            anDanhSachKetQuaTimDiaChi()
+            return
+        }
+        let goiY = Array(completer.results.prefix(7))
+        guard !goiY.isEmpty else {
+            if dsKetQuaTimDiaChi.isEmpty {
+                khungKetQuaTimDiaChi.isHidden = true
+            }
+            return
+        }
+        dsKetQuaTimDiaChi = []
+        dsGoiYTimKiem = goiY
+        dungDanhSachGoiYTimDiaChi()
+    }
+
+    func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
+        // Không làm phiền người dùng khi đang gõ; người dùng vẫn có thể bấm nút "Tìm"
+    }
+
+    private func hienDanhSachToaDoTrucTiep(_ toaDo: CLLocationCoordinate2D, nguonText: String) {
+        dsGoiYTimKiem = []
+        dsKetQuaTimDiaChi = []
+        nganKetQuaTimDiaChi.arrangedSubviews.forEach {
+            nganKetQuaTimDiaChi.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+        nhanTieuDeKetQuaTim.text = "📍 Tọa độ trích xuất — chạm để bắt đầu quét:"
+        let ten = String(format: "Vị trí (%.5f, %.5f)", toaDo.latitude, toaDo.longitude)
+        let dong = taoDongKetQuaTimDiaChi(tieuDe: ten, diaChi: nguonText) { [weak self] in
+            self?.apDungDiaDiemDaChonVaQuet(ten: ten, toaDo: toaDo)
+        }
+        nganKetQuaTimDiaChi.addArrangedSubview(dong)
+        khungKetQuaTimDiaChi.isHidden = false
+    }
+
+    private func dungDanhSachGoiYTimDiaChi() {
+        nganKetQuaTimDiaChi.arrangedSubviews.forEach {
+            nganKetQuaTimDiaChi.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+        nhanTieuDeKetQuaTim.text = "📍 Gợi ý địa điểm (\(dsGoiYTimKiem.count)) — chạm chọn để quét:"
+        for item in dsGoiYTimKiem {
+            let dong = taoDongKetQuaTimDiaChi(tieuDe: item.title, diaChi: item.subtitle) { [weak self] in
+                self?.chonDiaDiemTuGoiY(item)
+            }
+            nganKetQuaTimDiaChi.addArrangedSubview(dong)
+        }
+        khungKetQuaTimDiaChi.isHidden = dsGoiYTimKiem.isEmpty
+    }
+
+    private func dungDanhSachKetQuaMapItems(tuKhoa: String) {
+        nganKetQuaTimDiaChi.arrangedSubviews.forEach {
+            nganKetQuaTimDiaChi.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+        nhanTieuDeKetQuaTim.text = "📍 Kết quả cho “\(tuKhoa)” (\(dsKetQuaTimDiaChi.count)) — chạm chọn để quét:"
+        for item in dsKetQuaTimDiaChi {
+            let ten = item.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let tieuDe = (ten?.isEmpty == false) ? ten! : (item.placemark.title ?? tuKhoa)
+            let diaChi = diaChiDayDu(tu: item.placemark)
+            let dong = taoDongKetQuaTimDiaChi(tieuDe: tieuDe, diaChi: diaChi) { [weak self] in
+                self?.apDungDiaDiemDaChonVaQuet(ten: tieuDe, toaDo: item.placemark.coordinate)
+            }
+            nganKetQuaTimDiaChi.addArrangedSubview(dong)
+        }
+        khungKetQuaTimDiaChi.isHidden = dsKetQuaTimDiaChi.isEmpty
+    }
+
+    private func diaChiDayDu(tu pm: MKPlacemark) -> String {
+        if let title = pm.title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return title
+        }
+        let phan = [pm.subThoroughfare, pm.thoroughfare, pm.subLocality, pm.locality, pm.administrativeArea]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return phan.joined(separator: ", ")
+    }
+
+    private func taoDongKetQuaTimDiaChi(tieuDe: String, diaChi: String, khiChon: @escaping () -> Void) -> UIControl {
+        let dong = UIControl()
+        dong.backgroundColor = BangMauBCTD.nenThe
+        dong.layer.cornerRadius = 8
+        dong.layer.borderWidth = 1
+        dong.layer.borderColor = BangMauBCTD.vienThe.cgColor
+
+        let lbTen = UILabel()
+        lbTen.text = "📍 \(tieuDe)"
+        lbTen.font = .systemFont(ofSize: 12.5, weight: .bold)
+        lbTen.textColor = BangMauBCTD.chuChinh
+        lbTen.numberOfLines = 0
+        lbTen.lineBreakMode = .byWordWrapping
+        lbTen.isUserInteractionEnabled = false
+
+        let cotText = UIStackView(arrangedSubviews: [lbTen])
+        cotText.axis = .vertical
+        cotText.spacing = 2
+        cotText.isUserInteractionEnabled = false
+
+        let dcSach = diaChi.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !dcSach.isEmpty && dcSach != tieuDe {
+            let lbDC = UILabel()
+            lbDC.text = dcSach
+            lbDC.font = .systemFont(ofSize: 11, weight: .medium)
+            lbDC.textColor = BangMauBCTD.chuPhu
+            lbDC.numberOfLines = 2
+            lbDC.lineBreakMode = .byTruncatingTail
+            lbDC.isUserInteractionEnabled = false
+            cotText.addArrangedSubview(lbDC)
+        }
+
+        let nhanChon = UILabel()
+        nhanChon.text = "Chọn ›"
+        nhanChon.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        nhanChon.textColor = BangMauBCTD.xanhChuDaoDam
+        nhanChon.setContentHuggingPriority(.required, for: .horizontal)
+        nhanChon.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nhanChon.isUserInteractionEnabled = false
+
+        let hang = UIStackView(arrangedSubviews: [cotText, nhanChon])
+        hang.axis = .horizontal
+        hang.spacing = 8
+        hang.alignment = .center
+        hang.isUserInteractionEnabled = false
+        hang.translatesAutoresizingMaskIntoConstraints = false
+        dong.addSubview(hang)
+
+        NSLayoutConstraint.activate([
+            hang.topAnchor.constraint(equalTo: dong.topAnchor, constant: 7),
+            hang.leadingAnchor.constraint(equalTo: dong.leadingAnchor, constant: 9),
+            hang.trailingAnchor.constraint(equalTo: dong.trailingAnchor, constant: -9),
+            hang.bottomAnchor.constraint(equalTo: dong.bottomAnchor, constant: -7)
+        ])
+
+        dong.addAction(UIAction { _ in khiChon() }, for: .touchUpInside)
+        return dong
+    }
+
+    private func chonDiaDiemTuGoiY(_ goiY: MKLocalSearchCompletion) {
+        view.endEditing(true)
+        nhanTrangThaiQuet.text = "Đang lấy tọa độ “\(goiY.title)”..."
+        let req = MKLocalSearch.Request(completion: goiY)
+        MKLocalSearch(request: req).start { [weak self] resp, err in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let item = resp?.mapItems.first {
+                    let ten = item.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let tenChuan = (ten?.isEmpty == false) ? ten! : goiY.title
+                    self.apDungDiaDiemDaChonVaQuet(ten: tenChuan, toaDo: item.placemark.coordinate)
+                } else {
+                    self.nhanTrangThaiQuet.text = "Không lấy được tọa độ cho “\(goiY.title)” (\(err?.localizedDescription ?? "thử chọn kết quả khác"))."
+                }
+            }
+        }
+    }
+
+    private func apDungDiaDiemDaChonVaQuet(ten: String, toaDo: CLLocationCoordinate2D) {
+        view.endEditing(true)
+        anDanhSachKetQuaTimDiaChi()
+
+        // Bỏ chọn các siêu thị đã lưu trước đó để chắc chắn quét đúng địa điểm vừa chọn
+        var coBoChon = false
+        for i in 0..<dsSieuThiDaLuu.count {
+            if dsSieuThiDaLuu[i].dangChon {
+                dsSieuThiDaLuu[i].dangChon = false
+                coBoChon = true
+            }
+        }
+        if coBoChon {
+            KhoDiaDiemSieuThi.dungChung.luuDanhSach(dsSieuThiDaLuu)
+            dungLaiThanhSieuThiDaLuu()
+        }
+
+        tamQuet = toaDo
+        tenTamQuet = ten
+        oTimDiaChi.text = ten
+        luuTrangThaiTamVaBanKinh()
+        capNhatTamVaVongTronTrenBanDo(diChuyenCamera: true)
+        capNhatThanhTomTatBanDo()
+        nhanTrangThaiQuet.text = "Đã chọn “\(ten)” — đang bắt đầu quét khu vực..."
+        bamQuetKhuVuc()
+    }
+
     @objc private func bamTimDiaChi() {
         view.endEditing(true)
         let tuKhoa = (oTimDiaChi.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !tuKhoa.isEmpty else { return }
+        guard !tuKhoa.isEmpty else {
+            anDanhSachKetQuaTimDiaChi()
+            return
+        }
 
-        nhanTrangThaiQuet.text = "Đang tìm vị trí \"\(tuKhoa)\"..."
+        if let toaDoTrucTiep = BoPhanTichLinkGoogleMaps.trichToaDoTrucTiep(tu: tuKhoa) {
+            hienDanhSachToaDoTrucTiep(toaDoTrucTiep, nguonText: tuKhoa)
+            nhanTrangThaiQuet.text = "Đã nhận diện tọa độ. Chạm vào dòng kết quả bên trên để bắt đầu quét."
+            return
+        }
+
+        nhanTrangThaiQuet.text = "Đang tìm danh sách địa điểm cho “\(tuKhoa)”..."
         let req = MKLocalSearch.Request()
         req.naturalLanguageQuery = tuKhoa
-        req.region = banDo.region
+        req.region = MKCoordinateRegion(center: tamQuet, latitudinalMeters: 150000, longitudinalMeters: 150000)
         MKLocalSearch(request: req).start { [weak self] resp, err in
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                if let item = resp?.mapItems.first {
-                    self.tamQuet = item.placemark.coordinate
-                    self.tenTamQuet = item.name ?? tuKhoa
-                    self.luuTrangThaiTamVaBanKinh()
-                    // Zoom tới điểm vừa tìm và hiển thị ghim để người dùng bấm Lưu hoặc Quét
-                    let spanMet = max(600, self.banKinhMet * 2.55)
-                    self.banDo.setRegion(MKCoordinateRegion(center: self.tamQuet, latitudinalMeters: spanMet, longitudinalMeters: spanMet), animated: true)
-                    self.capNhatTamVaVongTronTrenBanDo(diChuyenCamera: false)
-                    self.nhanTrangThaiQuet.text = "Đã tìm thấy: \(self.tenTamQuet). Bấm \"＋ Lưu siêu thị\" để thêm hoặc bấm \"Quét khu vực\"."
+                let items = Array((resp?.mapItems ?? []).prefix(8))
+                if !items.isEmpty {
+                    self.dsGoiYTimKiem = []
+                    self.dsKetQuaTimDiaChi = items
+                    self.dungDanhSachKetQuaMapItems(tuKhoa: tuKhoa)
+                    self.nhanTrangThaiQuet.text = "Tìm thấy \(items.count) địa điểm cho “\(tuKhoa)”. Hãy chạm chọn 1 địa điểm để bắt đầu quét!"
                 } else {
-                    self.nhanTrangThaiQuet.text = "Không tìm thấy \"\(tuKhoa)\". Thử nhập tên đường kèm quận/tỉnh rõ hơn (\(err?.localizedDescription ?? "không có kết quả"))."
+                    self.anDanhSachKetQuaTimDiaChi()
+                    self.nhanTrangThaiQuet.text = "Không tìm thấy “\(tuKhoa)”. Thử nhập tên đường kèm quận/tỉnh rõ hơn (\(err?.localizedDescription ?? "không có kết quả"))."
                 }
             }
         }
@@ -5202,6 +5551,9 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             self?.moHopNhapBanKinhPhatTuyChinh()
         })
         nutChonBanKinhToRoi.menu = UIMenu(title: "Chọn bán kính phát tờ rơi", children: actionBanKinh)
+        nutChonBanKinhPhatQuet.setTitle("\(nhanBanKinhPhat) ▾", for: .normal)
+        nutChonBanKinhPhatQuet.menu = UIMenu(title: "Chọn bán kính phát tờ rơi", children: actionBanKinh)
+        capNhatNutBanKinhPhatNhanh()
         capNhatTrangThaiThuGonCauHinhTuyen(dongBoHoa: false)
         capNhatThanhTomTatBanDo()
     }
