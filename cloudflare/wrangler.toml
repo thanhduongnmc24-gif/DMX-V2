@@ -14,6 +14,10 @@ bucket_name = "dmx-anh-bao-cao"
 [triggers]
 crons = ["0 * * * *"]
 
+[observability]
+enabled = true
+head_sampling_rate = 1
+
 # Secrets configured in Cloudflare Dashboard (or via `npx wrangler secret put`):
 # Required: JWT_SECRET, LINE_CHANNEL_SECRET, LINE_CHANNEL_ACCESS_TOKEN, VPS_R2_UPLOAD_SECRET
 # Optional: DMX_ADMIN_INIT_PASS (bootstrap duongnt on empty D1), DMX_BOT_USERNAME, DMX_SYNC_SECRET, DMX275_URL

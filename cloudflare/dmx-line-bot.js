@@ -614,7 +614,7 @@ export default {
     }
 
     if (url.pathname.startsWith("/api/dmx/")) {
-      return handleDmxApi(request, env, url);
+      return handleDmxApi(request, env, url, ctx);
     }
 
     if (request.method !== "POST" || url.pathname !== "/webhook") {
@@ -2235,7 +2235,7 @@ async function upsertUserSelectedStore(env, userId, username, storeId) {
     .run();
 }
 
-async function handleDmxApi(request, env, url) {
+async function handleDmxApi(request, env, url, ctx = null) {
   const path = url.pathname;
   const method = request.method.toUpperCase();
 
@@ -3127,7 +3127,7 @@ async function handleDmxApi(request, env, url) {
     }
 
     if (path.startsWith("/api/dmx/fb-messenger/")) {
-      return handleDmxFacebookMessengerApi(request, env, url, user);
+      return handleDmxFacebookMessengerApi(request, env, url, user, ctx);
     }
 
     return jsonResponse({ loi: "Không tìm thấy API yêu cầu." }, 404);
@@ -4591,6 +4591,25 @@ async function notifyOwnerLineForMessengerLead(env, pageRow, customerName, phone
   }
 }
 
+async function subscribeFacebookPageToWebhook(pageId, pageToken) {
+  if (!pageId || !pageToken) return { ok: false, error: "missing_params" };
+  try {
+    const res = await fetch(
+      `${FB_GRAPH_API_BASE}/${encodeURIComponent(pageId)}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,message_echoes`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${pageToken}` },
+      }
+    );
+    const body = await res.json().catch(() => ({}));
+    console.log("FB subscribed_apps result", pageId, res.status, JSON.stringify(body).slice(0, 220));
+    return { ok: res.ok && Boolean(body?.success), status: res.status, error: body?.error?.message || "" };
+  } catch (err) {
+    console.error("FB subscribed_apps error", pageId, err);
+    return { ok: false, error: err instanceof Error ? err.message : "network_error" };
+  }
+}
+
 async function handleFacebookWebhook(request, env, ctx) {
   const url = new URL(request.url);
   if (request.method === "GET") {
@@ -4602,6 +4621,7 @@ async function handleFacebookWebhook(request, env, ctx) {
     }
     const envVerify = String(env.FB_VERIFY_TOKEN || "").trim();
     if (envVerify && (await timingSafeEqualSecret(verifyToken, envVerify))) {
+      console.log("FB webhook GET verified via env");
       return new Response(challenge, { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8" } });
     }
     if (env.DB) {
@@ -4611,6 +4631,7 @@ async function handleFacebookWebhook(request, env, ctx) {
           .all();
         for (const row of results || []) {
           if (await timingSafeEqualSecret(verifyToken, String(row.verify_token || ""))) {
+            console.log("FB webhook GET verified via D1");
             return new Response(challenge, { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8" } });
           }
         }
@@ -4618,6 +4639,7 @@ async function handleFacebookWebhook(request, env, ctx) {
         console.error("FB verify token query error", err);
       }
     }
+    console.warn("FB webhook GET verify failed");
     return new Response("Forbidden", { status: 403 });
   }
 
@@ -4630,17 +4652,18 @@ async function handleFacebookWebhook(request, env, ctx) {
   try {
     payload = JSON.parse(rawBody);
   } catch {
+    console.warn("FB webhook POST invalid JSON");
     return new Response("Invalid JSON", { status: 400 });
   }
 
   const entries = Array.isArray(payload?.entry) ? payload.entry : [];
+  const pageIds = [...new Set(entries.map(e => String(e?.id || "").trim()).filter(Boolean))];
   const signature = request.headers.get("x-hub-signature-256") || "";
   const candidateSecrets = [];
   const envSecret = String(env.FB_APP_SECRET || "").trim();
   if (envSecret) candidateSecrets.push(envSecret);
 
-  if (env.DB && entries.length) {
-    const pageIds = [...new Set(entries.map(e => String(e?.id || "").trim()).filter(Boolean))];
+  if (env.DB) {
     for (const pid of pageIds.slice(0, 5)) {
       const row = await env.DB
         .prepare("SELECT app_secret_enc FROM dmx_fb_messenger_pages WHERE page_id = ? LIMIT 1")
@@ -4652,9 +4675,21 @@ async function handleFacebookWebhook(request, env, ctx) {
         if (dec && !candidateSecrets.includes(dec)) candidateSecrets.push(dec);
       }
     }
+    // Dự phòng nếu entry.id là test ("0") hoặc chưa khớp page_id đã lưu -> vẫn kiểm tra chữ ký theo các App Secret hiện có để ghi log chẩn đoán rõ ràng
+    if (!candidateSecrets.length) {
+      const { results } = await env.DB
+        .prepare("SELECT DISTINCT app_secret_enc FROM dmx_fb_messenger_pages WHERE app_secret_enc <> '' LIMIT 5")
+        .all()
+        .catch(() => ({ results: [] }));
+      for (const row of results || []) {
+        const dec = await decryptFbSecret(env, row.app_secret_enc);
+        if (dec && !candidateSecrets.includes(dec)) candidateSecrets.push(dec);
+      }
+    }
   }
 
   if (!candidateSecrets.length) {
+    console.error("FB webhook POST 503: no app secret configured", { pageIds });
     return new Response("Facebook App Secret is not configured", { status: 503 });
   }
 
@@ -4666,8 +4701,11 @@ async function handleFacebookWebhook(request, env, ctx) {
     }
   }
   if (!sigValid) {
+    console.error("FB webhook POST 401: invalid signature", { pageIds, hasSig: Boolean(signature), secretCount: candidateSecrets.length });
     return new Response("Invalid signature", { status: 401 });
   }
+
+  console.log("FB webhook POST accepted", { object: payload?.object, pageIds, entryCount: entries.length });
 
   if (payload?.object !== "page") {
     return new Response("EVENT_RECEIVED", { status: 200 });
@@ -4682,16 +4720,31 @@ async function processFacebookWebhookEntries(entries, env) {
   for (const entry of entries || []) {
     const pageId = String(entry?.id || "").trim();
     const events = Array.isArray(entry?.messaging) ? entry.messaging : [];
-    if (!pageId || !events.length) continue;
+    if (!pageId || !events.length) {
+      console.log("FB entry skipped (no messaging events)", { pageId, keys: Object.keys(entry || {}) });
+      continue;
+    }
 
     const pageRow = await env.DB
       .prepare("SELECT * FROM dmx_fb_messenger_pages WHERE page_id = ? LIMIT 1")
       .bind(pageId)
       .first()
       .catch(() => null);
-    if (!pageRow || !pageRow.page_access_token_enc) continue;
+    if (!pageRow || !pageRow.page_access_token_enc) {
+      console.warn("FB page not configured in D1", { entryPageId: pageId, hasRow: Boolean(pageRow) });
+      continue;
+    }
 
     for (const ev of events) {
+      console.log("FB messaging event", {
+        pageId,
+        batAi: Number(pageRow.bat_ai),
+        senderId: String(ev?.sender?.id || ""),
+        recipientId: String(ev?.recipient?.id || ""),
+        isEcho: Boolean(ev?.message?.is_echo),
+        hasText: Boolean(ev?.message?.text),
+        hasPostback: Boolean(ev?.postback),
+      });
       await handleFacebookMessagingEvent(pageRow, ev, env).catch(err => {
         console.error("FB messaging event error", pageId, err);
       });
@@ -4979,7 +5032,7 @@ function serializeFacebookPageRow(row, threads = []) {
   };
 }
 
-async function handleDmxFacebookMessengerApi(request, env, url, user) {
+async function handleDmxFacebookMessengerApi(request, env, url, user, ctx = null) {
   const db = getDb(env);
   const path = url.pathname;
   const method = request.method.toUpperCase();
@@ -5123,6 +5176,14 @@ async function handleDmxFacebookMessengerApi(request, env, url, user) {
       .prepare("SELECT * FROM dmx_fb_messenger_pages WHERE page_id = ? LIMIT 1")
       .bind(pageId)
       .first();
+    if (batAi === 1 && tokenEnc && typeof ctx?.waitUntil === "function") {
+      ctx.waitUntil(
+        (async () => {
+          const decToken = rawToken || (await decryptFbSecret(env, tokenEnc));
+          if (decToken) await subscribeFacebookPageToWebhook(pageId, decToken);
+        })()
+      );
+    }
     return jsonResponse({
       ok: true,
       page: serializeFacebookPageRow(saved, []),
