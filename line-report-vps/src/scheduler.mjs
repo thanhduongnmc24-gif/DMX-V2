@@ -203,7 +203,7 @@ async function loadStoreDataset(userId, sieuThiId) {
   return dataset;
 }
 
-const RENDERER_VERSION = "v6";
+const RENDERER_VERSION = "v7";
 const R2_UPLOAD_CONCURRENCY = 4;
 
 function buildDatasetFingerprint(dataset) {
@@ -215,6 +215,17 @@ function buildDatasetFingerprint(dataset) {
         ngay: dataset.ngay,
         updatedAt: dataset.updatedAt,
         storeUpdatedAt: dataset.storeUpdatedAt || "",
+        kieuHienThi: dataset.caiDat?.kieuHienThi ?? "bangChiTiet",
+        soCotXuatAnh: dataset.caiDat?.soCotXuatAnh ?? 3,
+        batNhom: dataset.caiDat?.batHienThiTheoNhomThiDua ?? true,
+        nhomMon: dataset.caiDat?.nhomMonThiDua || [],
+        phanNhom: dataset.caiDat?.phanNhomMonThiDua || {},
+        monSao: dataset.caiDat?.monThiDuaDanhDauSao || [],
+        kieuSapXep: dataset.caiDat?.kieuSapXepThiDua ?? 0,
+        giaoDien: dataset.caiDat?.giaoDienHienThi || "sang",
+        locCumTu: dataset.caiDat?.danhSachCumTuLocBo || [],
+        theoDoiLK: dataset.caiDat?.monThiDuaTheoDoiLuyKe || [],
+        theoDoiRT: dataset.caiDat?.monThiDuaTheoDoiRealtime || [],
         ptTargetLK: dataset.caiDat?.phanTramTargetLuyKe || 100,
         ptTargetRT: dataset.caiDat?.phanTramTargetRealtime || 100,
         daysCount: dataset.monthDays?.length || 0,

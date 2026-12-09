@@ -232,6 +232,157 @@ function resolveBangThiDuaMon(bangThiDuaTheoKhoa, bangThiDuaNormEntries, exactMa
   }
   return {};
 }
+const KHOA_KHONG_CHON_MON_NAO = "__KHONG_CHON_MON_NAO__";
+
+const DEFAULT_NHOM_MON = [
+  { id: "nhom_ce", ten: "NHÓM CE – ĐIỆN MÁY", maMau: "xanh_duong" },
+  { id: "nhom_ict", ten: "NHÓM ICT – ĐIỆN THOẠI, PHỤ KIỆN", maMau: "vang_cam" },
+  { id: "nhom_dv", ten: "NHÓM DỊCH VỤ", maMau: "xanh_la" },
+];
+
+const GROUP_COLOR_PALETTE = {
+  xanh_duong: {
+    header: "#0D2B6B",
+    rowBg: "#E8F1FD",
+    border: "#BFD9F7",
+    lightBg: "#F0F7FF",
+    bar: "#CCE0FD",
+    text: "#0F3073",
+  },
+  vang_cam: {
+    header: "#B5730A",
+    rowBg: "#FDF6E3",
+    border: "#F2D99E",
+    lightBg: "#FFFAED",
+    bar: "#FCE894",
+    text: "#9E5E05",
+  },
+  xanh_la: {
+    header: "#17784D",
+    rowBg: "#E8F7EE",
+    border: "#B8E3C9",
+    lightBg: "#EDFAF2",
+    bar: "#C4EDD4",
+    text: "#146640",
+  },
+  tim: {
+    header: "#6D28D9",
+    rowBg: "#F3EEFF",
+    border: "#D1C2FA",
+    lightBg: "#F7F2FF",
+    bar: "#DBCFFC",
+    text: "#5C21B5",
+  },
+  do_san_ho: {
+    header: "#B91C1C",
+    rowBg: "#FEF2F2",
+    border: "#F5C2C2",
+    lightBg: "#FFF5F5",
+    bar: "#FCCCCC",
+    text: "#991C1C",
+  },
+  xanh_ngoc: {
+    header: "#0F766E",
+    rowBg: "#E6F8F6",
+    border: "#ADE3DE",
+    lightBg: "#EDFAFA",
+    bar: "#BAEBDF",
+    text: "#125E59",
+  },
+  xam: {
+    header: "#475569",
+    rowBg: "#F1F5F9",
+    border: "#D1DBE8",
+    lightBg: "#F7FAFC",
+    bar: "#DBE3ED",
+    text: "#334054",
+  },
+};
+
+function getGroupPalette(maMau) {
+  const key = str(maMau).trim().toLowerCase();
+  return GROUP_COLOR_PALETTE[key] || GROUP_COLOR_PALETTE.xam;
+}
+
+/**
+ * Port chính xác 100% từ Swift `KhoDuLieu.taoKhoaLienMachKhongThang` & `chuanHoaKhoaLienMachThiDua`
+ * để khớp tuyệt đối với khóa lưu trong `phanNhomMonThiDua`, `monThiDuaDanhDauSao`, `monThiDuaTheoDoi*`.
+ */
+function khoaLienMachThiDua(ten) {
+  let s = str(ten)
+    .replace(/\n/g, " ")
+    .replace(/_/g, " ")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "D")
+    .toUpperCase()
+    .replace(/^[^A-Z0-9]+/, "")
+    .trim();
+
+  if (!s) return "";
+
+  // Cắt tiền tố tháng ở đầu ("T12 -", "4 * T11 -", "11 T11 -", "711 -")
+  s = s.replace(/^.{0,10}?(?:T|7|1|I|L)\s*(?:1[0-2]|[1-9]|I1|1I)\s*[-–—−]+\s*/, "").trim();
+  for (let i = 0; i < 4; i += 1) {
+    const m = /^([^-–—−]{1,12})[-–—−]+\s*/.exec(s);
+    if (!m) break;
+    const truoc = m[1].replace(/[-–—−\s]+$/, "").trim();
+    if (/^(?:[A-Z0-9]{1,3}\s+)?[T71IL0-9\s]{1,8}$/.test(truoc)) {
+      s = s.slice(m[0].length).trim();
+    } else {
+      break;
+    }
+  }
+  s = s.replace(/^(?:T\d{1,2}|711|111|I11|1I1|11)\s+/, "").trim();
+
+  let boHauTo = s
+    .replace(/\bNHOM\s*(?:CE|DV|ICT|1CT|LCT|0V|BV)\b/g, " ")
+    .replace(/DUNG\s*NGUYEN\s*THANH/g, " ")
+    .replace(/NGUYEN\s*THANH/g, " ")
+    .replace(/DUNG\s*NGUYEN/g, " ")
+    .replace(/\b(54453|5445|4453|453|544)\b/g, " ")
+    .replace(/CHAY\s*THEO\s*THUONG\s*HIEU/g, " ")
+    .replace(/\s*(?:\(\s*#?\d+\s*\)|#\d+)\s*$/, "")
+    .replace(/\s*\(\s*(DTLK|SLLK|DTRT|SLRT|DT|SL|5L|0T|OT|SI|ST|PR|PRT|PT|OR|OX|SE|RI|BT|07|D7|DI|DL|SV|S1|51|DY|D1|OI)\s*\)\s*$/, "")
+    .replace(/(?:\s+|\s*[|¦_]\s*)\b(DTLK|SLLK|DTRT|SLRT|DT|SL|5L|0T|OT|SI|ST|PR|PRT|PT|OR|OX|SE|RI|BT|07|D7|DI|DL|SV|S1|51|DY|D1|OI)\b\s*$/, "");
+
+  const laBaoHiem = boHauTo.includes("BAO HIEM") || boHauTo.includes("BAOHIEM");
+  if (laBaoHiem) {
+    boHauTo = boHauTo
+      .replace(/THO 1CT/g, "THO ICT")
+      .replace(/THO LCT/g, "THO ICT")
+      .replace(/THO OMX/g, "THO DMX")
+      .replace(/THO BMX/g, "THO DMX")
+      .replace(/THO 0MX/g, "THO DMX");
+  } else if (!boHauTo.includes("THO ICT") && !boHauTo.includes("THO 1CT") && !boHauTo.includes("THO LCT")) {
+    boHauTo = boHauTo.replace(/\s+\b(CE|ICT|1CT|LCT|LER|DV|BV|OV|0V|MDA|SDA|GD)\b\s*$/, "");
+  } else {
+    boHauTo = boHauTo.replace(/THO 1CT/g, "THO ICT").replace(/THO LCT/g, "THO ICT");
+  }
+  boHauTo = boHauTo.replace(/\s+\b(?:11|I1|1I|T11)\b\s*$/, "");
+  let ketQua = boHauTo.replace(/[^A-Z0-9]/g, "");
+  if (ketQua === "DIENTUY" || ketQua === "DIENTU0T" || ketQua === "DIENTUOT" || ketQua === "DIENTUDT") ketQua = "DIENTU";
+  else if (ketQua === "SIMOMX" || ketQua === "SIMBMX" || ketQua === "SIM0MX" || ketQua === "SIMDMXSL") ketQua = "SIMDMX";
+  else if (ketQua === "5IM" || ketQua === "S1M" || ketQua === "SIMSL" || ketQua === "SIM5L") ketQua = "SIM";
+  else if (ketQua === "VASSL" || ketQua === "VAS5L" || ketQua === "VA5SL") ketQua = "VAS";
+  else if (ketQua === "NAPRUTSL" || ketQua === "NAPRUT5L") ketQua = "NAPRUT";
+  else if (ketQua === "MAYNUOCNONGSL" || ketQua === "MAYNUOCNONG5L") ketQua = "MAYNUOCNONG";
+
+  return ketQua || khoaSoSanhThuan(ten);
+}
+
+function resolveKieuHienThi(caiDat) {
+  const raw = caiDat?.kieuHienThi;
+  if (raw === 1 || raw === "1" || raw === "theGon") return "theGon";
+  if (raw === 2 || raw === "2" || raw === "bangTienDoNhom") return "bangTienDoNhom";
+  return "bangChiTiet";
+}
+
+function resolveKieuSapXep(caiDat) {
+  const n = Number(caiDat?.kieuSapXepThiDua);
+  return Number.isInteger(n) && n >= 0 && n <= 4 ? n : 0;
+}
+
 function phanTramTarget(caiDat, realtime) {
   const raw = num(caiDat[realtime ? "phanTramTargetRealtime" : "phanTramTargetLuyKe"]) || 100;
   return Math.min(200, Math.max(50, raw));
@@ -240,10 +391,13 @@ function locMonTheoDoi(items, caiDat, realtime) {
   const key = realtime ? "monThiDuaTheoDoiRealtime" : "monThiDuaTheoDoiLuyKe";
   const rawList = Array.isArray(caiDat[key]) ? caiDat[key] : [];
   if (!rawList.length) return items;
+  if (rawList.includes(KHOA_KHONG_CHON_MON_NAO)) return [];
   const set = new Set();
   for (const k of rawList) {
+    const kLM = khoaLienMachThiDua(k);
     const kRaw = khoaSoSanhThuan(k);
     const kLoc = khoaMonThiDua(k, caiDat);
+    if (kLM) set.add(kLM);
     if (kRaw) set.add(kRaw);
     if (kLoc) set.add(kLoc);
   }
@@ -252,6 +406,8 @@ function locMonTheoDoi(items, caiDat, realtime) {
     const goc = str(item.tenNganhHangGoc).trim();
     const ten = tenHienThiMon(item, caiDat);
     return (
+      set.has(khoaLienMachThiDua(goc || item.tenNganhHang)) ||
+      set.has(khoaLienMachThiDua(ten)) ||
       set.has(khoaSoSanhThuan(goc)) ||
       set.has(khoaMonThiDua(goc, caiDat)) ||
       set.has(khoaSoSanhThuan(ten)) ||
@@ -644,14 +800,14 @@ export function listEmployeeHealthTypes(dataset) {
 // --- Shared SVG Building Blocks ---
 
 function statusColor(pct) {
-  if (pct >= 100) return { fg: "#15803D", bg: "#DCFCE7", bar: "#16A34A", label: "ĐẠT" };
-  if (pct >= 75) return { fg: "#B45309", bg: "#FEF3C7", bar: "#F59E0B", label: "GẦN ĐẠT" };
-  return { fg: "#B91C1C", bg: "#FEE2E2", bar: "#EF4444", label: "CHƯA ĐẠT" };
+  if (pct >= 99.995) return { fg: "#127D3B", bg: "#DBFAE6", rowBg: "#F0FDF5", bar: "#17A34A", label: "ĐẠT" };
+  if (pct >= 80) return { fg: "#A15C08", bg: "#FFF2C2", rowBg: "#FFFBEB", bar: "#F59E0B", label: "KHÁ" };
+  return { fg: "#BA1C1C", bg: "#FFE3E3", rowBg: "#FEF2F2", bar: "#DC2626", label: "CHƯA ĐẠT" };
 }
 
 function healthColor(diem) {
-  if (diem >= 70) return { fg: "#15803D", bg: "#DCFCE7", bar: "#16A34A", label: "KHỎE" };
-  if (diem >= 45) return { fg: "#B45309", bg: "#FEF3C7", bar: "#F59E0B", label: "TRUNG BÌNH" };
+  if (diem >= 75) return { fg: "#15803D", bg: "#DCFCE7", bar: "#16A34A", label: "KHỎE" };
+  if (diem >= 55) return { fg: "#B45309", bg: "#FEF3C7", bar: "#F59E0B", label: "TRUNG BÌNH" };
   return { fg: "#B91C1C", bg: "#FEE2E2", bar: "#EF4444", label: "YẾU" };
 }
 
@@ -662,6 +818,22 @@ function svgShell(width, height, body, { fontFamily, accentGrad = ["#0B4FA8", "#
     <linearGradient id="hdrGrad" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="${accentGrad[0]}"/>
       <stop offset="100%" stop-color="${accentGrad[1]}"/>
+    </linearGradient>
+    <linearGradient id="appBannerLight" x1="0" y1="0.15" x2="1" y2="0.85">
+      <stop offset="0%" stop-color="#1F59F0"/>
+      <stop offset="62%" stop-color="#059EE0"/>
+      <stop offset="100%" stop-color="#05B38C"/>
+    </linearGradient>
+    <linearGradient id="appBannerNeon" x1="0" y1="0.5" x2="1" y2="0.5">
+      <stop offset="0%" stop-color="#5D1B6A"/>
+      <stop offset="55%" stop-color="#2B206D"/>
+      <stop offset="100%" stop-color="#162166"/>
+    </linearGradient>
+    <linearGradient id="kpiAppGreen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#17A34A"/><stop offset="100%" stop-color="#056E47"/>
+    </linearGradient>
+    <linearGradient id="kpiAppIndigo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4F46E5"/><stop offset="100%" stop-color="#3730A3"/>
     </linearGradient>
     <linearGradient id="kpiBlue" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#2563EB"/><stop offset="100%" stop-color="#1D4ED8"/>
@@ -694,6 +866,222 @@ function svgShell(width, height, body, { fontFamily, accentGrad = ["#0B4FA8", "#
   <rect width="${width}" height="${height}" fill="${bgFill}"/>
   ${body}
 </svg>`;
+}
+
+function drawSvgStar(cx, cy, r = 5.5, fill = "#DC2626") {
+  const pts = [];
+  for (let i = 0; i < 10; i += 1) {
+    const rad = i % 2 === 0 ? r : r * 0.44;
+    const angle = (-90 + i * 36) * (Math.PI / 180);
+    pts.push(`${(cx + rad * Math.cos(angle)).toFixed(1)},${(cy + rad * Math.sin(angle)).toFixed(1)}`);
+  }
+  return `<polygon points="${pts.join(" ")}" fill="${fill}"/>`;
+}
+
+function drawSvgCheck(x, y, size = 10, stroke = "#127D3B") {
+  const x1 = x;
+  const y1 = y + size * 0.52;
+  const x2 = x + size * 0.36;
+  const y2 = y + size * 0.88;
+  const x3 = x + size;
+  const y3 = y + size * 0.14;
+  return `<path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)} L ${x3.toFixed(1)} ${y3.toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
+
+function drawSvgDownTriangle(cx, topY, size = 7, fill = "#475569") {
+  const half = size * 0.58;
+  return `<polygon points="${(cx - half).toFixed(1)},${topY.toFixed(1)} ${(cx + half).toFixed(1)},${topY.toFixed(1)} ${cx.toFixed(1)},${(topY + size).toFixed(1)}" fill="${fill}"/>`;
+}
+
+function drawAppBannerHeader({ width, kicker, title, subtitle = "", isNeon = false }) {
+  const h = subtitle ? 98 : 78;
+  const gradId = isNeon ? "appBannerNeon" : "appBannerLight";
+  const c1x = Math.round(width * 0.84);
+  const c1y = Math.round(-h * 0.05);
+  const c1r = Math.round(h * 0.68);
+  const c2x = Math.round(width * 0.94);
+  const c2y = Math.round(h * 0.68);
+  const c2r = Math.round(h * 0.42);
+  const maxTitleChars = Math.max(36, Math.floor((width - 36) / 11.2));
+  return {
+    height: h,
+    svg: `
+      <g>
+        <rect x="0" y="0" width="${width}" height="${h}" fill="url(#${gradId})"/>
+        <circle cx="${c1x}" cy="${c1y}" r="${c1r}" fill="#FFFFFF" fill-opacity="0.10"/>
+        <circle cx="${c2x}" cy="${c2y}" r="${c2r}" fill="#FFFFFF" fill-opacity="0.08"/>
+        <text x="18" y="27" font-size="12" font-weight="800" fill="#FFCC00">${esc(String(kicker || "").toUpperCase())}</text>
+        <text x="18" y="56" font-size="19.5" font-weight="800" fill="#FFFFFF">${esc(trunc(title, maxTitleChars))}</text>
+        ${subtitle ? `<text x="18" y="80" font-size="12.5" font-weight="600" fill="#E6F2FF">${esc(subtitle)}</text>` : ""}
+        <rect x="0" y="${h - 4}" width="${width}" height="4" fill="#FFCC00"/>
+      </g>
+    `,
+  };
+}
+
+function drawAppMetricCard({
+  x,
+  y,
+  w,
+  h,
+  label,
+  mainVal,
+  subVal,
+  accentColor,
+  headerTint,
+  gradId = "",
+  mainColor = "#0F172A",
+}) {
+  const isGrad = Boolean(gradId);
+  const headH = Math.round(h * 0.32);
+  const yMid = y + headH + Math.round(h * 0.25);
+  const yDiv = y + Math.round(h * 0.66);
+  const ySub = y + Math.round(h * 0.87);
+  const mainFont = w < 210 ? 19.5 : 22.5;
+  const subFont = w < 210 ? 10.5 : 12;
+  const labelFont = w < 210 ? 10.5 : 11.8;
+  const safeSub = trunc(subVal, Math.max(18, Math.floor((w - 14) / (subFont * 0.54))));
+  const safeMain = trunc(mainVal, Math.max(10, Math.floor((w - 14) / (mainFont * 0.56))));
+
+  return `
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="${isGrad ? `url(#${gradId})` : "#FFFFFF"}" stroke="${isGrad ? accentColor : "#D8E1EE"}" stroke-width="1.1"/>
+    <path d="M ${x + 4} ${y + 0.6} H ${x + w - 10} Q ${x + w - 0.6} ${y + 0.6} ${x + w - 0.6} ${y + 10} V ${y + headH} H ${x + 4} Z" fill="${isGrad ? "#FFFFFF" : headerTint}" fill-opacity="${isGrad ? "0.14" : "1"}"/>
+    <path d="M ${x + 10} ${y + 0.6} H ${x + 4} V ${y + h - 0.6} H ${x + 10} Z" fill="none"/>
+    <rect x="${x + 0.6}" y="${y + 4}" width="4" height="${h - 8}" rx="2" fill="${isGrad ? "#FFFFFF" : accentColor}" fill-opacity="${isGrad ? "0.75" : "1"}"/>
+    <text x="${x + w / 2 + 1}" y="${y + Math.round(headH * 0.68)}" text-anchor="middle" font-size="${labelFont}" font-weight="800" fill="${isGrad ? "#F8FAFC" : "#475569"}">${esc(label)}</text>
+    <text x="${x + w / 2 + 1}" y="${yMid}" text-anchor="middle" font-size="${mainFont}" font-weight="800" fill="${isGrad ? "#FFFFFF" : mainColor}">${esc(safeMain)}</text>
+    <line x1="${x + 10}" y1="${yDiv}" x2="${x + w - 8}" y2="${yDiv}" stroke="${isGrad ? "#FFFFFF" : "#E2E8F0"}" stroke-opacity="${isGrad ? "0.28" : "1"}" stroke-width="1"/>
+    <text x="${x + w / 2 + 1}" y="${ySub}" text-anchor="middle" font-size="${subFont}" font-weight="700" fill="${isGrad ? "#F1F5F9" : "#64748B"}">${esc(safeSub)}</text>
+  `;
+}
+
+/**
+ * Cụm 7 thẻ KPI "Chỉ Số Chính" giống 100% `CumChiSoChinhView` trên App iOS (Hàng 1: 3 thẻ, Hàng 2: 4 thẻ).
+ */
+function drawAppCumChiSoChinh({ x, y, w, rev, scaleTarget, soDat, tongMon, realtime = false }) {
+  const gap = 10;
+  const rowH = 100;
+  const dtThuc = num(rev.doanhThuThuc);
+  const dtQD = num(rev.doanhThuQuyDoi);
+  const tgQD = num(rev.targetQuyDoi) * scaleTarget;
+  const ptQD = calcPct(dtQD, tgQD, scaleTarget === 1 ? rev.phanTramHTQuyDoi : 0);
+  const dkQD = num(rev.duKienQuyDoi) || num(rev.duKienThuc);
+  const ptHTQDDK = tgQD > 0 && dkQD > 0 ? (dkQD / tgQD) * 100 : ptQD;
+  const ptHTChinh = realtime ? (tgQD > 0 ? (dtQD / tgQD) * 100 : ptQD) : ptHTQDDK;
+
+  const ptTG = num(rev.phanTramTraGop);
+  const dtTG = num(rev.doanhThuTraGop);
+  const luotKhach = num(rev.luotKhach);
+  const soBill = num(rev.soBill);
+  const ptPVTC = num(rev.phanTramPVTC);
+  const ptQDRatio = num(rev.phanTramQuyDoi) || (dtThuc > 0 ? ((dtQD - dtThuc) / dtThuc) * 100 : 0);
+  const tyLeTD = tongMon > 0 ? Math.round((soDat / tongMon) * 100) : 0;
+  const tangGiam = num(rev.tangGiamCungKy);
+  const tb3T = num(rev.tb3Thang);
+  const dauTG = tangGiam > 0 ? "+" : "";
+  const tgColor = tangGiam > 0 ? "#127D3B" : tangGiam < 0 ? "#BA1C1C" : "#0F172A";
+
+  const w1 = (w - gap * 2) / 3;
+  const w2 = (w - gap * 3) / 4;
+  const y2 = y + rowH + gap;
+
+  const subDTQD = tgQD > 0 && ptQD > 0
+    ? `TARGET: ${fmtNum(tgQD)} (${fmtPct(ptQD)})`
+    : `TARGET: ${fmtNum(tgQD)}`;
+  const subHTDK = realtime
+    ? `DT QĐ / TARGET: ${fmtNum(dtQD)} / ${fmtNum(tgQD)}`
+    : `DTQĐ DK: ${fmtNum(dkQD)}`;
+
+  let svg = "";
+  // Hàng 1: 3 thẻ lớn
+  svg += drawAppMetricCard({
+    x,
+    y,
+    w: w1,
+    h: rowH,
+    label: "DT QUY ĐỔI",
+    mainVal: fmtNum(dtQD),
+    subVal: subDTQD,
+    accentColor: "#17A34A",
+    headerTint: "#E8F7EE",
+    gradId: "kpiAppGreen",
+  });
+  svg += drawAppMetricCard({
+    x: x + w1 + gap,
+    y,
+    w: w1,
+    h: rowH,
+    label: realtime ? "% HT TARGET NGÀY" : "% HT QĐ DỰ KIẾN",
+    mainVal: fmtPct(ptHTChinh),
+    subVal: subHTDK,
+    accentColor: "#4F46E5",
+    headerTint: "#EEF2FF",
+    gradId: "kpiAppIndigo",
+  });
+  svg += drawAppMetricCard({
+    x: x + (w1 + gap) * 2,
+    y,
+    w: w1,
+    h: rowH,
+    label: "THI ĐUA HOÀN THÀNH",
+    mainVal: `${soDat}/${tongMon}`,
+    subVal: `TỶ LỆ: ${tyLeTD}%`,
+    accentColor: "#17A34A",
+    headerTint: "#E8F7EE",
+    mainColor: "#0F172A",
+  });
+
+  // Hàng 2: 4 thẻ chỉ số phụ
+  svg += drawAppMetricCard({
+    x,
+    y: y2,
+    w: w2,
+    h: rowH,
+    label: "% TRẢ GÓP",
+    mainVal: fmtPct(ptTG),
+    subVal: `DT: ${fmtNum(dtTG)}`,
+    accentColor: "#F59E0B",
+    headerTint: "#FEF6E4",
+    mainColor: "#0F172A",
+  });
+  svg += drawAppMetricCard({
+    x: x + w2 + gap,
+    y: y2,
+    w: w2,
+    h: rowH,
+    label: "LƯỢT KHÁCH",
+    mainVal: fmtInt(luotKhach),
+    subVal: `BILL: ${fmtInt(soBill)} | PVTC: ${fmtPct(ptPVTC)}`,
+    accentColor: "#0284C7",
+    headerTint: "#E6F4FE",
+    mainColor: "#0F172A",
+  });
+  svg += drawAppMetricCard({
+    x: x + (w2 + gap) * 2,
+    y: y2,
+    w: w2,
+    h: rowH,
+    label: "% QUY ĐỔI",
+    mainVal: fmtPct(ptQDRatio),
+    subVal: "MỤC TIÊU: 50%",
+    accentColor: "#EAB308",
+    headerTint: "#FEFCE8",
+    mainColor: "#0F172A",
+  });
+  svg += drawAppMetricCard({
+    x: x + (w2 + gap) * 3,
+    y: y2,
+    w: w2,
+    h: rowH,
+    label: "TĂNG/GIẢM CÙNG KỲ",
+    mainVal: `${dauTG}${fmtPct(tangGiam)}`,
+    subVal: `TB3T: ${fmtNum(tb3T)}`,
+    accentColor: "#4F46E5",
+    headerTint: "#EEF2FF",
+    mainColor: tgColor,
+  });
+
+  return { svg, height: rowH * 2 + gap };
 }
 
 function drawHeader({ width, kicker, title, subtitle, pillText = "", pillColor = "#FACC15", pillTextColor = "#0F172A" }) {
@@ -745,205 +1133,806 @@ function drawFooter(width, y, donVi) {
   `;
 }
 
-// --- 1, 2, 3: DOANH THU & THI ĐUA (LŨY KẾ DỰ KIẾN / LŨY KẾ THỰC HIỆN / REALTIME) ---
+// --- 1, 2, 3: DOANH THU & THI ĐUA — ĐỒNG BỘ 100% VỚI 3 CHẾ ĐỘ XUẤT ẢNH TRÊN APP iOS ---
+// (Bảng 8 cột `bangChiTiet`, Thẻ tiến độ `theGon`, Bảng tiến độ nhóm `bangTienDoNhom`)
 
-function renderThiDuaReport(dataset, { realtime = false, duKien = false }, fontFamily) {
-  const W = 1080;
-  const PAD = 20;
-  const CW = W - PAD * 2;
+function buildThiDuaItems(dataset, { realtime = false, duKien = false }) {
   const dl = dataset.duLieu;
-  const cd = dataset.caiDat;
+  const cd = dataset.caiDat || {};
   const rev = obj(realtime ? dl.doanhThuRealtime : dl.doanhThu);
-  const scaleTarget = phanTramTarget(cd, realtime) / 100;
-
-  const dtThuc = num(rev.doanhThuThuc);
-  const dtQD = num(rev.doanhThuQuyDoi);
-  const tgThuc = num(rev.targetThuc) * scaleTarget;
-  const tgQD = num(rev.targetQuyDoi) * scaleTarget;
-  const ptThuc = calcPct(dtThuc, tgThuc, scaleTarget === 1 ? rev.phanTramHTThuc : 0);
-  const ptQD = calcPct(dtQD, tgQD, scaleTarget === 1 ? rev.phanTramHTQuyDoi : 0);
-  const dkQD = num(rev.duKienQuyDoi) || num(rev.duKienThuc);
-  const tgDK = tgQD || tgThuc;
-  const ptDK = tgDK > 0 ? (dkQD / tgDK) * 100 : 0;
-  const ptTG = num(rev.phanTramTraGop);
-  const ptQDRatio = dtThuc > 0 ? ((dtQD - dtThuc) / dtThuc) * 100 : 0;
   const { day, totalDays } = daysInMonth(dataset.ngay);
   const soNgayQua = num(rev.soNgayDaQua) || day;
   const tongNgay = num(rev.tongSoNgay) || totalDays;
-  const ptTienDo = num(rev.phanTramTienDoThang) || (tongNgay > 0 ? (soNgayQua / tongNgay) * 100 : 0);
+  const heSoDuBao = soNgayQua > 0 ? tongNgay / soNgayQua : 1;
+
+  const starSet = new Set(
+    (Array.isArray(cd.monThiDuaDanhDauSao) ? cd.monThiDuaDanhDauSao : [])
+      .map((k) => khoaLienMachThiDua(k))
+      .filter(Boolean)
+  );
 
   const rawItems = locMonTheoDoi(arr(realtime ? dl.danhSachThiDuaRealtime : dl.danhSachThiDua), cd, realtime);
-  const items = rawItems
-    .map((it) => {
-      const th = num(it.thucHien);
-      const tg = num(it.target);
-      const pt = calcPct(th, tg, it.phanTramHTGoc);
-      const dkVal = num(it.duKienGoc) || (soNgayQua > 0 ? (th / soNgayQua) * tongNgay : th);
-      const ptDuKien = num(it.phanTramDuBaoGoc) || (tg > 0 ? (dkVal / tg) * 100 : pt);
-      const metric = duKien ? ptDuKien : pt;
-      return {
-        ten: tenHienThiMon(it, cd) || "Ngành hàng",
-        th,
-        tg,
-        conThieu: Math.max(0, tg - th),
-        pt,
-        dkVal,
-        ptDuKien,
-        metric,
-      };
-    })
-    .sort((a, b) => b.metric - a.metric);
+  const items = rawItems.map((it, origIdx) => {
+    const loaiRaw = str(it.loaiChiTieu).trim().toUpperCase();
+    const laSoLuong = loaiRaw === "SL" || loaiRaw === "SOLUONG" || loaiRaw === "SLLK";
+    const loaiMaBang = laSoLuong ? "SL" : "DT";
+    const loaiMaThe = laSoLuong ? "SLLK" : "DTLK";
 
-  const achieved = items.filter((x) => x.metric >= 100).length;
-  const modeTitle = realtime
-    ? "BẢNG DOANH THU & THI ĐUA — REALTIME"
-    : duKien
-      ? "BẢNG TỔNG HỢP THI ĐUA — LŨY KẾ (% DỰ KIẾN)"
-      : "BẢNG TỔNG HỢP THI ĐUA — LŨY KẾ (THỰC HIỆN & TARGET)";
-
-  const hdr = drawHeader({
-    width: W,
-    kicker: `${dataset.donVi}  •  NGÀY ${fmtDateVN(dataset.ngay)}${dataset.capNhatLuc ? `  •  Cập nhật: ${dataset.capNhatLuc}` : ""}`,
-    title: modeTitle,
-    subtitle: `Tổng ${items.length} ngành hàng  •  Đạt: ${achieved}  •  Chưa đạt: ${Math.max(0, items.length - achieved)}`,
-    pillText: realtime ? "REALTIME" : duKien ? "DỰ KIẾN THÁNG" : "LŨY KẾ",
-    pillColor: realtime ? "#F59E0B" : "#FACC15",
-    pillTextColor: "#0F172A",
-  });
-
-  let y = hdr.height + 16;
-  const gap = 12;
-  const kw = (CW - gap * 3) / 4;
-  const kh = 104;
-  let body = hdr.svg;
-
-  // 4 KPI Cards (không hiển thị Doanh thu thực)
-  body += drawKpiCard({
-    x: PAD,
-    y,
-    w: kw,
-    h: kh,
-    gradId: "kpiIndigo",
-    label: realtime ? "DOANH THU QUY ĐỔI (RT)" : "DOANH THU QUY ĐỔI LŨY KẾ",
-    mainVal: fmtNum(dtQD),
-    sub1: `Target QĐ: ${fmtNum(tgQD)}`,
-    sub2: `HT QĐ: ${fmtPct(ptQD)}`,
-  });
-  body += drawKpiCard({
-    x: PAD + kw + gap,
-    y,
-    w: kw,
-    h: kh,
-    gradId: realtime ? "kpiAmber" : ptDK >= 100 ? "kpiGreen" : "kpiAmber",
-    label: realtime ? "% HT TARGET NGÀY" : "DỰ KIẾN CUỐI THÁNG",
-    mainVal: realtime ? fmtPct(ptQD) : fmtNum(dkQD),
-    sub1: realtime ? `DT QĐ / Target: ${fmtNum(dtQD)} / ${fmtNum(tgQD)}` : `Dự kiến đạt: ${fmtPct(ptDK)}`,
-    sub2: realtime ? `% Quy đổi: ${fmtPct(num(rev.phanTramQuyDoi) || ptQDRatio)}` : `Tiến độ tháng: ${soNgayQua}/${tongNgay} ngày (${fmtPct(ptTienDo, 0)})`,
-  });
-  body += drawKpiCard({
-    x: PAD + (kw + gap) * 2,
-    y,
-    w: kw,
-    h: kh,
-    gradId: "kpiBlue",
-    label: realtime ? "KHÁCH & ĐƠN HÀNG (RT)" : "KHÁCH HÀNG & TRẢ GÓP",
-    mainVal: `${fmtInt(rev.luotKhach)} khách`,
-    sub1: `Số Bill: ${fmtInt(rev.soBill)}  •  PVTC: ${fmtPct(num(rev.phanTramPVTC))}`,
-    sub2: `Tỷ lệ trả góp: ${fmtPct(ptTG)}`,
-  });
-  body += drawKpiCard({
-    x: PAD + (kw + gap) * 3,
-    y,
-    w: kw,
-    h: kh,
-    gradId: achieved >= items.length && items.length > 0 ? "kpiGreen" : "kpiTeal",
-    label: duKien ? "NGÀNH HÀNG ĐẠT DỰ KIẾN" : "NGÀNH HÀNG ĐẠT TARGET",
-    mainVal: `${achieved}/${items.length}`,
-    sub1: `Chưa đạt: ${Math.max(0, items.length - achieved)} ngành`,
-    sub2: `% Quy đổi: ${fmtPct(num(rev.phanTramQuyDoi) || ptQDRatio)}`,
-  });
-
-  y += kh + 16;
-
-  // Content area: Card grid for luyke_du_kien, or crisp Table for doanhthu_thidua_luyke & realtime
-  if (items.length === 0) {
-    body += `
-      <rect x="${PAD}" y="${y}" width="${CW}" height="96" rx="12" fill="#FFFFFF" stroke="#CBD5E1"/>
-      <text x="${W / 2}" y="${y + 54}" text-anchor="middle" font-size="16" font-weight="600" fill="#64748B">Chưa có dữ liệu bảng ngành hàng thi đua cho ngày ${esc(fmtDateVN(dataset.ngay))}</text>
-    `;
-    y += 112;
-  } else if (duKien) {
-    const cols = Math.min(4, Math.max(2, Number(cd.soCotXuatAnh) || 3));
-    const cardGap = 10;
-    const cardW = (CW - cardGap * (cols - 1)) / cols;
-    const cardH = 112;
-    const rowsCount = Math.ceil(items.length / cols);
-
-    items.forEach((it, idx) => {
-      const r = Math.floor(idx / cols);
-      const c = idx % cols;
-      const cx = PAD + c * (cardW + cardGap);
-      const cy = y + r * (cardH + cardGap);
-      const st = statusColor(it.ptDuKien);
-      const lines = wrapLines(it.ten, Math.floor(cardW / 9.2), 2);
-      const badgeW = 72;
-
-      body += `
-        <rect x="${cx}" y="${cy}" width="${cardW}" height="${cardH}" rx="10" fill="#FFFFFF" stroke="${it.ptDuKien >= 100 ? "#86EFAC" : "#E2E8F0"}" stroke-width="1.2"/>
-        <rect x="${cx + cardW - badgeW - 10}" y="${cy + 10}" width="${badgeW}" height="24" rx="12" fill="${st.bg}"/>
-        <text x="${cx + cardW - badgeW / 2 - 10}" y="${cy + 26}" text-anchor="middle" font-size="12" font-weight="700" fill="${st.fg}">${esc(fmtPct(it.ptDuKien, 0))}</text>
-        <text x="${cx + 12}" y="${cy + 25}" font-size="13" font-weight="700" fill="#0F172A">${esc(lines[0])}</text>
-        ${lines[1] ? `<text x="${cx + 12}" y="${cy + 42}" font-size="12.5" font-weight="700" fill="#0F172A">${esc(lines[1])}</text>` : ""}
-        ${drawProgressBar(cx + 12, cy + 54, cardW - 24, 9, it.ptDuKien, st.bar)}
-        <text x="${cx + 12}" y="${cy + 80}" font-size="11.5" font-weight="600" fill="#475569">TH: <tspan font-weight="700" fill="#0F172A">${esc(fmtNum(it.th))}</tspan> / TG: ${esc(fmtNum(it.tg))}</text>
-        <text x="${cx + 12}" y="${cy + 98}" font-size="11.5" font-weight="600" fill="#475569">HT: ${esc(fmtPct(it.pt))}  •  DK: <tspan font-weight="700" fill="${st.fg}">${esc(fmtNum(it.dkVal))}</tspan></text>
-      `;
-    });
-    y += rowsCount * (cardH + cardGap) + 6;
-  } else {
-    const headerH = 42;
-    const rowH = 44;
-    const tableH = headerH + items.length * rowH;
-    body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${tableH}" rx="12" fill="#FFFFFF" stroke="#CBD5E1"/>`;
-    body += `<path d="M ${PAD + 12} ${y} H ${PAD + CW - 12} Q ${PAD + CW} ${y} ${PAD + CW} ${y + 12} V ${y + headerH} H ${PAD} V ${y + 12} Q ${PAD} ${y} ${PAD + 12} ${y} Z" fill="#1E293B"/>`;
-
-    const cols = [
-      { label: "#", x: PAD + 26, anchor: "middle" },
-      { label: "NGÀNH HÀNG THI ĐUA", x: PAD + 56, anchor: "start" },
-      { label: "THỰC HIỆN", x: PAD + 520, anchor: "end" },
-      { label: "TARGET", x: PAD + 640, anchor: "end" },
-      { label: "CÒN THIẾU", x: PAD + 760, anchor: "end" },
-      { label: "% HOÀN THÀNH", x: PAD + CW - 18, anchor: "end" },
-    ];
-    for (const col of cols) {
-      body += `<text x="${col.x}" y="${y + 26}" text-anchor="${col.anchor}" font-size="12.5" font-weight="700" fill="#F8FAFC">${esc(col.label)}</text>`;
+    const th = num(it.thucHien);
+    const tg = num(it.target);
+    const htGoc = num(it.phanTramHTGoc);
+    let ptHT = 0;
+    if (tg > 0.0001) {
+      const htTinh = (th / tg) * 100;
+      const nguong = laSoLuong && tg <= 25 ? 3.5 : 1.2;
+      ptHT = Math.abs(htGoc) > 0.0001 && Math.abs(htTinh - htGoc) <= nguong ? htGoc : htTinh;
+    } else {
+      ptHT = htGoc;
     }
 
-    items.forEach((it, idx) => {
-      const ry = y + headerH + idx * rowH;
-      const bg = idx % 2 === 1 ? "#F8FAFC" : "#FFFFFF";
-      const st = statusColor(it.pt);
-      body += `<rect x="${PAD + 1}" y="${ry}" width="${CW - 2}" height="${rowH - 1}" fill="${bg}"/>`;
-      body += `<line x1="${PAD}" y1="${ry + rowH}" x2="${PAD + CW}" y2="${ry + rowH}" stroke="#E2E8F0" stroke-width="1"/>`;
-      body += `<text x="${PAD + 26}" y="${ry + 27}" text-anchor="middle" font-size="13" font-weight="700" fill="#64748B">${idx + 1}</text>`;
-      body += `<text x="${PAD + 56}" y="${ry + 27}" font-size="13.5" font-weight="700" fill="#0F172A">${esc(trunc(it.ten, 38))}</text>`;
-      body += `<text x="${PAD + 520}" y="${ry + 27}" text-anchor="end" font-size="13.5" font-weight="700" fill="#0F172A">${esc(fmtNum(it.th))}</text>`;
-      body += `<text x="${PAD + 640}" y="${ry + 27}" text-anchor="end" font-size="13" font-weight="600" fill="#475569">${esc(fmtNum(it.tg))}</text>`;
-      body += `<text x="${PAD + 760}" y="${ry + 27}" text-anchor="end" font-size="13" font-weight="600" fill="${it.conThieu > 0 ? "#B91C1C" : "#15803D"}">${it.conThieu > 0 ? esc(fmtNum(it.conThieu)) : "0"}</text>`;
-      body += drawProgressBar(PAD + 790, ry + 18, 120, 9, it.pt, st.bar);
-      body += `<rect x="${PAD + 924}" y="${ry + 10}" width="98" height="24" rx="12" fill="${st.bg}"/>`;
-      body += `<text x="${PAD + 973}" y="${ry + 26}" text-anchor="middle" font-size="12.5" font-weight="700" fill="${st.fg}">${esc(fmtPct(it.pt))}</text>`;
-    });
-    y += tableH + 16;
+    const dbGoc = it.phanTramDuBaoGoc !== undefined && it.phanTramDuBaoGoc !== null ? num(it.phanTramDuBaoGoc) : null;
+    const dkGoc = it.duKienGoc !== undefined && it.duKienGoc !== null ? num(it.duKienGoc) : null;
+    let ptDuKien = 0;
+    if (dbGoc !== null && Math.abs(dbGoc) > 0.0001) {
+      if (Math.abs(htGoc) > 0.1 && tg > 0.0001) {
+        const htMoi = (th / tg) * 100;
+        ptDuKien = Math.abs(htMoi - htGoc) > 1.5 ? htMoi * (dbGoc / htGoc) : dbGoc;
+      } else {
+        ptDuKien = dbGoc;
+      }
+    } else if (dbGoc !== null && Math.abs(dbGoc) <= 0.0001 && Math.abs(th) <= 0.0001) {
+      ptDuKien = 0;
+    } else if (dkGoc !== null && dkGoc > 0 && tg > 0.0001) {
+      ptDuKien = (dkGoc / tg) * 100;
+    } else {
+      ptDuKien = ptHT * heSoDuBao;
+    }
+
+    let dkVal = 0;
+    if (dkGoc !== null && Math.abs(dkGoc) > 0.0001) {
+      if (Math.abs(htGoc) > 0.1 && tg > 0.0001 && Math.abs((th / tg) * 100 - htGoc) > 1.5) {
+        const uoc = (tg * ptDuKien) / 100;
+        dkVal = laSoLuong ? Math.round(uoc) : Math.round(uoc * 100) / 100;
+      } else {
+        dkVal = dkGoc;
+      }
+    } else if (tg > 0.0001 && Math.abs(ptDuKien) > 0.0001) {
+      const uoc = (tg * ptDuKien) / 100;
+      dkVal = laSoLuong ? Math.round(uoc) : Math.round(uoc * 100) / 100;
+    } else {
+      const uoc = th * heSoDuBao;
+      dkVal = laSoLuong ? Math.round(uoc) : Math.round(uoc * 100) / 100;
+    }
+
+    const goc = str(it.tenNganhHangGoc).trim();
+    const ten = tenHienThiMon(it, cd) || "Ngành hàng";
+    const khoa = khoaLienMachThiDua(goc || it.tenNganhHang || ten);
+    const khoaTen = khoaLienMachThiDua(ten);
+    const coSao = starSet.has(khoa) || starSet.has(khoaTen);
+
+    return {
+      origIdx,
+      ten,
+      khoa,
+      khoaTen,
+      coSao,
+      laSoLuong,
+      loaiMaBang,
+      loaiMaThe,
+      th,
+      tg,
+      chenhLech: th - tg,
+      conThieu: Math.max(0, tg - th),
+      vuotMuc: Math.max(0, th - tg),
+      pt: ptHT,
+      dkVal,
+      ptDuKien,
+      daDat: ptHT >= 99.995,
+      daHoanThanhDuBao: ptDuKien >= 99.995,
+    };
+  });
+
+  const kieuSapXep = resolveKieuSapXep(cd);
+  const getMetric = (x) => (duKien ? x.ptDuKien : x.pt);
+  if (kieuSapXep === 0) {
+    items.sort((a, b) => getMetric(b) - getMetric(a));
+  } else if (kieuSapXep === 1) {
+    items.sort((a, b) => getMetric(a) - getMetric(b));
+  } else if (kieuSapXep === 2) {
+    items.sort((a, b) => compareNameVN(a.ten, b.ten));
+  } else if (kieuSapXep === 3) {
+    items.sort((a, b) => compareNameVN(b.ten, a.ten));
   }
 
-  y += 14;
-  body += drawFooter(W, y, dataset.donVi);
-  const totalH = y + 18;
-  return svgShell(W, totalH, body, {
-    fontFamily,
-    accentGrad: realtime ? ["#B45309", "#1E3A8A"] : ["#0B4FA8", "#1E3A8A"],
+  return items;
+}
+
+function gomNhomThiDua(items, caiDat) {
+  const batNhom = caiDat?.batHienThiTheoNhomThiDua !== false;
+  const phanNhomRaw = obj(caiDat?.phanNhomMonThiDua);
+  if (!batNhom || Object.keys(phanNhomRaw).length === 0 || items.length === 0) return [];
+
+  const dsNhomRaw = Array.isArray(caiDat?.nhomMonThiDua) && caiDat.nhomMonThiDua.length > 0
+    ? caiDat.nhomMonThiDua
+    : DEFAULT_NHOM_MON;
+  const dsNhom = dsNhomRaw
+    .filter((n) => n && str(n.id).trim())
+    .map((n) => ({
+      id: str(n.id).trim(),
+      ten: str(n.ten).trim() || str(n.id).trim(),
+      maMau: str(n.maMau).trim() || "xam",
+    }));
+  const validIds = new Set(dsNhom.map((n) => n.id));
+
+  // Chuẩn hóa bảng ánh xạ phanNhomMonThiDua theo cả khóa gốc và khóa chuẩn hóa không tháng
+  const mapPhanNhom = new Map();
+  for (const [k, v] of Object.entries(phanNhomRaw)) {
+    const id = str(v).trim();
+    if (!id || !validIds.has(id)) continue;
+    mapPhanNhom.set(k, id);
+    const kLM = khoaLienMachThiDua(k);
+    if (kLM && !mapPhanNhom.has(kLM)) mapPhanNhom.set(kLM, id);
+  }
+
+  const resolveGroup = (item) =>
+    mapPhanNhom.get(item.khoa) ||
+    mapPhanNhom.get(item.khoaTen) ||
+    mapPhanNhom.get(khoaSoSanhThuan(item.ten)) ||
+    null;
+
+  if (!items.some((it) => resolveGroup(it) !== null)) return [];
+
+  const groups = [];
+  const used = new Set();
+  let stt = 1;
+  for (const nhom of dsNhom) {
+    const list = items.filter((it) => resolveGroup(it) === nhom.id);
+    if (!list.length) continue;
+    list.forEach((it) => used.add(it));
+    groups.push({
+      id: nhom.id,
+      tieuDe: nhom.ten,
+      maMau: nhom.maMau,
+      palette: getGroupPalette(nhom.maMau),
+      danhSach: list,
+      sttBatDau: stt,
+    });
+    stt += list.length;
+  }
+
+  const conLai = items.filter((it) => !used.has(it));
+  if (conLai.length) {
+    groups.push({
+      id: "__chua_phan_nhom__",
+      tieuDe: "CHƯA PHÂN NHÓM",
+      maMau: "xam",
+      palette: getGroupPalette("xam"),
+      danhSach: conLai,
+      sttBatDau: stt,
+    });
+  }
+  return groups;
+}
+
+function drawGroupHeaderBar({ x, y, w, h, nhom, useDuKien, rx = 0 }) {
+  const soMon = nhom.danhSach.length;
+  const soDat = nhom.danhSach.filter((d) => (useDuKien ? d.daHoanThanhDuBao : d.daDat)).length;
+  const leftTxt = `${nhom.tieuDe.toUpperCase()} (${soMon} môn)`;
+  const rightTxt = useDuKien ? `DK đạt: ${soDat}/${soMon} môn` : `Đạt: ${soDat}/${soMon} môn`;
+  return `
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" ${rx > 0 ? `rx="${rx}"` : ""} fill="${nhom.palette.header}"/>
+    <text x="${x + 12}" y="${y + Math.round(h * 0.65)}" font-size="12.5" font-weight="800" fill="#FFFFFF">${esc(trunc(leftTxt, Math.floor((w - 170) / 7.5)))}</text>
+    <text x="${x + w - 12}" y="${y + Math.round(h * 0.65)}" text-anchor="end" font-size="12" font-weight="700" fill="#F8FAFC">${esc(rightTxt)}</text>
+  `;
+}
+
+function fmtSignedDiff(v) {
+  const n = num(v);
+  if (Math.abs(n) < 0.005) return "0";
+  return `${n > 0 ? "+" : "-"}${fmtNum(Math.abs(n))}`;
+}
+
+function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }, fontFamily) {
+  const W = 860;
+  const PAD = 18;
+  const CW = W - PAD * 2; // 824
+  const dl = dataset.duLieu;
+  const cd = dataset.caiDat || {};
+  const rev = obj(realtime ? dl.doanhThuRealtime : dl.doanhThu);
+  const scaleTarget = phanTramTarget(cd, realtime) / 100;
+  const dungDK = !realtime;
+  const soDat = items.filter((d) => (dungDK ? d.daHoanThanhDuBao : d.daDat)).length;
+  const soKhongDat = items.length - soDat;
+
+  const nhanCheDo = !realtime
+    ? duKien
+      ? "LŨY KẾ (% DỰ KIẾN CUỐI THÁNG)"
+      : "LŨY KẾ (TIẾN ĐỘ THEO NHÓM)"
+    : "REALTIME (TIẾN ĐỘ THEO NHÓM)";
+
+  const hdr = drawAppBannerHeader({
+    width: W,
+    kicker: `Ngày ${fmtDateVN(dataset.ngay)}${dataset.capNhatLuc ? `  •  Cập nhật: ${dataset.capNhatLuc}` : ""}`,
+    title: `BẢNG TỔNG HỢP THI ĐUA — ${nhanCheDo}`,
+    subtitle: `Tổng: ${items.length} môn   •   ${dungDK ? "DK đạt" : "Đạt"}: ${soDat}   •   ${dungDK ? "DK chưa đạt" : "Chưa đạt"}: ${soKhongDat}`,
+    isNeon: cd.giaoDienHienThi === "toi_neon",
   });
+
+  let body = hdr.svg;
+  let y = hdr.height + 14;
+
+  const kpi = drawAppCumChiSoChinh({
+    x: PAD,
+    y,
+    w: CW,
+    rev,
+    scaleTarget,
+    soDat,
+    tongMon: items.length,
+    realtime,
+  });
+  body += kpi.svg;
+  y += kpi.height + 14;
+
+  const colW = [44, 294, 210, 130, 146]; // sum = 824
+  const colX = [];
+  let cx = PAD;
+  for (const w of colW) {
+    colX.push(cx);
+    cx += w;
+  }
+  const progressMaxW = colW[0] + colW[1] + colW[2];
+  const headerH = 42;
+  const groupH = 34;
+
+  const measureRow = (d) => {
+    const maxChars = d.coSao ? 28 : 31;
+    const lines = wrapLines(d.ten, maxChars, 3);
+    const h = Math.max(48, lines.length * 17 + 22);
+    return { lines, h };
+  };
+
+  let bodyRowsH = 0;
+  const renderList = [];
+  if (items.length === 0) {
+    bodyRowsH = 56;
+  } else if (groups.length === 0) {
+    items.forEach((d, idx) => {
+      const m = measureRow(d);
+      renderList.push({ kind: "row", stt: idx + 1, item: d, palette: getGroupPalette("xam"), ...m });
+      bodyRowsH += m.h;
+    });
+  } else {
+    for (const g of groups) {
+      renderList.push({ kind: "group", nhom: g, h: groupH });
+      bodyRowsH += groupH;
+      g.danhSach.forEach((d, idx) => {
+        const m = measureRow(d);
+        renderList.push({ kind: "row", stt: g.sttBatDau + idx, item: d, palette: g.palette, ...m });
+        bodyRowsH += m.h;
+      });
+    }
+  }
+
+  const tableH = headerH + bodyRowsH;
+  const clipId = "clipBangTienDo";
+  body += `<defs><clipPath id="${clipId}"><rect x="${PAD}" y="${y}" width="${CW}" height="${tableH}" rx="10"/></clipPath></defs>`;
+  body += `<g clip-path="url(#${clipId})">`;
+
+  // Header vàng ĐMX nổi bật giống hệt taoDongTieuDeBangTienDo
+  body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${headerH}" fill="#FFD914"/>`;
+  const headers = [
+    { txt: "STT", align: "middle", tx: colX[0] + colW[0] / 2 },
+    { txt: "Môn thi đua", align: "start", tx: colX[1] + 10 },
+    { txt: "Thực hiện / Target", align: "end", tx: colX[2] + colW[2] - 10 },
+    { txt: "Hoàn thành", align: "middle", tx: colX[3] + colW[3] / 2 },
+    { txt: !realtime ? "DK cuối tháng" : "Dự kiến", align: "end", tx: colX[4] + colW[4] - 14 },
+  ];
+  for (const h of headers) {
+    body += `<text x="${h.tx}" y="${y + 26}" text-anchor="${h.align}" font-size="13.5" font-weight="800" fill="#121726">${esc(h.txt)}</text>`;
+  }
+
+  let ry = y + headerH;
+  if (items.length === 0) {
+    body += `<rect x="${PAD}" y="${ry}" width="${CW}" height="56" fill="#FFFFFF"/>`;
+    body += `<text x="${W / 2}" y="${ry + 33}" text-anchor="middle" font-size="13.5" font-weight="600" fill="#64748B">Chưa có môn thi đua nào trong danh sách.</text>`;
+  } else {
+    for (const entry of renderList) {
+      if (entry.kind === "group") {
+        body += drawGroupHeaderBar({
+          x: PAD,
+          y: ry,
+          w: CW,
+          h: entry.h,
+          nhom: entry.nhom,
+          useDuKien: dungDK,
+          rx: 0,
+        });
+        ry += entry.h;
+        continue;
+      }
+
+      const { stt, item: d, palette, lines, h } = entry;
+      const stHT = statusColor(d.pt);
+      const stDK = statusColor(d.ptDuKien);
+      body += `<rect x="${PAD}" y="${ry}" width="${CW}" height="${h}" fill="${palette.lightBg}"/>`;
+
+      // Thanh tiến độ ngang màu nhóm chạy từ mép trái tới hết cột Thực hiện / Target
+      const ratio = Math.max(0, Math.min(1, d.pt / 100));
+      if (ratio > 0.001) {
+        const barW = Math.max(12, Math.round(progressMaxW * ratio));
+        const rRight = Math.min(8, barW / 2);
+        const by = ry + 2;
+        const bh = h - 4;
+        body += `<path d="M ${PAD} ${by} H ${PAD + barW - rRight} Q ${PAD + barW} ${by} ${PAD + barW} ${by + rRight} V ${by + bh - rRight} Q ${PAD + barW} ${by + bh} ${PAD + barW - rRight} ${by + bh} H ${PAD} Z" fill="${palette.bar}"/>`;
+      }
+
+      // Cột 0: STT
+      body += `<text x="${colX[0] + colW[0] / 2}" y="${ry + h / 2 + 4.5}" text-anchor="middle" font-size="13" font-weight="700" fill="${palette.text}" fill-opacity="0.78">${stt}</text>`;
+
+      // Cột 1: Tên môn thi đua (+ sao đỏ SVG nếu đánh dấu sao)
+      const nameColor = d.coSao ? "#DC2626" : palette.text;
+      const lineStep = 17;
+      const startNameY = ry + (h - (lines.length - 1) * lineStep) / 2 + 4.5;
+      lines.forEach((ln, li) => {
+        const textX = colX[1] + 10 + (d.coSao && li === 0 ? 16 : 0);
+        if (d.coSao && li === 0) {
+          body += drawSvgStar(colX[1] + 16, startNameY - 4.5, 5.5, "#DC2626");
+        }
+        body += `<text x="${textX}" y="${startNameY + li * lineStep}" font-size="13.5" font-weight="800" fill="${nameColor}">${esc(ln)}</text>`;
+      });
+
+      // Cột 2: Thực hiện / Target + dòng phụ Đã đạt chỉ tiêu / Còn thiếu
+      const col2Right = colX[2] + colW[2] - 10;
+      const topY = ry + h / 2 - 2;
+      body += `<text x="${col2Right}" y="${topY}" text-anchor="end" font-size="13.5" font-weight="800" fill="${d.th < 0 ? "#DC2626" : "#1A2233"}">${esc(`${fmtNum(d.th)} / ${fmtNum(d.tg)}`)}</text>`;
+      const subTxt = d.conThieu <= 0.005 ? "Đã đạt chỉ tiêu" : `Còn thiếu ${fmtNum(d.conThieu)}`;
+      const subClr = d.conThieu <= 0.005 ? "#17804F" : "#B82E2E";
+      body += `<text x="${col2Right}" y="${topY + 16}" text-anchor="end" font-size="11.2" font-weight="700" fill="${subClr}">${esc(subTxt)}</text>`;
+
+      // Cột 3: Hoàn thành (%)
+      body += `<text x="${colX[3] + colW[3] / 2}" y="${ry + h / 2 + 5}" text-anchor="middle" font-size="14" font-weight="800" fill="${stHT.fg}">${esc(fmtPct(d.pt))}</text>`;
+
+      // Cột 4: Pill DK cuối tháng + dấu ✓ SVG khi đạt
+      const pillW = colW[4] - 20;
+      const pillH = 28;
+      const pillX = colX[4] + 8;
+      const pillY = ry + (h - pillH) / 2;
+      body += `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="7" fill="${palette.bar}" fill-opacity="0.62"/>`;
+      const dkRounded = `${Math.round(d.ptDuKien)}%`;
+      if (d.daHoanThanhDuBao) {
+        body += `<text x="${pillX + pillW - 24}" y="${pillY + 19}" text-anchor="end" font-size="14" font-weight="800" fill="${stDK.fg}">${esc(dkRounded)}</text>`;
+        body += drawSvgCheck(pillX + pillW - 19, pillY + 8.5, 11, stDK.fg);
+      } else {
+        body += `<text x="${pillX + pillW - 10}" y="${pillY + 19}" text-anchor="end" font-size="14" font-weight="800" fill="${stDK.fg}">${esc(dkRounded)}</text>`;
+      }
+
+      // Vạch ngăn trắng mảnh giữa các dòng
+      body += `<line x1="${PAD}" y1="${ry + h - 0.5}" x2="${PAD + CW}" y2="${ry + h - 0.5}" stroke="#FFFFFF" stroke-opacity="0.88" stroke-width="1"/>`;
+      ry += h;
+    }
+  }
+
+  body += `</g>`;
+  body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${tableH}" rx="10" fill="none" stroke="#D8E0ED" stroke-width="1.2"/>`;
+  y += tableH + 22;
+
+  if (dataset.donVi) {
+    body += `<text x="${W / 2}" y="${y}" text-anchor="middle" font-size="14" font-weight="800" fill="#0F3073">${esc(dataset.donVi)}</text>`;
+    y += 16;
+  }
+  return svgShell(W, y + 6, body, { fontFamily, bgFill: "#FFFFFF" });
+}
+
+function renderThiDuaBang8Cot(dataset, items, groups, { realtime, duKien }, fontFamily) {
+  const W = 940;
+  const PAD = 18;
+  const CW = W - PAD * 2; // 904
+  const dl = dataset.duLieu;
+  const cd = dataset.caiDat || {};
+  const rev = obj(realtime ? dl.doanhThuRealtime : dl.doanhThu);
+  const scaleTarget = phanTramTarget(cd, realtime) / 100;
+  const soDat = items.filter((d) => (duKien ? d.daHoanThanhDuBao : d.daDat)).length;
+  const soKhongDat = items.length - soDat;
+
+  const nhanCheDo = !realtime
+    ? duKien
+      ? "LŨY KẾ (% DỰ KIẾN CUỐI THÁNG)"
+      : "LŨY KẾ (THỰC HIỆN & TARGET)"
+    : "REALTIME";
+  const statsText = `Tổng: ${items.length} ngành hàng   •   ${duKien ? "Đạt dự kiến" : "Đạt"}: ${soDat}   •   ${duKien ? "Chưa đạt dự kiến" : "Không đạt"}: ${soKhongDat}`;
+
+  const hdr = drawAppBannerHeader({
+    width: W,
+    kicker: `Ngày ${fmtDateVN(dataset.ngay)}${dataset.capNhatLuc ? `  •  Cập nhật: ${dataset.capNhatLuc}` : ""}`,
+    title: `BẢNG TỔNG HỢP THI ĐUA — ${nhanCheDo}`,
+    subtitle: statsText,
+    isNeon: cd.giaoDienHienThi === "toi_neon",
+  });
+
+  let body = hdr.svg;
+  let y = hdr.height + 14;
+
+  const kpi = drawAppCumChiSoChinh({
+    x: PAD,
+    y,
+    w: CW,
+    rev,
+    scaleTarget,
+    soDat,
+    tongMon: items.length,
+    realtime,
+  });
+  body += kpi.svg;
+  y += kpi.height + 16;
+
+  body += `<text x="${PAD}" y="${y + 4}" font-size="13" font-weight="700" fill="#475569">${esc(statsText)}</text>`;
+  y += 16;
+
+  const colW = [46, 268, 56, 108, 108, 114, 102, 102]; // sum = 904
+  const colX = [];
+  let cx = PAD;
+  for (const w of colW) {
+    colX.push(cx);
+    cx += w;
+  }
+
+  const headerH = 44;
+  const groupH = 36;
+  const measureRow = (d) => {
+    const lines = wrapLines(d.ten, d.coSao ? 25 : 28, 3);
+    const h = Math.max(48, lines.length * 18 + 20);
+    return { lines, h };
+  };
+
+  let bodyRowsH = 0;
+  const renderList = [];
+  if (items.length === 0) {
+    bodyRowsH = 56;
+  } else if (groups.length === 0) {
+    items.forEach((d, idx) => {
+      const m = measureRow(d);
+      renderList.push({ kind: "row", stt: idx + 1, item: d, palette: null, ...m });
+      bodyRowsH += m.h;
+    });
+  } else {
+    for (const g of groups) {
+      renderList.push({ kind: "group", nhom: g, h: groupH });
+      bodyRowsH += groupH;
+      g.danhSach.forEach((d, idx) => {
+        const m = measureRow(d);
+        renderList.push({ kind: "row", stt: g.sttBatDau + idx, item: d, palette: g.palette, ...m });
+        bodyRowsH += m.h;
+      });
+    }
+  }
+
+  const tableH = headerH + bodyRowsH;
+  const clipId = "clipBang8Cot";
+  body += `<defs><clipPath id="${clipId}"><rect x="${PAD}" y="${y}" width="${CW}" height="${tableH}" rx="9"/></clipPath></defs>`;
+  body += `<g clip-path="url(#${clipId})">`;
+
+  // Header xanh navy ĐMX + gạch vàng đáy
+  body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${headerH}" fill="#0D2B6B"/>`;
+  const colTitles = duKien
+    ? ["STT", "NGÀNH HÀNG", "ĐVT", "THỰC HIỆN", "TARGET", "% HT THÁNG", "DT/SL DỰ KIẾN", "% DỰ KIẾN"]
+    : ["STT", "NGÀNH HÀNG", "ĐVT", "THỰC HIỆN", "TARGET", "THIẾU/VƯỢT", !realtime ? "% HT THÁNG" : "% HT NGÀY", "% DỰ KIẾN"];
+
+  colTitles.forEach((t, i) => {
+    const highlight = (duKien && i === 7) || (!duKien && i === 6);
+    const tx = i === 1 ? colX[i] + 10 : colX[i] + colW[i] / 2;
+    const anchor = i === 1 ? "start" : "middle";
+    body += `<text x="${tx}" y="${y + 27}" text-anchor="${anchor}" font-size="11.5" font-weight="800" fill="${highlight ? "#FFCC00" : "#FFFFFF"}">${esc(t)}</text>`;
+    if (i < colTitles.length - 1) {
+      body += `<line x1="${colX[i] + colW[i]}" y1="${y}" x2="${colX[i] + colW[i]}" y2="${y + headerH - 3}" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1"/>`;
+    }
+  });
+  body += `<rect x="${PAD}" y="${y + headerH - 3}" width="${CW}" height="3" fill="#FFCC00"/>`;
+
+  let ry = y + headerH;
+  if (items.length === 0) {
+    body += `<rect x="${PAD}" y="${ry}" width="${CW}" height="56" fill="#FFFFFF"/>`;
+    body += `<text x="${W / 2}" y="${ry + 33}" text-anchor="middle" font-size="13.5" font-weight="600" fill="#64748B">Chưa có ngành hàng thi đua nào trong danh sách.</text>`;
+  } else {
+    for (const entry of renderList) {
+      if (entry.kind === "group") {
+        body += drawGroupHeaderBar({
+          x: PAD,
+          y: ry,
+          w: CW,
+          h: entry.h,
+          nhom: entry.nhom,
+          useDuKien: duKien,
+          rx: 0,
+        });
+        ry += entry.h;
+        continue;
+      }
+
+      const { stt, item: d, palette, lines, h } = entry;
+      const stHT = statusColor(d.pt);
+      const stDK = statusColor(d.ptDuKien);
+      const stChinh = duKien ? stDK : stHT;
+      const rowFill = palette ? palette.rowBg : stChinh.rowBg;
+      const borderColor = palette ? palette.border : "#CBD5E1";
+
+      body += `<rect x="${PAD}" y="${ry}" width="${CW}" height="${h}" fill="${rowFill}"/>`;
+
+      const vals = duKien
+        ? [String(stt), d.ten, d.loaiMaBang, fmtNum(d.th), fmtNum(d.tg), fmtPct(d.pt), fmtNum(d.dkVal), fmtPct(d.ptDuKien)]
+        : [String(stt), d.ten, d.loaiMaBang, fmtNum(d.th), fmtNum(d.tg), fmtSignedDiff(d.chenhLech), fmtPct(d.pt), fmtPct(d.ptDuKien)];
+
+      for (let i = 0; i < vals.length; i += 1) {
+        if (i > 0) {
+          body += `<line x1="${colX[i]}" y1="${ry}" x2="${colX[i]}" y2="${ry + h}" stroke="#D8E1EE" stroke-width="0.8"/>`;
+        }
+        const isBadge = duKien ? i === 5 || i === 7 : i === 6 || i === 7;
+        const midY = ry + h / 2 + 5;
+        if (isBadge) {
+          const st = i === 7 ? stDK : stHT;
+          const bw = colW[i] - 12;
+          const bh = 28;
+          const bx = colX[i] + 6;
+          const by = ry + (h - bh) / 2;
+          body += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" fill="${st.bg}"/>`;
+          body += `<text x="${bx + bw / 2}" y="${by + 19}" text-anchor="middle" font-size="13.5" font-weight="800" fill="${st.fg}">${esc(vals[i])}</text>`;
+        } else if (i === 1) {
+          const lineStep = 18;
+          const startY = ry + (h - (lines.length - 1) * lineStep) / 2 + 5;
+          const clr = d.coSao ? "#DC2626" : "#0F172A";
+          lines.forEach((ln, li) => {
+            const tx = colX[1] + 10 + (d.coSao && li === 0 ? 16 : 0);
+            if (d.coSao && li === 0) {
+              body += drawSvgStar(colX[1] + 16, startY - 4.5, 5.5, "#DC2626");
+            }
+            body += `<text x="${tx}" y="${startY + li * lineStep}" font-size="14" font-weight="700" fill="${clr}">${esc(ln)}</text>`;
+          });
+        } else if (i === 0) {
+          body += `<text x="${colX[0] + colW[0] / 2}" y="${midY}" text-anchor="middle" font-size="13.5" font-weight="800" fill="#3730A3">${esc(vals[i])}</text>`;
+        } else if (i === 2) {
+          body += `<text x="${colX[2] + colW[2] / 2}" y="${midY}" text-anchor="middle" font-size="13" font-weight="700" fill="#64748B">${esc(vals[i])}</text>`;
+        } else {
+          let clr = "#0F172A";
+          if (i === 3 && d.th < 0) clr = "#BA1C1C";
+          else if (!duKien && i === 5) clr = stHT.fg;
+          else if (duKien && i === 6) clr = stDK.fg;
+          body += `<text x="${colX[i] + colW[i] - 10}" y="${midY}" text-anchor="end" font-size="14" font-weight="700" fill="${clr}">${esc(vals[i])}</text>`;
+        }
+      }
+      body += `<line x1="${PAD}" y1="${ry + h - 0.5}" x2="${PAD + CW}" y2="${ry + h - 0.5}" stroke="${borderColor}" stroke-width="0.9"/>`;
+      ry += h;
+    }
+  }
+
+  body += `</g>`;
+  body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${tableH}" rx="9" fill="none" stroke="#CBD5E1" stroke-width="1.2"/>`;
+  y += tableH + 20;
+
+  if (dataset.donVi) {
+    body += `<text x="${W / 2}" y="${y}" text-anchor="middle" font-size="13.5" font-weight="800" fill="#0F3073">${esc(dataset.donVi)}</text>`;
+    y += 14;
+  }
+  return svgShell(W, y + 6, body, { fontFamily, bgFill: "#FFFFFF" });
+}
+
+function drawTheGonCard({ x, y, w, h, item: d, duKien, palette }) {
+  const ptMain = duKien ? d.ptDuKien : d.pt;
+  const st = statusColor(ptMain);
+  const bg = palette ? palette.rowBg : duKien ? "#FFFFFF" : st.rowBg;
+  const stroke = palette ? palette.border : st.bar;
+  const strokeOpacity = palette ? "1" : "0.45";
+  const pad = 11;
+  const innerX = x + (palette ? pad + 3 : pad);
+  const innerW = w - (palette ? pad * 2 + 3 : pad * 2);
+
+  let s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="11" fill="${bg}" stroke="${stroke}" stroke-opacity="${strokeOpacity}" stroke-width="1.2"/>`;
+  if (palette) {
+    s += `<rect x="${x + 0.6}" y="${y + 4}" width="4" height="${h - 8}" rx="2" fill="${palette.header}"/>`;
+  }
+
+  const nameClr = d.coSao ? "#DC2626" : "#0F172A";
+  const rightBadgeW = duKien ? 34 : 76;
+  const nameMaxChars = Math.max(14, Math.floor((innerW - rightBadgeW - 8 - (d.coSao ? 14 : 0)) / 7.8));
+  const lines = wrapLines(d.ten, nameMaxChars, 2);
+  lines.forEach((ln, li) => {
+    const tx = innerX + (d.coSao && li === 0 ? 15 : 0);
+    if (d.coSao && li === 0) {
+      s += drawSvgStar(innerX + 6, y + 19, 5.2, "#DC2626");
+    }
+    s += `<text x="${tx}" y="${y + 23 + li * 17}" font-size="14" font-weight="800" fill="${nameClr}">${esc(ln)}</text>`;
+  });
+
+  if (duKien) {
+    // Badge đơn vị (DT / SL) góc trên phải
+    s += `<rect x="${x + w - pad - 30}" y="${y + 10}" width="30" height="20" rx="5" fill="#E2E8F0"/>`;
+    s += `<text x="${x + w - pad - 15}" y="${y + 24}" text-anchor="middle" font-size="10.5" font-weight="800" fill="#475569">${esc(d.loaiMaBang)}</text>`;
+
+    // Dòng Hero: % dự kiến to bên trái + "DỰ KIẾN HOÀN THÀNH" bên phải
+    const heroY = y + 69;
+    s += `<text x="${innerX}" y="${heroY}" font-size="22" font-weight="800" fill="${st.fg}">${esc(fmtPct(d.ptDuKien))}</text>`;
+    s += `<text x="${x + w - pad}" y="${heroY - 11}" text-anchor="end" font-size="9.5" font-weight="700" fill="#64748B">DỰ KIẾN</text>`;
+    s += `<text x="${x + w - pad}" y="${heroY + 1}" text-anchor="end" font-size="9.5" font-weight="700" fill="#64748B">HOÀN THÀNH</text>`;
+
+    // Thanh tiến độ (thang 0..125%, mũi tên ▼ ở % HT thực tế, vạch trắng ở mốc 100%)
+    const barY = y + 86;
+    const barH = 6;
+    const fillRatio = Math.max(0, Math.min(1, d.ptDuKien / 125));
+    const fillW = Math.round(innerW * fillRatio);
+    const actualRatio = Math.max(0, Math.min(1, d.pt / 125));
+    const triX = Math.max(innerX + 5, Math.min(innerX + innerW - 5, innerX + innerW * actualRatio));
+    const targetTickX = innerX + innerW / 1.25;
+
+    s += drawSvgDownTriangle(triX, barY - 8, 6.5, "#475569");
+    s += `<rect x="${innerX}" y="${barY}" width="${innerW}" height="${barH}" rx="3" fill="#CBD5E1"/>`;
+    if (fillW > 0) {
+      s += `<rect x="${innerX}" y="${barY}" width="${Math.max(barH, fillW)}" height="${barH}" rx="3" fill="${st.bar}"/>`;
+    }
+    s += `<rect x="${targetTickX.toFixed(1)}" y="${barY}" width="1.6" height="${barH}" fill="#FFFFFF"/>`;
+
+    // Lưới 2x2 chỉ số (THỰC HIỆN, TARGET, % HT THÁNG, DT/SL DỰ KIẾN) giống OTheThiDuaCell
+    const gY1 = barY + 20;
+    const gY2 = gY1 + 30;
+    const midX = innerX + Math.round(innerW / 2) + 4;
+    const dkLabel = d.laSoLuong ? "SL DỰ KIẾN" : "DT DỰ KIẾN";
+    const dkValClr = d.daHoanThanhDuBao ? "#127D3B" : "#0F172A";
+
+    s += `<text x="${innerX}" y="${gY1}" font-size="9.8" font-weight="700" fill="#64748B">THỰC HIỆN</text>`;
+    s += `<text x="${innerX}" y="${gY1 + 15}" font-size="13" font-weight="800" fill="${d.th < 0 ? "#BA1C1C" : "#0F172A"}">${esc(fmtNum(d.th))}</text>`;
+
+    s += `<text x="${midX}" y="${gY1}" font-size="9.8" font-weight="700" fill="#64748B">TARGET</text>`;
+    s += `<text x="${midX}" y="${gY1 + 15}" font-size="13" font-weight="800" fill="#0F172A">${esc(fmtNum(d.tg))}</text>`;
+
+    s += `<text x="${innerX}" y="${gY2}" font-size="9.8" font-weight="700" fill="#64748B">% HT THÁNG</text>`;
+    s += `<text x="${innerX}" y="${gY2 + 15}" font-size="13" font-weight="800" fill="#0F172A">${esc(fmtPct(d.pt))}</text>`;
+
+    s += `<text x="${midX}" y="${gY2}" font-size="9.8" font-weight="700" fill="#64748B">${esc(dkLabel)}</text>`;
+    s += `<text x="${midX}" y="${gY2 + 15}" font-size="13" font-weight="800" fill="${dkValClr}">${esc(fmtNum(d.dkVal))}</text>`;
+  } else {
+    // Pill % góc trên phải
+    const pillW = 70;
+    s += `<rect x="${x + w - pad - pillW}" y="${y + 10}" width="${pillW}" height="23" rx="6" fill="${st.bg}"/>`;
+    s += `<text x="${x + w - pad - pillW / 2}" y="${y + 26}" text-anchor="middle" font-size="13" font-weight="800" fill="${st.fg}">${esc(fmtPct(d.pt))}</text>`;
+
+    // Dòng số liệu TH / TG + Còn / Vượt
+    const valY = y + h - 22;
+    const leftVal = `${fmtNum(d.th)}`;
+    const leftSub = ` / ${fmtNum(d.tg)} ${d.loaiMaThe}`;
+    const rightTxt = d.conThieu > 0.005 ? `Còn: ${fmtNum(d.conThieu)}` : `Vượt: ${fmtNum(d.vuotMuc)}`;
+    const rightClr = d.conThieu > 0.005 ? "#475569" : "#127D3B";
+
+    s += `<text x="${innerX}" y="${valY}" font-size="13.5" font-weight="800" fill="${d.th < 0 ? "#BA1C1C" : "#0F172A"}">${esc(leftVal)}<tspan dx="3" font-weight="600" fill="#64748B">${esc(leftSub.trim())}</tspan></text>`;
+    s += `<text x="${x + w - pad}" y="${valY}" text-anchor="end" font-size="13" font-weight="700" fill="${rightClr}">${esc(rightTxt)}</text>`;
+
+    // Thanh tiến độ đáy thẻ
+    const barY = y + h - 11;
+    const fillW = Math.round(innerW * Math.max(0, Math.min(1, d.pt / 100)));
+    s += `<rect x="${innerX}" y="${barY}" width="${innerW}" height="5" rx="2.5" fill="#CBD5E1"/>`;
+    if (fillW > 0) {
+      s += `<rect x="${innerX}" y="${barY}" width="${Math.max(5, fillW)}" height="5" rx="2.5" fill="${st.bar}"/>`;
+    }
+  }
+
+  return s;
+}
+
+function renderThiDuaTheGon(dataset, items, groups, { realtime, duKien }, fontFamily) {
+  const dl = dataset.duLieu;
+  const cd = dataset.caiDat || {};
+  const rev = obj(realtime ? dl.doanhThuRealtime : dl.doanhThu);
+  const scaleTarget = phanTramTarget(cd, realtime) / 100;
+  const soDat = items.filter((d) => (duKien ? d.daHoanThanhDuBao : d.daDat)).length;
+  const soKhongDat = items.length - soDat;
+
+  const soCot = Math.max(1, Math.min(4, Number(cd.soCotXuatAnh) || 3));
+  const PAD = 18;
+  const gap = 12;
+  const baseCardW = soCot === 1 ? 760 : soCot === 2 ? 430 : soCot === 3 ? 330 : 275;
+  const W = Math.max(820, PAD * 2 + soCot * baseCardW + (soCot - 1) * gap);
+  const CW = W - PAD * 2;
+  const cardW = (CW - (soCot - 1) * gap) / soCot;
+  const cardH = duKien ? 168 : 98;
+
+  const nhanCheDo = !realtime
+    ? duKien
+      ? "LŨY KẾ (% DỰ KIẾN CUỐI THÁNG)"
+      : "LŨY KẾ (THỰC HIỆN & TARGET)"
+    : "REALTIME";
+  const statsText = `Tổng: ${items.length} ngành hàng   •   ${duKien ? "Đạt dự kiến" : "Đạt"}: ${soDat}   •   ${duKien ? "Chưa đạt dự kiến" : "Không đạt"}: ${soKhongDat}`;
+
+  const hdr = drawAppBannerHeader({
+    width: W,
+    kicker: `Ngày ${fmtDateVN(dataset.ngay)}${dataset.capNhatLuc ? `  •  Cập nhật: ${dataset.capNhatLuc}` : ""}`,
+    title: `BẢNG TỔNG HỢP THI ĐUA — ${nhanCheDo}`,
+    subtitle: statsText,
+    isNeon: cd.giaoDienHienThi === "toi_neon",
+  });
+
+  let body = hdr.svg;
+  let y = hdr.height + 14;
+
+  const kpi = drawAppCumChiSoChinh({
+    x: PAD,
+    y,
+    w: CW,
+    rev,
+    scaleTarget,
+    soDat,
+    tongMon: items.length,
+    realtime,
+  });
+  body += kpi.svg;
+  y += kpi.height + 16;
+
+  body += `<text x="${PAD}" y="${y + 4}" font-size="13" font-weight="700" fill="#475569">${esc(statsText)}</text>`;
+  y += 16;
+
+  const drawGrid = (list, palette) => {
+    const rows = Math.ceil(list.length / soCot);
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < soCot; c += 1) {
+        const idx = r * soCot + c;
+        if (idx >= list.length) break;
+        const cx = PAD + c * (cardW + gap);
+        body += drawTheGonCard({
+          x: cx,
+          y,
+          w: cardW,
+          h: cardH,
+          item: list[idx],
+          duKien,
+          palette,
+        });
+      }
+      y += cardH + (r < rows - 1 ? gap : 0);
+    }
+  };
+
+  if (items.length === 0) {
+    body += `<rect x="${PAD}" y="${y}" width="${CW}" height="80" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>`;
+    body += `<text x="${W / 2}" y="${y + 45}" text-anchor="middle" font-size="14" font-weight="600" fill="#64748B">Chưa có ngành hàng thi đua nào trong danh sách.</text>`;
+    y += 90;
+  } else if (groups.length === 0) {
+    drawGrid(items, null);
+    y += 12;
+  } else {
+    groups.forEach((g, gIdx) => {
+      body += drawGroupHeaderBar({
+        x: PAD,
+        y,
+        w: CW,
+        h: 36,
+        nhom: g,
+        useDuKien: duKien,
+        rx: 8,
+      });
+      y += 44;
+      drawGrid(g.danhSach, g.palette);
+      y += gIdx < groups.length - 1 ? 16 : 12;
+    });
+  }
+
+  y += 10;
+  if (dataset.donVi) {
+    body += `<text x="${W / 2}" y="${y}" text-anchor="middle" font-size="13.5" font-weight="800" fill="#0F3073">${esc(dataset.donVi)}</text>`;
+    y += 14;
+  }
+  return svgShell(W, y + 6, body, { fontFamily, bgFill: "#FFFFFF" });
+}
+
+function renderThiDuaReport(dataset, { realtime = false, duKien = false }, fontFamily) {
+  const cd = dataset.caiDat || {};
+  const kieu = resolveKieuHienThi(cd);
+  const effectiveDuKien = !realtime && duKien;
+  const items = buildThiDuaItems(dataset, { realtime, duKien: effectiveDuKien });
+  const groups = gomNhomThiDua(items, cd);
+
+  if (kieu === "bangTienDoNhom") {
+    return renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien: effectiveDuKien }, fontFamily);
+  }
+  if (kieu === "theGon") {
+    return renderThiDuaTheGon(dataset, items, groups, { realtime, duKien: effectiveDuKien }, fontFamily);
+  }
+  return renderThiDuaBang8Cot(dataset, items, groups, { realtime, duKien: effectiveDuKien }, fontFamily);
 }
 
 // --- 4, 5: XẾP HẠNG NHÂN VIÊN (LŨY KẾ / REALTIME — ĐỒNG BỘ MẪU TAB NHÂN VIÊN TRÊN APP) ---
@@ -1438,12 +2427,13 @@ function renderMonthlyRealtimeChart(dataset, fontFamily) {
   const tgQDThang = num(revLK.targetQuyDoi);
   const ptDKThang = tgQDThang > 0 ? (duBaoThang / tgQDThang) * 100 : 0;
 
-  const hdr = drawHeader({
+  const isNeon = dataset.caiDat?.giaoDienHienThi === "toi_neon";
+  const hdr = drawAppBannerHeader({
     width: W,
-    kicker: `${dataset.donVi}  •  THÁNG ${monthLabel}${dataset.capNhatLuc ? `  •  Cập nhật: ${dataset.capNhatLuc}` : ""}`,
+    kicker: `THÁNG ${monthLabel}${dataset.capNhatLuc ? `  •  Cập nhật: ${dataset.capNhatLuc}` : ""}`,
     title: `BIỂU ĐỒ & TỔNG HỢP REALTIME THÁNG ${monthLabel}`,
     subtitle: `Số ngày có dữ liệu: ${days.length}/${totalDays} ngày  •  Bình quân/ngày: ${fmtNum(tbNgay)} QĐ`,
-    pillText: `THÁNG ${monthLabel}`,
+    isNeon,
   });
 
   let y = hdr.height + 16;
@@ -1451,36 +2441,43 @@ function renderMonthlyRealtimeChart(dataset, fontFamily) {
 
   const gap = 12;
   const kw = (CW - gap * 2) / 3;
-  const kh = 98;
-  body += drawKpiCard({
+  const kh = 100;
+  body += drawAppMetricCard({
     x: PAD,
     y,
     w: kw,
     h: kh,
-    gradId: "kpiIndigo",
     label: "DT QUY ĐỔI LŨY KẾ THÁNG",
     mainVal: fmtNum(revLK.doanhThuQuyDoi),
-    sub1: `Target QĐ: ${fmtNum(tgQDThang)}`,
+    subVal: `TARGET QĐ: ${fmtNum(tgQDThang)}`,
+    accentColor: "#17A34A",
+    headerTint: "#E8F7EE",
+    gradId: "kpiAppGreen",
   });
-  body += drawKpiCard({
+  body += drawAppMetricCard({
     x: PAD + kw + gap,
     y,
     w: kw,
     h: kh,
-    gradId: "kpiTeal",
     label: "BÌNH QUÂN REALTIME / NGÀY",
     mainVal: fmtNum(tbNgay),
-    sub1: `Tổng ${days.length} ngày: ${fmtNum(tongRTQD)}`,
+    subVal: `TỔNG ${days.length} NGÀY: ${fmtNum(tongRTQD)}`,
+    accentColor: "#0284C7",
+    headerTint: "#E6F4FE",
+    mainColor: "#0F172A",
   });
-  body += drawKpiCard({
+  body += drawAppMetricCard({
     x: PAD + (kw + gap) * 2,
     y,
     w: kw,
     h: kh,
-    gradId: ptDKThang >= 100 ? "kpiGreen" : "kpiAmber",
     label: "DỰ BÁO CUỐI THÁNG (RT)",
     mainVal: fmtNum(duBaoThang),
-    sub1: tgQDThang > 0 ? `Dự kiến đạt: ${fmtPct(ptDKThang)}` : `Theo tốc độ ${days.length} ngày`,
+    subVal: tgQDThang > 0 ? `DỰ KIẾN ĐẠT: ${fmtPct(ptDKThang)}` : `THEO TỐC ĐỘ ${days.length} NGÀY`,
+    accentColor: ptDKThang >= 100 ? "#17A34A" : "#F59E0B",
+    headerTint: ptDKThang >= 100 ? "#E8F7EE" : "#FEF6E4",
+    gradId: ptDKThang >= 100 ? "kpiAppIndigo" : "",
+    mainColor: ptDKThang >= 100 ? "#127D3B" : "#B45309",
   });
 
   y += kh + 16;
@@ -1562,7 +2559,7 @@ function renderMonthlyRealtimeChart(dataset, fontFamily) {
 
   y += 14;
   body += drawFooter(W, y, dataset.donVi);
-  return svgShell(W, y + 18, body, { fontFamily });
+  return svgShell(W, y + 18, body, { fontFamily, bgFill: "#FFFFFF" });
 }
 
 // --- 7: BIỂU ĐỒ SỨC KHỎE ĐỘI NGŨ ---
@@ -1572,21 +2569,21 @@ function renderTeamHealthReport(dataset, fontFamily) {
   const PAD = 20;
   const CW = W - PAD * 2;
   const ds = computeEmployeeHealth(dataset.duLieu, dataset.caiDat);
-  const khoe = ds.filter((x) => x.muc === "KHỎE").length;
-  const tb = ds.filter((x) => x.muc === "TRUNG BÌNH").length;
-  const yeu = ds.filter((x) => x.muc === "YẾU").length;
+  const khoe = ds.filter((x) => x.diem >= 75).length;
+  const tb = ds.filter((x) => x.diem >= 55 && x.diem < 75).length;
+  const yeu = ds.filter((x) => x.diem < 55).length;
   const avgScore = ds.length ? ds.reduce((s, x) => s + x.diem, 0) / ds.length : 0;
   const top5Weak = [...ds].reverse().slice(0, 5);
   const targetMoiNV = ds[0]?.targetDT || 0;
   const targetNote = targetMoiNV > 0.0001 ? `  •  Target DT/NV: ${fmtNum(targetMoiNV, 1)} tr` : "";
+  const isNeon = dataset.caiDat?.giaoDienHienThi === "toi_neon";
 
-  const hdr = drawHeader({
+  const hdr = drawAppBannerHeader({
     width: W,
-    kicker: `${dataset.donVi}  •  NGÀY ${fmtDateVN(dataset.ngay)}${dataset.capNhatLuc ? `  •  Cập nhật: ${dataset.capNhatLuc}` : ""}`,
+    kicker: `NGÀY ${fmtDateVN(dataset.ngay)}${dataset.capNhatLuc ? `  •  Cập nhật: ${dataset.capNhatLuc}` : ""}`,
     title: `BÁO CÁO BIỂU ĐỒ SỨC KHỎE ĐỘI NGŨ (${ds.length} NV)`,
     subtitle: `Khỏe mạnh: ${khoe} NV  •  Trung bình: ${tb} NV  •  Yếu / Cần kèm cặp: ${yeu} NV${targetNote}`,
-    pillText: `ĐIỂM TB ${fmtPct(avgScore)}`,
-    pillColor: avgScore >= 70 ? "#4ADE80" : avgScore >= 45 ? "#FACC15" : "#FCA5A5",
+    isNeon,
   });
 
   let y = hdr.height + 16;
@@ -1594,11 +2591,11 @@ function renderTeamHealthReport(dataset, fontFamily) {
 
   const gap = 12;
   const kw = (CW - gap * 3) / 4;
-  const kh = 96;
-  body += drawKpiCard({ x: PAD, y, w: kw, h: kh, gradId: "kpiGreen", label: "KHỎE MẠNH", mainVal: `${khoe} NV`, sub1: "Điểm >= 70%" });
-  body += drawKpiCard({ x: PAD + kw + gap, y, w: kw, h: kh, gradId: "kpiAmber", label: "TRUNG BÌNH", mainVal: `${tb} NV`, sub1: "Mức 45% – 69%" });
-  body += drawKpiCard({ x: PAD + (kw + gap) * 2, y, w: kw, h: kh, gradId: "kpiRed", label: "YẾU / CẦN KÈM CẶP", mainVal: `${yeu} NV`, sub1: "Điểm < 45%" });
-  body += drawKpiCard({ x: PAD + (kw + gap) * 3, y, w: kw, h: kh, gradId: "kpiIndigo", label: "ĐIỂM TB ĐỘI NGŨ", mainVal: fmtPct(avgScore), sub1: `Tổng ${ds.length} nhân viên` });
+  const kh = 100;
+  body += drawAppMetricCard({ x: PAD, y, w: kw, h: kh, label: "KHỎE MẠNH", mainVal: `${khoe} NV`, subVal: "CHUẨN >= 75%", accentColor: "#17A34A", headerTint: "#E8F7EE", mainColor: "#127D3B" });
+  body += drawAppMetricCard({ x: PAD + kw + gap, y, w: kw, h: kh, label: "TRUNG BÌNH", mainVal: `${tb} NV`, subVal: "MỨC 55% - 74%", accentColor: "#F59E0B", headerTint: "#FEF6E4", mainColor: "#B45309" });
+  body += drawAppMetricCard({ x: PAD + (kw + gap) * 2, y, w: kw, h: kh, label: "YẾU / BÁO ĐỘNG", mainVal: `${yeu} NV`, subVal: "CẦN KÈM CẶP (<55%)", accentColor: "#DC2626", headerTint: "#FEF2F2", mainColor: "#BA1C1C" });
+  body += drawAppMetricCard({ x: PAD + (kw + gap) * 3, y, w: kw, h: kh, label: "ĐIỂM ĐỘI NGŨ", mainVal: fmtPct(avgScore), subVal: `TỔNG ${ds.length} NHÂN VIÊN`, accentColor: "#4F46E5", headerTint: "#EEF2FF", gradId: "kpiAppIndigo" });
 
   y += kh + 16;
 
@@ -1668,7 +2665,7 @@ function renderTeamHealthReport(dataset, fontFamily) {
   }
   y += chartH + 24;
   body += drawFooter(W, y, dataset.donVi);
-  return svgShell(W, y + 18, body, { fontFamily, accentGrad: ["#1E3A8A", "#4C1D95"] });
+  return svgShell(W, y + 18, body, { fontFamily, bgFill: "#FFFFFF" });
 }
 
 // --- 8: HỒ SƠ SỨC KHỎE CHI TIẾT 1 NHÂN VIÊN (`sk_<maNV>`) — CHUẨN BỐ CỤC APP DMX GỌN GÀNG ---
@@ -2233,9 +3230,13 @@ export async function renderReportJpeg(rawType, dataset, { scale = 1.25, quality
   const built = renderReportSvg(rawType, dataset);
   if (!built?.svg) return null;
 
+  const widthMatch = /width="(\d+)"/.exec(built.svg);
+  const svgW = widthMatch ? Number(widthMatch[1]) : 1080;
+  const effectiveScale = svgW < 960 ? Math.max(scale, 1.5) : scale;
+
   const { files, family } = resolveFontConfig();
   const resvg = new Resvg(built.svg, {
-    fitTo: { mode: "zoom", value: scale },
+    fitTo: { mode: "zoom", value: effectiveScale },
     font: {
       fontFiles: files,
       loadSystemFonts: files.length === 0,

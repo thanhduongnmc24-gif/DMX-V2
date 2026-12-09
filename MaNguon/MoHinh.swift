@@ -1218,6 +1218,8 @@ struct CaiDatDMX: Codable {
     var geminiModel: String = CaiDatDMX.geminiModelMacDinh
     var dungGeminiQuetAnh: Bool = false
     var hienThiNangSuatNhanVien: Bool = true
+    var kieuSapXepThiDua: Int = 0
+    var giaoDienHienThi: String = "sang"
 
     enum CodingKeys: String, CodingKey {
         case kieuHienThi
@@ -1241,6 +1243,8 @@ struct CaiDatDMX: Codable {
         case geminiModel
         case dungGeminiQuetAnh
         case hienThiNangSuatNhanVien
+        case kieuSapXepThiDua
+        case giaoDienHienThi
     }
 
     static let nhanVienMau: [NhanVienQuanLy] = [
@@ -1284,7 +1288,9 @@ struct CaiDatDMX: Codable {
         geminiApiKey3: String = "",
         geminiModel: String = CaiDatDMX.geminiModelMacDinh,
         dungGeminiQuetAnh: Bool = false,
-        hienThiNangSuatNhanVien: Bool = true
+        hienThiNangSuatNhanVien: Bool = true,
+        kieuSapXepThiDua: Int = 0,
+        giaoDienHienThi: String = "sang"
     ) {
         self.kieuHienThi = kieuHienThi
         self.phuongPhapQuetThiDua = phuongPhapQuetThiDua
@@ -1316,6 +1322,8 @@ struct CaiDatDMX: Codable {
         self.geminiModel = Self.geminiModelMacDinh
         self.dungGeminiQuetAnh = dungGeminiQuetAnh
         self.hienThiNangSuatNhanVien = hienThiNangSuatNhanVien
+        self.kieuSapXepThiDua = kieuSapXepThiDua
+        self.giaoDienHienThi = giaoDienHienThi
     }
 
     init(from decoder: Decoder) throws {
@@ -1378,6 +1386,18 @@ struct CaiDatDMX: Codable {
             hienThiNangSuatNhanVien = UserDefaults.standard.bool(forKey: "dmx.caiDat.hienThiNangSuatNhanVien")
         } else {
             hienThiNangSuatNhanVien = true
+        }
+        if let sx = try? c.decode(Int.self, forKey: .kieuSapXepThiDua) {
+            kieuSapXepThiDua = sx
+        } else if UserDefaults.standard.object(forKey: "dmx.thiDua.kieuSapXep") != nil {
+            kieuSapXepThiDua = UserDefaults.standard.integer(forKey: "dmx.thiDua.kieuSapXep")
+        } else {
+            kieuSapXepThiDua = 0
+        }
+        if let gd = try? c.decode(String.self, forKey: .giaoDienHienThi), !gd.isEmpty {
+            giaoDienHienThi = gd
+        } else {
+            giaoDienHienThi = BangMauBCTD.giaoDienHienTai.rawValue
         }
     }
 

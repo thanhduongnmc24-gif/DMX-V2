@@ -243,6 +243,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         moi.geminiApiKey3 = keyNhap3
         moi.geminiModel = CaiDatDMX.geminiModelMacDinh
         moi.dungGeminiQuetAnh = true
+        moi.giaoDienHienThi = BangMauBCTD.giaoDienHienTai.rawValue
         KhoDuLieu.dungChung.luuCaiDat(moi)
     }
 
@@ -693,8 +694,8 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
     @objc private func bamChonGiaoDien(_ sender: UIControl) {
         let moi: GiaoDienHienThi = (sender.tag == 1) ? .toiNeon : .sang
         guard moi != BangMauBCTD.giaoDienHienTai else { return }
-        dongBoTamCaiDat()
         BangMauBCTD.giaoDienHienTai = moi
+        dongBoTamCaiDat()
         capNhatTrangThaiTheGiaoDien()
         let rung = UIImpactFeedbackGenerator(style: .light)
         rung.impactOccurred()

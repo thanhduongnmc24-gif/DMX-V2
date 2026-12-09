@@ -1321,6 +1321,11 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
                 guard let self else { return }
                 self.kieuSapXep = kieu
                 UserDefaults.standard.set(kieu.rawValue, forKey: Self.khoaKieuSapXepThiDua)
+                var cd = KhoDuLieu.dungChung.caiDat
+                if cd.kieuSapXepThiDua != kieu.rawValue {
+                    cd.kieuSapXepThiDua = kieu.rawValue
+                    KhoDuLieu.dungChung.luuCaiDat(cd)
+                }
                 self.nutSapXep.setTitle("⇅ \(kieu.nhanNgan)", for: .normal)
                 self.capNhatDanhSach()
             }

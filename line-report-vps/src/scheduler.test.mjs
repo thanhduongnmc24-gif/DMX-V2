@@ -1003,3 +1003,106 @@ test("daemon mode uses single /api/vps/poll per tick, caches unchanged schedules
     if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
   }
 });
+
+test("renderThiDuaReport follows caiDat.kieuHienThi (bangChiTiet / theGon / bangTienDoNhom), groups, stars, columns, and sort order like iOS export", () => {
+  const baseDuLieu = {
+    doanhThu: {
+      doanhThuThuc: 900,
+      doanhThuQuyDoi: 1500,
+      targetQuyDoi: 2400,
+      phanTramHTQuyDoi: 62.5,
+      duKienQuyDoi: 2700,
+      phanTramTraGop: 34.5,
+      doanhThuTraGop: 310,
+      luotKhach: 410,
+      soBill: 320,
+      phanTramPVTC: 78.0,
+      phanTramQuyDoi: 55.0,
+      tangGiamCungKy: 12.5,
+      tb3Thang: 2100,
+      soNgayDaQua: 17,
+      tongSoNgay: 30,
+    },
+    danhSachThiDua: [
+      { tenNganhHang: "Điện thoại Vivo", tenNganhHangGoc: "T12 - Điện thoại Vivo", loaiChiTieu: "SL", thucHien: 18, target: 20, phanTramHTGoc: 90, phanTramDuBaoGoc: 159, duKienGoc: 32 },
+      { tenNganhHang: "Tivi TCL", tenNganhHangGoc: "T12 - Tivi TCL", loaiChiTieu: "DT", thucHien: 220, target: 260, phanTramHTGoc: 84.6, phanTramDuBaoGoc: 149.3, duKienGoc: 388.2 },
+      { tenNganhHang: "Bảo hiểm tổng", tenNganhHangGoc: "T12 - Bảo hiểm tổng", loaiChiTieu: "DT", thucHien: 65, target: 60, phanTramHTGoc: 108.3, phanTramDuBaoGoc: 191.2, duKienGoc: 114.7 },
+    ],
+  };
+
+  const baseCaiDat = {
+    soCotXuatAnh: 2,
+    batHienThiTheoNhomThiDua: true,
+    nhomMonThiDua: [
+      { id: "nhom_ict", ten: "NHÓM ICT", maMau: "do_san_ho" },
+      { id: "nhom_ce", ten: "NHÓM CE", maMau: "xanh_duong" },
+      { id: "nhom_dv", ten: "NHÓM DỊCH VỤ", maMau: "xanh_la" },
+    ],
+    phanNhomMonThiDua: {
+      DIENTHOAIVIVO: "nhom_ict",
+      TIVITCL: "nhom_ce",
+      BAOHIEMTONG: "nhom_dv",
+    },
+    monThiDuaDanhDauSao: ["DIENTHOAIVIVO", "BAOHIEMTONG"],
+    danhSachCumTuLocBo: ["T12"],
+  };
+
+  const makeDataset = (caiDatExtra) => ({
+    empty: false,
+    ngay: "2026-12-09",
+    updatedAt: "2026-12-09T08:00:00Z",
+    capNhatLuc: "15:00 09/12",
+    donVi: "ĐMX 275 QUANG TRUNG",
+    caiDat: { ...baseCaiDat, ...caiDatExtra },
+    duLieu: baseDuLieu,
+    monthDays: [],
+  });
+
+  // 1. Mode bangTienDoNhom: yellow DMX header (#FFD914), group headers, horizontal progress bars, SVG stars & checkmarks, 7 KPI cards
+  const tdNhom = renderReportSvg("luyke_du_kien", makeDataset({ kieuHienThi: "bangTienDoNhom" }));
+  assert.match(tdNhom.svg, /#FFD914/);
+  assert.match(tdNhom.svg, /DK cuối tháng/);
+  assert.match(tdNhom.svg, /NHÓM ICT \(1 môn\)/);
+  assert.match(tdNhom.svg, /NHÓM CE \(1 môn\)/);
+  assert.match(tdNhom.svg, /NHÓM DỊCH VỤ \(1 môn\)/);
+  assert.match(tdNhom.svg, /#B91C1C/); // do_san_ho header
+  assert.match(tdNhom.svg, /#0D2B6B/); // xanh_duong header
+  assert.match(tdNhom.svg, /#17784D/); // xanh_la header
+  assert.match(tdNhom.svg, /Đã đạt chỉ tiêu/);
+  assert.match(tdNhom.svg, /Còn thiếu 2/);
+  assert.match(tdNhom.svg, /THI ĐUA HOÀN THÀNH/);
+  assert.match(tdNhom.svg, /TĂNG\/GIẢM CÙNG KỲ/);
+  assert.match(tdNhom.svg, /<polygon points=/); // SVG star for monThiDuaDanhDauSao
+  assert.doesNotMatch(tdNhom.svg, /DOANH THU THỰC|DT THỰC/i);
+
+  // 2. Mode bangChiTiet (Bảng 8 cột): navy header, 8 columns (ĐVT, DT/SL DỰ KIẾN, % DỰ KIẾN)
+  const bang8 = renderReportSvg("luyke_du_kien", makeDataset({ kieuHienThi: "bangChiTiet" }));
+  assert.match(bang8.svg, /ĐVT/);
+  assert.match(bang8.svg, /DT\/SL DỰ KIẾN/);
+  assert.match(bang8.svg, /% DỰ KIẾN/);
+  assert.match(bang8.svg, /NHÓM ICT \(1 môn\)/);
+  assert.doesNotMatch(bang8.svg, /DK cuối tháng/);
+
+  // 3. Mode theGon (Thẻ tiến độ): 4-stat Dự kiến card layout & compact actual card layout
+  const theDK = renderReportSvg("luyke_du_kien", makeDataset({ kieuHienThi: "theGon", soCotXuatAnh: 2 }));
+  assert.match(theDK.svg, /DỰ KIẾN/);
+  assert.match(theDK.svg, /HOÀN THÀNH/);
+  assert.match(theDK.svg, /SL DỰ KIẾN/);
+  assert.match(theDK.svg, /DT DỰ KIẾN/);
+  assert.match(theDK.svg, /width="908"/); // 2 columns = 18*2 + 2*430 + 12
+
+  const theLK = renderReportSvg("doanhthu_thidua_luyke", makeDataset({ kieuHienThi: "theGon", soCotXuatAnh: 3 }));
+  assert.match(theLK.svg, /SLLK/);
+  assert.match(theLK.svg, /DTLK/);
+  assert.match(theLK.svg, /Vượt: 5/);
+  assert.match(theLK.svg, /Còn: 2/);
+
+  // 4. Ungrouped mode (batHienThiTheoNhomThiDua: false) + Neon banner theme (giaoDienHienThi: "toi_neon")
+  const noGroup = renderReportSvg("doanhthu_thidua_luyke", makeDataset({
+    kieuHienThi: "bangTienDoNhom",
+    batHienThiTheoNhomThiDua: false,
+    giaoDienHienThi: "toi_neon",
+  }));
+  assert.doesNotMatch(noGroup.svg, /NHÓM ICT \(1 môn\)/);
+  assert.match(noGroup.svg, /url\(#appBannerNeon\)/);
+});
