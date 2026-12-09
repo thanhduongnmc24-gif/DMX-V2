@@ -3432,6 +3432,14 @@ const DMX_CATALOG_CATEGORIES = {
     label: "Tivi",
     buttonTitle: "📺 Tivi",
     path: "/tivi",
+    catalogUrls: [
+      { path: "/tivi?p=duoi-5-trieu", min: 0, max: 5_000_000 },
+      { path: "/tivi?p=tu-5tr-7tr", min: 5_000_000, max: 7_000_000 },
+      { path: "/tivi?p=tu-7tr-10tr", min: 7_000_000, max: 10_000_000 },
+      { path: "/tivi?p=tu-10tr-15tr", min: 10_000_000, max: 15_000_000 },
+      { path: "/tivi?p=tu-15tr-30tr", min: 15_000_000, max: 30_000_000 },
+      { path: "/tivi?p=tu-30tr-50tr", min: 30_000_000, max: 500_000_000 },
+    ],
     priceTiers: [
       { label: "Dưới 7 triệu", min: 0, max: 7_000_000, urls: ["/tivi?p=duoi-5-trieu", "/tivi?p=tu-5tr-7tr"] },
       { label: "7 - 12 triệu", min: 7_000_000, max: 12_000_000, urls: ["/tivi?p=tu-7tr-10tr", "/tivi?p=tu-10tr-15tr"] },
@@ -3444,6 +3452,14 @@ const DMX_CATALOG_CATEGORIES = {
     label: "Tủ lạnh",
     buttonTitle: "❄️ Tủ lạnh",
     path: "/tu-lanh",
+    catalogUrls: [
+      { path: "/tu-lanh?p=duoi-8-trieu", min: 0, max: 8_000_000 },
+      { path: "/tu-lanh?p=tu-8-12-trieu", min: 8_000_000, max: 12_000_000 },
+      { path: "/tu-lanh?p=tu-12-15-trieu", min: 12_000_000, max: 15_000_000 },
+      { path: "/tu-lanh?p=tu-15-20-trieu", min: 15_000_000, max: 20_000_000 },
+      { path: "/tu-lanh?p=tu-20-30-trieu", min: 20_000_000, max: 30_000_000 },
+      { path: "/tu-lanh?p=tren-30-trieu", min: 30_000_000, max: 500_000_000 },
+    ],
     priceTiers: [
       { label: "Dưới 8 triệu", min: 0, max: 8_000_000, urls: ["/tu-lanh?p=duoi-8-trieu"] },
       { label: "8 - 12 triệu", min: 8_000_000, max: 12_000_000, urls: ["/tu-lanh?p=tu-8-12-trieu"] },
@@ -3456,6 +3472,14 @@ const DMX_CATALOG_CATEGORIES = {
     label: "Máy giặt",
     buttonTitle: "🌀 Máy giặt",
     path: "/may-giat",
+    catalogUrls: [
+      { path: "/may-giat?p=duoi-5-trieu", min: 0, max: 5_000_000 },
+      { path: "/may-giat?p=tu-5tr-7tr", min: 5_000_000, max: 7_000_000 },
+      { path: "/may-giat?p=tu-7tr-10tr", min: 7_000_000, max: 10_000_000 },
+      { path: "/may-giat?p=tu-10tr-12tr", min: 10_000_000, max: 12_000_000 },
+      { path: "/may-giat?p=tu-12tr-15tr", min: 12_000_000, max: 15_000_000 },
+      { path: "/may-giat?p=tren-15-trieu", min: 15_000_000, max: 500_000_000 },
+    ],
     priceTiers: [
       { label: "Dưới 7 triệu", min: 0, max: 7_000_000, urls: ["/may-giat?p=duoi-5-trieu", "/may-giat?p=tu-5tr-7tr"] },
       { label: "7 - 10 triệu", min: 7_000_000, max: 10_000_000, urls: ["/may-giat?p=tu-7tr-10tr"] },
@@ -3468,6 +3492,14 @@ const DMX_CATALOG_CATEGORIES = {
     label: "Máy lạnh",
     buttonTitle: "🌬️ Máy lạnh",
     path: "/may-lanh",
+    catalogUrls: [
+      { path: "/may-lanh?p=duoi-7-trieu", min: 0, max: 7_000_000 },
+      { path: "/may-lanh?p=tu-7tr-9tr", min: 7_000_000, max: 9_000_000 },
+      { path: "/may-lanh?p=tu-9tr-12tr", min: 9_000_000, max: 12_000_000 },
+      { path: "/may-lanh?p=tu-12tr-15tr", min: 12_000_000, max: 15_000_000 },
+      { path: "/may-lanh?p=tu-15tr-20tr", min: 15_000_000, max: 20_000_000 },
+      { path: "/may-lanh?p=tren-20-trieu", min: 20_000_000, max: 500_000_000 },
+    ],
     priceTiers: [
       { label: "Dưới 9 triệu", min: 0, max: 9_000_000, urls: ["/may-lanh?p=duoi-7-trieu", "/may-lanh?p=tu-7tr-9tr"] },
       { label: "9 - 12 triệu", min: 9_000_000, max: 12_000_000, urls: ["/may-lanh?p=tu-9tr-12tr"] },
@@ -3750,15 +3782,15 @@ function parseVietnamesePriceRange(text, allowBareNumber = false) {
     }
   }
 
-  // 5. Nếu bot vừa hỏi tầm giá và khách trả lời ngắn gọn chỉ số: "10", "7-12", "8 den 10"
+  // 5. Nếu bot vừa hỏi tầm giá và khách trả lời ngắn gọn chỉ số: "10", "7-12", "từ 5 đến 15", "tầm 8"
   if (allowBareNumber) {
-    const bareRange = f.match(/^(\d+(?:[.,]\d+)?)\s*(?:-|–|den|toi)\s*(\d+(?:[.,]\d+)?)$/);
+    const bareRange = f.match(/^(?:(?:tu|tam|khoang|gia|loanh\s*quanh)\s+)?(\d+(?:[.,]\d+)?)\s*(?:-|–|—|den|toi|~)\s*(\d+(?:[.,]\d+)?)$/);
     if (bareRange) {
       const a = parseAmountTokenToVnd(bareRange[1], "tr");
       const b = parseAmountTokenToVnd(bareRange[2], "tr");
       if (a > 0 && b > 0) return { min: Math.min(a, b), max: Math.max(a, b) };
     }
-    const bareSingle = f.match(/^(\d+(?:[.,]\d+)?)$/);
+    const bareSingle = f.match(/^(?:(?:tam|khoang|gia|loanh\s*quanh)\s+)?(\d+(?:[.,]\d+)?)$/);
     if (bareSingle) {
       const n = Number(bareSingle[1].replace(",", "."));
       if (n >= 1 && n <= 200) {
@@ -3776,7 +3808,8 @@ function parseDmxProductCardsFromHtml(html) {
   const products = [];
   const seen = new Set();
 
-  for (let i = 1; i < parts.length; i++) {
+  for (let i = 0; i < parts.length; i++) {
+    if (!parts[i].startsWith('<a class="-m-10px relative"')) continue;
     const chunk = parts[i].slice(0, 4800);
     const hrefMatch = chunk.match(/href="(\/[^"]+)"/);
     const titleMatch = chunk.match(/aria-label="([^"]+)"/) || chunk.match(/title="([^"]+)"/);
@@ -3873,31 +3906,48 @@ function selectDmxUrlsForCategoryRange(catId, minPrice, maxPrice, searchKey = ""
   const cat = DMX_CATALOG_CATEGORIES[catId];
   if (!cat) return [];
   const chosen = new Set();
-  for (const tier of cat.priceTiers) {
-    const overlaps =
-      (!maxPrice || tier.min <= maxPrice) &&
-      (!minPrice || tier.max >= minPrice);
-    if (overlaps) {
-      for (const u of tier.urls) chosen.add(u);
+  if (Array.isArray(cat.catalogUrls) && cat.catalogUrls.length > 0) {
+    for (const bucket of cat.catalogUrls) {
+      const overlaps =
+        (!maxPrice || bucket.min < maxPrice || (minPrice === maxPrice && bucket.min <= maxPrice)) &&
+        (!minPrice || bucket.max > minPrice || (minPrice === maxPrice && bucket.max >= minPrice));
+      if (overlaps) chosen.add(bucket.path);
+    }
+  } else {
+    for (const tier of cat.priceTiers) {
+      const overlaps =
+        (!maxPrice || tier.min <= maxPrice) &&
+        (!minPrice || tier.max >= minPrice);
+      if (overlaps) {
+        for (const u of tier.urls) chosen.add(u);
+      }
     }
   }
   if (!chosen.size) chosen.add(cat.path);
-  return [...chosen].slice(0, 3);
+  return [...chosen].slice(0, 4);
 }
 
 async function searchDmxLiveProducts({ catId, searchKey = "", minPrice = 0, maxPrice = 0, keywords = [], offset = 0, limit = 5 }) {
   const urls = selectDmxUrlsForCategoryRange(catId, minPrice, maxPrice, searchKey);
   if (!urls.length) return { items: [], total: 0, hasMore: false, expandedRange: false };
 
+  const cat = DMX_CATALOG_CATEGORIES[catId];
+  const strictPathPrefix = cat && !searchKey && cat.path && cat.id !== "gia-dung"
+    ? `${DMX_WEB_ORIGIN}${cat.path}/`
+    : "";
+
   const batches = await Promise.all(urls.map(u => fetchDmxCatalogPageProducts(u)));
+  // Trộn đều vòng tròn giữa các phân khúc giá (vd: 5-7tr, 7-10tr, 10-15tr) để 5 mẫu trải đều tầm giá khách chọn
   const merged = [];
   const seen = new Set();
-  for (const list of batches) {
-    for (const p of list) {
-      if (!seen.has(p.url)) {
-        seen.add(p.url);
-        merged.push(p);
-      }
+  const maxLen = batches.reduce((m, list) => Math.max(m, list.length), 0);
+  for (let idx = 0; idx < maxLen; idx++) {
+    for (const list of batches) {
+      const p = list[idx];
+      if (!p || seen.has(p.url)) continue;
+      if (strictPathPrefix && !String(p.url || "").startsWith(strictPathPrefix)) continue;
+      seen.add(p.url);
+      merged.push(p);
     }
   }
 
@@ -4304,12 +4354,31 @@ async function planMessengerSalesReply({
         text: `Dạ ${xưngKhach} đang muốn tìm sản phẩm gia dụng nào ạ? Chọn nhanh bên dưới hoặc nhắn trực tiếp tên món (vd: nồi cơm điện, nồi chiên không dầu, bếp từ...) nhé:`,
         products: [],
         quickReplies: buildGiaDungSubQuickReplies(),
-        nextState: { catId: "gia-dung", searchKey: "", keywords: [], stage: "choose_gia_dung" },
+        nextState: {
+          catId: "gia-dung",
+          searchKey: "",
+          minPrice: Number(state?.minPrice) || 0,
+          maxPrice: Number(state?.maxPrice) || 0,
+          keywords: [],
+          stage: "choose_gia_dung",
+        },
         model: "dmx-flow",
         elapsedMs: Date.now() - t0,
       };
     }
     const cat = DMX_CATALOG_CATEGORIES[catId] || DMX_CATALOG_CATEGORIES.tivi;
+    const savedMin = Number(state?.minPrice) || 0;
+    const savedMax = Number(state?.maxPrice) || 0;
+    if (state?.stage === "choose_category" && (savedMin > 0 || (savedMax > 0 && savedMax < 400_000_000))) {
+      return buildProductListReply({
+        catId: cat.id,
+        searchKey: "",
+        minPrice: savedMin,
+        maxPrice: savedMax,
+        keywords: Array.isArray(state?.keywords) ? state.keywords : [],
+        offset: 0,
+      });
+    }
     return {
       text: `Dạ bên em đang có rất nhiều mẫu ${cat.label} chính hãng giảm giá tốt tại ${tenST} ạ! ${xưngKhachDauCau} muốn tìm ${cat.label} trong tầm giá khoảng bao nhiêu để em gửi ngay 5 mẫu phù hợp nhất cho mình xem nhé?`,
       products: [],
@@ -4364,11 +4433,46 @@ async function planMessengerSalesReply({
     });
   }
 
+  // 9B2. Khách báo tầm giá trước khi chọn ngành hàng (vd: "5 tr đến 15 tr") -> lưu tầm giá & hỏi chọn đúng 1 ngành hàng, KHÔNG đoán bừa nhiều ngành hàng!
+  if (!detectedCat && detectedPrice && !state?.catId && !state?.searchKey && !imageInline) {
+    const rangeLabel = describePriceRange(detectedPrice.min, detectedPrice.max);
+    return {
+      text: `Dạ với tầm giá ${rangeLabel}, ${xưngKhach} đang muốn tìm mua sản phẩm nào ạ (Tivi, Tủ lạnh, Máy giặt, Máy lạnh...)? Chọn nhanh bên dưới để em gửi ngay 5 mẫu đang bán tốt nhất trên Điện Máy Xanh nhé:`,
+      products: [],
+      quickReplies: buildMainCategoryQuickReplies(),
+      nextState: {
+        minPrice: detectedPrice.min,
+        maxPrice: detectedPrice.max,
+        keywords: detectedKeywords,
+        stage: "choose_category",
+      },
+      model: "dmx-flow",
+      elapsedMs: Date.now() - t0,
+    };
+  }
+
   // 9C. Khách nhắn tên ngành hàng để tìm mua (vd: "tivi", "muốn mua tivi samsung 55 inch", "tủ lạnh") -> hỏi ngay tầm giá + 4 nút tầm giá!
-  //     (Nếu khách đang hỏi chính sách trả góp/bảo hành/giao hàng hoặc để lại SĐT -> chuyển xuống Gemini AI trả lời đúng trọng tâm kèm nút tầm giá!)
+  //     (Nếu trước đó khách đã báo tầm giá sẵn thì trả luôn 5 mẫu khớp tầm giá đó!)
   const hasPhoneInText = extractVietnamesePhones(userText).length > 0;
   const isPolicyOrSupportQuestion = /\b(tra gop|tra cham|bao hanh|sua chua|doi tra|giao hang|lap dat|dia chi|mo cua|may gio|goi lai|goi minh|so dien thoai|sdt|zalo|don hang|bi loi|hu hong|khieu nai)\b/.test(fText);
   if (detectedCat && !detectedPrice && !imageInline && !hasPhoneInText && !isPolicyOrSupportQuestion) {
+    const savedMin = Number(state?.minPrice) || 0;
+    const savedMax = Number(state?.maxPrice) || 0;
+    if (
+      state?.stage === "choose_category" &&
+      (savedMin > 0 || (savedMax > 0 && savedMax < 400_000_000)) &&
+      (detectedCat.catId !== "gia-dung" || detectedCat.searchKey)
+    ) {
+      const mergedKw = [...new Set([...(Array.isArray(state.keywords) ? state.keywords : []), ...detectedKeywords])];
+      return buildProductListReply({
+        catId: detectedCat.catId,
+        searchKey: detectedCat.searchKey,
+        minPrice: savedMin,
+        maxPrice: savedMax,
+        keywords: mergedKw,
+        offset: 0,
+      });
+    }
     if (detectedCat.catId === "gia-dung" && !detectedCat.searchKey) {
       return {
         text: `Dạ ${xưngKhach} đang muốn tìm món gia dụng nào ạ (nồi cơm điện, nồi chiên, bếp từ, máy hút bụi, quạt...)? Chọn nhanh bên dưới hoặc nhắn tên món giúp em nhé:`,
@@ -4889,7 +4993,7 @@ async function handleDmxFacebookMessengerApi(request, env, url, user) {
     const pages = [];
     for (const row of pageRows || []) {
       const { results: threadRows } = await db
-        .prepare("SELECT * FROM dmx_fb_messenger_threads WHERE page_id = ? ORDER BY ngay_cap_nhat DESC LIMIT 12")
+        .prepare("SELECT * FROM dmx_fb_messenger_threads WHERE page_id = ? AND sender_psid NOT LIKE '__test_sim__%' ORDER BY ngay_cap_nhat DESC LIMIT 12")
         .bind(row.page_id)
         .all();
       pages.push(serializeFacebookPageRow(row, threadRows || []));
@@ -5051,10 +5155,35 @@ async function handleDmxFacebookMessengerApi(request, env, url, user) {
   if (method === "POST" && path === "/api/dmx/fb-messenger/test") {
     const body = await request.json().catch(() => ({}));
     const cauHoi = String(body?.cau_hoi || "").trim();
-    if (!cauHoi) {
+    const testPayload = String(body?.payload || "").trim();
+    const isResetRequested = Boolean(body?.reset) || /^(reset|lam moi|bat dau lai|chat moi|xoa lich su)$/i.test(foldViSimple(cauHoi));
+    const pageId = String(body?.page_id || "").trim();
+    const simPageId = pageId || "__test_default__";
+    const simPsid = `__test_sim__${user.id}`;
+
+    if (isResetRequested) {
+      await db
+        .prepare("DELETE FROM dmx_fb_messenger_threads WHERE page_id = ? AND sender_psid = ?")
+        .bind(simPageId, simPsid)
+        .run()
+        .catch(() => {});
+      if (!cauHoi || /^(reset|lam moi|bat dau lai|chat moi|xoa lich su)$/i.test(foldViSimple(cauHoi))) {
+        return jsonResponse({
+          ok: true,
+          tra_loi: "🔄 Đã làm mới cuộc hội thoại giả lập! Bạn có thể nhập nhu cầu mới (ví dụ: \"tivi\", \"tủ lạnh\", \"khuyến mãi\"...) để thử lại từ đầu.",
+          model: "dmx-flow",
+          thoi_gian_ms: 0,
+          san_pham: [],
+          nut_nhanh: buildMainCategoryQuickReplies().map(q => q.title),
+          nut_nhanh_chi_tiet: buildMainCategoryQuickReplies().map(q => ({ title: q.title, payload: q.payload })),
+        });
+      }
+    }
+
+    if (!cauHoi && !testPayload) {
       return jsonResponse({ loi: "Vui lòng nhập câu hỏi khách hàng để thử AI." }, 400);
     }
-    const pageId = String(body?.page_id || "").trim();
+
     let pageRow = null;
     if (pageId) {
       pageRow = await db
@@ -5071,17 +5200,58 @@ async function handleDmxFacebookMessengerApi(request, env, url, user) {
       kien_thuc: String(body?.kien_thuc ?? pageRow?.kien_thuc ?? ""),
       giong_dieu: String(body?.giong_dieu ?? pageRow?.giong_dieu ?? ""),
     };
+
+    // Khôi phục ngữ cảnh giả lập nhiều lượt (tự hết hạn sau 15 phút không nhắn để tránh giữ ngữ cảnh cũ)
+    let chatHistory = [];
+    let state = {};
+    if (!isResetRequested) {
+      const simThread = await db
+        .prepare("SELECT lich_su_json, ngay_cap_nhat FROM dmx_fb_messenger_threads WHERE page_id = ? AND sender_psid = ? LIMIT 1")
+        .bind(simPageId, simPsid)
+        .first()
+        .catch(() => null);
+      if (simThread?.lich_su_json) {
+        const updatedMs = Date.parse(String(simThread.ngay_cap_nhat || "")) || 0;
+        if (updatedMs > 0 && Date.now() - updatedMs <= 15 * 60_000) {
+          try {
+            const parsed = splitHistoryAndState(JSON.parse(String(simThread.lich_su_json)));
+            chatHistory = parsed.chatHistory;
+            state = parsed.state;
+          } catch {}
+        }
+      }
+    }
+
     const geminiKeys = await loadUserGeminiKeys(env, user.id);
     const plan = await planMessengerSalesReply({
       pageRow: effectivePage,
-      chatHistory: [],
-      state: {},
+      chatHistory,
+      state,
       userText: cauHoi,
-      payload: "",
+      payload: testPayload,
       imageInline: null,
       geminiKeys,
       customerName: "Minh",
     });
+
+    chatHistory.push({ role: "user", text: (cauHoi || testPayload).slice(0, 600), ts: Date.now() });
+    const botLogText = plan.products?.length
+      ? `${plan.text} [${plan.products.map(p => `${p.name} - ${p.priceText}`).join(" | ")}]`
+      : plan.text;
+    chatHistory.push({ role: "model", text: botLogText.slice(0, 800), ts: Date.now() });
+
+    const doneIso = new Date().toISOString();
+    await db
+      .prepare(
+        `INSERT INTO dmx_fb_messenger_threads (page_id, sender_psid, ten_khach, lich_su_json, tam_dung_den, mid_cuoi, da_bao_sdt, ngay_cap_nhat)
+         VALUES (?, ?, 'Khách giả lập', ?, 0, '', 0, ?)
+         ON CONFLICT(page_id, sender_psid) DO UPDATE SET
+           lich_su_json = excluded.lich_su_json,
+           ngay_cap_nhat = excluded.ngay_cap_nhat`
+      )
+      .bind(simPageId, simPsid, JSON.stringify(combineHistoryAndState(chatHistory, plan.nextState)), doneIso)
+      .run()
+      .catch(() => {});
 
     const lines = [plan.text];
     if (Array.isArray(plan.products) && plan.products.length > 0) {
@@ -5102,6 +5272,7 @@ async function handleDmxFacebookMessengerApi(request, env, url, user) {
       thoi_gian_ms: plan.elapsedMs || 0,
       san_pham: plan.products || [],
       nut_nhanh: (plan.quickReplies || []).map(q => q.title),
+      nut_nhanh_chi_tiet: (plan.quickReplies || []).map(q => ({ title: q.title, payload: q.payload })),
     });
   }
 

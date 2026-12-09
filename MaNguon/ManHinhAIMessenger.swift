@@ -150,17 +150,24 @@ struct PhanHoiLuuAIMessenger: Codable {
     }
 }
 
+struct NutNhanhAIMessenger: Codable {
+    let title: String
+    let payload: String
+}
+
 struct PhanHoiThuAIMessenger: Codable {
     let ok: Bool
     let traLoi: String
     let model: String
     let thoiGianMs: Int
+    let nutNhanhChiTiet: [NutNhanhAIMessenger]
 
     enum CodingKeys: String, CodingKey {
         case ok
         case traLoi = "tra_loi"
         case model
         case thoiGianMs = "thoi_gian_ms"
+        case nutNhanhChiTiet = "nut_nhanh_chi_tiet"
     }
 
     init(from decoder: Decoder) throws {
@@ -169,6 +176,7 @@ struct PhanHoiThuAIMessenger: Codable {
         traLoi = (try? c.decode(String.self, forKey: .traLoi)) ?? ""
         model = (try? c.decode(String.self, forKey: .model)) ?? ""
         thoiGianMs = (try? c.decode(Int.self, forKey: .thoiGianMs)) ?? 0
+        nutNhanhChiTiet = (try? c.decode([NutNhanhAIMessenger].self, forKey: .nutNhanhChiTiet)) ?? []
     }
 }
 
@@ -218,7 +226,11 @@ final class ManHinhCauHinhAIMessenger: UIViewController {
 
     private let oCauHoiThu = UITextField()
     private let nutThuAI = UIButton(type: .system)
+    private let nutLamMoiThuAI = UIButton(type: .system)
+    private let cuonNutNhanhThuAI = UIScrollView()
+    private let nganNutNhanhThuAI = UIStackView()
     private let nhanKetQuaThuAI = UILabel()
+    private var lichSuThuAI: [String] = []
 
     private let nganHoiThoai = UIStackView()
 
@@ -584,26 +596,59 @@ final class ManHinhCauHinhAIMessenger: UIViewController {
     }
 
     private func taoTheThuAI() -> UIView {
-        let (the, stack) = taoKhungThe(tieuDe: "4. 🧪 Thử AI trả lời ngay (giả lập khách nhắn)")
+        let (the, stack) = taoKhungThe(tieuDe: "4. 🧪 Thử AI trả lời nhiều lượt (giả lập Messenger)")
 
-        cauHinhO(oCauHoiThu, goiY: "Nhập câu hỏi khách hàng...")
+        cauHinhO(oCauHoiThu, goiY: "Ví dụ lượt 1: tivi -> lượt 2: 5 tr đến 15 tr...")
         oCauHoiThu.autocapitalizationType = .sentences
-        oCauHoiThu.text = "Tivi 55 inch bên shop có hỗ trợ trả góp 0% không ạ?"
+        oCauHoiThu.text = "tivi"
         stack.addArrangedSubview(oCauHoiThu)
 
-        nutThuAI.setTitle("⚡ Gửi thử AI trả lời", for: .normal)
+        nutThuAI.setTitle("⚡ Gửi thử AI", for: .normal)
         nutThuAI.titleLabel?.font = .systemFont(ofSize: 14, weight: .bold)
         nutThuAI.setTitleColor(.white, for: .normal)
         nutThuAI.backgroundColor = BangMauBCTD.xanhLaDam
         nutThuAI.layer.cornerRadius = 10
         nutThuAI.contentEdgeInsets = UIEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
         nutThuAI.addTarget(self, action: #selector(bamThuAI), for: .touchUpInside)
-        stack.addArrangedSubview(nutThuAI)
+
+        nutLamMoiThuAI.setTitle("🔄 Chat mới", for: .normal)
+        nutLamMoiThuAI.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
+        nutLamMoiThuAI.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutLamMoiThuAI.backgroundColor = BangMauBCTD.nenHeaderPhu
+        nutLamMoiThuAI.layer.cornerRadius = 10
+        nutLamMoiThuAI.layer.borderWidth = 1
+        nutLamMoiThuAI.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+        nutLamMoiThuAI.contentEdgeInsets = UIEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
+        nutLamMoiThuAI.setContentHuggingPriority(.required, for: .horizontal)
+        nutLamMoiThuAI.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nutLamMoiThuAI.addTarget(self, action: #selector(bamLamMoiThuAI), for: .touchUpInside)
+
+        let hangNutThu = UIStackView(arrangedSubviews: [nutThuAI, nutLamMoiThuAI])
+        hangNutThu.axis = .horizontal
+        hangNutThu.spacing = 8
+        stack.addArrangedSubview(hangNutThu)
+
+        cuonNutNhanhThuAI.showsHorizontalScrollIndicator = false
+        cuonNutNhanhThuAI.isHidden = true
+        cuonNutNhanhThuAI.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        nganNutNhanhThuAI.axis = .horizontal
+        nganNutNhanhThuAI.spacing = 6
+        nganNutNhanhThuAI.alignment = .center
+        nganNutNhanhThuAI.translatesAutoresizingMaskIntoConstraints = false
+        cuonNutNhanhThuAI.addSubview(nganNutNhanhThuAI)
+        NSLayoutConstraint.activate([
+            nganNutNhanhThuAI.topAnchor.constraint(equalTo: cuonNutNhanhThuAI.contentLayoutGuide.topAnchor),
+            nganNutNhanhThuAI.bottomAnchor.constraint(equalTo: cuonNutNhanhThuAI.contentLayoutGuide.bottomAnchor),
+            nganNutNhanhThuAI.leadingAnchor.constraint(equalTo: cuonNutNhanhThuAI.contentLayoutGuide.leadingAnchor),
+            nganNutNhanhThuAI.trailingAnchor.constraint(equalTo: cuonNutNhanhThuAI.contentLayoutGuide.trailingAnchor),
+            nganNutNhanhThuAI.heightAnchor.constraint(equalTo: cuonNutNhanhThuAI.frameLayoutGuide.heightAnchor)
+        ])
+        stack.addArrangedSubview(cuonNutNhanhThuAI)
 
         nhanKetQuaThuAI.font = .systemFont(ofSize: 13.5)
         nhanKetQuaThuAI.textColor = BangMauBCTD.chuChinh
         nhanKetQuaThuAI.numberOfLines = 0
-        nhanKetQuaThuAI.text = "Chạm nút trên để kiểm tra cách AI trả lời dựa trên Kho kiến thức hiện tại (dùng Gemini API Key đã đồng bộ trên siêu thị)."
+        nhanKetQuaThuAI.text = "Hội thoại giả lập tự động nhớ ngữ cảnh nhiều lượt (vd: lượt 1 nhắn \"tivi\", lượt 2 nhắn \"5 tr đến 15 tr\" hoặc chạm trực tiếp các nút chọn nhanh)."
         stack.addArrangedSubview(nhanKetQuaThuAI)
 
         return the
@@ -1020,8 +1065,49 @@ final class ManHinhCauHinhAIMessenger: UIViewController {
             hienThongBao(tieuDe: "Chưa nhập câu hỏi", noiDung: "Hãy nhập 1 câu hỏi giả lập từ khách hàng để thử AI.")
             return
         }
+        guiTinGiaLapThuAI(cauHoi: cauHoi, actionPayload: nil, reset: false)
+    }
+
+    @objc private func bamLamMoiThuAI() {
+        view.endEditing(true)
+        lichSuThuAI.removeAll()
+        capNhatNutNhanhThuAI([])
+        guiTinGiaLapThuAI(cauHoi: "", actionPayload: nil, reset: true)
+    }
+
+    private func capNhatNutNhanhThuAI(_ ds: [NutNhanhAIMessenger]) {
+        nganNutNhanhThuAI.arrangedSubviews.forEach {
+            nganNutNhanhThuAI.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+        cuonNutNhanhThuAI.isHidden = ds.isEmpty
+        for item in ds {
+            let btn = UIButton(type: .system)
+            btn.setTitle(item.title, for: .normal)
+            btn.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .bold)
+            btn.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+            btn.backgroundColor = BangMauBCTD.nenHeaderPhu
+            btn.layer.cornerRadius = 15
+            btn.layer.borderWidth = 1
+            btn.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+            btn.contentEdgeInsets = UIEdgeInsets(top: 6, left: 11, bottom: 6, right: 11)
+            btn.addAction(UIAction { [weak self] _ in
+                self?.guiTinGiaLapThuAI(cauHoi: item.title, actionPayload: item.payload, reset: false)
+            }, for: .touchUpInside)
+            nganNutNhanhThuAI.addArrangedSubview(btn)
+        }
+    }
+
+    private func guiTinGiaLapThuAI(cauHoi: String, actionPayload: String?, reset: Bool) {
         nutThuAI.isEnabled = false
-        nhanKetQuaThuAI.text = "⏳ Gemini đang tạo câu trả lời thử nghiệm..."
+        nutLamMoiThuAI.isEnabled = false
+        if !reset && !cauHoi.isEmpty {
+            lichSuThuAI.append("👤 Khách: \(cauHoi)")
+            if lichSuThuAI.count > 8 { lichSuThuAI = Array(lichSuThuAI.suffix(8)) }
+            nhanKetQuaThuAI.text = lichSuThuAI.joined(separator: "\n\n") + "\n\n⏳ Bot đang tra cứu dienmayxanh.com & tạo câu trả lời..."
+        } else {
+            nhanKetQuaThuAI.text = "⏳ Đang làm mới phiên hội thoại giả lập..."
+        }
         nhanKetQuaThuAI.textColor = BangMauBCTD.chuPhu
 
         var payload: [String: Any] = [
@@ -1037,15 +1123,28 @@ final class ManHinhCauHinhAIMessenger: UIViewController {
         if let pid = pageDangChon?.pageId, !pid.isEmpty {
             payload["page_id"] = pid
         }
+        if let ap = actionPayload, !ap.isEmpty {
+            payload["payload"] = ap
+        }
+        if reset {
+            payload["reset"] = true
+        }
 
         DichVuDongBo.dungChung.thuTraLoiAIMessenger(payload: payload) { [weak self] kq in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.nutThuAI.isEnabled = true
+                self.nutLamMoiThuAI.isEnabled = true
                 switch kq {
                 case .success(let res):
-                    self.nhanKetQuaThuAI.text = "🤖 (\(res.model) • \(res.thoiGianMs)ms):\n\(res.traLoi)"
+                    if !reset {
+                        self.oCauHoiThu.text = ""
+                    }
+                    self.lichSuThuAI.append("🤖 (\(res.model) • \(res.thoiGianMs)ms):\n\(res.traLoi)")
+                    if self.lichSuThuAI.count > 8 { self.lichSuThuAI = Array(self.lichSuThuAI.suffix(8)) }
+                    self.nhanKetQuaThuAI.text = self.lichSuThuAI.joined(separator: "\n\n")
                     self.nhanKetQuaThuAI.textColor = BangMauBCTD.chuChinh
+                    self.capNhatNutNhanhThuAI(res.nutNhanhChiTiet)
                 case .failure(let loi):
                     self.nhanKetQuaThuAI.text = "❌ \(loi.localizedDescription)"
                     self.nhanKetQuaThuAI.textColor = .systemRed

@@ -1640,3 +1640,128 @@ test("Facebook Ads auto-greeting echo does not pause AI + 3-step DMX web catalog
     globalThis.fetch = oldFetch;
   }
 });
+
+test("POST /api/dmx/fb-messenger/test remembers multi-turn context (ti vi -> 5 tr đến 15 tr), blocks cross-category leaks, and handles price-first flow", async () => {
+  const DB = createTestD1();
+  const R2_IMAGES = createMemoryR2();
+  const env = { DB, R2_IMAGES, JWT_SECRET, DMX_ADMIN_INIT_PASS: "Admin#2026" };
+  const admin = (await loginAs(env, "duongnt", "Admin#2026")).data;
+  const pageId = "99887766554433";
+
+  // Save page
+  const saveRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/fb-messenger/pages", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        page_id: pageId,
+        ten_fanpage: "ĐMX Test Sim",
+        page_access_token: "EAAG_SIM_TOKEN_1234",
+        bat_ai: true,
+        ten_sieu_thi: "ĐMX 275 Quang Trung",
+      }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(saveRes.status, 200);
+
+  const mkCard = (href, name, priceText) =>
+    `<a class="-m-10px relative" href="${href}" aria-label="${name}"><div class="text-red-7"><span>${priceText}</span></div></a>`;
+  const fakeTivi5to7 = [
+    mkCard("/tivi/tcl-43p635", "TCL Google TV 43P635", "5.990.000đ"),
+    mkCard("/tivi/casper-43fgk610", "Casper Android TV 43FGK610", "6.490.000đ"),
+    // Cố tình chèn 1 card tủ lạnh & máy giặt để kiểm chứng bộ lọc cứng theo ngành hàng
+    mkCard("/tu-lanh/samsung-rt22", "Tủ lạnh Samsung Inverter 236L", "6.290.000đ"),
+    mkCard("/may-giat/aqua-9kg", "Máy giặt Aqua 9kg", "6.590.000đ"),
+  ].join("\n");
+  const fakeTivi7to10 = [
+    mkCard("/tivi/samsung-50du7000", "Samsung Smart TV 4K 50DU7000", "8.990.000đ"),
+    mkCard("/tivi/lg-50ut8050", "LG Smart TV 4K 50UT8050", "9.490.000đ"),
+  ].join("\n");
+  const fakeTivi10to15 = [
+    mkCard("/tivi/sony-55x75k", "Sony Google TV 4K 55X75K", "12.990.000đ"),
+    mkCard("/tivi/samsung-55q60d", "Samsung QLED 4K 55Q60D", "13.990.000đ"),
+  ].join("\n");
+
+  const fetchedPaths = [];
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    const u = new URL(typeof url === "string" ? url : url.url);
+    if (u.hostname === "www.dienmayxanh.com") {
+      const fullPath = `${u.pathname}${u.search}`;
+      fetchedPaths.push(fullPath);
+      if (fullPath === "/tivi?p=tu-5tr-7tr") return new Response(fakeTivi5to7, { status: 200 });
+      if (fullPath === "/tivi?p=tu-7tr-10tr") return new Response(fakeTivi7to10, { status: 200 });
+      if (fullPath === "/tivi?p=tu-10tr-15tr") return new Response(fakeTivi10to15, { status: 200 });
+      return new Response("", { status: 200 });
+    }
+    throw new Error(`Unexpected fetch (Gemini should NOT be called): ${u.toString()}`);
+  };
+
+  const callTestApi = async bodyObj => {
+    const r = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/fb-messenger/test", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ page_id: pageId, ...bodyObj }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(r.status, 200);
+    return r.json();
+  };
+
+  try {
+    // Lượt 1: khách chọn "ti vi"
+    const t1 = await callTestApi({ cau_hoi: "ti vi" });
+    assert.equal(t1.model, "dmx-flow");
+    assert.match(t1.tra_loi, /Tivi/);
+    assert.match(t1.tra_loi, /tầm giá/);
+    assert.equal(Array.isArray(t1.nut_nhanh_chi_tiet), true);
+    assert.equal(t1.nut_nhanh_chi_tiet.length >= 4, true);
+
+    // Lượt 2: khách nhắn "5 tr đến 15 tr" -> PHẢI nhớ Tivi, CHỈ trả về 5 Tivi (0 Tủ lạnh/Máy giặt), trải đều 5-15tr
+    const t2 = await callTestApi({ cau_hoi: "5 tr đến 15 tr" });
+    assert.equal(t2.model, "dmx-web-catalog");
+    assert.equal(t2.san_pham.length, 5);
+    assert.equal(fetchedPaths.includes("/tivi?p=duoi-5-trieu"), false);
+    assert.equal(fetchedPaths.includes("/tivi?p=tu-5tr-7tr"), true);
+    assert.equal(fetchedPaths.includes("/tivi?p=tu-7tr-10tr"), true);
+    assert.equal(fetchedPaths.includes("/tivi?p=tu-10tr-15tr"), true);
+    for (const p of t2.san_pham) {
+      assert.equal(p.url.startsWith("https://www.dienmayxanh.com/tivi/"), true);
+      assert.equal(p.price >= 5_000_000 && p.price <= 15_000_000, true);
+    }
+    assert.equal(t2.tra_loi.includes("Tủ lạnh"), false);
+    assert.equal(t2.tra_loi.includes("Máy giặt"), false);
+
+    // Kiểm tra phiên giả lập __test_sim__ KHÔNG lọt vào danh sách khách hàng thật
+    const listRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/fb-messenger/pages", {
+        headers: { Authorization: `Bearer ${admin.access_token}` },
+      }),
+      env,
+      {}
+    );
+    const listData = await listRes.json();
+    assert.equal(listData.pages[0].hoi_thoai_gan_day.length, 0);
+
+    // Lượt 3: Reset và thử báo giá TRƯỚC ("5 tr đến 15 tr") -> hỏi ngành hàng, KHÔNG đoán bừa
+    const t3 = await callTestApi({ reset: true, cau_hoi: "5 tr đến 15 tr" });
+    assert.equal(t3.model, "dmx-flow");
+    assert.match(t3.tra_loi, /5 triệu – 15 triệu/);
+    assert.equal(t3.san_pham.length, 0);
+
+    // Lượt 4: Khách chọn "tivi" sau khi đã báo giá 5-15tr -> trả ngay 5 Tivi 5-15tr!
+    const t4 = await callTestApi({ cau_hoi: "tivi" });
+    assert.equal(t4.model, "dmx-web-catalog");
+    assert.equal(t4.san_pham.length, 5);
+    for (const p of t4.san_pham) {
+      assert.equal(p.url.startsWith("https://www.dienmayxanh.com/tivi/"), true);
+    }
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
