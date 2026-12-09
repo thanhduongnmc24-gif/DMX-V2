@@ -1486,3 +1486,157 @@ test("Facebook Messenger AI: encrypted token storage, webhook HMAC, Gemini reply
     globalThis.fetch = oldFetch;
   }
 });
+
+test("Facebook Ads auto-greeting echo does not pause AI + 3-step DMX web catalog funnel (Tivi -> price -> 5-card Carousel)", async () => {
+  const DB = createTestD1();
+  const env = { DB, JWT_SECRET, DMX_ADMIN_INIT_PASS: "Admin#2026" };
+  const admin = (await loginAs(env, "duongnt", "Admin#2026")).data;
+
+  const stores = await (await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/stores", {
+      headers: { Authorization: `Bearer ${admin.access_token}` },
+    }),
+    env,
+    {}
+  )).json();
+  await DB.prepare("UPDATE dmx_sieu_thi SET cai_dat = ? WHERE id = ?")
+    .bind(JSON.stringify({ geminiApiKey: "AQ.TestKeyForCatalogFunnel1234567890" }), stores.sieuThi[0].id)
+    .run();
+
+  const pageId = "203948576123456";
+  const rawAppSecret = "fb_ads_funnel_secret_998877";
+  await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/fb-messenger/pages", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        page_id: pageId,
+        ten_fanpage: "ĐMX Quảng Ngãi",
+        page_access_token: "EAA_ADS_TEST_TOKEN_1234567890",
+        app_secret: rawAppSecret,
+        bat_ai: true,
+        ten_sieu_thi: "Điện Máy Xanh 275 Quang Trung",
+        phut_tam_dung_khi_nv_tra_loi: 60,
+      }),
+    }),
+    env,
+    {}
+  );
+
+  // Build realistic dienmayxanh.com SSR HTML with 7 TV cards (1 outside range + 6 inside 7-12M range)
+  const makeCard = (slug, name, priceText, oldPrice, img) =>
+    `<a class="-m-10px relative" href="/tivi/${slug}"><img aria-label="${name}" src="https://cdn.tgdd.vn/2026/11/${img}.jpg"/></a><div><div>Trả chậm 0%</div><div class="bg-gray-0 px-5px py-4px">55 inch</div><div class="bg-gray-0 px-5px py-4px">4K</div><a class="font-700 text-red-7 text-16" href="/tivi/${slug}"><span>${priceText}</span></a><del>${oldPrice}</del></div>`;
+  const mockDmxHtml = [
+    "<html><body>",
+    makeCard("tv-expensive-1", "Samsung Neo QLED 65", "25.990.000đ", "29.990.000đ", "tv0"),
+    makeCard("tv-toshiba-55", "Toshiba Smart TV 55C350RP", "10.990.000đ", "11.990.000đ", "tv1"),
+    makeCard("tv-tcl-55", "TCL Google TV 55P635", "8.990.000đ", "12.990.000đ", "tv2"),
+    makeCard("tv-sony-43", "Sony Google TV BRAVIA 2 K-43S25VM2", "11.990.000đ", "14.590.000đ", "tv3"),
+    makeCard("tv-hisense-58", "Hisense Smart TV 58A6Q", "9.990.000đ", "10.490.000đ", "tv4"),
+    makeCard("tv-samsung-43", "Samsung Smart TV UA43U8550F", "8.490.000đ", "9.600.000đ", "tv5"),
+    makeCard("tv-lg-50", "LG Smart TV 50UT8050PSB", "10.490.000đ", "12.990.000đ", "tv6"),
+    "</body></html>",
+  ].join("");
+
+  const sentPayloads = [];
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (input, options = {}) => {
+    const u = new URL(input);
+    if (u.hostname === "www.dienmayxanh.com") {
+      return new Response(mockDmxHtml, { status: 200, headers: { "Content-Type": "text/html" } });
+    }
+    if (u.hostname === "graph.facebook.com" && u.pathname.endsWith("/me/messages")) {
+      const body = JSON.parse(options.body);
+      if (body.message) {
+        sentPayloads.push(body.message);
+        return Response.json({ recipient_id: body.recipient.id, message_id: `mid_b_${sentPayloads.length}` });
+      }
+      return Response.json({ recipient_id: body.recipient.id });
+    }
+    if (u.hostname === "graph.facebook.com" && u.pathname.includes("PSID_ADS_1")) {
+      return Response.json({ first_name: "Lan", last_name: "Trần" });
+    }
+    if (u.hostname === "generativelanguage.googleapis.com") {
+      const reqBody = JSON.parse(options.body);
+      const lastTxt = reqBody.contents[reqBody.contents.length - 1].parts[0].text;
+      assert.match(lastTxt, /TCL Google TV 55P635/);
+      return Response.json({
+        candidates: [{ content: { parts: [{ text: "Dạ mẫu TCL Google TV 55P635 giá 8.990.000đ màn 55 inch 4K rất đáng mua ạ! Anh/chị để lại SĐT để nhân viên giữ giá tốt nhé." }] } }],
+      });
+    }
+    throw new Error(`Unexpected fetch: ${u.toString()}`);
+  };
+
+  const sendWebhook = async messagingObj => {
+    const body = JSON.stringify({ object: "page", entry: [{ id: pageId, messaging: [messagingObj] }] });
+    const tasks = [];
+    const res = await worker.fetch(
+      new Request("https://dmx-line-bot.example/fb/webhook", {
+        method: "POST",
+        headers: { "x-hub-signature-256": await signFacebookBody(body, rawAppSecret) },
+        body,
+      }),
+      env,
+      { waitUntil: p => tasks.push(p) }
+    );
+    assert.equal(res.status, 200);
+    await Promise.all(tasks);
+  };
+
+  try {
+    // 1. Facebook Ads auto-greeting echo arrives BEFORE customer ever messages -> MUST NOT pause AI!
+    await sendWebhook({
+      sender: { id: pageId },
+      recipient: { id: "PSID_ADS_1" },
+      message: { is_echo: true, mid: "mid_ads_greet_1", text: "Chào bạn! ĐMX 275 Quang Trung có thể giúp gì cho bạn ạ?" },
+    });
+    const t0 = await DB.prepare("SELECT tam_dung_den FROM dmx_fb_messenger_threads WHERE page_id = ? AND sender_psid = ?").bind(pageId, "PSID_ADS_1").first();
+    assert.equal(Number(t0.tam_dung_den), 0);
+
+    // 2. Customer replies "tivi" -> Bot immediately asks for budget range + 4 Quick Reply tiers
+    await sendWebhook({
+      sender: { id: "PSID_ADS_1" },
+      recipient: { id: pageId },
+      message: { mid: "mid_c_1", text: "tivi" },
+    });
+    assert.equal(sentPayloads.length, 1);
+    assert.match(sentPayloads[0].text, /tầm giá/);
+    assert.equal(sentPayloads[0].quick_replies.some(q => q.title === "7 - 12 triệu"), true);
+
+    // 3. Customer replies "tầm 7 đến 12 triệu" -> Bot sends intro + 5-card Carousel strictly filtered 7-12M (excluding 25.99M)
+    await sendWebhook({
+      sender: { id: "PSID_ADS_1" },
+      recipient: { id: pageId },
+      message: { mid: "mid_c_2", text: "tầm 7 đến 12 triệu" },
+    });
+    assert.equal(sentPayloads.length, 3); // intro text + carousel template
+    const carouselMsg = sentPayloads[2];
+    assert.equal(carouselMsg.attachment.payload.template_type, "generic");
+    assert.equal(carouselMsg.attachment.payload.elements.length, 5);
+    assert.equal(carouselMsg.attachment.payload.elements.some(e => e.title.includes("25.990")), false);
+    assert.equal(carouselMsg.attachment.payload.elements[0].title, "Toshiba Smart TV 55C350RP");
+    assert.equal(carouselMsg.attachment.payload.elements[1].title, "TCL Google TV 55P635");
+    assert.equal(carouselMsg.quick_replies.some(q => q.title.includes("Xem 5 mẫu khác")), true);
+
+    // 4. Customer taps "Tư vấn mẫu này" on Card #2 (DMX_ITEM:1) -> Gemini consults on exact TCL 55P635
+    await sendWebhook({
+      sender: { id: "PSID_ADS_1" },
+      recipient: { id: pageId },
+      timestamp: Date.now(),
+      postback: { title: "Tư vấn mẫu này", payload: "DMX_ITEM:1" },
+    });
+    assert.equal(sentPayloads.length, 4);
+    assert.match(sentPayloads[3].text, /TCL Google TV 55P635/);
+
+    // 5. NOW a real human staff replies via Meta Business Suite AFTER customer chatted -> MUST pause AI!
+    await sendWebhook({
+      sender: { id: pageId },
+      recipient: { id: "PSID_ADS_1" },
+      message: { is_echo: true, mid: "mid_human_real_1", text: "Em là Dũng, để em chốt đơn mẫu TCL này cho chị nhé" },
+    });
+    const tAfterHuman = await DB.prepare("SELECT tam_dung_den FROM dmx_fb_messenger_threads WHERE page_id = ? AND sender_psid = ?").bind(pageId, "PSID_ADS_1").first();
+    assert.equal(Number(tAfterHuman.tam_dung_den) > Date.now(), true);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
