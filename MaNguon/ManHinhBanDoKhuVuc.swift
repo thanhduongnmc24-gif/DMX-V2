@@ -436,6 +436,10 @@ private final class TuyenPhatToRoiPolyline: MKPolyline {
     var dangChinhSua: Bool = false
 }
 
+private final class DuongCanhBaoSaiTuyenPolyline: MKPolyline {
+    var laSaiSangTuyenKhac: Bool = true
+}
+
 private final class VongBanKinhToRoiCircle: MKCircle {}
 
 private final class GhimNhanTuyenAnnotation: NSObject, MKAnnotation {
@@ -1636,7 +1640,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     private var tuyenDangLocTrenBanDo: String? = nil
     private let cuonChuThichTuyen = UIScrollView()
     private let nganChuThichTuyen = UIStackView()
-    private let chonLocMaTran = UISegmentedControl(items: ["Tất cả", "Chưa phát", "Đã phát"])
+    private let chonLocMaTran = UISegmentedControl(items: ["Tất cả", "Chưa phát", "Đã phát", "🚨 Sai điểm"])
     private let nganDanhSachMaTran = UIStackView()
 
     override func viewDidLoad() {
@@ -2720,19 +2724,43 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
                 return nil
             }()
             let tenNSLocKey = tenNhanSuDangLoc.map { KhoCheckInPWADongBo.tenChuanHoaKhongCa($0) }
-            let dsPWALoc = dsCheckInPWA.filter { bc in
+            let nguongGPS = cauHinhPhanTuyen.nguongKiemSoatMet
+            var dsGhimPWA: [GhimCheckInPWAAnnotation] = []
+            var dsDuongCanhBao: [DuongCanhBaoSaiTuyenPolyline] = []
+
+            for bc in dsCheckInPWA {
                 if let tenKey = tenNSLocKey, !tenKey.isEmpty {
                     let k = bc.tenChuanHoa
-                    if !(k == tenKey || k.contains(tenKey) || tenKey.contains(k)) { return false }
+                    if !(k == tenKey || k.contains(tenKey) || tenKey.contains(k)) { continue }
                 }
-                if let stt = sttTuyenLoc, let bcStt = bc.soThuTuTuyen, bcStt != stt {
-                    return false
+                let kq = BoKiemTraViTriPhatToRoi.phanTich(
+                    banGhi: bc,
+                    trong: keHoachMaTran,
+                    nguongMet: nguongGPS
+                )
+                if let locID = tuyenDangLocTrenBanDo {
+                    let khopTuyenPhan = (kq.tuyenDuocPhan?.id == locID)
+                    let khopTuyenThucTe = (kq.tuyenThucTeGanNhat?.id == locID)
+                    let khopNhanPWA = (sttTuyenLoc != nil && bc.soThuTuTuyen == sttTuyenLoc)
+                    if !khopTuyenPhan && !khopTuyenThucTe && !khopNhanPWA {
+                        continue
+                    }
                 }
-                return true
+                if let ann = GhimCheckInPWAAnnotation(banGhi: bc, ketQuaKiemTra: kq) {
+                    dsGhimPWA.append(ann)
+                    if kq.laSaiViTri, let diemDung = kq.diemGanNhatTrenTuyenPhan {
+                        let toaDoNoi = [ann.coordinate, diemDung]
+                        let polyCanhBao = DuongCanhBaoSaiTuyenPolyline(coordinates: toaDoNoi, count: 2)
+                        polyCanhBao.laSaiSangTuyenKhac = kq.laSaiSangTuyenKhac
+                        dsDuongCanhBao.append(polyCanhBao)
+                    }
+                }
             }
-            let ghimPWA = dsPWALoc.compactMap { GhimCheckInPWAAnnotation(banGhi: $0) }
-            if !ghimPWA.isEmpty {
-                banDo.addAnnotations(ghimPWA)
+            if !dsDuongCanhBao.isEmpty {
+                banDo.addOverlays(dsDuongCanhBao, level: .aboveLabels)
+            }
+            if !dsGhimPWA.isEmpty {
+                banDo.addAnnotations(dsGhimPWA)
             }
 
             if let kh = keHoachMaTran {
@@ -2901,17 +2929,35 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
 
     private func capNhatNutCheDoTrangThaiPhat() {
         let soCheckIn = dsCheckInPWA.count
+        let soSai = BoKiemTraViTriPhatToRoi.locCacCheckInSaiDiem(
+            trong: dsCheckInPWA,
+            keHoach: keHoachMaTran,
+            nguongMet: cauHinhPhanTuyen.nguongKiemSoatMet
+        ).count
+        let mauDoCanhBao = UIColor(red: 0.86, green: 0.15, blue: 0.15, alpha: 0.96)
         if cheDoTrangThaiPhat {
-            nutCheDoTrangThaiPhat.setTitle("✅ Đang xem Check-in (\(soCheckIn)) • Tắt", for: .normal)
+            if soSai > 0 {
+                nutCheDoTrangThaiPhat.setTitle("🚨 Check-in (\(soCheckIn) • \(soSai) sai) • Tắt", for: .normal)
+                nutCheDoTrangThaiPhat.backgroundColor = mauDoCanhBao
+            } else {
+                nutCheDoTrangThaiPhat.setTitle("✅ Đang xem Check-in (\(soCheckIn)) • Tắt", for: .normal)
+                nutCheDoTrangThaiPhat.backgroundColor = BangMauBCTD.xanhLaDam.withAlphaComponent(0.96)
+            }
             nutCheDoTrangThaiPhat.setTitleColor(.white, for: .normal)
-            nutCheDoTrangThaiPhat.backgroundColor = BangMauBCTD.xanhLaDam.withAlphaComponent(0.96)
             nutCheDoTrangThaiPhat.layer.borderColor = UIColor.white.cgColor
         } else {
-            let nhanSo = soCheckIn > 0 ? " (\(soCheckIn))" : ""
-            nutCheDoTrangThaiPhat.setTitle("📍 Trạng thái phát\(nhanSo)", for: .normal)
-            nutCheDoTrangThaiPhat.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
-            nutCheDoTrangThaiPhat.backgroundColor = UIColor.white.withAlphaComponent(0.96)
-            nutCheDoTrangThaiPhat.layer.borderColor = BangMauBCTD.xanhChuDao.cgColor
+            if soSai > 0 {
+                nutCheDoTrangThaiPhat.setTitle("🚨 Trạng thái phát (\(soCheckIn) • \(soSai) sai)", for: .normal)
+                nutCheDoTrangThaiPhat.setTitleColor(.white, for: .normal)
+                nutCheDoTrangThaiPhat.backgroundColor = mauDoCanhBao
+                nutCheDoTrangThaiPhat.layer.borderColor = UIColor.white.cgColor
+            } else {
+                let nhanSo = soCheckIn > 0 ? " (\(soCheckIn))" : ""
+                nutCheDoTrangThaiPhat.setTitle("📍 Trạng thái phát\(nhanSo)", for: .normal)
+                nutCheDoTrangThaiPhat.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+                nutCheDoTrangThaiPhat.backgroundColor = UIColor.white.withAlphaComponent(0.96)
+                nutCheDoTrangThaiPhat.layer.borderColor = BangMauBCTD.xanhChuDao.cgColor
+            }
         }
     }
 
@@ -2952,7 +2998,27 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         capNhatTamVaVongTronTrenBanDo(diChuyenCamera: false)
         veLaiGhimVaTuyenTrenBanDo()
         if let c = bc.toaDoHopLe {
-            banDo.setRegion(MKCoordinateRegion(center: c, latitudinalMeters: 650, longitudinalMeters: 650), animated: true)
+            let kq = BoKiemTraViTriPhatToRoi.phanTich(
+                banGhi: bc,
+                trong: keHoachMaTran,
+                nguongMet: cauHinhPhanTuyen.nguongKiemSoatMet
+            )
+            if kq.laSaiViTri, let diemDung = kq.diemGanNhatTrenTuyenPhan,
+               let kc = kq.kcDenTuyenPhanMet, kc <= 15000.0 {
+                let midLat = (c.latitude + diemDung.latitude) / 2.0
+                let midLon = (c.longitude + diemDung.longitude) / 2.0
+                let dLat = max(abs(c.latitude - diemDung.latitude) * 1.7, 0.006)
+                let dLon = max(abs(c.longitude - diemDung.longitude) * 1.7, 0.006)
+                banDo.setRegion(
+                    MKCoordinateRegion(
+                        center: CLLocationCoordinate2D(latitude: midLat, longitude: midLon),
+                        span: MKCoordinateSpan(latitudeDelta: dLat, longitudeDelta: dLon)
+                    ),
+                    animated: true
+                )
+            } else {
+                banDo.setRegion(MKCoordinateRegion(center: c, latitudinalMeters: 650, longitudinalMeters: 650), animated: true)
+            }
         }
         cuonChinh.setContentOffset(CGPoint(x: CGFloat(0), y: max(CGFloat(0), khungBanDo.frame.minY - CGFloat(8))), animated: true)
     }
@@ -2994,13 +3060,18 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
                     KhoMaTranPhatToRoi.dungChung.luuKhoiNV(nvChon)
                 }
 
-                // Tự động đánh dấu hoàn thành những buổi đã có PG/NV check-in trên cổng DMX275
+                // Tự động đánh dấu hoàn thành những buổi đã có PG/NV check-in ĐÚNG ĐIỂM trên cổng DMX275
                 if var kh = self.keHoachMaTran {
                     var coDoi = false
                     for i in 0..<kh.cacO.count {
                         if !kh.cacO[i].daPhat {
-                            let khop = KhoCheckInPWADongBo.locCheckIn(choO: kh.cacO[i], cacTuyen: kh.cacTuyen, trong: kq.dsCheckIn)
-                            if !khop.isEmpty {
+                            let khop = BoKiemTraViTriPhatToRoi.locCheckInChoBuoi(
+                                o: kh.cacO[i],
+                                keHoach: kh,
+                                trong: kq.dsCheckIn,
+                                nguongMet: self.cauHinhPhanTuyen.nguongKiemSoatMet
+                            )
+                            if khop.contains(where: { !$0.ketQua.laSaiViTri }) {
                                 kh.cacO[i].daPhat = true
                                 coDoi = true
                             }
@@ -3025,11 +3096,20 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
                     let soPG = self.khoiLichPG?.danhSachNguoi.count ?? 0
                     let soNV = self.khoiLichNV?.danhSachNguoi.count ?? 0
                     let soCI = kq.dsCheckIn.count
+                    let dsSai = BoKiemTraViTriPhatToRoi.locCacCheckInSaiDiem(
+                        trong: kq.dsCheckIn,
+                        keHoach: self.keHoachMaTran,
+                        nguongMet: self.cauHinhPhanTuyen.nguongKiemSoatMet
+                    )
                     var dong: [String] = [
                         "• PG: \(soPG) người (\(self.khoiLichPG?.tenTuan ?? "Chưa có lịch"))",
                         "• Nhân viên: \(soNV) người (\(self.khoiLichNV?.tenTuan ?? "Chưa có lịch"))",
                         "• Check-in (R2): \(soCI) lượt từ cổng DMX275"
                     ]
+                    if !dsSai.isEmpty {
+                        let mauTen = dsSai.prefix(3).map { "\($0.banGhi.tenSachKhongNgoac) (\($0.ketQua.nhanGhimNgan))" }.joined(separator: ", ")
+                        dong.append("• 🚨 Cảnh báo: \(dsSai.count) lượt phát sai tuyến/lệch điểm (\(mauTen))")
+                    }
                     if soPG == 0 && soNV == 0 {
                         dong.append("\n💡 Hãy vào web DMX275 đăng ký ca PG hoặc dán lịch NV để đồng bộ tự động qua Cloudflare D1 & R2.")
                     } else {
@@ -3733,6 +3813,16 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             r.lineDashPattern = [6, 4]
             return r
         }
+        if let poly = overlay as? DuongCanhBaoSaiTuyenPolyline {
+            let r = MKPolylineRenderer(polyline: poly)
+            r.strokeColor = poly.laSaiSangTuyenKhac
+                ? UIColor(red: 0.86, green: 0.15, blue: 0.15, alpha: 0.92)
+                : UIColor(red: 0.92, green: 0.35, blue: 0.05, alpha: 0.90)
+            r.lineWidth = 2.8
+            r.lineDashPattern = [7, 5]
+            r.lineCap = .round
+            return r
+        }
         if let poly = overlay as? TuyenPhatToRoiPolyline {
             let r = MKPolylineRenderer(polyline: poly)
             if poly.laVienNen {
@@ -3764,6 +3854,9 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
                 ?? KhungGhimCheckInPWAView(annotation: pwaAnn, reuseIdentifier: id)
             view.annotation = pwaAnn
             let mauTuyen: UIColor? = {
+                if let tPhan = pwaAnn.ketQuaKiemTra?.tuyenDuocPhan {
+                    return tPhan.mauTuyen
+                }
                 if let stt = pwaAnn.banGhi.soThuTuTuyen {
                     return keHoachMaTran?.cacTuyen.first(where: { $0.soThuTu == stt })?.mauTuyen
                 }
@@ -4031,12 +4124,17 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
         if let pwaAnn = view.annotation as? GhimCheckInPWAAnnotation {
             mapView.deselectAnnotation(pwaAnn, animated: false)
-            moChiTietCheckInPWA(pwaAnn.banGhi)
+            moChiTietCheckInPWA(pwaAnn.banGhi, ketQua: pwaAnn.ketQuaKiemTra)
         }
     }
 
-    private func moChiTietCheckInPWA(_ bc: BanGhiCheckInPWA) {
-        let vc = HopChiTietCheckInPWAViewController(banGhi: bc) { [weak self] bg in
+    private func moChiTietCheckInPWA(_ bc: BanGhiCheckInPWA, ketQua: KetQuaKiemTraViTriCheckIn? = nil) {
+        let kq = ketQua ?? BoKiemTraViTriPhatToRoi.phanTich(
+            banGhi: bc,
+            trong: keHoachMaTran,
+            nguongMet: cauHinhPhanTuyen.nguongKiemSoatMet
+        )
+        let vc = HopChiTietCheckInPWAViewController(banGhi: bc, ketQuaKiemTra: kq) { [weak self] bg in
             self?.zoomDenGhimCheckInPWA(bg)
         }
         let nav = UINavigationController(rootViewController: vc)
@@ -4326,6 +4424,9 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         ])
 
         chonLocMaTran.selectedSegmentIndex = 0
+        chonLocMaTran.apportionsSegmentWidthsByContent = true
+        chonLocMaTran.setTitleTextAttributes([.font: UIFont.systemFont(ofSize: 11, weight: .bold)], for: .normal)
+        chonLocMaTran.setTitleTextAttributes([.font: UIFont.systemFont(ofSize: 11, weight: .heavy)], for: .selected)
         chonLocMaTran.addTarget(self, action: #selector(doiBoLocMaTran), for: .valueChanged)
 
         nganDanhSachMaTran.axis = .vertical
@@ -4712,7 +4813,22 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             nhanTrangThaiDongBo.text = "\(soPG) PG • \(soNV) NV • \(soCI) check-in\(mocTG)"
         }
 
-        nutKiemSoatTuan.setTitle(soCI > 0 ? "🛡️ Kiểm soát (\(soCI))" : "🛡️ Kiểm soát", for: .normal)
+        let nguongGPS = cauHinhPhanTuyen.nguongKiemSoatMet
+        let dsSaiToanBo = BoKiemTraViTriPhatToRoi.locCacCheckInSaiDiem(
+            trong: dsCheckInPWA,
+            keHoach: keHoachMaTran,
+            nguongMet: nguongGPS
+        )
+        let soSai = dsSaiToanBo.count
+        if soSai > 0 {
+            nutKiemSoatTuan.setTitle("🚨 Kiểm soát (\(soSai) sai)", for: .normal)
+            nutKiemSoatTuan.backgroundColor = UIColor(red: 0.86, green: 0.15, blue: 0.15, alpha: 1.0)
+        } else {
+            nutKiemSoatTuan.setTitle(soCI > 0 ? "🛡️ Kiểm soát (\(soCI))" : "🛡️ Kiểm soát", for: .normal)
+            nutKiemSoatTuan.backgroundColor = BangMauBCTD.xanhLaDam
+        }
+        chonLocMaTran.setTitle(soSai > 0 ? "🚨 Sai (\(soSai))" : "🚨 Sai điểm", forSegmentAt: 3)
+        capNhatNutCheDoTrangThaiPhat()
 
         let bangThang = KhoSoXoayTuaThang.dungChung.layBangThang()
         let daPhatThang = bangThang.filter { !$0.cacTuanDaPhat.isEmpty }.count
@@ -4753,16 +4869,43 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             return
         }
 
-        // Tính các tuyến chưa phát (có tính cả các buổi đã nhận check-in từ DMX275!)
+        // Tính các tuyến chưa phát (chỉ tính hoàn thành nếu đã tick thủ công hoặc có check-in PWA ĐÚNG điểm!)
+        let checkInTheoO: [String: [(banGhi: BanGhiCheckInPWA, ketQua: KetQuaKiemTraViTriCheckIn)]] = Dictionary(
+            kh.cacO.map { o in
+                (o.id, BoKiemTraViTriPhatToRoi.locCheckInChoBuoi(o: o, keHoach: kh, trong: self.dsCheckInPWA, nguongMet: nguongGPS))
+            },
+            uniquingKeysWith: { dau, _ in dau }
+        )
         let oHoanThanh: (OMaTranPhatToRoi) -> Bool = { o in
-            o.daPhat || !KhoCheckInPWADongBo.locCheckIn(choO: o, cacTuyen: kh.cacTuyen, trong: self.dsCheckInPWA).isEmpty
+            let ds = checkInTheoO[o.id] ?? []
+            return o.daPhat || ds.contains(where: { !$0.ketQua.laSaiViTri })
+        }
+        let oCoSaiDiem: (OMaTranPhatToRoi) -> Bool = { o in
+            let ds = checkInTheoO[o.id] ?? []
+            if ds.contains(where: { $0.ketQua.laSaiViTri }) { return true }
+            let dsBC = KhoBangChungPhatToRoi.dungChung.layBangChung(choOId: o.id)
+            return dsBC.contains(where: { !$0.trangThaiViTri.hopLe })
         }
         let tuyenDaPhatIDs = Set(kh.cacO.filter(oHoanThanh).map { $0.tuyenId })
         let tuyenChuaPhat = kh.cacTuyen.filter { !tuyenDaPhatIDs.contains($0.id) }
         let soBuoiChuaPhat = kh.cacO.filter { !oHoanThanh($0) }.count
 
-        if tuyenChuaPhat.isEmpty {
-            nhanNhacTuyenChuaPhat.text = "✅ Đã phủ kín toàn bộ \(kh.cacTuyen.count) tuyến tờ rơi tuần này!"
+        let canhBaoSaiStr: String? = {
+            guard !dsSaiToanBo.isEmpty else { return nil }
+            let tomTatTen = dsSaiToanBo.prefix(3).map { "\($0.banGhi.tenSachKhongNgoac) (\($0.ketQua.nhanGhimNgan))" }.joined(separator: ", ")
+            let them = dsSaiToanBo.count > 3 ? " +\(dsSaiToanBo.count - 3) nữa" : ""
+            return "🚨 Phát hiện \(dsSaiToanBo.count) lượt phát SAI TUYẾN/LỆCH ĐIỂM: \(tomTatTen)\(them)"
+        }()
+
+        if let cb = canhBaoSaiStr {
+            let dongPhu = tuyenChuaPhat.isEmpty
+                ? "✅ Đã phủ đủ \(kh.cacTuyen.count) tuyến, nhưng cần kiểm tra các điểm sai trên."
+                : "⚠️ Còn \(tuyenChuaPhat.count)/\(kh.cacTuyen.count) tuyến chưa xong (\(soBuoiChuaPhat) buổi)."
+            nhanNhacTuyenChuaPhat.text = "\(cb)\n\(dongPhu)"
+            nhanNhacTuyenChuaPhat.textColor = BangMauBCTD.doYeuChu
+            khungNhacTuyen.backgroundColor = BangMauBCTD.doYeuPill
+        } else if tuyenChuaPhat.isEmpty {
+            nhanNhacTuyenChuaPhat.text = "✅ Đã phủ kín toàn bộ \(kh.cacTuyen.count) tuyến tờ rơi tuần này! (0 lượt sai điểm)"
             nhanNhacTuyenChuaPhat.textColor = BangMauBCTD.xanhDatChu
             khungNhacTuyen.backgroundColor = BangMauBCTD.xanhDatPill
         } else {
@@ -4776,6 +4919,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         switch chonLocMaTran.selectedSegmentIndex {
         case 1: dsHien = kh.cacO.filter { !oHoanThanh($0) }
         case 2: dsHien = kh.cacO.filter { oHoanThanh($0) }
+        case 3: dsHien = kh.cacO.filter { oCoSaiDiem($0) }
         default: dsHien = kh.cacO
         }
 
@@ -4916,21 +5060,36 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
                 let thu = (buoi.thuIndex >= 0 && buoi.thuIndex < BoPhanTichLichCaExcel.tenThu.count) ? BoPhanTichLichCaExcel.tenThu[buoi.thuIndex] : "Thứ"
                 let khungGio = (buoi.buoi == "Sáng") ? "07:00–09:00" : "16:30–18:30"
                 let tuyen = kh?.cacTuyen.first(where: { $0.id == buoi.tuyenId })
-                let checkInsBuoi = KhoCheckInPWADongBo.locCheckIn(choTenNguoi: tenChon, soThuTuTuyen: tuyen?.soThuTu, trong: dsCheckInPWA)
-                let daXong = buoi.daPhat || !checkInsBuoi.isEmpty
-                let ttStr = checkInsBuoi.first.map { "✅ Đã check-in PWA lúc \($0.thoiGian)" } ?? (daXong ? "✅ Đã hoàn thành" : "⏳ Chưa hoàn thành")
+                let checkInsPhanTich = BoKiemTraViTriPhatToRoi.locCheckInChoBuoi(
+                    o: buoi,
+                    keHoach: kh,
+                    trong: dsCheckInPWA,
+                    nguongMet: cauHinhPhanTuyen.nguongKiemSoatMet
+                ).filter { BoKiemTraViTriPhatToRoi.khopTen($0.banGhi.hoTen, tenChon) }
+                let itemSaiDau = checkInsPhanTich.first(where: { $0.ketQua.laSaiViTri })
+                let itemHienDau = itemSaiDau ?? checkInsPhanTich.first
+                let coSai = (itemSaiDau != nil)
+                let daXong = buoi.daPhat || checkInsPhanTich.contains(where: { !$0.ketQua.laSaiViTri })
+                let ttStr: String
+                if let sai = itemSaiDau {
+                    ttStr = "\(sai.ketQua.tieuDeTrangThai) (\(sai.banGhi.thoiGian))"
+                } else if let ok = checkInsPhanTich.first {
+                    ttStr = "✅ Đã check-in PWA lúc \(ok.banGhi.thoiGian) • \(ok.ketQua.tieuDeTrangThai)"
+                } else {
+                    ttStr = daXong ? "✅ Đã hoàn thành" : "⏳ Chưa hoàn thành"
+                }
                 let kmStr = tuyen.map { " • \(BoDanDuongTuyenThucTe.dinhDangKhoangCach($0.tongQuangDuongMet)) • 🛵 ~\(BoDanDuongTuyenThucTe.dinhDangPhut($0.thoiGianXeMayPhut))" } ?? ""
 
                 let theBuoi = UIView()
-                theBuoi.backgroundColor = BangMauBCTD.nenThe
+                theBuoi.backgroundColor = coSai ? BangMauBCTD.doYeuNenDong : BangMauBCTD.nenThe
                 theBuoi.layer.cornerRadius = 9
-                theBuoi.layer.borderWidth = 1
-                theBuoi.layer.borderColor = (daXong ? BangMauBCTD.xanhLaDam : BangMauBCTD.vienXanhNhat).withAlphaComponent(0.6).cgColor
+                theBuoi.layer.borderWidth = coSai ? 1.5 : 1
+                theBuoi.layer.borderColor = (coSai ? BangMauBCTD.doYeuVach : (daXong ? BangMauBCTD.xanhLaDam : BangMauBCTD.vienXanhNhat).withAlphaComponent(0.6)).cgColor
 
                 let lb = UILabel()
                 lb.text = "🗓️ \(thu) • \(buoi.buoi) (\(khungGio))\n🛣️ \(buoi.tenTuyen)\(kmStr)\n📍 \(buoi.moTaTuyen)\n\(ttStr)"
                 lb.font = .systemFont(ofSize: 12, weight: .semibold)
-                lb.textColor = BangMauBCTD.chuChinh
+                lb.textColor = coSai ? BangMauBCTD.doYeuChu : BangMauBCTD.chuChinh
                 lb.numberOfLines = 0
                 lb.lineBreakMode = .byWordWrapping
                 lb.adjustsFontSizeToFitWidth = false
@@ -4954,16 +5113,16 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
                     hangNut.addArrangedSubview(nutChiDan)
                 }
 
-                if let bcDau = checkInsBuoi.first {
+                if let itemDau = itemHienDau {
                     let nutAnh = UIButton(type: .system)
-                    nutAnh.setTitle("🖼️ Xem ảnh & vị trí", for: .normal)
+                    nutAnh.setTitle(coSai ? "🚨 Xem vị trí sai" : "🖼️ Xem ảnh & vị trí", for: .normal)
                     nutAnh.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
                     nutAnh.setTitleColor(.white, for: .normal)
-                    nutAnh.backgroundColor = BangMauBCTD.xanhLaDam
+                    nutAnh.backgroundColor = coSai ? UIColor(red: 0.86, green: 0.15, blue: 0.15, alpha: 1.0) : BangMauBCTD.xanhLaDam
                     nutAnh.layer.cornerRadius = 8
                     nutAnh.contentEdgeInsets = UIEdgeInsets(top: 6, left: 6, bottom: 6, right: 6)
                     nutAnh.addAction(UIAction { [weak self] _ in
-                        self?.moChiTietCheckInPWA(bcDau)
+                        self?.moChiTietCheckInPWA(itemDau.banGhi, ketQua: itemDau.ketQua)
                     }, for: .touchUpInside)
                     hangNut.addArrangedSubview(nutAnh)
                 } else {
@@ -5099,24 +5258,46 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         lbNS.lineBreakMode = .byWordWrapping
         lbNS.adjustsFontSizeToFitWidth = false
 
-        // Trạng thái kiểm soát bằng chứng vị trí Google Maps + Ảnh minh chứng (gộp cả PWA đồng bộ & nội bộ)
+        // Trạng thái kiểm soát bằng chứng vị trí Google Maps + Ảnh minh chứng (gộp cả PWA đồng bộ & nội bộ + phát hiện sai tuyến)
         let dsBangChung = KhoBangChungPhatToRoi.dungChung.layBangChung(choOId: o.id)
-        let dsPWA = KhoCheckInPWADongBo.locCheckIn(choO: o, cacTuyen: keHoachMaTran?.cacTuyen ?? [], trong: dsCheckInPWA)
+        let dsPWAPhanTich = BoKiemTraViTriPhatToRoi.locCheckInChoBuoi(
+            o: o,
+            keHoach: keHoachMaTran,
+            trong: dsCheckInPWA,
+            nguongMet: cauHinhPhanTuyen.nguongKiemSoatMet
+        )
+        let dsPWASai = dsPWAPhanTich.filter { $0.ketQua.laSaiViTri }
+        let coSaiPWA = !dsPWASai.isEmpty
         let tuyenTuongUng = keHoachMaTran?.cacTuyen.first(where: { $0.id == o.tuyenId })
         let tongDiem = tuyenTuongUng?.cacDiemMucTieu.count ?? 0
         let soDiemCheck = Set(dsBangChung.map { $0.diemId }).count
         let soHopLe = dsBangChung.filter { $0.trangThaiViTri.hopLe }.count
         let coLech = dsBangChung.contains(where: { !$0.trangThaiViTri.hopLe })
-        let tongMinhChung = dsPWA.count + dsBangChung.count
+        let tongMinhChung = dsPWAPhanTich.count + dsBangChung.count
+
+        if coSaiPWA || coLech {
+            the.backgroundColor = BangMauBCTD.doYeuNenDong
+            the.layer.borderWidth = 1.5
+            the.layer.borderColor = BangMauBCTD.doYeuVach.cgColor
+        }
 
         let lbKiemSoat = UILabel()
         lbKiemSoat.font = .systemFont(ofSize: 11.5, weight: .bold)
         lbKiemSoat.numberOfLines = 0
         lbKiemSoat.lineBreakMode = .byWordWrapping
         lbKiemSoat.adjustsFontSizeToFitWidth = false
-        if !dsPWA.isEmpty {
-            let tenNop = dsPWA.map { "\($0.tenSachKhongNgoac) (\($0.thoiGian))" }.prefix(2).joined(separator: ", ")
-            lbKiemSoat.text = "✅ Hoàn thành (PWA): \(dsPWA.count) ảnh/GPS • \(tenNop)"
+        if coSaiPWA {
+            let chiTietSai = dsPWASai.prefix(2).map { item -> String in
+                let ten = item.banGhi.tenSachKhongNgoac
+                let nhan = item.ketQua.nhanGhimNgan
+                let kc = item.ketQua.kcDenTuyenPhanMet.map { " • cách \(BoKiemTraViTriPhatToRoi.dinhDangMet($0))" } ?? ""
+                return "\(ten) (\(nhan)\(kc))"
+            }.joined(separator: ", ")
+            lbKiemSoat.text = "🚨 CẢNH BÁO SAI ĐIỂM: \(chiTietSai)"
+            lbKiemSoat.textColor = BangMauBCTD.doYeuChu
+        } else if !dsPWAPhanTich.isEmpty {
+            let tenNop = dsPWAPhanTich.map { "\($0.banGhi.tenSachKhongNgoac) (\($0.banGhi.thoiGian))" }.prefix(2).joined(separator: ", ")
+            lbKiemSoat.text = "✅ Hoàn thành (PWA): \(dsPWAPhanTich.count) ảnh/GPS • 🟢 Đúng tuyến • \(tenNop)"
             lbKiemSoat.textColor = BangMauBCTD.xanhLaDam
         } else if dsBangChung.isEmpty {
             lbKiemSoat.text = "⏳ Chưa hoàn thành: Chưa có check-in & ảnh từ PWA"
@@ -5162,18 +5343,26 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         nutSuaNhanSu.addTarget(self, action: #selector(bamSuaNhanSuTuyen(_:)), for: .touchUpInside)
 
         let nutKiemSoat = UIButton(type: .system)
-        nutKiemSoat.setTitle(tongMinhChung == 0 ? "📍 Check-in" : "🖼️ Xem ảnh (\(tongMinhChung))", for: .normal)
+        let tieuDeNutKS: String
+        if tongMinhChung == 0 {
+            tieuDeNutKS = "📍 Check-in"
+        } else if coSaiPWA || coLech {
+            tieuDeNutKS = "🚨 Xem sai (\(tongMinhChung))"
+        } else {
+            tieuDeNutKS = "🖼️ Xem ảnh (\(tongMinhChung))"
+        }
+        nutKiemSoat.setTitle(tieuDeNutKS, for: .normal)
         nutKiemSoat.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
         nutKiemSoat.titleLabel?.numberOfLines = 0
         nutKiemSoat.titleLabel?.lineBreakMode = .byWordWrapping
         nutKiemSoat.titleLabel?.adjustsFontSizeToFitWidth = false
         nutKiemSoat.setTitleColor(.white, for: .normal)
-        nutKiemSoat.backgroundColor = tongMinhChung == 0 ? BangMauBCTD.xanhChuDao : (coLech && dsPWA.isEmpty ? .systemRed : BangMauBCTD.xanhLaDam)
+        nutKiemSoat.backgroundColor = tongMinhChung == 0 ? BangMauBCTD.xanhChuDao : ((coSaiPWA || coLech) ? UIColor(red: 0.86, green: 0.15, blue: 0.15, alpha: 1.0) : BangMauBCTD.xanhLaDam)
         nutKiemSoat.layer.cornerRadius = 8
         nutKiemSoat.contentEdgeInsets = UIEdgeInsets(top: 6, left: 6, bottom: 6, right: 6)
-        if let pwaDau = dsPWA.first {
+        if let pwaUuTien = dsPWASai.first ?? dsPWAPhanTich.first {
             nutKiemSoat.addAction(UIAction { [weak self] _ in
-                self?.moChiTietCheckInPWA(pwaDau)
+                self?.moChiTietCheckInPWA(pwaUuTien.banGhi, ketQua: pwaUuTien.ketQua)
             }, for: .touchUpInside)
         } else {
             nutKiemSoat.accessibilityIdentifier = o.id
@@ -5264,6 +5453,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         let vc = HopQuanLyCheckInPWAViewController(
             keHoach: keHoachMaTran,
             dsCheckIn: dsCheckInPWA,
+            nguongKiemSoatMet: cauHinhPhanTuyen.nguongKiemSoatMet,
             khiCapNhatCheckIn: { [weak self] dsMoi in
                 guard let self else { return }
                 self.dsCheckInPWA = dsMoi
