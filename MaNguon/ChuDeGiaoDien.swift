@@ -62,7 +62,11 @@ final class ThanhTopbarGradientView: UIView {
 }
 
 enum BangMauBCTD {
-    static let phienBanApp = "2.1.9"
+    static var phienBanApp: String {
+        let ver = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return ver.isEmpty ? "2.2.0" : ver
+    }
     private static let khoaLuuGiaoDien = "dmx.giaoDienHienThi"
 
     static var giaoDienHienTai: GiaoDienHienThi {

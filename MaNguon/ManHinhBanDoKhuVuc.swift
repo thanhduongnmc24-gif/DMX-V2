@@ -3564,12 +3564,21 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         guard let kh = keHoachMaTran, !kh.cacTuyen.isEmpty else { return }
         let dau = danhSachTamDangChonDeQuet().first?.toaDo ?? tamQuet
         BoDongBoCheckInPWA.dungChung.dongBoLichPhanTuyenLenDMX275(keHoach: kh, tamToaDo: dau) { [weak self] res in
-            guard hienKetQua, let self else { return }
+            guard let self else { return }
             switch res {
             case .success(let msg):
-                self.hienThongBao(tieuDe: "☁️ Đã đẩy lịch lên DMX275", noiDung: msg + "\n\nPG/NV mở cổng DMX275 mục Check-in sẽ thấy ngay tuyến đường & lịch phát của mình.")
+                let df = DateFormatter()
+                df.locale = Locale(identifier: "vi_VN")
+                df.dateFormat = "HH:mm"
+                let gio = df.string(from: Date())
+                self.nhanTrangThaiDongBo.text = "☁️ Đã đẩy \(kh.cacTuyen.count) tuyến lên web DMX275 (\(gio))"
+                if hienKetQua {
+                    self.hienThongBao(tieuDe: "☁️ Đã đẩy lịch lên DMX275", noiDung: msg + "\n\nPG/NV mở cổng DMX275 mục Check-in sẽ thấy ngay tuyến đường & lịch phát của mình.")
+                }
             case .failure(let loi):
-                self.hienThongBao(tieuDe: "Chưa đẩy được lên DMX275", noiDung: loi.localizedDescription)
+                if hienKetQua {
+                    self.hienThongBao(tieuDe: "Chưa đẩy được lên DMX275", noiDung: loi.localizedDescription)
+                }
             }
         }
     }
@@ -5710,6 +5719,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         keHoachMaTran = kh
         KhoMaTranPhatToRoi.dungChung.luuKeHoach(kh)
         capNhatGiaoDienMaTran()
+        dongBoLichLenDMX275Nen()
     }
 
     private func capNhatGiaoDienMaTran() {
