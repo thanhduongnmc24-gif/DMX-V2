@@ -1017,11 +1017,66 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
 
     private let chieuRongCot: [CGFloat] = [42, 224, 52, 92, 92, 96, 88, 88]
     private var tongChieuRongBang: CGFloat { chieuRongCot.reduce(0, +) }
-    private let chieuRongCotTienDo: [CGFloat] = [44, 290, 174, 118, 124]
-    private var tongChieuRongBangTienDo: CGFloat { chieuRongCotTienDo.reduce(0, +) }
+    private let rongBangTienDoXuatAnh: CGFloat = 710
     private var rangBuocRongBang: NSLayoutConstraint?
     private var kieuHienThiDangDung: KieuHienThiBaoCao {
-        hieuLucXemDuKien ? .theGon : KhoDuLieu.dungChung.caiDat.kieuHienThi
+        let kieuCaiDat = KhoDuLieu.dungChung.caiDat.kieuHienThi
+        if kieuCaiDat == .bangTienDoNhom { return .bangTienDoNhom }
+        return hieuLucXemDuKien ? .theGon : kieuCaiDat
+    }
+
+    private var rongBangTienDoManHinh: CGFloat {
+        let w = cuonNgang.bounds.width > 10 ? cuonNgang.bounds.width : bounds.width
+        return max(348, floor(w))
+    }
+
+    private func chieuRongCotTienDo(choRong rong: CGFloat) -> [CGFloat] {
+        if rong >= 600 {
+            let w0: CGFloat = 38
+            let w2: CGFloat = 176
+            let w3: CGFloat = 114
+            let w4: CGFloat = 130
+            let w1 = max(180, rong - w0 - w2 - w3 - w4)
+            return [w0, w1, w2, w3, w4]
+        } else {
+            let w0: CGFloat = 26
+            let w2: CGFloat = 94
+            let w3: CGFloat = 50
+            let w4: CGFloat = 66
+            let w1 = max(104, rong - w0 - w2 - w3 - w4)
+            return [w0, w1, w2, w3, w4]
+        }
+    }
+
+    private var mauNavyDongBo: UIColor {
+        BangMauBCTD.laToiNeon ? BangMauBCTD.nenMenuToi : UIColor(red: 0.05, green: 0.17, blue: 0.42, alpha: 1.0)
+    }
+
+    private var mauVangDongBo: UIColor {
+        BangMauBCTD.laToiNeon ? BangMauBCTD.vangChuDao : UIColor(red: 1.0, green: 0.85, blue: 0.08, alpha: 1.0)
+    }
+
+    private var mauNenNutDongBo: UIColor {
+        BangMauBCTD.laToiNeon ? BangMauBCTD.nenThePhu : UIColor(red: 0.94, green: 0.96, blue: 0.99, alpha: 1.0)
+    }
+
+    private var mauVienNutDongBo: UIColor {
+        BangMauBCTD.laToiNeon ? BangMauBCTD.vienDam : UIColor(red: 0.77, green: 0.84, blue: 0.94, alpha: 1.0)
+    }
+
+    private var mauChuNutDongBo: UIColor {
+        BangMauBCTD.laToiNeon ? BangMauBCTD.chuChinh : UIColor(red: 0.05, green: 0.17, blue: 0.42, alpha: 1.0)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if kieuHienThiDangDung == .bangTienDoNhom {
+            let rongMoi = rongBangTienDoManHinh
+            if abs((rangBuocRongBang?.constant ?? 0) - rongMoi) > 1 {
+                rangBuocRongBang?.constant = rongMoi
+                bang8Cot.reloadData()
+            }
+        }
     }
 
     private let chonBoLoc = UISegmentedControl(items: ["Tất cả", "Đạt", "Chưa đạt"])
@@ -1079,26 +1134,26 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         backgroundColor = .clear
 
         chonBoLoc.selectedSegmentIndex = 0
-        chonBoLoc.apportionsSegmentWidthsByContent = false
-        chonBoLoc.backgroundColor = BangMauBCTD.nenThePhu
-        chonBoLoc.selectedSegmentTintColor = BangMauBCTD.nenMenuToi
+        chonBoLoc.apportionsSegmentWidthsByContent = true
+        chonBoLoc.backgroundColor = BangMauBCTD.laToiNeon ? BangMauBCTD.nenThePhu : UIColor(red: 0.91, green: 0.94, blue: 0.98, alpha: 1.0)
+        chonBoLoc.selectedSegmentTintColor = mauNavyDongBo
         chonBoLoc.setTitleTextAttributes([
-            .font: UIFont.systemFont(ofSize: 11.5, weight: .semibold),
-            .foregroundColor: BangMauBCTD.chuPhu
+            .font: UIFont.systemFont(ofSize: 11, weight: .semibold),
+            .foregroundColor: mauChuNutDongBo
         ], for: .normal)
         chonBoLoc.setTitleTextAttributes([
-            .font: UIFont.systemFont(ofSize: 11.5, weight: .bold),
-            .foregroundColor: BangMauBCTD.vangChuDao
+            .font: UIFont.systemFont(ofSize: 11, weight: .bold),
+            .foregroundColor: mauVangDongBo
         ], for: .selected)
         chonBoLoc.addTarget(self, action: #selector(doiBoLoc), for: .valueChanged)
 
         cauHinhNutDieuKhien(nutChonMonTheoDoi)
-        nutChonMonTheoDoi.backgroundColor = BangMauBCTD.nenThePhu
-        nutChonMonTheoDoi.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
-        nutChonMonTheoDoi.layer.borderColor = BangMauBCTD.vienDam.cgColor
+        nutChonMonTheoDoi.backgroundColor = mauNenNutDongBo
+        nutChonMonTheoDoi.setTitleColor(mauChuNutDongBo, for: .normal)
+        nutChonMonTheoDoi.layer.borderColor = mauVienNutDongBo.cgColor
         nutChonMonTheoDoi.showsMenuAsPrimaryAction = false
         nutChonMonTheoDoi.addTarget(self, action: #selector(moBangChonMonTheoDoi), for: .touchUpInside)
-        nutChonMonTheoDoi.widthAnchor.constraint(equalToConstant: 112).isActive = true
+        nutChonMonTheoDoi.widthAnchor.constraint(equalToConstant: 108).isActive = true
         capNhatMenuMonTheoDoi()
 
         nutPhanTramDuKien.setTitle("% dự kiến", for: .normal)
@@ -1112,16 +1167,18 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
 
         nutSapXep.setTitle("⇅ \(kieuSapXep.nhanNgan)", for: .normal)
         cauHinhNutDieuKhien(nutSapXep)
-        nutSapXep.backgroundColor = BangMauBCTD.nenThePhu
-        nutSapXep.tintColor = BangMauBCTD.chuChinh
-        nutSapXep.layer.borderColor = BangMauBCTD.vienDam.cgColor
+        nutSapXep.backgroundColor = mauNenNutDongBo
+        nutSapXep.setTitleColor(mauChuNutDongBo, for: .normal)
+        nutSapXep.tintColor = mauChuNutDongBo
+        nutSapXep.layer.borderColor = mauVienNutDongBo.cgColor
         nutSapXep.addTarget(self, action: #selector(bamMoMenuSapXep), for: .touchUpInside)
 
         capNhatNutSoCot()
         cauHinhNutDieuKhien(nutSoCot)
-        nutSoCot.backgroundColor = BangMauBCTD.nenThePhu
-        nutSoCot.tintColor = BangMauBCTD.chuChinh
-        nutSoCot.layer.borderColor = BangMauBCTD.vienDam.cgColor
+        nutSoCot.backgroundColor = mauNenNutDongBo
+        nutSoCot.setTitleColor(mauChuNutDongBo, for: .normal)
+        nutSoCot.tintColor = mauChuNutDongBo
+        nutSoCot.layer.borderColor = mauVienNutDongBo.cgColor
         nutSoCot.addTarget(self, action: #selector(doiSoCot), for: .touchUpInside)
 
         let hangNutPhu = UIStackView(arrangedSubviews: [nutPhanTramDuKien, nutChiaNhom, nutSapXep, nutSoCot])
@@ -1237,13 +1294,15 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
     private func capNhatGiaoDienNutDuKien() {
         nutPhanTramDuKien.isHidden = (cheDoDoanhThu != .luyKe)
         if hieuLucXemDuKien {
-            nutPhanTramDuKien.backgroundColor = BangMauBCTD.nenMenuToi
-            nutPhanTramDuKien.tintColor = BangMauBCTD.vangChuDao
-            nutPhanTramDuKien.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+            nutPhanTramDuKien.backgroundColor = mauNavyDongBo
+            nutPhanTramDuKien.setTitleColor(mauVangDongBo, for: .normal)
+            nutPhanTramDuKien.tintColor = mauVangDongBo
+            nutPhanTramDuKien.layer.borderColor = mauVangDongBo.cgColor
         } else {
-            nutPhanTramDuKien.backgroundColor = BangMauBCTD.nenThePhu
-            nutPhanTramDuKien.tintColor = BangMauBCTD.chuChinh
-            nutPhanTramDuKien.layer.borderColor = BangMauBCTD.vienDam.cgColor
+            nutPhanTramDuKien.backgroundColor = mauNenNutDongBo
+            nutPhanTramDuKien.setTitleColor(mauChuNutDongBo, for: .normal)
+            nutPhanTramDuKien.tintColor = mauChuNutDongBo
+            nutPhanTramDuKien.layer.borderColor = mauVienNutDongBo.cgColor
         }
     }
 
@@ -1363,23 +1422,28 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let dangChiaNhom = !cacNhomHienThi.isEmpty
         if dangChiaNhom {
             nutChiaNhom.setTitle("📂 \(cacNhomHienThi.count) nhóm", for: .normal)
-            nutChiaNhom.backgroundColor = BangMauBCTD.nenMenuToi
-            nutChiaNhom.setTitleColor(BangMauBCTD.vangChuDao, for: .normal)
-            nutChiaNhom.tintColor = BangMauBCTD.vangChuDao
-            nutChiaNhom.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+            nutChiaNhom.backgroundColor = mauNavyDongBo
+            nutChiaNhom.setTitleColor(mauVangDongBo, for: .normal)
+            nutChiaNhom.tintColor = mauVangDongBo
+            nutChiaNhom.layer.borderColor = mauVangDongBo.cgColor
         } else {
             nutChiaNhom.setTitle("📂 Chia nhóm", for: .normal)
-            nutChiaNhom.backgroundColor = BangMauBCTD.nenThePhu
-            nutChiaNhom.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
-            nutChiaNhom.tintColor = BangMauBCTD.chuChinh
-            nutChiaNhom.layer.borderColor = BangMauBCTD.vienDam.cgColor
+            nutChiaNhom.backgroundColor = mauNenNutDongBo
+            nutChiaNhom.setTitleColor(mauChuNutDongBo, for: .normal)
+            nutChiaNhom.tintColor = mauChuNutDongBo
+            nutChiaNhom.layer.borderColor = mauVienNutDongBo.cgColor
         }
     }
 
     @objc private func moBangChiaNhomMon() {
         guard let vcCha = timViewControllerCha() else { return }
-        let dsTatCa = KhoDuLieu.dungChung.tatCaMonThiDuaDaBiet(themTu: danhSachGoc)
-        let cacMuc = dsTatCa.map { ManHinhChiaNhomThiDua.MucMon(khoa: $0.khoa, ten: $0.ten) }
+        // Chỉ lấy đúng các môn đã quét trong danh sách hiện tại
+        let cacMuc = Dictionary(grouping: danhSachGoc) { self.khoaTheoDoi($0) }
+            .compactMap { khoa, ds -> ManHinhChiaNhomThiDua.MucMon? in
+                guard !khoa.isEmpty, let ten = ds.first?.tenNganhHang else { return nil }
+                return .init(khoa: khoa, ten: ten)
+            }
+            .sorted { tenDeSapXep($0.ten).localizedCaseInsensitiveCompare(tenDeSapXep($1.ten)) == .orderedAscending }
         let hop = ManHinhChiaNhomThiDua(cacMon: cacMuc)
         hop.khiThayDoi = { [weak self] in
             self?.capNhatDanhSach()
@@ -1456,16 +1520,18 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let textTrai = "\(nhom.tieuDe.uppercased()) (\(soMon) môn)"
         let textPhai = xemDuKien ? "DK đạt: \(soDat)/\(soMon) môn" : "Đạt: \(soDat)/\(soMon) môn"
 
-        let rongPhai: CGFloat = 155
-        let lbTrai = UILabel(frame: CGRect(x: 12, y: 0, width: max(60, rong - rongPhai - 24), height: chieuCao))
+        let laHep = (rong < 600)
+        let padNgang: CGFloat = laHep ? 8 : 12
+        let rongPhai: CGFloat = laHep ? 105 : 145
+        let lbTrai = UILabel(frame: CGRect(x: padNgang, y: 0, width: max(60, rong - rongPhai - padNgang * 2 - 4), height: chieuCao))
         lbTrai.text = textTrai
-        lbTrai.font = .systemFont(ofSize: 13, weight: .heavy)
+        lbTrai.font = .systemFont(ofSize: laHep ? 11 : 12, weight: .heavy)
         lbTrai.textColor = .white
         lbTrai.lineBreakMode = .byTruncatingTail
 
-        let lbPhai = UILabel(frame: CGRect(x: rong - rongPhai - 12, y: 0, width: rongPhai, height: chieuCao))
+        let lbPhai = UILabel(frame: CGRect(x: rong - rongPhai - padNgang, y: 0, width: rongPhai, height: chieuCao))
         lbPhai.text = textPhai
-        lbPhai.font = .monospacedDigitSystemFont(ofSize: 12.5, weight: .bold)
+        lbPhai.font = .monospacedDigitSystemFont(ofSize: laHep ? 10.5 : 11.5, weight: .bold)
         lbPhai.textColor = UIColor.white.withAlphaComponent(0.96)
         lbPhai.textAlignment = .right
 
@@ -1516,7 +1582,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         cuonNgang.isHidden = trong || !laBang
         luoi.isHidden = trong || (kieu != .theGon)
         nutSoCot.isHidden = (kieu != .theGon)
-        rangBuocRongBang?.constant = (kieu == .bangTienDoNhom) ? tongChieuRongBangTienDo : tongChieuRongBang
+        rangBuocRongBang?.constant = (kieu == .bangTienDoNhom) ? rongBangTienDoManHinh : tongChieuRongBang
         bang8Cot.separatorStyle = (kieu == .bangTienDoNhom) ? .none : .singleLine
 
         // Luôn đồng bộ lại số dòng/ô của cả UITableView & UICollectionView (kể cả khi danh sách rỗng)
@@ -1650,21 +1716,29 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         hangBang8Cot.count
     }
 
+    func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
+        if kieuHienThiDangDung == .bangTienDoNhom {
+            return rongBangTienDoManHinh < 600 ? 36 : 40
+        }
+        return 42
+    }
+
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
         if kieuHienThiDangDung == .bangTienDoNhom {
-            return taoDongTieuDeBangTienDo(cheDo: cheDoDoanhThu, choXuatAnh: false)
+            return taoDongTieuDeBangTienDo(rong: rongBangTienDoManHinh, cheDo: cheDoDoanhThu, choXuatAnh: false)
         }
         return taoDongTieuDeCot(cheDo: cheDoDoanhThu, xemDuKien: hieuLucXemDuKien)
     }
 
     func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
         guard hangBang8Cot.indices.contains(indexPath.row) else { return 44 }
+        let laBangTienDo = (kieuHienThiDangDung == .bangTienDoNhom)
         switch hangBang8Cot[indexPath.row] {
         case .tieuDeNhom:
-            return 34
+            return laBangTienDo ? 30 : 34
         case .duLieu(_, let dong, _):
-            if kieuHienThiDangDung == .bangTienDoNhom {
-                return tinhChieuCaoDongBangTienDo(dong: dong)
+            if laBangTienDo {
+                return tinhChieuCaoDongBangTienDo(dong: dong, rong: rongBangTienDoManHinh)
             }
             return tinhChieuCaoDong8Cot(dong: dong, hienNhanNV: true)
         }
@@ -1677,14 +1751,15 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
 
         guard hangBang8Cot.indices.contains(indexPath.row) else { return cell }
         let laBangTienDo = (kieuHienThiDangDung == .bangTienDoNhom)
+        let rongTD = rongBangTienDoManHinh
         let viewNoiDung: UIView
         switch hangBang8Cot[indexPath.row] {
         case .tieuDeNhom(let nhom):
             cell.selectionStyle = .none
             viewNoiDung = taoHeaderNhomView(
                 nhom: nhom,
-                rong: laBangTienDo ? tongChieuRongBangTienDo : tongChieuRongBang,
-                chieuCao: 34,
+                rong: laBangTienDo ? rongTD : tongChieuRongBang,
+                chieuCao: laBangTienDo ? 30 : 34,
                 xemDuKien: laBangTienDo ? (cheDoDoanhThu == .luyKe) : hieuLucXemDuKien,
                 boGoc: 0,
                 choXuatAnh: false
@@ -1692,10 +1767,11 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         case .duLieu(let stt, let dong, let maMauNhom):
             cell.selectionStyle = .default
             if laBangTienDo {
-                let caoDong = tinhChieuCaoDongBangTienDo(dong: dong)
+                let caoDong = tinhChieuCaoDongBangTienDo(dong: dong, rong: rongTD)
                 viewNoiDung = taoViewDongBangTienDo(
                     stt: stt,
                     dong: dong,
+                    rong: rongTD,
                     chieuCao: caoDong,
                     maMauNhom: maMauNhom,
                     choXuatAnh: false
@@ -1975,48 +2051,50 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
 
     // MARK: - Mẫu 3: Bảng Tiến Độ Nhóm (Thanh tiến độ trong dòng + đánh dấu ★ nổi bật)
 
-    private func tinhChieuCaoDongBangTienDo(dong: DongThiDua) -> CGFloat {
-        let rongTen = chieuRongCotTienDo[1] - 12
+    private func tinhChieuCaoDongBangTienDo(dong: DongThiDua, rong: CGFloat) -> CGFloat {
+        let cot = chieuRongCotTienDo(choRong: rong)
+        let laHep = (rong < 600)
+        let rongTen = cot[1] - (laHep ? 8 : 12)
         let coSao = KhoDuLieu.dungChung.caiDat.coDanhDauSao(khoa: khoaTheoDoi(dong))
         let chuoiTen = coSao ? "★ \(dong.tenNganhHang)" : dong.tenNganhHang
-        let fontTen = UIFont.systemFont(ofSize: 14, weight: .bold)
+        let fontTen = UIFont.systemFont(ofSize: laHep ? 11.5 : 12.5, weight: .bold)
         let rect = (chuoiTen as NSString).boundingRect(
             with: CGSize(width: rongTen, height: CGFloat.greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: [.font: fontTen],
             context: nil
         )
-        return max(48, ceil(rect.height) + 22)
+        return max(laHep ? 42 : 44, ceil(rect.height) + (laHep ? 16 : 20))
     }
 
-    private func taoDongTieuDeBangTienDo(cheDo: LoaiCheDoDoanhThu? = nil, choXuatAnh: Bool = false) -> UIView {
+    private func taoDongTieuDeBangTienDo(rong: CGFloat, cheDo: LoaiCheDoDoanhThu? = nil, choXuatAnh: Bool = false) -> UIView {
         let cheDoHT = cheDo ?? cheDoDoanhThu
-        let rong = tongChieuRongBangTienDo
-        let cao: CGFloat = 42
+        let cot = chieuRongCotTienDo(choRong: rong)
+        let laHep = (rong < 600)
+        let cao: CGFloat = laHep ? 36 : 40
         let khung = UIView(frame: CGRect(x: 0, y: 0, width: rong, height: cao))
-        khung.backgroundColor = UIColor(red: 1.0, green: 0.85, blue: 0.08, alpha: 1.0) // Vàng đậm nổi bật
+        khung.backgroundColor = UIColor(red: 1.0, green: 0.85, blue: 0.08, alpha: 1.0)
 
-        let tieuDe = [
-            "STT",
-            "Môn thi đua",
-            "Thực hiện / Target",
-            "Hoàn thành",
-            cheDoHT == .luyKe ? "DK cuối tháng" : "Dự kiến"
-        ]
+        let tieuDe: [String]
+        if laHep {
+            tieuDe = ["STT", "Môn thi đua", "TH / Target", "HT", cheDoHT == .luyKe ? "DK tháng" : "Dự kiến"]
+        } else {
+            tieuDe = ["STT", "Môn thi đua", "Thực hiện / Target", "Hoàn thành", cheDoHT == .luyKe ? "DK cuối tháng" : "Dự kiến"]
+        }
         let canLe: [NSTextAlignment] = [.center, .left, .right, .center, .right]
         var x: CGFloat = 0
         for i in 0..<tieuDe.count {
-            let w = chieuRongCotTienDo[i]
-            let padTrai: CGFloat = (i == 1) ? 8 : 6
-            let padPhai: CGFloat = (i == 4) ? 12 : 6
-            let lb = UILabel(frame: CGRect(x: x + padTrai, y: 2, width: w - padTrai - padPhai, height: cao - 4))
+            let w = cot[i]
+            let padTrai: CGFloat = (i == 1) ? (laHep ? 4 : 8) : (laHep ? 2 : 6)
+            let padPhai: CGFloat = (i == 4) ? (laHep ? 6 : 12) : (laHep ? 2 : 6)
+            let lb = UILabel(frame: CGRect(x: x + padTrai, y: 2, width: max(12, w - padTrai - padPhai), height: cao - 4))
             lb.text = tieuDe[i]
-            lb.font = .systemFont(ofSize: 14.5, weight: .heavy)
+            lb.font = .systemFont(ofSize: laHep ? 10.5 : 13, weight: .heavy)
             lb.textColor = UIColor(red: 0.07, green: 0.09, blue: 0.15, alpha: 1.0)
             lb.textAlignment = canLe[i]
             lb.numberOfLines = 1
             lb.adjustsFontSizeToFitWidth = true
-            lb.minimumScaleFactor = 0.8
+            lb.minimumScaleFactor = 0.78
             khung.addSubview(lb)
             x += w
         }
@@ -2026,23 +2104,25 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
     private func taoViewDongBangTienDo(
         stt: Int,
         dong: DongThiDua,
+        rong: CGFloat,
         chieuCao: CGFloat,
         maMauNhom: MauNhomThiDua?,
         choXuatAnh: Bool
     ) -> UIView {
-        let rong = tongChieuRongBangTienDo
+        let cot = chieuRongCotTienDo(choRong: rong)
+        let laHep = (rong < 600)
         let mauNhom = maMauNhom ?? .xam
         let khung = UIView(frame: CGRect(x: 0, y: 0, width: rong, height: chieuCao))
         khung.backgroundColor = mauNhom.mauNenNhat(choXuatAnh: choXuatAnh)
 
-        // Thanh tiến độ ngang theo % Hoàn thành (chạy từ mép trái tới hết cột Thực hiện / Target)
-        let rongVungTienDo = chieuRongCotTienDo[0] + chieuRongCotTienDo[1] + chieuRongCotTienDo[2]
+        // Thanh tiến độ ngang theo % Hoàn thành (từ mép trái tới hết cột Thực hiện / Target)
+        let rongVungTienDo = cot[0] + cot[1] + cot[2]
         let tyLeHT = CGFloat(min(1.0, max(0.0, dong.phanTramHT / 100.0)))
         if tyLeHT > 0.001 {
-            let rongThanh = max(12, rongVungTienDo * tyLeHT)
-            let thanh = UIView(frame: CGRect(x: 0, y: 2.5, width: rongThanh, height: chieuCao - 5))
+            let rongThanh = max(10, rongVungTienDo * tyLeHT)
+            let thanh = UIView(frame: CGRect(x: 0, y: 2, width: rongThanh, height: chieuCao - 4))
             thanh.backgroundColor = mauNhom.mauThanhTienDo(choXuatAnh: choXuatAnh)
-            thanh.layer.cornerRadius = 8
+            thanh.layer.cornerRadius = laHep ? 6 : 8
             thanh.layer.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
             thanh.clipsToBounds = true
             khung.addSubview(thanh)
@@ -2057,20 +2137,20 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         var x: CGFloat = 0
 
         // Cột 0: STT
-        let w0 = chieuRongCotTienDo[0]
-        let lbSTT = UILabel(frame: CGRect(x: x + 4, y: 0, width: w0 - 8, height: chieuCao))
+        let w0 = cot[0]
+        let lbSTT = UILabel(frame: CGRect(x: x + 2, y: 0, width: w0 - 4, height: chieuCao))
         lbSTT.text = "\(stt)"
-        lbSTT.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+        lbSTT.font = .monospacedDigitSystemFont(ofSize: laHep ? 10.5 : 12, weight: .semibold)
         lbSTT.textColor = mauNhom.mauChuTen(choXuatAnh: choXuatAnh).withAlphaComponent(0.78)
         lbSTT.textAlignment = .center
         khung.addSubview(lbSTT)
         x += w0
 
         // Cột 1: Môn thi đua (nổi bật đỏ + ★ nếu được đánh dấu sao)
-        let w1 = chieuRongCotTienDo[1]
-        let lbTen = UILabel(frame: CGRect(x: x + 8, y: 4, width: w1 - 12, height: chieuCao - 8))
+        let w1 = cot[1]
+        let lbTen = UILabel(frame: CGRect(x: x + (laHep ? 4 : 8), y: 3, width: w1 - (laHep ? 8 : 12), height: chieuCao - 6))
         lbTen.text = coSao ? "★ \(dong.tenNganhHang)" : dong.tenNganhHang
-        lbTen.font = .systemFont(ofSize: 14, weight: .bold)
+        lbTen.font = .systemFont(ofSize: laHep ? 11.5 : 12.5, weight: .bold)
         lbTen.textColor = coSao ? mauDoSao : mauNhom.mauChuTen(choXuatAnh: choXuatAnh)
         lbTen.numberOfLines = 0
         lbTen.lineBreakMode = .byWordWrapping
@@ -2078,67 +2158,63 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         x += w1
 
         // Cột 2: Thực hiện / Target + dòng phụ (Đã đạt chỉ tiêu / Còn thiếu ...)
-        let w2 = chieuRongCotTienDo[2]
-        let lbSo = UILabel(frame: CGRect(x: x + 4, y: 5, width: w2 - 10, height: 20))
+        let w2 = cot[2]
+        let topSoY: CGFloat = max(3, (chieuCao - (laHep ? 30 : 34)) / 2)
+        let lbSo = UILabel(frame: CGRect(x: x + 2, y: topSoY, width: w2 - (laHep ? 6 : 10), height: laHep ? 16 : 18))
         lbSo.text = "\(dong.thucHien.chuoiSoVN) / \(dong.target.chuoiSoVN)"
-        lbSo.font = .monospacedDigitSystemFont(ofSize: 13.5, weight: .bold)
+        lbSo.font = .monospacedDigitSystemFont(ofSize: laHep ? 10.5 : 12.5, weight: .bold)
         lbSo.textColor = dong.thucHien < 0 ? mauDoSao : mauChuChinh
         lbSo.textAlignment = .right
         lbSo.adjustsFontSizeToFitWidth = true
-        lbSo.minimumScaleFactor = 0.8
+        lbSo.minimumScaleFactor = 0.72
         khung.addSubview(lbSo)
 
-        let lbPhu = UILabel(frame: CGRect(x: x + 4, y: 25, width: w2 - 10, height: 17))
+        let lbPhu = UILabel(frame: CGRect(x: x + 2, y: topSoY + (laHep ? 16 : 18), width: w2 - (laHep ? 6 : 10), height: laHep ? 14 : 16))
         if dong.conThieu <= 0.005 {
-            lbPhu.text = "Đã đạt chỉ tiêu"
+            lbPhu.text = laHep ? "Đã đạt" : "Đã đạt chỉ tiêu"
             lbPhu.textColor = UIColor(red: 0.09, green: 0.50, blue: 0.31, alpha: 1.0)
         } else {
-            lbPhu.text = "Còn thiếu \(dong.conThieu.chuoiSoVN)"
+            lbPhu.text = laHep ? "Thiếu \(dong.conThieu.chuoiSoVN)" : "Còn thiếu \(dong.conThieu.chuoiSoVN)"
             lbPhu.textColor = UIColor(red: 0.72, green: 0.18, blue: 0.18, alpha: 1.0)
         }
-        lbPhu.font = .systemFont(ofSize: 11, weight: .semibold)
+        lbPhu.font = .systemFont(ofSize: laHep ? 9.5 : 10.5, weight: .semibold)
         lbPhu.textAlignment = .right
         lbPhu.adjustsFontSizeToFitWidth = true
-        lbPhu.minimumScaleFactor = 0.82
+        lbPhu.minimumScaleFactor = 0.75
         khung.addSubview(lbPhu)
         x += w2
 
         // Cột 3: Hoàn thành (%)
-        let w3 = chieuRongCotTienDo[3]
+        let w3 = cot[3]
         let ttHT = BangMauBCTD.mauTrangThai(phanTram: dong.phanTramHT)
-        let lbHT = UILabel(frame: CGRect(x: x + 4, y: 0, width: w3 - 8, height: chieuCao))
+        let lbHT = UILabel(frame: CGRect(x: x + 2, y: 0, width: w3 - 4, height: chieuCao))
         lbHT.text = dong.phanTramHT.chuoiPhanTramVN
-        lbHT.font = .monospacedDigitSystemFont(ofSize: 14.5, weight: .heavy)
+        lbHT.font = .monospacedDigitSystemFont(ofSize: laHep ? 11 : 13, weight: .heavy)
         lbHT.textColor = ttHT.chu
         lbHT.textAlignment = .center
         lbHT.adjustsFontSizeToFitWidth = true
-        lbHT.minimumScaleFactor = 0.8
+        lbHT.minimumScaleFactor = 0.75
         khung.addSubview(lbHT)
         x += w3
 
         // Cột 4: DK cuối tháng / Dự kiến (pill gọn + dấu ✓ khi đạt)
-        let w4 = chieuRongCotTienDo[4]
+        let w4 = cot[4]
         let ttDK = BangMauBCTD.mauTrangThai(phanTram: dong.phanTramDuBao)
-        let pillH: CGFloat = 28
-        let pillW: CGFloat = w4 - 18
-        let lbDK = UILabel(frame: CGRect(x: x + 6, y: (chieuCao - pillH) / 2, width: pillW, height: pillH))
-        let ptDKLamTron = Int(round(dong.phanTramDuBao))
-        lbDK.text = dong.daHoanThanhDuBao ? "\(ptDKLamTron)% ✓" : "\(ptDKLamTron)%"
-        lbDK.font = .monospacedDigitSystemFont(ofSize: 14.5, weight: .heavy)
-        lbDK.textColor = ttDK.chu
-        lbDK.textAlignment = .right
-        lbDK.backgroundColor = mauNhom.mauThanhTienDo(choXuatAnh: choXuatAnh).withAlphaComponent(0.58)
-        lbDK.layer.cornerRadius = 6
-        lbDK.clipsToBounds = true
-        lbDK.adjustsFontSizeToFitWidth = true
-        lbDK.minimumScaleFactor = 0.78
-        // Đệm phải nhỏ cho pill nhìn thoáng
-        let khungPill = UIView(frame: lbDK.frame)
-        khungPill.backgroundColor = lbDK.backgroundColor
+        let pillH: CGFloat = laHep ? 24 : 26
+        let pillW: CGFloat = w4 - (laHep ? 10 : 18)
+        let khungPill = UIView(frame: CGRect(x: x + (laHep ? 4 : 6), y: (chieuCao - pillH) / 2, width: pillW, height: pillH))
+        khungPill.backgroundColor = mauNhom.mauThanhTienDo(choXuatAnh: choXuatAnh).withAlphaComponent(0.58)
         khungPill.layer.cornerRadius = 6
         khungPill.clipsToBounds = true
-        lbDK.backgroundColor = .clear
-        lbDK.frame = CGRect(x: 6, y: 0, width: pillW - 14, height: pillH)
+
+        let lbDK = UILabel(frame: CGRect(x: 4, y: 0, width: pillW - (laHep ? 8 : 12), height: pillH))
+        let ptDKLamTron = Int(round(dong.phanTramDuBao))
+        lbDK.text = dong.daHoanThanhDuBao ? "\(ptDKLamTron)% ✓" : "\(ptDKLamTron)%"
+        lbDK.font = .monospacedDigitSystemFont(ofSize: laHep ? 11 : 13, weight: .heavy)
+        lbDK.textColor = ttDK.chu
+        lbDK.textAlignment = .right
+        lbDK.adjustsFontSizeToFitWidth = true
+        lbDK.minimumScaleFactor = 0.72
         khungPill.addSubview(lbDK)
         khung.addSubview(khungPill)
 
@@ -2172,21 +2248,21 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             : "REALTIME (TIẾN ĐỘ THEO NHÓM)"
 
         let le: CGFloat = 16
-        let rongBang = tongChieuRongBangTienDo
+        let rongBang = rongBangTienDoXuatAnh
         let chieuRongAnh = rongBang + le * 2
         let rongNoiDung = rongBang
-        let chieuCaoHeaderCot: CGFloat = 42
-        let chieuCaoHeaderNhom: CGFloat = 34
+        let chieuCaoHeaderCot: CGFloat = 40
+        let chieuCaoHeaderNhom: CGFloat = 32
         let cacNhom = gomNhom(ds)
 
         let tongCaoCacDong: CGFloat
         if ds.isEmpty {
             tongCaoCacDong = 52
         } else if cacNhom.isEmpty {
-            tongCaoCacDong = ds.reduce(CGFloat(0)) { $0 + tinhChieuCaoDongBangTienDo(dong: $1) }
+            tongCaoCacDong = ds.reduce(CGFloat(0)) { $0 + tinhChieuCaoDongBangTienDo(dong: $1, rong: rongBang) }
         } else {
             tongCaoCacDong = cacNhom.reduce(CGFloat(0)) { tong, nhom in
-                let caoMon = nhom.danhSach.reduce(CGFloat(0)) { $0 + tinhChieuCaoDongBangTienDo(dong: $1) }
+                let caoMon = nhom.danhSach.reduce(CGFloat(0)) { $0 + tinhChieuCaoDongBangTienDo(dong: $1, rong: rongBang) }
                 return tong + chieuCaoHeaderNhom + caoMon
             }
         }
@@ -2204,7 +2280,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             thongKePhu: chuThongKe
         )
         let chieuCaoDoanhThu: CGFloat = 272
-        let caoFooter: CGFloat = thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : 32
+        let caoFooter: CGFloat = thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : 30
         let chieuCaoAnh = banner.chieuCao + 14 + chieuCaoDoanhThu + chieuCaoHeaderCot + tongCaoCacDong + caoFooter + le
 
         let khungBaoCao = UIView(frame: CGRect(x: 0, y: 0, width: chieuRongAnh, height: chieuCaoAnh))
@@ -2234,22 +2310,22 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         khungBang.clipsToBounds = true
         khungBaoCao.addSubview(khungBang)
 
-        let header = taoDongTieuDeBangTienDo(cheDo: cheDoDoanhThu, choXuatAnh: true)
+        let header = taoDongTieuDeBangTienDo(rong: rongBang, cheDo: cheDoDoanhThu, choXuatAnh: true)
         header.frame = CGRect(x: 0, y: 0, width: rongBang, height: chieuCaoHeaderCot)
         khungBang.addSubview(header)
 
         if ds.isEmpty {
             let lbTrong = UILabel(frame: CGRect(x: 0, y: chieuCaoHeaderCot, width: rongBang, height: 52))
             lbTrong.text = "Chưa có môn thi đua nào trong danh sách."
-            lbTrong.font = .systemFont(ofSize: 13, weight: .medium)
+            lbTrong.font = .systemFont(ofSize: 12.5, weight: .medium)
             lbTrong.textColor = .gray
             lbTrong.textAlignment = .center
             khungBang.addSubview(lbTrong)
         } else if cacNhom.isEmpty {
             var yDong = chieuCaoHeaderCot
             for (i, dong) in ds.enumerated() {
-                let caoDong = tinhChieuCaoDongBangTienDo(dong: dong)
-                let vDong = taoViewDongBangTienDo(stt: i + 1, dong: dong, chieuCao: caoDong, maMauNhom: nil, choXuatAnh: true)
+                let caoDong = tinhChieuCaoDongBangTienDo(dong: dong, rong: rongBang)
+                let vDong = taoViewDongBangTienDo(stt: i + 1, dong: dong, rong: rongBang, chieuCao: caoDong, maMauNhom: nil, choXuatAnh: true)
                 vDong.frame = CGRect(x: 0, y: yDong, width: rongBang, height: caoDong)
                 khungBang.addSubview(vDong)
                 yDong += caoDong
@@ -2270,10 +2346,11 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
                 yDong += chieuCaoHeaderNhom
 
                 for (i, dong) in nhom.danhSach.enumerated() {
-                    let caoDong = tinhChieuCaoDongBangTienDo(dong: dong)
+                    let caoDong = tinhChieuCaoDongBangTienDo(dong: dong, rong: rongBang)
                     let vDong = taoViewDongBangTienDo(
                         stt: nhom.sttBatDau + i,
                         dong: dong,
+                        rong: rongBang,
                         chieuCao: caoDong,
                         maMauNhom: nhom.maMau,
                         choXuatAnh: true
@@ -2286,9 +2363,9 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         }
 
         if caoFooter > 0 {
-            let lbFooter = UILabel(frame: CGRect(x: le, y: khungBang.frame.maxY + 8, width: rongNoiDung, height: 22))
+            let lbFooter = UILabel(frame: CGRect(x: le, y: khungBang.frame.maxY + 8, width: rongNoiDung, height: 20))
             lbFooter.text = thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines)
-            lbFooter.font = .systemFont(ofSize: 13.5, weight: .heavy)
+            lbFooter.font = .systemFont(ofSize: 13, weight: .heavy)
             lbFooter.textColor = UIColor(red: 0.06, green: 0.19, blue: 0.45, alpha: 1.0)
             lbFooter.textAlignment = .center
             khungBaoCao.addSubview(lbFooter)
@@ -2311,7 +2388,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let xemDK = (cheDoDoanhThu == .luyKe) ? (xemDuKien ?? dangXemDuKien) : false
         let dsXuat = danhSach.map { locVaSapXep($0, xemDuKien: xemDK, cheDoLoc: cheDoDoanhThu) }
             ?? locVaSapXep(danhSachGoc, xemDuKien: xemDK, cheDoLoc: cheDoDoanhThu)
-        let kieu: KieuHienThiBaoCao = xemDK ? .theGon : KhoDuLieu.dungChung.caiDat.kieuHienThi
+        let kieu: KieuHienThiBaoCao = KhoDuLieu.dungChung.caiDat.kieuHienThi
         switch kieu {
         case .bangChiTiet:
             return taoAnhMauBang8Cot(

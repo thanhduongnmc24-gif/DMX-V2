@@ -1153,9 +1153,9 @@ struct NhomMonThiDua: Codable, Hashable, Identifiable {
 
     /// Gợi ý mã nhóm mặc định cho các môn thi đua phổ biến tại Điện Máy Xanh.
     static func goiYNhomMacDinh(choTenMon ten: String) -> String? {
-        let s = ten.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "vi_VN"))
+        let s = ten.lowercased()
             .replacingOccurrences(of: "đ", with: "d")
-            .lowercased()
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "vi_VN"))
 
         let tuKhoaDV = [
             "bao hiem", "sim", "vas", "vay tien", "mo the", "tra cham", "tra gop",

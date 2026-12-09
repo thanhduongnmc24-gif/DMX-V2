@@ -41,7 +41,7 @@ final class ManHinhChiaNhomThiDua: UIViewController {
         view.backgroundColor = UIColor.black.withAlphaComponent(0.14)
 
         let khung = UIView()
-        khung.backgroundColor = BangMauBCTD.xanhChuDao
+        khung.backgroundColor = BangMauBCTD.laToiNeon ? BangMauBCTD.nenMenuToi : UIColor(red: 0.05, green: 0.17, blue: 0.42, alpha: 1.0)
         khung.layer.cornerRadius = 18
         khung.layer.borderWidth = 2.2
         khung.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
@@ -76,14 +76,16 @@ final class ManHinhChiaNhomThiDua: UIViewController {
         // Hàng công tắc bật/tắt hiển thị theo nhóm
         let nhanCongTac = UILabel()
         nhanCongTac.text = "Hiển thị & xuất ảnh theo nhóm (Lũy kế + Realtime)"
-        nhanCongTac.font = .systemFont(ofSize: 12.5, weight: .bold)
+        nhanCongTac.font = .systemFont(ofSize: 12, weight: .bold)
         nhanCongTac.textColor = .white
         nhanCongTac.numberOfLines = 0
+        nhanCongTac.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         congTacTheoNhom.isOn = batTheoNhom
-        congTacTheoNhom.onTintColor = BangMauBCTD.vangSang
+        congTacTheoNhom.onTintColor = UIColor(red: 0.98, green: 0.80, blue: 0.08, alpha: 1.0)
         congTacTheoNhom.addTarget(self, action: #selector(doiCongTacTheoNhom), for: .valueChanged)
         congTacTheoNhom.setContentHuggingPriority(.required, for: .horizontal)
+        congTacTheoNhom.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         let hangCongTac = UIStackView(arrangedSubviews: [nhanCongTac, congTacTheoNhom])
         hangCongTac.axis = .horizontal
@@ -305,9 +307,11 @@ final class ManHinhChiaNhomThiDua: UIViewController {
 
         let lbTen = UILabel()
         lbTen.text = "\(nhom.ten) (\(soMon) môn)"
-        lbTen.font = .systemFont(ofSize: 12.5, weight: .bold)
+        lbTen.font = .systemFont(ofSize: 12, weight: .bold)
         lbTen.textColor = BangMauBCTD.chuChinh
         lbTen.numberOfLines = 0
+        lbTen.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        lbTen.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         let nutLen = taoNutNho("↑", enabled: viTri > 0) { [weak self] in
             guard let self, viTri > 0 else { return }
@@ -331,7 +335,9 @@ final class ManHinhChiaNhomThiDua: UIViewController {
         let cumNut = UIStackView(arrangedSubviews: [nutLen, nutXuong, nutSua, nutXoa])
         cumNut.axis = .horizontal
         cumNut.spacing = 4
+        cumNut.distribution = .fillEqually
         cumNut.setContentHuggingPriority(.required, for: .horizontal)
+        cumNut.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         let hang = UIStackView(arrangedSubviews: [lbTen, cumNut])
         hang.axis = .horizontal
@@ -358,12 +364,16 @@ final class ManHinhChiaNhomThiDua: UIViewController {
         let b = UIButton(type: .system)
         b.setTitle(title, for: .normal)
         b.titleLabel?.font = .systemFont(ofSize: 12, weight: .bold)
-        b.setTitleColor(enabled ? BangMauBCTD.chuChinh : BangMauBCTD.chuMo.withAlphaComponent(0.4), for: .normal)
+        b.setTitleColor(enabled ? BangMauBCTD.chuChinh : BangMauBCTD.chuMo.withAlphaComponent(0.35), for: .normal)
         b.backgroundColor = BangMauBCTD.nenThe
-        b.layer.cornerRadius = 6
+        b.layer.cornerRadius = 7
         b.layer.borderWidth = 0.8
         b.layer.borderColor = BangMauBCTD.vienThe.cgColor
-        b.contentEdgeInsets = UIEdgeInsets(top: 4, left: 7, bottom: 4, right: 7)
+        b.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            b.widthAnchor.constraint(equalToConstant: 28),
+            b.heightAnchor.constraint(equalToConstant: 28)
+        ])
         b.isEnabled = enabled
         b.addAction(UIAction { _ in action() }, for: .touchUpInside)
         return b
