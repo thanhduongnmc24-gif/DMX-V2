@@ -619,11 +619,13 @@ struct BaoCaoSucKhoeDoiNgu: Hashable {
 enum KieuHienThiBaoCao: Int, Codable, CaseIterable {
     case bangChiTiet = 0
     case theGon = 1
+    case bangTienDoNhom = 2
 
     var tieuDe: String {
         switch self {
         case .bangChiTiet: return "Bảng 8 cột"
         case .theGon: return "Thẻ tiến độ"
+        case .bangTienDoNhom: return "Bảng tiến độ"
         }
     }
 
@@ -631,6 +633,7 @@ enum KieuHienThiBaoCao: Int, Codable, CaseIterable {
         switch self {
         case .bangChiTiet: return "bangChiTiet"
         case .theGon: return "theGon"
+        case .bangTienDoNhom: return "bangTienDoNhom"
         }
     }
 
@@ -639,7 +642,11 @@ enum KieuHienThiBaoCao: Int, Codable, CaseIterable {
         if let rawInt = try? container.decode(Int.self), let val = KieuHienThiBaoCao(rawValue: rawInt) {
             self = val
         } else if let rawStr = try? container.decode(String.self) {
-            self = (rawStr == "theGon") ? .theGon : .bangChiTiet
+            switch rawStr {
+            case "theGon": self = .theGon
+            case "bangTienDoNhom": self = .bangTienDoNhom
+            default: self = .bangChiTiet
+            }
         } else {
             self = .bangChiTiet
         }
@@ -1204,6 +1211,7 @@ struct CaiDatDMX: Codable {
     var nhomMonThiDua: [NhomMonThiDua] = NhomMonThiDua.macDinh
     var phanNhomMonThiDua: [String: String] = [:]
     var batHienThiTheoNhomThiDua: Bool = true
+    var monThiDuaDanhDauSao: [String] = []
     var geminiApiKey: String = CaiDatDMX.geminiKeyMacDinh
     var geminiApiKey2: String = ""
     var geminiApiKey3: String = ""
@@ -1226,6 +1234,7 @@ struct CaiDatDMX: Codable {
         case nhomMonThiDua
         case phanNhomMonThiDua
         case batHienThiTheoNhomThiDua
+        case monThiDuaDanhDauSao
         case geminiApiKey
         case geminiApiKey2
         case geminiApiKey3
@@ -1269,6 +1278,7 @@ struct CaiDatDMX: Codable {
         nhomMonThiDua: [NhomMonThiDua] = NhomMonThiDua.macDinh,
         phanNhomMonThiDua: [String: String] = [:],
         batHienThiTheoNhomThiDua: Bool = true,
+        monThiDuaDanhDauSao: [String] = [],
         geminiApiKey: String = CaiDatDMX.geminiKeyMacDinh,
         geminiApiKey2: String = "",
         geminiApiKey3: String = "",
@@ -1299,6 +1309,7 @@ struct CaiDatDMX: Codable {
         self.nhomMonThiDua = nhomMonThiDua.isEmpty ? NhomMonThiDua.macDinh : nhomMonThiDua
         self.phanNhomMonThiDua = phanNhomMonThiDua
         self.batHienThiTheoNhomThiDua = batHienThiTheoNhomThiDua
+        self.monThiDuaDanhDauSao = monThiDuaDanhDauSao
         self.geminiApiKey = geminiApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Self.geminiKeyMacDinh : geminiApiKey
         self.geminiApiKey2 = geminiApiKey2.trimmingCharacters(in: .whitespacesAndNewlines)
         self.geminiApiKey3 = geminiApiKey3.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1339,6 +1350,7 @@ struct CaiDatDMX: Codable {
         nhomMonThiDua = nhomDoc.isEmpty ? NhomMonThiDua.macDinh : nhomDoc
         phanNhomMonThiDua = (try? c.decode([String: String].self, forKey: .phanNhomMonThiDua)) ?? [:]
         batHienThiTheoNhomThiDua = (try? c.decode(Bool.self, forKey: .batHienThiTheoNhomThiDua)) ?? true
+        monThiDuaDanhDauSao = (try? c.decode([String].self, forKey: .monThiDuaDanhDauSao)) ?? []
         let rawKey = (try? c.decode(String.self, forKey: .geminiApiKey))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let luuKeyUD = UserDefaults.standard.string(forKey: "dmx.caiDat.geminiApiKey")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !luuKeyUD.isEmpty && luuKeyUD != Self.geminiKeyMacDinh {
@@ -1417,6 +1429,10 @@ struct CaiDatDMX: Codable {
     func nhomCuaMon(khoa: String) -> NhomMonThiDua? {
         guard let maNhom = phanNhomMonThiDua[khoa] else { return nil }
         return nhomMonThiDua.first(where: { $0.id == maNhom })
+    }
+
+    func coDanhDauSao(khoa: String) -> Bool {
+        monThiDuaDanhDauSao.contains(khoa)
     }
 }
 

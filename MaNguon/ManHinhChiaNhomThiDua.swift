@@ -12,8 +12,9 @@ final class ManHinhChiaNhomThiDua: UIViewController {
     private let cacMon: [MucMon]
     private var dsNhom: [NhomMonThiDua]
     private var banDoNhom: [String: String]
+    private var tapMonSao: Set<String>
     private var batTheoNhom: Bool
-    private var boLocNhomID: String? = nil // nil = Tất cả, "__CHUA_GAN__" = Chưa gán, else nhom.id
+    private var boLocNhomID: String? = nil // nil = Tất cả, "__SAO__" = Đánh dấu ★, "__CHUA_GAN__" = Chưa gán, else nhom.id
 
     private let nhanMoTa = UILabel()
     private let congTacTheoNhom = UISwitch()
@@ -25,6 +26,7 @@ final class ManHinhChiaNhomThiDua: UIViewController {
         let cd = KhoDuLieu.dungChung.caiDat
         self.dsNhom = cd.nhomMonThiDua.isEmpty ? NhomMonThiDua.macDinh : cd.nhomMonThiDua
         self.banDoNhom = cd.phanNhomMonThiDua
+        self.tapMonSao = Set(cd.monThiDuaDanhDauSao)
         self.batTheoNhom = cd.batHienThiTheoNhomThiDua
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .pageSheet
@@ -191,6 +193,7 @@ final class ManHinhChiaNhomThiDua: UIViewController {
         var cd = KhoDuLieu.dungChung.caiDat
         cd.nhomMonThiDua = dsNhom
         cd.phanNhomMonThiDua = banDoNhom
+        cd.monThiDuaDanhDauSao = Array(tapMonSao).sorted()
         cd.batHienThiTheoNhomThiDua = batTheoNhom
         KhoDuLieu.dungChung.luuCaiDat(cd)
         NotificationCenter.default.post(name: .yeuCauTaoLaiAnhBaoCaoBot, object: nil)
@@ -210,8 +213,10 @@ final class ManHinhChiaNhomThiDua: UIViewController {
             guard let id = banDoNhom[mon.khoa] else { return false }
             return tapHopLe.contains(id)
         }.count
+        let soSao = cacMon.filter { tapMonSao.contains($0.khoa) }.count
         let trangThai = batTheoNhom ? "Đang bật chia nhóm" : "Đang tắt chia nhóm"
-        nhanMoTa.text = "\(trangThai) • \(dsNhom.count) nhóm • Đã gán \(soDaGan)/\(cacMon.count) môn"
+        let chuoiSao = soSao > 0 ? " • ★ \(soSao) nổi bật" : ""
+        nhanMoTa.text = "\(trangThai) • \(dsNhom.count) nhóm • Đã gán \(soDaGan)/\(cacMon.count) môn\(chuoiSao)"
     }
 
     private func veLaiNoiDung() {
@@ -253,6 +258,9 @@ final class ManHinhChiaNhomThiDua: UIViewController {
         let monHienThi = cacMon.filter { mon in
             guard let loc = boLocNhomID else { return true }
             let idGan = banDoNhom[mon.khoa]
+            if loc == "__SAO__" {
+                return tapMonSao.contains(mon.khoa)
+            }
             if loc == "__CHUA_GAN__" {
                 return idGan == nil || !tapIDNhom.contains(idGan!)
             }
@@ -395,6 +403,16 @@ final class ManHinhChiaNhomThiDua: UIViewController {
             self?.veLaiNoiDung()
         })
 
+        let soSao = cacMon.filter { tapMonSao.contains($0.khoa) }.count
+        hang.addArrangedSubview(taoChipLoc(
+            tieuDe: "★ Nổi bật (\(soSao))",
+            dangChon: boLocNhomID == "__SAO__",
+            mauNen: UIColor(red: 0.86, green: 0.15, blue: 0.15, alpha: 1.0)
+        ) { [weak self] in
+            self?.boLocNhomID = "__SAO__"
+            self?.veLaiNoiDung()
+        })
+
         hang.addArrangedSubview(taoChipLoc(
             tieuDe: "Chưa gán (\(soChuaGan))",
             dangChon: boLocNhomID == "__CHUA_GAN__",
@@ -452,11 +470,43 @@ final class ManHinhChiaNhomThiDua: UIViewController {
         card.layer.borderColor = (nhomHienTai?.maMau.mauVien(choXuatAnh: false) ?? BangMauBCTD.vienThe).cgColor
         card.clipsToBounds = true
 
+        let dangSao = tapMonSao.contains(mon.khoa)
         let lbTen = UILabel()
-        lbTen.text = mon.ten
+        lbTen.text = dangSao ? "★ \(mon.ten)" : mon.ten
         lbTen.font = .systemFont(ofSize: 13.5, weight: .bold)
-        lbTen.textColor = BangMauBCTD.chuChinh
+        lbTen.textColor = dangSao ? UIColor(red: 0.86, green: 0.15, blue: 0.15, alpha: 1.0) : BangMauBCTD.chuChinh
         lbTen.numberOfLines = 0
+
+        let nutSao = UIButton(type: .system)
+        nutSao.setTitle(dangSao ? "★ Nổi bật" : "☆ Đánh dấu *", for: .normal)
+        nutSao.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
+        nutSao.backgroundColor = dangSao
+            ? UIColor(red: 0.86, green: 0.15, blue: 0.15, alpha: 1.0)
+            : BangMauBCTD.nenThePhu
+        nutSao.setTitleColor(dangSao ? .white : BangMauBCTD.chuPhu, for: .normal)
+        nutSao.layer.cornerRadius = 8
+        nutSao.layer.borderWidth = 1
+        nutSao.layer.borderColor = (dangSao
+            ? UIColor(red: 0.86, green: 0.15, blue: 0.15, alpha: 1.0)
+            : BangMauBCTD.vienThe).cgColor
+        nutSao.contentEdgeInsets = UIEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
+        nutSao.setContentHuggingPriority(.required, for: .horizontal)
+        nutSao.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nutSao.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            if self.tapMonSao.contains(mon.khoa) {
+                self.tapMonSao.remove(mon.khoa)
+            } else {
+                self.tapMonSao.insert(mon.khoa)
+            }
+            self.luuVaThongBao()
+            self.veLaiNoiDung()
+        }, for: .touchUpInside)
+
+        let hangTenVaSao = UIStackView(arrangedSubviews: [lbTen, nutSao])
+        hangTenVaSao.axis = .horizontal
+        hangTenVaSao.spacing = 8
+        hangTenVaSao.alignment = .center
 
         let cuonNut = UIScrollView()
         cuonNut.showsHorizontalScrollIndicator = false
@@ -523,7 +573,7 @@ final class ManHinhChiaNhomThiDua: UIViewController {
             hangNut.addArrangedSubview(bBo)
         }
 
-        let ngan = UIStackView(arrangedSubviews: [lbTen, cuonNut])
+        let ngan = UIStackView(arrangedSubviews: [hangTenVaSao, cuonNut])
         ngan.axis = .vertical
         ngan.spacing = 6
         ngan.translatesAutoresizingMaskIntoConstraints = false
