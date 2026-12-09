@@ -62,7 +62,7 @@ final class ThanhTopbarGradientView: UIView {
 }
 
 enum BangMauBCTD {
-    static let phienBanApp = "2.1.6"
+    static let phienBanApp = "2.1.7"
     private static let khoaLuuGiaoDien = "dmx.giaoDienHienThi"
 
     static var giaoDienHienTai: GiaoDienHienThi {
@@ -574,5 +574,75 @@ enum BangMauBCTD {
         header.addSubview(vachVang)
 
         return (header, tongCao)
+    }
+}
+
+
+// MARK: - Bảng Màu Nhóm Môn Thi Đua (Đồng bộ Giao diện Sáng, Tối Neon & Xuất Ảnh)
+
+extension MauNhomThiDua {
+    var mauHeaderSang: UIColor {
+        switch self {
+        case .xanhDuong: return UIColor(red: 0.05, green: 0.17, blue: 0.42, alpha: 1.0) // #0D2B6B - NHÓM CE
+        case .vangCam:   return UIColor(red: 0.71, green: 0.45, blue: 0.04, alpha: 1.0) // #B5730A - NHÓM ICT
+        case .xanhLa:    return UIColor(red: 0.09, green: 0.47, blue: 0.30, alpha: 1.0) // #17784D - NHÓM DỊCH VỤ
+        case .tim:       return UIColor(red: 0.43, green: 0.16, blue: 0.85, alpha: 1.0) // #6D28D9
+        case .doSanHo:   return UIColor(red: 0.73, green: 0.11, blue: 0.11, alpha: 1.0) // #B91C1C
+        case .xanhNgoc:  return UIColor(red: 0.06, green: 0.46, blue: 0.43, alpha: 1.0) // #0F766E
+        case .xam:       return UIColor(red: 0.28, green: 0.33, blue: 0.41, alpha: 1.0) // #475569
+        }
+    }
+
+    var mauNenDongSang: UIColor {
+        switch self {
+        case .xanhDuong: return UIColor(red: 0.91, green: 0.95, blue: 0.99, alpha: 1.0) // #E8F1FD
+        case .vangCam:   return UIColor(red: 0.99, green: 0.96, blue: 0.89, alpha: 1.0) // #FDF6E3
+        case .xanhLa:    return UIColor(red: 0.91, green: 0.97, blue: 0.93, alpha: 1.0) // #E8F7EE
+        case .tim:       return UIColor(red: 0.95, green: 0.93, blue: 1.00, alpha: 1.0) // #F3EEFF
+        case .doSanHo:   return UIColor(red: 1.00, green: 0.94, blue: 0.94, alpha: 1.0) // #FEF2F2
+        case .xanhNgoc:  return UIColor(red: 0.90, green: 0.97, blue: 0.96, alpha: 1.0) // #E6F8F6
+        case .xam:       return UIColor(red: 0.95, green: 0.96, blue: 0.98, alpha: 1.0) // #F1F5F9
+        }
+    }
+
+    var mauVienSang: UIColor {
+        switch self {
+        case .xanhDuong: return UIColor(red: 0.75, green: 0.85, blue: 0.97, alpha: 1.0)
+        case .vangCam:   return UIColor(red: 0.95, green: 0.85, blue: 0.62, alpha: 1.0)
+        case .xanhLa:    return UIColor(red: 0.72, green: 0.89, blue: 0.79, alpha: 1.0)
+        case .tim:       return UIColor(red: 0.82, green: 0.76, blue: 0.98, alpha: 1.0)
+        case .doSanHo:   return UIColor(red: 0.96, green: 0.76, blue: 0.76, alpha: 1.0)
+        case .xanhNgoc:  return UIColor(red: 0.68, green: 0.89, blue: 0.87, alpha: 1.0)
+        case .xam:       return UIColor(red: 0.82, green: 0.86, blue: 0.91, alpha: 1.0)
+        }
+    }
+
+    func mauHeader(choXuatAnh: Bool = false) -> UIColor {
+        if choXuatAnh || !BangMauBCTD.laToiNeon {
+            return mauHeaderSang
+        }
+        switch self {
+        case .xanhDuong: return UIColor(red: 0.11, green: 0.25, blue: 0.62, alpha: 1.0)
+        case .vangCam:   return UIColor(red: 0.68, green: 0.42, blue: 0.06, alpha: 1.0)
+        case .xanhLa:    return UIColor(red: 0.08, green: 0.45, blue: 0.30, alpha: 1.0)
+        case .tim:       return UIColor(red: 0.43, green: 0.18, blue: 0.78, alpha: 1.0)
+        case .doSanHo:   return UIColor(red: 0.68, green: 0.14, blue: 0.22, alpha: 1.0)
+        case .xanhNgoc:  return UIColor(red: 0.06, green: 0.44, blue: 0.46, alpha: 1.0)
+        case .xam:       return UIColor(red: 0.25, green: 0.30, blue: 0.45, alpha: 1.0)
+        }
+    }
+
+    func mauNenDong(choXuatAnh: Bool = false) -> UIColor {
+        if choXuatAnh || !BangMauBCTD.laToiNeon {
+            return mauNenDongSang
+        }
+        return mauHeaderSang.withAlphaComponent(0.18)
+    }
+
+    func mauVien(choXuatAnh: Bool = false) -> UIColor {
+        if choXuatAnh || !BangMauBCTD.laToiNeon {
+            return mauVienSang
+        }
+        return mauHeader(choXuatAnh: false).withAlphaComponent(0.55)
     }
 }

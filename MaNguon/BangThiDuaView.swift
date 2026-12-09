@@ -801,7 +801,7 @@ final class OTheThiDuaCell: UICollectionViewCell {
             capNhatChuoiThucHien(dong: dong, coChu: bc.coChu)
         }
 
-        vachTrai.frame = .zero
+        vachTrai.frame = vachTrai.isHidden ? .zero : CGRect(x: 0, y: 0, width: 4, height: khungThe.bounds.height)
         nhanTen.frame = bc.khungTen
         nhanPhanTram.frame = bc.khungPhanTram
         nhanDonVi.frame = bc.khungDonVi
@@ -849,7 +849,7 @@ final class OTheThiDuaCell: UICollectionViewCell {
         nhanThucHienTarget.attributedText = attr
     }
 
-    func gan(_ dong: DongThiDua, xemDuKien: Bool = false) {
+    func gan(_ dong: DongThiDua, xemDuKien: Bool = false, maMauNhom: MauNhomThiDua? = nil, choXuatAnh: Bool = false) {
         self.dongHienTai = dong
         self.xemDuKienHienTai = xemDuKien
 
@@ -869,9 +869,21 @@ final class OTheThiDuaCell: UICollectionViewCell {
         }
 
         let mauTT = BangMauBCTD.mauTrangThai(phanTram: pt)
-        BangMauBCTD.apDungTheTienDo(khungThe, mauTT: mauTT, xemDuKien: xemDuKien)
-        vachTrai.backgroundColor = .clear
-        vachTrai.isHidden = true
+        if let maMauNhom {
+            if choXuatAnh || !BangMauBCTD.laToiNeon {
+                khungThe.backgroundColor = maMauNhom.mauNenDong(choXuatAnh: choXuatAnh)
+                khungThe.layer.borderColor = maMauNhom.mauVien(choXuatAnh: choXuatAnh).cgColor
+            } else {
+                khungThe.backgroundColor = BangMauBCTD.nenThe
+                khungThe.layer.borderColor = maMauNhom.mauVien(choXuatAnh: false).cgColor
+            }
+            vachTrai.backgroundColor = maMauNhom.mauHeader(choXuatAnh: choXuatAnh)
+            vachTrai.isHidden = false
+        } else {
+            BangMauBCTD.apDungTheTienDo(khungThe, mauTT: mauTT, xemDuKien: xemDuKien)
+            vachTrai.backgroundColor = .clear
+            vachTrai.isHidden = true
+        }
         nhanPhanTram.backgroundColor = xemDuKien ? .clear : mauTT.pill
         nhanPhanTram.textColor = mauTT.chu
         thanhMauTienDo.backgroundColor = mauTT.vach
@@ -901,6 +913,59 @@ final class OTheThiDuaCell: UICollectionViewCell {
     }
 }
 
+final class HeaderNhomThiDuaCollectionView: UICollectionReusableView {
+    static let ma = "HeaderNhomThiDuaCollectionView"
+    private let nen = UIView()
+    private let lbTrai = UILabel()
+    private let lbPhai = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        nen.layer.cornerRadius = 8
+        nen.clipsToBounds = true
+        nen.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(nen)
+
+        lbTrai.font = .systemFont(ofSize: 12.5, weight: .heavy)
+        lbTrai.textColor = .white
+        lbTrai.lineBreakMode = .byTruncatingTail
+
+        lbPhai.font = .monospacedDigitSystemFont(ofSize: 12, weight: .bold)
+        lbPhai.textColor = UIColor.white.withAlphaComponent(0.95)
+        lbPhai.textAlignment = .right
+        lbPhai.setContentHuggingPriority(.required, for: .horizontal)
+        lbPhai.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let hang = UIStackView(arrangedSubviews: [lbTrai, lbPhai])
+        hang.axis = .horizontal
+        hang.spacing = 8
+        hang.alignment = .center
+        hang.translatesAutoresizingMaskIntoConstraints = false
+        nen.addSubview(hang)
+
+        NSLayoutConstraint.activate([
+            nen.topAnchor.constraint(equalTo: topAnchor),
+            nen.bottomAnchor.constraint(equalTo: bottomAnchor),
+            nen.leadingAnchor.constraint(equalTo: leadingAnchor),
+            nen.trailingAnchor.constraint(equalTo: trailingAnchor),
+            hang.topAnchor.constraint(equalTo: nen.topAnchor, constant: 4),
+            hang.bottomAnchor.constraint(equalTo: nen.bottomAnchor, constant: -4),
+            hang.leadingAnchor.constraint(equalTo: nen.leadingAnchor, constant: 10),
+            hang.trailingAnchor.constraint(equalTo: nen.trailingAnchor, constant: -10)
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Khong ho tro coder")
+    }
+
+    func gan(tieuDe: String, soMon: Int, soDat: Int, xemDuKien: Bool, maMau: MauNhomThiDua) {
+        nen.backgroundColor = maMau.mauHeader(choXuatAnh: false)
+        lbTrai.text = "\(tieuDe.uppercased()) (\(soMon) môn)"
+        lbPhai.text = xemDuKien ? "DK đạt: \(soDat)/\(soMon) môn" : "Đạt: \(soDat)/\(soMon) môn"
+    }
+}
+
 // MARK: - BangThiDuaView (Hỗ trợ cả 2 mẫu: Bảng 8 cột & Thẻ tiến độ gọn + Nút "% dự kiến" riêng ở Tab Lũy kế)
 
 final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UITableViewDataSource, UITableViewDelegate {
@@ -910,8 +975,22 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
     var khiBamQuetAnh: (() -> Void)?
     var khiDoiCheDoDuKien: ((Bool) -> Void)?
 
+    private struct NhomHienThiThiDua {
+        let tieuDe: String
+        let maMau: MauNhomThiDua
+        let danhSach: [DongThiDua]
+        let sttBatDau: Int
+    }
+
+    private enum HangBang8Cot {
+        case tieuDeNhom(NhomHienThiThiDua)
+        case duLieu(stt: Int, dong: DongThiDua, maMauNhom: MauNhomThiDua?)
+    }
+
     private var danhSachGoc: [DongThiDua] = []
     private var danhSachHienThi: [DongThiDua] = []
+    private var cacNhomHienThi: [NhomHienThiThiDua] = []
+    private var hangBang8Cot: [HangBang8Cot] = []
     private(set) var cheDoDoanhThu: LoaiCheDoDoanhThu = .luyKe
     private(set) var dangXemDuKien: Bool = false
     var hieuLucXemDuKien: Bool {
@@ -938,6 +1017,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
     private let chonBoLoc = UISegmentedControl(items: ["Tất cả", "Đạt", "Chưa đạt"])
     private let nutChonMonTheoDoi = UIButton(type: .system)
     private let nutPhanTramDuKien = UIButton(type: .system)
+    private let nutChiaNhom = UIButton(type: .system)
     private let nutSapXep = UIButton(type: .system)
     private let nutSoCot = UIButton(type: .system)
 
@@ -954,6 +1034,11 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         cv.delegate = self
         cv.alwaysBounceVertical = true
         cv.register(OTheThiDuaCell.self, forCellWithReuseIdentifier: OTheThiDuaCell.ma)
+        cv.register(
+            HeaderNhomThiDuaCollectionView.self,
+            forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader,
+            withReuseIdentifier: HeaderNhomThiDuaCollectionView.ma
+        )
         return cv
     }()
 
@@ -973,10 +1058,11 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         nut.titleLabel?.numberOfLines = 0
         nut.titleLabel?.lineBreakMode = .byWordWrapping
         nut.titleLabel?.textAlignment = .center
-        nut.titleLabel?.adjustsFontSizeToFitWidth = false
+        nut.titleLabel?.adjustsFontSizeToFitWidth = true
+        nut.titleLabel?.minimumScaleFactor = 0.82
         nut.layer.cornerRadius = 8
         nut.layer.borderWidth = 1
-        nut.contentEdgeInsets = UIEdgeInsets(top: 6, left: 8, bottom: 6, right: 8)
+        nut.contentEdgeInsets = UIEdgeInsets(top: 6, left: 5, bottom: 6, right: 5)
     }
 
     private func taoGiaoDien() {
@@ -1010,6 +1096,10 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         nutPhanTramDuKien.addTarget(self, action: #selector(doiCheDoXemDuKien), for: .touchUpInside)
         capNhatGiaoDienNutDuKien()
 
+        cauHinhNutDieuKhien(nutChiaNhom)
+        nutChiaNhom.addTarget(self, action: #selector(moBangChiaNhomMon), for: .touchUpInside)
+        capNhatNutChiaNhom()
+
         nutSapXep.setTitle("⇅ \(kieuSapXep.nhanNgan)", for: .normal)
         cauHinhNutDieuKhien(nutSapXep)
         nutSapXep.backgroundColor = BangMauBCTD.nenThePhu
@@ -1024,7 +1114,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         nutSoCot.layer.borderColor = BangMauBCTD.vienDam.cgColor
         nutSoCot.addTarget(self, action: #selector(doiSoCot), for: .touchUpInside)
 
-        let hangNutPhu = UIStackView(arrangedSubviews: [nutPhanTramDuKien, nutSapXep, nutSoCot])
+        let hangNutPhu = UIStackView(arrangedSubviews: [nutPhanTramDuKien, nutChiaNhom, nutSapXep, nutSoCot])
         hangNutPhu.axis = .horizontal
         hangNutPhu.spacing = 6
         hangNutPhu.distribution = .fillEqually
@@ -1255,6 +1345,121 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         return tam
     }
 
+    private func capNhatNutChiaNhom() {
+        let dangChiaNhom = !cacNhomHienThi.isEmpty
+        if dangChiaNhom {
+            nutChiaNhom.setTitle("📂 \(cacNhomHienThi.count) nhóm", for: .normal)
+            nutChiaNhom.backgroundColor = BangMauBCTD.nenMenuToi
+            nutChiaNhom.setTitleColor(BangMauBCTD.vangChuDao, for: .normal)
+            nutChiaNhom.tintColor = BangMauBCTD.vangChuDao
+            nutChiaNhom.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+        } else {
+            nutChiaNhom.setTitle("📂 Chia nhóm", for: .normal)
+            nutChiaNhom.backgroundColor = BangMauBCTD.nenThePhu
+            nutChiaNhom.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
+            nutChiaNhom.tintColor = BangMauBCTD.chuChinh
+            nutChiaNhom.layer.borderColor = BangMauBCTD.vienDam.cgColor
+        }
+    }
+
+    @objc private func moBangChiaNhomMon() {
+        guard let vcCha = timViewControllerCha() else { return }
+        let dsTatCa = KhoDuLieu.dungChung.tatCaMonThiDuaDaBiet(themTu: danhSachGoc)
+        let cacMuc = dsTatCa.map { ManHinhChiaNhomThiDua.MucMon(khoa: $0.khoa, ten: $0.ten) }
+        let hop = ManHinhChiaNhomThiDua(cacMon: cacMuc)
+        hop.khiThayDoi = { [weak self] in
+            self?.capNhatDanhSach()
+        }
+        if let sheet = hop.sheetPresentationController {
+            sheet.detents = [.large()]
+            sheet.prefersGrabberVisible = true
+        }
+        vcCha.present(hop, animated: true)
+    }
+
+    private func gomNhom(_ ds: [DongThiDua]) -> [NhomHienThiThiDua] {
+        let cd = KhoDuLieu.dungChung.caiDat
+        guard cd.batHienThiTheoNhomThiDua, !cd.phanNhomMonThiDua.isEmpty, !ds.isEmpty else {
+            return []
+        }
+        let dsNhom = cd.nhomMonThiDua.isEmpty ? NhomMonThiDua.macDinh : cd.nhomMonThiDua
+        let tapIDHopLe = Set(dsNhom.map(\.id))
+
+        let coItNhatMotMonDuocGan = ds.contains { dong in
+            guard let id = cd.phanNhomMonThiDua[khoaTheoDoi(dong)] else { return false }
+            return tapIDHopLe.contains(id)
+        }
+        guard coItNhatMotMonDuocGan else { return [] }
+
+        var ketQua: [NhomHienThiThiDua] = []
+        var stt = 1
+        var daXep = Set<UUID>()
+
+        for nhom in dsNhom {
+            let monTrongNhom = ds.filter { dong in
+                cd.phanNhomMonThiDua[khoaTheoDoi(dong)] == nhom.id
+            }
+            guard !monTrongNhom.isEmpty else { continue }
+            monTrongNhom.forEach { daXep.insert($0.id) }
+            ketQua.append(NhomHienThiThiDua(
+                tieuDe: nhom.ten,
+                maMau: nhom.maMau,
+                danhSach: monTrongNhom,
+                sttBatDau: stt
+            ))
+            stt += monTrongNhom.count
+        }
+
+        let conLai = ds.filter { !daXep.contains($0.id) }
+        if !conLai.isEmpty {
+            ketQua.append(NhomHienThiThiDua(
+                tieuDe: "CHƯA PHÂN NHÓM",
+                maMau: .xam,
+                danhSach: conLai,
+                sttBatDau: stt
+            ))
+        }
+        return ketQua
+    }
+
+    private func taoHeaderNhomView(
+        nhom: NhomHienThiThiDua,
+        rong: CGFloat,
+        chieuCao: CGFloat,
+        xemDuKien: Bool,
+        boGoc: CGFloat,
+        choXuatAnh: Bool
+    ) -> UIView {
+        let khung = UIView(frame: CGRect(x: 0, y: 0, width: rong, height: chieuCao))
+        khung.backgroundColor = nhom.maMau.mauHeader(choXuatAnh: choXuatAnh)
+        if boGoc > 0 {
+            khung.layer.cornerRadius = boGoc
+            khung.clipsToBounds = true
+        }
+
+        let soMon = nhom.danhSach.count
+        let soDat = nhom.danhSach.filter { xemDuKien ? $0.daHoanThanhDuBao : $0.daDat }.count
+        let textTrai = "\(nhom.tieuDe.uppercased()) (\(soMon) môn)"
+        let textPhai = xemDuKien ? "DK đạt: \(soDat)/\(soMon) môn" : "Đạt: \(soDat)/\(soMon) môn"
+
+        let rongPhai: CGFloat = 155
+        let lbTrai = UILabel(frame: CGRect(x: 12, y: 0, width: max(60, rong - rongPhai - 24), height: chieuCao))
+        lbTrai.text = textTrai
+        lbTrai.font = .systemFont(ofSize: 13, weight: .heavy)
+        lbTrai.textColor = .white
+        lbTrai.lineBreakMode = .byTruncatingTail
+
+        let lbPhai = UILabel(frame: CGRect(x: rong - rongPhai - 12, y: 0, width: rongPhai, height: chieuCao))
+        lbPhai.text = textPhai
+        lbPhai.font = .monospacedDigitSystemFont(ofSize: 12.5, weight: .bold)
+        lbPhai.textColor = UIColor.white.withAlphaComponent(0.96)
+        lbPhai.textAlignment = .right
+
+        khung.addSubview(lbTrai)
+        khung.addSubview(lbPhai)
+        return khung
+    }
+
     private func capNhatDanhSach() {
         capNhatGiaoDienNutDuKien()
         let xemDK = hieuLucXemDuKien
@@ -1272,6 +1477,23 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         tieuDeTrong.text = "Chưa có số Thi đua (\(nhanCheDo))"
 
         danhSachHienThi = locVaSapXep(danhSachGoc, xemDuKien: xemDK)
+        cacNhomHienThi = gomNhom(danhSachHienThi)
+        if cacNhomHienThi.isEmpty {
+            hangBang8Cot = danhSachHienThi.enumerated().map { idx, d in
+                .duLieu(stt: idx + 1, dong: d, maMauNhom: nil)
+            }
+        } else {
+            var dsHang: [HangBang8Cot] = []
+            for nhom in cacNhomHienThi {
+                dsHang.append(.tieuDeNhom(nhom))
+                for (i, d) in nhom.danhSach.enumerated() {
+                    dsHang.append(.duLieu(stt: nhom.sttBatDau + i, dong: d, maMauNhom: nhom.maMau))
+                }
+            }
+            hangBang8Cot = dsHang
+        }
+        capNhatNutChiaNhom()
+
         let kieu: KieuHienThiBaoCao = xemDK ? .theGon : KhoDuLieu.dungChung.caiDat.kieuHienThi
         let trong = danhSachGoc.isEmpty
 
@@ -1314,48 +1536,101 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         khiBamQuetAnh?()
     }
 
-    // MARK: - Mẫu 2: UICollectionView (Thẻ tiến độ)
+    // MARK: - Mẫu 2: UICollectionView (Thẻ tiến độ — hỗ trợ chia nhóm)
+
+    private func danhSachTrongSection(_ section: Int) -> [DongThiDua] {
+        if cacNhomHienThi.isEmpty {
+            return section == 0 ? danhSachHienThi : []
+        }
+        guard cacNhomHienThi.indices.contains(section) else { return [] }
+        return cacNhomHienThi[section].danhSach
+    }
+
+    func numberOfSections(in collectionView: UICollectionView) -> Int {
+        cacNhomHienThi.isEmpty ? 1 : cacNhomHienThi.count
+    }
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-        danhSachHienThi.count
+        danhSachTrongSection(section).count
     }
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: OTheThiDuaCell.ma, for: indexPath) as! OTheThiDuaCell
-        guard danhSachHienThi.indices.contains(indexPath.item) else { return cell }
-        cell.gan(danhSachHienThi[indexPath.item], xemDuKien: hieuLucXemDuKien)
+        let dsSection = danhSachTrongSection(indexPath.section)
+        guard dsSection.indices.contains(indexPath.item) else { return cell }
+        let maMau: MauNhomThiDua? = cacNhomHienThi.indices.contains(indexPath.section) ? cacNhomHienThi[indexPath.section].maMau : nil
+        cell.gan(dsSection[indexPath.item], xemDuKien: hieuLucXemDuKien, maMauNhom: maMau)
         return cell
     }
 
+    func collectionView(
+        _ collectionView: UICollectionView,
+        viewForSupplementaryElementOfKind kind: String,
+        at indexPath: IndexPath
+    ) -> UICollectionReusableView {
+        guard kind == UICollectionView.elementKindSectionHeader,
+              let header = collectionView.dequeueReusableSupplementaryView(
+                  ofKind: kind,
+                  withReuseIdentifier: HeaderNhomThiDuaCollectionView.ma,
+                  for: indexPath
+              ) as? HeaderNhomThiDuaCollectionView else {
+            return UICollectionReusableView()
+        }
+        guard cacNhomHienThi.indices.contains(indexPath.section) else { return header }
+        let nhom = cacNhomHienThi[indexPath.section]
+        let xemDK = hieuLucXemDuKien
+        let soDat = nhom.danhSach.filter { xemDK ? $0.daHoanThanhDuBao : $0.daDat }.count
+        header.gan(tieuDe: nhom.tieuDe, soMon: nhom.danhSach.count, soDat: soDat, xemDuKien: xemDK, maMau: nhom.maMau)
+        return header
+    }
+
+    func collectionView(
+        _ collectionView: UICollectionView,
+        layout collectionViewLayout: UICollectionViewLayout,
+        referenceSizeForHeaderInSection section: Int
+    ) -> CGSize {
+        guard !cacNhomHienThi.isEmpty, cacNhomHienThi.indices.contains(section) else { return .zero }
+        return CGSize(width: max(120, collectionView.bounds.width), height: 34)
+    }
+
+    func collectionView(
+        _ collectionView: UICollectionView,
+        layout collectionViewLayout: UICollectionViewLayout,
+        insetForSectionAt section: Int
+    ) -> UIEdgeInsets {
+        cacNhomHienThi.isEmpty ? .zero : UIEdgeInsets(top: 6, left: 0, bottom: 10, right: 0)
+    }
+
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        guard danhSachHienThi.indices.contains(indexPath.item) else { return }
-        khiChonDong?(danhSachHienThi[indexPath.item])
+        let dsSection = danhSachTrongSection(indexPath.section)
+        guard dsSection.indices.contains(indexPath.item) else { return }
+        khiChonDong?(dsSection[indexPath.item])
     }
 
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
         let rong = max(120, collectionView.bounds.width)
-        guard danhSachHienThi.indices.contains(indexPath.item) else {
+        let dsSection = danhSachTrongSection(indexPath.section)
+        guard dsSection.indices.contains(indexPath.item) else {
             return CGSize(width: rong, height: 64)
         }
-        let dong = danhSachHienThi[indexPath.item]
+        let dong = dsSection[indexPath.item]
         let xemDK = hieuLucXemDuKien
         if soCotTrenDienThoai == 2 {
             let rongCot = floor((rong - 6) / 2.0)
-            // Hai ô cùng 1 hàng luôn có kích thước (chiều rộng & chiều cao) bằng nhau theo ô cao hơn trong hàng
             let chiSoDauHang = (indexPath.item / 2) * 2
-            let chiSoCuoiHang = min(danhSachHienThi.count - 1, chiSoDauHang + 1)
-            let cao1 = OTheThiDuaCell.tinhChieuCaoThe(cho: danhSachHienThi[chiSoDauHang], rongThe: rongCot, xemDuKien: xemDK)
-            let cao2 = OTheThiDuaCell.tinhChieuCaoThe(cho: danhSachHienThi[chiSoCuoiHang], rongThe: rongCot, xemDuKien: xemDK)
+            let chiSoCuoiHang = min(dsSection.count - 1, chiSoDauHang + 1)
+            let cao1 = OTheThiDuaCell.tinhChieuCaoThe(cho: dsSection[chiSoDauHang], rongThe: rongCot, xemDuKien: xemDK)
+            let cao2 = OTheThiDuaCell.tinhChieuCaoThe(cho: dsSection[chiSoCuoiHang], rongThe: rongCot, xemDuKien: xemDK)
             return CGSize(width: rongCot, height: max(cao1, cao2))
         }
         let cao = OTheThiDuaCell.tinhChieuCaoThe(cho: dong, rongThe: rong, xemDuKien: xemDK)
         return CGSize(width: rong, height: cao)
     }
 
-    // MARK: - Mẫu 1: UITableView (Bảng 8 cột chi tiết — tự mở rộng chiều cao dòng khi chữ nhiều, cỡ chữ đồng nhất, không bao giờ "...")
+    // MARK: - Mẫu 1: UITableView (Bảng 8 cột chi tiết — hỗ trợ chia nhóm)
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        danhSachHienThi.count
+        hangBang8Cot.count
     }
 
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
@@ -1363,48 +1638,69 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
     }
 
     func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
-        guard danhSachHienThi.indices.contains(indexPath.row) else { return 44 }
-        let dong = danhSachHienThi[indexPath.row]
-        return tinhChieuCaoDong8Cot(dong: dong, hienNhanNV: true)
+        guard hangBang8Cot.indices.contains(indexPath.row) else { return 44 }
+        switch hangBang8Cot[indexPath.row] {
+        case .tieuDeNhom:
+            return 34
+        case .duLieu(_, let dong, _):
+            return tinhChieuCaoDong8Cot(dong: dong, hienNhanNV: true)
+        }
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let ma = "DongBang8CotCell"
         let cell = tableView.dequeueReusableCell(withIdentifier: ma) ?? UITableViewCell(style: .default, reuseIdentifier: ma)
-        cell.selectionStyle = .default
         cell.contentView.subviews.forEach { $0.removeFromSuperview() }
 
-        guard danhSachHienThi.indices.contains(indexPath.row) else { return cell }
-        let dong = danhSachHienThi[indexPath.row]
-        let caoDong = tinhChieuCaoDong8Cot(dong: dong, hienNhanNV: true)
-        let viewDong = taoViewDongDuLieu8Cot(
-            stt: indexPath.row + 1,
-            dong: dong,
-            chieuCao: caoDong,
-            hienNhanNV: true,
-            xemDuKien: hieuLucXemDuKien
-        )
-        viewDong.translatesAutoresizingMaskIntoConstraints = false
-        cell.contentView.addSubview(viewDong)
+        guard hangBang8Cot.indices.contains(indexPath.row) else { return cell }
+        let viewNoiDung: UIView
+        switch hangBang8Cot[indexPath.row] {
+        case .tieuDeNhom(let nhom):
+            cell.selectionStyle = .none
+            viewNoiDung = taoHeaderNhomView(
+                nhom: nhom,
+                rong: tongChieuRongBang,
+                chieuCao: 34,
+                xemDuKien: hieuLucXemDuKien,
+                boGoc: 0,
+                choXuatAnh: false
+            )
+        case .duLieu(let stt, let dong, let maMauNhom):
+            cell.selectionStyle = .default
+            let caoDong = tinhChieuCaoDong8Cot(dong: dong, hienNhanNV: true)
+            viewNoiDung = taoViewDongDuLieu8Cot(
+                stt: stt,
+                dong: dong,
+                chieuCao: caoDong,
+                hienNhanNV: true,
+                xemDuKien: hieuLucXemDuKien,
+                maMauNhom: maMauNhom,
+                choXuatAnh: false
+            )
+        }
+        viewNoiDung.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.addSubview(viewNoiDung)
 
         NSLayoutConstraint.activate([
-            viewDong.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
-            viewDong.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
-            viewDong.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
-            viewDong.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor)
+            viewNoiDung.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
+            viewNoiDung.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
+            viewNoiDung.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
+            viewNoiDung.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor)
         ])
         return cell
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard danhSachHienThi.indices.contains(indexPath.row) else { return }
-        khiChonDong?(danhSachHienThi[indexPath.row])
+        guard hangBang8Cot.indices.contains(indexPath.row) else { return }
+        if case .duLieu(_, let dong, _) = hangBang8Cot[indexPath.row] {
+            khiChonDong?(dong)
+        }
     }
 
     func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
-        guard danhSachHienThi.indices.contains(indexPath.row) else { return nil }
-        let dong = danhSachHienThi[indexPath.row]
+        guard hangBang8Cot.indices.contains(indexPath.row) else { return nil }
+        guard case .duLieu(_, let dong, _) = hangBang8Cot[indexPath.row] else { return nil }
         let xoa = UIContextualAction(style: .destructive, title: "Xoá") { [weak self] _, _, hoanTat in
             self?.khiXoaDong?(dong.id)
             hoanTat(true)
@@ -1489,14 +1785,20 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         dong: DongThiDua,
         chieuCao: CGFloat = 52,
         hienNhanNV: Bool = false,
-        xemDuKien: Bool = false
+        xemDuKien: Bool = false,
+        maMauNhom: MauNhomThiDua? = nil,
+        choXuatAnh: Bool = false
     ) -> UIView {
         let khung = UIView(frame: CGRect(x: 0, y: 0, width: tongChieuRongBang, height: chieuCao))
         let ttHT = BangMauBCTD.mauTrangThai(phanTram: dong.phanTramHT)
         let ttDuBao = BangMauBCTD.mauTrangThai(phanTram: dong.phanTramDuBao)
         let ttChinh = xemDuKien ? ttDuBao : ttHT
 
-        khung.backgroundColor = ttChinh.pill.withAlphaComponent(0.58)
+        if let maMauNhom {
+            khung.backgroundColor = maMauNhom.mauNenDong(choXuatAnh: choXuatAnh)
+        } else {
+            khung.backgroundColor = ttChinh.pill.withAlphaComponent(0.58)
+        }
 
         let mauChuChinh: UIColor = BangMauBCTD.chuChinh
         let mauChuHT: UIColor = ttHT.chu
@@ -1694,10 +1996,22 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let chieuRongAnh = tongChieuRongBang + le * 2
         let rongNoiDung = chieuRongAnh - le * 2
         let chieuCaoHeaderCot: CGFloat = 42
+        let chieuCaoHeaderNhom: CGFloat = 36
+        let cacNhom = gomNhom(ds)
         let cacChieuCaoDong: [CGFloat] = ds.isEmpty
             ? [52]
             : ds.map { tinhChieuCaoDong8Cot(dong: $0, hienNhanNV: false) }
-        let tongCaoCacDong = cacChieuCaoDong.reduce(0, +)
+        let tongCaoCacDong: CGFloat
+        if ds.isEmpty {
+            tongCaoCacDong = 52
+        } else if cacNhom.isEmpty {
+            tongCaoCacDong = cacChieuCaoDong.reduce(0, +)
+        } else {
+            tongCaoCacDong = cacNhom.reduce(CGFloat(0)) { tong, nhom in
+                let caoMon = nhom.danhSach.reduce(CGFloat(0)) { $0 + tinhChieuCaoDong8Cot(dong: $1, hienNhanNV: false) }
+                return tong + chieuCaoHeaderNhom + caoMon
+            }
+        }
 
         let chuPhu = "Ngày \(ngayStr)\(capNhatLuc.isEmpty ? "" : "  •  Cập nhật: \(capNhatLuc)")"
         let fontPhu = UIFont.systemFont(ofSize: 12.5, weight: .bold)
@@ -1789,11 +2103,11 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             lbTrong.numberOfLines = 0
             lbTrong.lineBreakMode = .byWordWrapping
             khungBang.addSubview(lbTrong)
-        } else {
+        } else if cacNhom.isEmpty {
             var yDong = chieuCaoHeaderCot
             for (i, dong) in ds.enumerated() {
                 let caoDong = cacChieuCaoDong[i]
-                let vDong = taoViewDongDuLieu8Cot(stt: i + 1, dong: dong, chieuCao: caoDong, hienNhanNV: false, xemDuKien: xemDuKien)
+                let vDong = taoViewDongDuLieu8Cot(stt: i + 1, dong: dong, chieuCao: caoDong, hienNhanNV: false, xemDuKien: xemDuKien, maMauNhom: nil, choXuatAnh: true)
                 vDong.frame = CGRect(x: 0, y: yDong, width: tongChieuRongBang, height: caoDong)
                 let vach = UIView(frame: CGRect(x: 0, y: caoDong - 0.5, width: tongChieuRongBang, height: 0.5))
                 vach.backgroundColor = .systemGray4
@@ -1801,13 +2115,43 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
                 khungBang.addSubview(vDong)
                 yDong += caoDong
             }
+        } else {
+            var yDong = chieuCaoHeaderCot
+            for nhom in cacNhom {
+                let vHeaderNhom = taoHeaderNhomView(
+                    nhom: nhom,
+                    rong: tongChieuRongBang,
+                    chieuCao: chieuCaoHeaderNhom,
+                    xemDuKien: xemDuKien,
+                    boGoc: 0,
+                    choXuatAnh: true
+                )
+                vHeaderNhom.frame = CGRect(x: 0, y: yDong, width: tongChieuRongBang, height: chieuCaoHeaderNhom)
+                khungBang.addSubview(vHeaderNhom)
+                yDong += chieuCaoHeaderNhom
+
+                for (i, dong) in nhom.danhSach.enumerated() {
+                    let caoDong = tinhChieuCaoDong8Cot(dong: dong, hienNhanNV: false)
+                    let vDong = taoViewDongDuLieu8Cot(
+                        stt: nhom.sttBatDau + i,
+                        dong: dong,
+                        chieuCao: caoDong,
+                        hienNhanNV: false,
+                        xemDuKien: xemDuKien,
+                        maMauNhom: nhom.maMau,
+                        choXuatAnh: true
+                    )
+                    vDong.frame = CGRect(x: 0, y: yDong, width: tongChieuRongBang, height: caoDong)
+                    let vach = UIView(frame: CGRect(x: 0, y: caoDong - 0.5, width: tongChieuRongBang, height: 0.5))
+                    vach.backgroundColor = nhom.maMau.mauVien(choXuatAnh: true)
+                    vDong.addSubview(vach)
+                    khungBang.addSubview(vDong)
+                    yDong += caoDong
+                }
+            }
         }
 
-        let fmt = UIGraphicsImageRendererFormat()
-        fmt.scale = 2.0
-        return UIGraphicsImageRenderer(size: khungBaoCao.bounds.size, format: fmt).image { ctx in
-            khungBaoCao.layer.render(in: ctx.cgContext)
-        }
+        return khungBaoCao.ketXuatAnhChuanSang(scale: 2.0)
     }
 
     private func taoAnhMauTheGon(
@@ -1835,19 +2179,31 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let rongAnh = max(780, le * 2 + CGFloat(soCot) * rongO + CGFloat(soCot - 1) * khoangCachO)
         let rongNoiDung = rongAnh - le * 2
 
-        let soHang = Int(ceil(Double(ds.count) / Double(soCot)))
-        var chieuCaoTungHang: [CGFloat] = []
-        for h in 0..<soHang {
-            var maxH: CGFloat = 88
-            for c in 0..<soCot {
-                let idx = h * soCot + c
-                if idx < ds.count {
-                    let hThe = OTheThiDuaCell.tinhChieuCaoThe(cho: ds[idx], rongThe: rongO, xemDuKien: xemDuKien)
-                    maxH = max(maxH, hThe)
+        let cacNhom = gomNhom(ds)
+        let chieuCaoHeaderNhom: CGFloat = 36
+        let khoangSauHeaderNhom: CGFloat = 8
+        let khoangGiuaCacNhom: CGFloat = 14
+
+        func tinhChieuCaoHang(cho list: [DongThiDua]) -> [CGFloat] {
+            let sh = Int(ceil(Double(list.count) / Double(soCot)))
+            var kq: [CGFloat] = []
+            for h in 0..<sh {
+                var maxH: CGFloat = 88
+                for c in 0..<soCot {
+                    let idx = h * soCot + c
+                    if idx < list.count {
+                        let hThe = OTheThiDuaCell.tinhChieuCaoThe(cho: list[idx], rongThe: rongO, xemDuKien: xemDuKien)
+                        maxH = max(maxH, hThe)
+                    }
                 }
+                kq.append(maxH)
             }
-            chieuCaoTungHang.append(maxH)
+            return kq
         }
+
+        let soHang = Int(ceil(Double(ds.count) / Double(soCot)))
+        let chieuCaoTungHang: [CGFloat] = cacNhom.isEmpty ? tinhChieuCaoHang(cho: ds) : []
+        let chieuCaoHangTheoNhom: [[CGFloat]] = cacNhom.map { tinhChieuCaoHang(cho: $0.danhSach) }
 
         let chuPhu = "Ngày \(ngayStr)\(capNhatLuc.isEmpty ? "" : "  •  Cập nhật: \(capNhatLuc)")"
         let fontPhu = UIFont.systemFont(ofSize: 12.5, weight: .bold)
@@ -1886,9 +2242,22 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         )
         let caoPhanDoanhThu: CGFloat = 272
         let caoDongThongKe = caoThongKe + 8
-        let caoLuoi = soHang > 0
-            ? (chieuCaoTungHang.reduce(0, +) + CGFloat(max(0, soHang - 1)) * khoangCachO)
-            : 48
+        let caoLuoi: CGFloat
+        if ds.isEmpty {
+            caoLuoi = 48
+        } else if cacNhom.isEmpty {
+            caoLuoi = chieuCaoTungHang.reduce(0, +) + CGFloat(max(0, soHang - 1)) * khoangCachO
+        } else {
+            var tong: CGFloat = 0
+            for (idxN, hangN) in chieuCaoHangTheoNhom.enumerated() {
+                let caoCacHang = hangN.reduce(0, +) + CGFloat(max(0, hangN.count - 1)) * khoangCachO
+                tong += chieuCaoHeaderNhom + khoangSauHeaderNhom + caoCacHang
+                if idxN < chieuCaoHangTheoNhom.count - 1 {
+                    tong += khoangGiuaCacNhom
+                }
+            }
+            caoLuoi = tong
+        }
         let caoAnh = banner.chieuCao + 14 + caoPhanDoanhThu + caoDongThongKe + caoLuoi + le
 
         let khung = UIView(frame: CGRect(x: 0, y: 0, width: rongAnh, height: caoAnh))
@@ -1918,19 +2287,55 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         yHienTai += caoDongThongKe
 
         var yHang = yHienTai
-        for h in 0..<soHang {
-            let caoO = chieuCaoTungHang[h]
-            for c in 0..<soCot {
-                let idx = h * soCot + c
-                guard idx < ds.count else { break }
-                let x = le + CGFloat(c) * (rongO + khoangCachO)
-                let oThe = OTheThiDuaCell(frame: CGRect(x: x, y: yHang, width: rongO, height: caoO))
-                oThe.overrideUserInterfaceStyle = .light
-                oThe.gan(ds[idx], xemDuKien: xemDuKien)
-                khung.addSubview(oThe)
-                oThe.layoutIfNeeded()
+        if cacNhom.isEmpty {
+            for h in 0..<soHang {
+                let caoO = chieuCaoTungHang[h]
+                for c in 0..<soCot {
+                    let idx = h * soCot + c
+                    guard idx < ds.count else { break }
+                    let x = le + CGFloat(c) * (rongO + khoangCachO)
+                    let oThe = OTheThiDuaCell(frame: CGRect(x: x, y: yHang, width: rongO, height: caoO))
+                    oThe.overrideUserInterfaceStyle = .light
+                    oThe.gan(ds[idx], xemDuKien: xemDuKien, maMauNhom: nil, choXuatAnh: true)
+                    khung.addSubview(oThe)
+                    oThe.layoutIfNeeded()
+                }
+                yHang += caoO + khoangCachO
             }
-            yHang += caoO + khoangCachO
+        } else {
+            for (idxN, nhom) in cacNhom.enumerated() {
+                let vHeader = taoHeaderNhomView(
+                    nhom: nhom,
+                    rong: rongNoiDung,
+                    chieuCao: chieuCaoHeaderNhom,
+                    xemDuKien: xemDuKien,
+                    boGoc: 8,
+                    choXuatAnh: true
+                )
+                vHeader.frame = CGRect(x: le, y: yHang, width: rongNoiDung, height: chieuCaoHeaderNhom)
+                khung.addSubview(vHeader)
+                yHang += chieuCaoHeaderNhom + khoangSauHeaderNhom
+
+                let hangN = chieuCaoHangTheoNhom[idxN]
+                let listN = nhom.danhSach
+                for h in 0..<hangN.count {
+                    let caoO = hangN[h]
+                    for c in 0..<soCot {
+                        let idx = h * soCot + c
+                        guard idx < listN.count else { break }
+                        let x = le + CGFloat(c) * (rongO + khoangCachO)
+                        let oThe = OTheThiDuaCell(frame: CGRect(x: x, y: yHang, width: rongO, height: caoO))
+                        oThe.overrideUserInterfaceStyle = .light
+                        oThe.gan(listN[idx], xemDuKien: xemDuKien, maMauNhom: nhom.maMau, choXuatAnh: true)
+                        khung.addSubview(oThe)
+                        oThe.layoutIfNeeded()
+                    }
+                    yHang += caoO + (h < hangN.count - 1 ? khoangCachO : 0)
+                }
+                if idxN < cacNhom.count - 1 {
+                    yHang += khoangGiuaCacNhom
+                }
+            }
         }
 
         return khung.ketXuatAnhChuanSang(scale: 3.0)
@@ -1942,7 +2347,9 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         var cacDong: [String] = []
         let cheDoCSV = cheDo ?? cheDoDoanhThu
         let xemDK = (cheDoCSV == .luyKe && dangXemDuKien)
-        let ds = danhSach.map { locVaSapXep($0, xemDuKien: xemDK, cheDoLoc: cheDoCSV) } ?? danhSachHienThi
+        let dsLoc = danhSach.map { locVaSapXep($0, xemDuKien: xemDK, cheDoLoc: cheDoCSV) } ?? danhSachHienThi
+        let cacNhomCSV = gomNhom(dsLoc)
+        let ds = cacNhomCSV.isEmpty ? dsLoc : cacNhomCSV.flatMap(\.danhSach)
         let soDat = ds.filter { xemDK ? $0.daHoanThanhDuBao : $0.daDat }.count
 
         if doanhThu.coDuLieu {

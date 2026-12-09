@@ -1107,6 +1107,83 @@ enum PhuongPhapQuetThiDua: Int, Codable, CaseIterable {
     }
 }
 
+enum MauNhomThiDua: String, Codable, CaseIterable {
+    case xanhDuong = "xanh_duong"
+    case vangCam = "vang_cam"
+    case xanhLa = "xanh_la"
+    case tim = "tim"
+    case doSanHo = "do_san_ho"
+    case xanhNgoc = "xanh_ngoc"
+    case xam = "xam"
+
+    var tenHienThi: String {
+        switch self {
+        case .xanhDuong: return "Xanh dương"
+        case .vangCam: return "Vàng cam"
+        case .xanhLa: return "Xanh lá"
+        case .tim: return "Tím"
+        case .doSanHo: return "Đỏ san hô"
+        case .xanhNgoc: return "Xanh ngọc"
+        case .xam: return "Xám"
+        }
+    }
+
+    static var danhSachChon: [MauNhomThiDua] {
+        [.xanhDuong, .vangCam, .xanhLa, .tim, .doSanHo, .xanhNgoc]
+    }
+}
+
+struct NhomMonThiDua: Codable, Hashable, Identifiable {
+    var id: String
+    var ten: String
+    var maMau: MauNhomThiDua
+
+    static let macDinh: [NhomMonThiDua] = [
+        NhomMonThiDua(id: "nhom_ce", ten: "NHÓM CE – ĐIỆN MÁY", maMau: .xanhDuong),
+        NhomMonThiDua(id: "nhom_ict", ten: "NHÓM ICT – ĐIỆN THOẠI, PHỤ KIỆN", maMau: .vangCam),
+        NhomMonThiDua(id: "nhom_dv", ten: "NHÓM DỊCH VỤ", maMau: .xanhLa)
+    ]
+
+    /// Gợi ý mã nhóm mặc định cho các môn thi đua phổ biến tại Điện Máy Xanh.
+    static func goiYNhomMacDinh(choTenMon ten: String) -> String? {
+        let s = ten.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "vi_VN"))
+            .replacingOccurrences(of: "đ", with: "d")
+            .lowercased()
+
+        let tuKhoaDV = [
+            "bao hiem", "sim", "vas", "vay tien", "mo the", "tra cham", "tra gop",
+            "vi tra sau", "home credit", "fe credit", "hd saison", "thu ho",
+            "dich vu", "tai chinh", "bao hanh"
+        ]
+        if tuKhoaDV.contains(where: { s.contains($0) }) {
+            return "nhom_dv"
+        }
+
+        let tuKhoaICT = [
+            "laptop", "dien thoai", "smartphone", "vivo", "realme", "iphone",
+            "oppo", "xiaomi", "redmi", "dong ho", "smartwatch", "tablet",
+            "may tinh bang", "loa", "phu kien", "tai nghe", "sac ", "cap ",
+            "chuot", "ban phim", "may in", "man hinh may tinh", "ict"
+        ]
+        if tuKhoaICT.contains(where: { s.contains($0) }) {
+            return "nhom_ict"
+        }
+
+        let tuKhoaCE = [
+            "den nlmt", "nang luong mat troi", "hut bui", "loc kk", "loc khong khi",
+            "hut am", "tao am", "tu lanh", "tu dong", "tu mat", "may loc nuoc",
+            "loc nuoc", "ce samsung", "dien tu", "tivi", "tv ", "may lanh",
+            "dieu hoa", "may giat", "may say", "may rua chen", "gia dung",
+            "noi ", "bep ", "quat", "ban ui", "may nuoc nong", "lo vi song",
+            "dien may", "ce "
+        ]
+        if tuKhoaCE.contains(where: { s.contains($0) }) {
+            return "nhom_ce"
+        }
+        return nil
+    }
+}
+
 struct CaiDatDMX: Codable {
     static let khoaKhongChonMonThiDua = "__KHONG_CHON_MON_NAO__"
     static let geminiKeyMacDinh = ""
@@ -1124,6 +1201,9 @@ struct CaiDatDMX: Codable {
     /// Rỗng nghĩa là theo dõi tất cả. Giá trị được lưu bằng khóa tên chuẩn, không làm mất dữ liệu quét gốc.
     var monThiDuaTheoDoiLuyKe: [String] = []
     var monThiDuaTheoDoiRealtime: [String] = []
+    var nhomMonThiDua: [NhomMonThiDua] = NhomMonThiDua.macDinh
+    var phanNhomMonThiDua: [String: String] = [:]
+    var batHienThiTheoNhomThiDua: Bool = true
     var geminiApiKey: String = CaiDatDMX.geminiKeyMacDinh
     var geminiApiKey2: String = ""
     var geminiApiKey3: String = ""
@@ -1143,6 +1223,9 @@ struct CaiDatDMX: Codable {
         case phanTramTargetRealtime
         case monThiDuaTheoDoiLuyKe
         case monThiDuaTheoDoiRealtime
+        case nhomMonThiDua
+        case phanNhomMonThiDua
+        case batHienThiTheoNhomThiDua
         case geminiApiKey
         case geminiApiKey2
         case geminiApiKey3
@@ -1183,6 +1266,9 @@ struct CaiDatDMX: Codable {
         phanTramTargetRealtime: Double = 100,
         monThiDuaTheoDoiLuyKe: [String] = [],
         monThiDuaTheoDoiRealtime: [String] = [],
+        nhomMonThiDua: [NhomMonThiDua] = NhomMonThiDua.macDinh,
+        phanNhomMonThiDua: [String: String] = [:],
+        batHienThiTheoNhomThiDua: Bool = true,
         geminiApiKey: String = CaiDatDMX.geminiKeyMacDinh,
         geminiApiKey2: String = "",
         geminiApiKey3: String = "",
@@ -1210,6 +1296,9 @@ struct CaiDatDMX: Codable {
         self.phanTramTargetRealtime = min(200, max(50, phanTramTargetRealtime))
         self.monThiDuaTheoDoiLuyKe = monThiDuaTheoDoiLuyKe
         self.monThiDuaTheoDoiRealtime = monThiDuaTheoDoiRealtime
+        self.nhomMonThiDua = nhomMonThiDua.isEmpty ? NhomMonThiDua.macDinh : nhomMonThiDua
+        self.phanNhomMonThiDua = phanNhomMonThiDua
+        self.batHienThiTheoNhomThiDua = batHienThiTheoNhomThiDua
         self.geminiApiKey = geminiApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Self.geminiKeyMacDinh : geminiApiKey
         self.geminiApiKey2 = geminiApiKey2.trimmingCharacters(in: .whitespacesAndNewlines)
         self.geminiApiKey3 = geminiApiKey3.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1246,6 +1335,10 @@ struct CaiDatDMX: Codable {
         phanTramTargetRealtime = min(200, max(50, (try? c.decode(Double.self, forKey: .phanTramTargetRealtime)) ?? 100))
         monThiDuaTheoDoiLuyKe = (try? c.decode([String].self, forKey: .monThiDuaTheoDoiLuyKe)) ?? []
         monThiDuaTheoDoiRealtime = (try? c.decode([String].self, forKey: .monThiDuaTheoDoiRealtime)) ?? []
+        let nhomDoc = (try? c.decode([NhomMonThiDua].self, forKey: .nhomMonThiDua)) ?? []
+        nhomMonThiDua = nhomDoc.isEmpty ? NhomMonThiDua.macDinh : nhomDoc
+        phanNhomMonThiDua = (try? c.decode([String: String].self, forKey: .phanNhomMonThiDua)) ?? [:]
+        batHienThiTheoNhomThiDua = (try? c.decode(Bool.self, forKey: .batHienThiTheoNhomThiDua)) ?? true
         let rawKey = (try? c.decode(String.self, forKey: .geminiApiKey))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let luuKeyUD = UserDefaults.standard.string(forKey: "dmx.caiDat.geminiApiKey")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !luuKeyUD.isEmpty && luuKeyUD != Self.geminiKeyMacDinh {
@@ -1319,6 +1412,11 @@ struct CaiDatDMX: Codable {
     mutating func ganKhoaMonTheoDoi(_ danhSach: [String], cho cheDo: LoaiCheDoDoanhThu) {
         if cheDo == .luyKe { monThiDuaTheoDoiLuyKe = danhSach }
         else { monThiDuaTheoDoiRealtime = danhSach }
+    }
+
+    func nhomCuaMon(khoa: String) -> NhomMonThiDua? {
+        guard let maNhom = phanNhomMonThiDua[khoa] else { return nil }
+        return nhomMonThiDua.first(where: { $0.id == maNhom })
     }
 }
 
@@ -2629,6 +2727,35 @@ final class KhoDuLieu {
         DichVuDongBo.dungChung.dayDuLieuNgay(banLuu)
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: .duLieuDMXDaThayDoiTaiMay, object: banLuu.khoaNgay)
+        }
+    }
+
+    /// Tập hợp toàn bộ môn thi đua đã biết từ danh sách hiện tại + dữ liệu Lũy kế & Realtime đã lưu.
+    func tatCaMonThiDuaDaBiet(themTu danhSachHienTai: [DongThiDua] = []) -> [(khoa: String, ten: String)] {
+        var banDo: [String: String] = [:]
+        func them(_ ds: [DongThiDua]) {
+            for d in ds {
+                let k = Self.chuanHoaKhoaLienMachThiDua(d.tenNganhHangGoc.isEmpty ? d.tenNganhHang : d.tenNganhHangGoc)
+                guard !k.isEmpty else { continue }
+                if banDo[k] == nil {
+                    banDo[k] = d.tenNganhHang
+                }
+            }
+        }
+        them(danhSachHienTai)
+        khoaTruyCap.lock()
+        let khoaMoiNhat = cacNgay.keys.sorted(by: >).prefix(14)
+        for kNgay in khoaMoiNhat {
+            if let dl = cacNgay[kNgay] {
+                them(dl.danhSachThiDua)
+                them(dl.danhSachThiDuaRealtime)
+            }
+        }
+        khoaTruyCap.unlock()
+        return banDo.map { (khoa: $0.key, ten: $0.value) }.sorted {
+            let t1 = $0.ten.replacingOccurrences(of: "^T\\d{1,2}\\s*[-–]\\s*", with: "", options: .regularExpression)
+            let t2 = $1.ten.replacingOccurrences(of: "^T\\d{1,2}\\s*[-–]\\s*", with: "", options: .regularExpression)
+            return t1.localizedCaseInsensitiveCompare(t2) == .orderedAscending
         }
     }
 
