@@ -287,6 +287,7 @@ function enterApp() {
   // - Khách (PG): CHỈ thấy Đăng ký & Lịch PG, Check-in, Cài đặt giao diện và Đăng xuất
   $('nav-home').classList.toggle('hidden', isGuest);
   $('nav-new-post').classList.toggle('hidden', !canPost);
+  $('nav-broadcast-push')?.classList.toggle('hidden', !isAdmin);
   $('nav-coupons').classList.toggle('hidden', isGuest);
   $('nav-orders')?.classList.toggle('hidden', isGuest);
   $('nav-sticker')?.classList.toggle('hidden', isGuest);
@@ -1178,6 +1179,87 @@ $('nav-home').addEventListener('click', () => {
   window.location.hash = '#home';
 });
 $('nav-new-post').addEventListener('click', () => openPostModal(null));
+
+async function openBroadcastPushModal() {
+  if (!state.user || state.user.role !== 'admin') return;
+  closeDrawer();
+  const modal = $('broadcast-push-modal');
+  const statsEl = $('bp-sub-stats');
+  const errEl = $('bp-error');
+  const titleEl = $('bp-title');
+  const msgEl = $('bp-message');
+  const selfEl = $('bp-include-self');
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.classList.add('hidden');
+  }
+  if (titleEl) titleEl.value = '';
+  if (msgEl) msgEl.value = '';
+  if (selfEl) selfEl.checked = false;
+  if (statsEl) statsEl.textContent = '⏳ Đang kiểm tra số tài khoản đang bật thông báo...';
+  modal?.classList.remove('hidden');
+  setTimeout(() => msgEl?.focus(), 60);
+
+  try {
+    const info = await apiFetch('/api/push/broadcast');
+    if (statsEl) {
+      if (!info.configured) {
+        statsEl.textContent = '⚠️ Máy chủ chưa cấu hình VAPID key cho thông báo đẩy.';
+      } else {
+        statsEl.textContent = `✅ Hiện có ${info.other_users} tài khoản khác (${info.other_devices} thiết bị) đang bật thông báo (tổng cụm: ${info.total_users} TK / ${info.total_devices} thiết bị).`;
+      }
+    }
+  } catch (err) {
+    if (statsEl) statsEl.textContent = `⚠️ ${err.message || 'Không kiểm tra được danh sách thiết bị.'}`;
+  }
+}
+
+$('nav-broadcast-push')?.addEventListener('click', openBroadcastPushModal);
+
+$('broadcast-push-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errEl = $('bp-error');
+  const btn = $('btn-bp-submit');
+  const title = ($('bp-title')?.value || '').trim();
+  const message = ($('bp-message')?.value || '').trim();
+  const includeSelf = Boolean($('bp-include-self')?.checked);
+
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.classList.add('hidden');
+  }
+  if (!message) {
+    if (errEl) {
+      errEl.textContent = 'Vui lòng nhập nội dung thông báo.';
+      errEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Đang gửi...';
+  }
+  try {
+    const res = await apiFetch('/api/push/broadcast', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, message, includeSelf }),
+    });
+    $('broadcast-push-modal')?.classList.add('hidden');
+    showToast(`🔔 Đã gửi thông báo đến ${res.sent_users} tài khoản (${res.sent_devices} thiết bị)!`);
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err.message || 'Không gửi được thông báo.';
+      errEl.classList.remove('hidden');
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '🔔 Gửi thông báo';
+    }
+  }
+});
 
 /* ==================== WEB PUSH NOTIFICATIONS ==================== */
 function urlBase64ToUint8Array(base64String) {

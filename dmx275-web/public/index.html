@@ -109,6 +109,13 @@
           <span>Đăng bài mới</span>
         </button>
 
+        <button class="drawer-item hidden" data-nav="broadcast-push" id="nav-broadcast-push">
+          <svg class="drawer-icon" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 22c1.1 0 2-.9 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/>
+          </svg>
+          <span>Gửi thông báo</span>
+        </button>
+
         <button class="drawer-item" data-nav="coupons" id="nav-coupons">
           <svg class="drawer-icon" viewBox="0 0 24 24" fill="currentColor">
             <path d="M22 10V6a2 2 0 0 0-2-2H4a2 2 0 0 0-1.99 2v4c1.1 0 1.99.9 1.99 2s-.89 2-2 2v4a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-4c-1.1 0-2-.9-2-2s.9-2 2-2zm-9 7.5h-2v-2h2v2zm0-4.5h-2v-2h2v2zm0-4.5h-2v-2h2v2z"/>
@@ -1611,6 +1618,39 @@
   </div>
 
   <!-- Modal: Đổi mật khẩu -->
+  <!-- Modal: Admin gửi thông báo đẩy (Web Push) tới các tài khoản đã bật thông báo -->
+  <div id="broadcast-push-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="broadcast-push-modal"></div>
+    <div class="modal-dialog modal-sm">
+      <div class="modal-head">
+        <h3>🔔 Gửi thông báo đến nhân viên</h3>
+        <button class="icon-btn" data-close="broadcast-push-modal" aria-label="Đóng">&times;</button>
+      </div>
+      <form id="broadcast-push-form">
+        <div class="modal-body">
+          <p id="bp-sub-stats" class="muted" style="margin-top:0;font-size:0.84rem">Đang kiểm tra số thiết bị bật thông báo...</p>
+          <div class="field">
+            <label for="bp-title">Tiêu đề thông báo <span class="muted">(tuỳ chọn)</span></label>
+            <input id="bp-title" type="text" maxlength="100" placeholder="VD: Thông báo khẩn (để trống = tên bạn)" />
+          </div>
+          <div class="field">
+            <label for="bp-message">Nội dung thông báo *</label>
+            <textarea id="bp-message" rows="4" maxlength="500" required placeholder="Nhập nội dung thông báo gửi tới các tài khoản đã bật thông báo..."></textarea>
+          </div>
+          <label class="checkbox-label" style="display:inline-flex;align-items:center;gap:8px;font-size:0.86rem;cursor:pointer">
+            <input type="checkbox" id="bp-include-self" />
+            <span>Gửi kèm về máy của tôi để kiểm tra</span>
+          </label>
+          <p id="bp-error" class="form-error hidden"></p>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-ghost" data-close="broadcast-push-modal">Huỷ</button>
+          <button type="submit" class="btn btn-primary" id="btn-bp-submit">🔔 Gửi thông báo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="password-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" data-close="password-modal"></div>
     <div class="modal-dialog modal-sm">
