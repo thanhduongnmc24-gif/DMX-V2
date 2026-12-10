@@ -38,6 +38,13 @@ import * as mapStateApi from '../functions/api/map/state.js';
 import * as mapGeocodeApi from '../functions/api/map/geocode.js';
 import * as mapScanApi from '../functions/api/map/scan.js';
 import * as mapRouteApi from '../functions/api/map/route.js';
+import * as stickerConfigApi from '../functions/api/sticker/config.js';
+import * as stickerEventSheetApi from '../functions/api/sticker/event-sheet.js';
+import {
+  extractTabsFromHtmlView,
+  parseEventSheetTab,
+  parseGoogleSheetUrl,
+} from '../functions/_lib/sticker-sheet.js';
 import {
   buildFallbackRoute,
   classifyPlace,
@@ -1332,4 +1339,207 @@ test('Multi-tenant /api/sync/staff-schedule isolates Nhân viên strictly per te
   const dungCheck = await rDungCheck.json();
   assert.equal(dungCheck.staff.length, 2);
   assert.equal(dungCheck.staff[0].ho_ten, 'Nguyễn Văn Dũng');
+});
+
+test('Sticker Event Google Sheet Parser: SSRF-safe URL validation & multi-layout MWG sheet parsing', () => {
+  const ok = parseGoogleSheetUrl(
+    'https://docs.google.com/spreadsheets/d/1qH833SDcgxvmz_m914WXxyPp-KZgtjsk2LCM6nl4aWs/edit?gid=54561999#gid=54561999'
+  );
+  assert.equal(ok.valid, true);
+  assert.equal(ok.spreadsheetId, '1qH833SDcgxvmz_m914WXxyPp-KZgtjsk2LCM6nl4aWs');
+  assert.equal(ok.gid, '54561999');
+
+  assert.equal(parseGoogleSheetUrl('http://127.0.0.1/spreadsheets/d/abc123456789012345').valid, false);
+  assert.equal(parseGoogleSheetUrl('https://evil.example/spreadsheets/d/abc123456789012345').valid, false);
+
+  const tabs = extractTabsFromHtmlView(
+    'items.push({name: "S\\u1ea3n ph\\u1ea9m gi\\u00e1 s\\u1ed1c", pageUrl: "", gid: "54561999"}); items.push({name: "Gia dụng", gid: "53538492"});'
+  );
+  assert.equal(tabs.length, 2);
+  assert.equal(tabs[0].gid, '54561999');
+  assert.equal(tabs[1].name, 'Gia dụng');
+
+  // Bảng mô tả giá sốc có 2 giá gộp trong 1 ô (Nồi lẩu 550.000đ & Nồi áp suất 1,190,000đ) + miễn phí
+  const trafficCsv = [
+    'Loại sản phẩm,,Mã sản phẩm,Tên sản phẩm,Hướng xử lý,Lưu ý',
+    'SẢN PHẨM KÉO TRAFFIC,"Bộ dao 3 món giá sốc 10.000đ/bộ\n10 suất/ngày",1033241000544,Bộ dao Delites 3 món,,',
+    'SẢN PHẨM GIÁ SỐC,"Nồi lẩu giá sốc 550.000đ hoặc Nồi áp suất 1,190,000đ",4844151000220,Nồi lẩu đa năng Kangaroo 4 lít,,',
+    ',,4844151000343,Nồi áp suất Kangaroo 5L,,',
+    'Lucky Draw 0đ,"Nồi cơm điện tử – Miễn phí",4844158000253,Nồi cơm điện tử 1.5L Sunhouse,,',
+  ].join('\n');
+  const parsedTraffic = parseEventSheetTab(trafficCsv, { gid: '54561999', name: 'Giá sốc' });
+  assert.equal(parsedTraffic.items.length, 4);
+  assert.equal(parsedTraffic.items[0].loaiKM, 'SẢN PHẨM KÉO TRAFFIC');
+  assert.equal(parsedTraffic.items[0].giaEvent, 10000);
+  assert.equal(parsedTraffic.items[1].giaEvent, 550000);
+  assert.equal(parsedTraffic.items[2].giaEvent, 1190000);
+  assert.equal(parsedTraffic.items[3].isFree, true);
+
+  // Bảng Gia dụng có bảng Loại trừ bên trái cắt ngang ở dòng 3 -> không làm đứt bảng giá bên phải
+  const giaDungCsv = [
+    'Ngành hàng,Ontop,Thời gian,NOTE,Loại trừ,,Loại KM,NHÓM HÀNG,Mã sản phẩm,Tên sản phẩm,Giá bán gốc,Giá KM,Giá bán Event',
+    '484,10%,11/12,Note,Excl,,Ụ giá sốc,Áp suất,4844151000343,Nồi áp suất Kangaroo,2.260.000,1.850.000,1.520.000',
+    ',,DANH SÁCH SẢN PHẨM LOẠI TRỪ,,,,Ụ giá sốc,Quạt đứng,4844159000201,Quạt đứng Lifan,790.000,490.000,490.000',
+    ',,NHÓM HÀNG,Mã sản phẩm,Tên sản phẩm,,Ụ giá sốc,Bàn ủi khô,2727122812200,Bàn ủi khô Electrolux,360.000,340.000,290.000',
+    ',,Bàn ủi khô,2727122812200,Bàn ủi khô Electrolux,,Ụ giá sốc,Bàn ủi khô,2702009000100,Bàn ủi khô Philips,450.000,430.000,360.000',
+  ].join('\n');
+  const parsedGD = parseEventSheetTab(giaDungCsv, { gid: '53538492', name: 'Gia dụng' });
+  assert.equal(parsedGD.items.length, 4);
+  assert.equal(parsedGD.priced_count, 4);
+  assert.equal(parsedGD.items[3].maSP, '2702009000100');
+  assert.equal(parsedGD.items[3].giaEvent, 360000);
+});
+
+test('Sticker RBAC & Multi-Tenant Isolation: Admin/Manager edit link, Staff views/prints, Guest/PG Manager blocked (403)', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(`
+    CREATE TABLE users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      username TEXT NOT NULL,
+      display_name TEXT NOT NULL DEFAULT '',
+      password_hash TEXT NOT NULL DEFAULT 'x',
+      salt TEXT NOT NULL DEFAULT 'x',
+      role TEXT NOT NULL,
+      account_type TEXT NOT NULL DEFAULT '',
+      can_post INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      token_version INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL DEFAULT 1
+    );
+  `);
+  const insertUser = (tenantId, username, role, accountType) => {
+    const info = sqlite
+      .prepare('INSERT INTO users (tenant_id, username, display_name, role, account_type) VALUES (?, ?, ?, ?, ?)')
+      .run(tenantId, username, username, role, accountType);
+    return Number(info.lastInsertRowid);
+  };
+  const adminDungId = insertUser('dung', 'admin_dung', 'admin', 'admin');
+  const mgrDungId = insertUser('dung', 'qtv_dung', 'manager', 'manager');
+  const staffDungId = insertUser('dung', 'nv_dung', 'user', 'user');
+  const guestDungId = insertUser('dung', 'pg_dung', 'guest', 'guest');
+  const pgMgrDungId = insertUser('dung', 'qlpg_dung', 'guest', 'pg_manager');
+  const staffOtherId = insertUser('duongnt', 'nv_duong', 'user', 'user');
+
+  const wrapStmt = (sql, bound = []) => ({
+    bind(...args) {
+      return wrapStmt(sql, args);
+    },
+    async first() {
+      return sqlite.prepare(sql).get(...bound) ?? null;
+    },
+    async all() {
+      return { results: sqlite.prepare(sql).all(...bound) };
+    },
+    async run() {
+      const info = sqlite.prepare(sql).run(...bound);
+      return { success: true, meta: { changes: Number(info.changes || 0) } };
+    },
+  });
+  const env = { DB: { prepare: (sql) => wrapStmt(sql) }, JWT_SECRET: 'sticker-rbac-jwt-secret-2026' };
+  const makeCookie = async (uid) => `cf_portal_session=${await signJwt({ sub: uid, tv: 1 }, env.JWT_SECRET)}`;
+
+  const sheetUrl =
+    'https://docs.google.com/spreadsheets/d/1qH833SDcgxvmz_m914WXxyPp-KZgtjsk2LCM6nl4aWs/edit?gid=54561999#gid=54561999';
+
+  // 1. Guest & PG Manager bị chặn hoàn toàn (403)
+  for (const blockedUid of [guestDungId, pgMgrDungId]) {
+    const cookie = await makeCookie(blockedUid);
+    const rGet = await stickerConfigApi.onRequestGet({
+      request: new Request('https://dmx275.pages.dev/api/sticker/config', { headers: { Cookie: cookie } }),
+      env,
+    });
+    assert.equal(rGet.status, 403);
+    const rPut = await stickerConfigApi.onRequestPut({
+      request: new Request('https://dmx275.pages.dev/api/sticker/config', {
+        method: 'PUT',
+        headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sheet_url: sheetUrl }),
+      }),
+      env,
+    });
+    assert.equal(rPut.status, 403);
+    const rSheet = await stickerEventSheetApi.onRequestGet({
+      request: new Request('https://dmx275.pages.dev/api/sticker/event-sheet', { headers: { Cookie: cookie } }),
+      env,
+    });
+    assert.equal(rSheet.status, 403);
+  }
+
+  // 2. Nhân viên (user) KHÔNG được PUT link (403), nhưng ĐƯỢC GET config (can_edit_link: false)
+  const staffCookie = await makeCookie(staffDungId);
+  const rStaffPut = await stickerConfigApi.onRequestPut({
+    request: new Request('https://dmx275.pages.dev/api/sticker/config', {
+      method: 'PUT',
+      headers: { Cookie: staffCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sheet_url: sheetUrl }),
+    }),
+    env,
+  });
+  assert.equal(rStaffPut.status, 403);
+
+  // 3. Quản trị viên (manager) ĐƯỢC PUT link Google Sheet
+  const mgrCookie = await makeCookie(mgrDungId);
+  const rMgrPut = await stickerConfigApi.onRequestPut({
+    request: new Request('https://dmx275.pages.dev/api/sticker/config', {
+      method: 'PUT',
+      headers: { Cookie: mgrCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sheet_url: sheetUrl, sheet_title: 'EVENT THÁNG 12' }),
+    }),
+    env,
+  });
+  assert.equal(rMgrPut.status, 200);
+  const mgrSaved = await rMgrPut.json();
+  assert.equal(mgrSaved.can_edit_link, true);
+  assert.equal(mgrSaved.sheet_title, 'EVENT THÁNG 12');
+
+  // 4. Admin ĐƯỢC GET & PUT link
+  const adminCookie = await makeCookie(adminDungId);
+  const rAdminGet = await stickerConfigApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/sticker/config', { headers: { Cookie: adminCookie } }),
+    env,
+  });
+  assert.equal(rAdminGet.status, 200);
+  const adminCfg = await rAdminGet.json();
+  assert.equal(adminCfg.can_edit_link, true);
+  assert.equal(adminCfg.sheet_url, sheetUrl);
+
+  // 5. Nhân viên cụm 'dung' đọc được config (can_edit_link: false) & tải được bảng giá qua mock fetchFn
+  const rStaffGet = await stickerConfigApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/sticker/config', { headers: { Cookie: staffCookie } }),
+    env,
+  });
+  assert.equal(rStaffGet.status, 200);
+  const staffCfg = await rStaffGet.json();
+  assert.equal(staffCfg.can_edit_link, false);
+  assert.equal(staffCfg.sheet_url, sheetUrl);
+
+  const mockFetch = async (url) => {
+    if (String(url).includes('/htmlview')) {
+      return new Response('items.push({name: "Gia dụng", gid: "53538492"});', { status: 200 });
+    }
+    return new Response('NHÓM HÀNG,Mã sản phẩm,Tên sản phẩm,Giá bán gốc,Giá bán Event\nChảo,1033263000919,Chảo Elmich 26cm,840.000,390.000', {
+      status: 200,
+    });
+  };
+  const rStaffSheet = await stickerEventSheetApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/sticker/event-sheet', { headers: { Cookie: staffCookie } }),
+    env,
+    fetchFn: mockFetch,
+  });
+  assert.equal(rStaffSheet.status, 200);
+  const sheetData = await rStaffSheet.json();
+  assert.equal(sheetData.configured, true);
+  assert.equal(sheetData.items.length, 1);
+  assert.equal(sheetData.items[0].giaEvent, 390000);
+
+  // 6. Tách biệt đa cụm: Nhân viên cụm 'duongnt' KHÔNG thấy link của cụm 'dung'
+  const otherCookie = await makeCookie(staffOtherId);
+  const rOtherCfg = await stickerConfigApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/sticker/config', { headers: { Cookie: otherCookie } }),
+    env,
+  });
+  const otherCfg = await rOtherCfg.json();
+  assert.equal(otherCfg.sheet_url, '');
 });

@@ -289,6 +289,7 @@ function enterApp() {
   $('nav-new-post').classList.toggle('hidden', !canPost);
   $('nav-coupons').classList.toggle('hidden', isGuest);
   $('nav-orders')?.classList.toggle('hidden', isGuest);
+  $('nav-sticker')?.classList.toggle('hidden', isGuest);
   $('nav-staff-schedule').classList.toggle('hidden', isGuest);
   $('nav-pg-schedule').classList.remove('hidden');
   $('nav-checkin').classList.remove('hidden');
@@ -318,6 +319,7 @@ function showView(viewId) {
     'view-admin',
     'view-coupons',
     'view-orders',
+    'view-sticker',
     'view-staff-schedule',
     'view-pg-schedule',
     'view-checkin',
@@ -393,6 +395,13 @@ async function handleRoute() {
     showView('view-orders');
     setActiveNav('orders');
     if (window.DMX275Orders) await window.DMX275Orders.openOrdersView();
+    return;
+  }
+
+  if (hash === '#sticker' && !isGuest) {
+    showView('view-sticker');
+    setActiveNav('sticker');
+    if (window.DMX275Sticker) await window.DMX275Sticker.openStickerView();
     return;
   }
 
@@ -1302,6 +1311,10 @@ $('nav-settings').addEventListener('click', () => {
 $('nav-orders')?.addEventListener('click', () => {
   closeDrawer();
   window.location.hash = '#orders';
+});
+$('nav-sticker')?.addEventListener('click', () => {
+  closeDrawer();
+  window.location.hash = '#sticker';
 });
 $('nav-staff-schedule')?.addEventListener('click', () => {
   closeDrawer();

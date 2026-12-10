@@ -15,6 +15,9 @@
 
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/vendor/leaflet.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;700;800;900&family=Inter:wght@500;700;800;900&family=Montserrat:wght@500;700;800;900&family=Oswald:wght@500;700&family=Playfair+Display:wght@600;700;800;900&family=Roboto:wght@500;700;900&display=swap" />
   <script>
     (function () {
       try {
@@ -119,6 +122,13 @@
           </svg>
           <span>Xử lý đơn</span>
           <span class="nav-badge hidden" id="nav-orders-badge">0</span>
+        </button>
+
+        <button class="drawer-item hidden" data-nav="sticker" id="nav-sticker">
+          <svg class="drawer-icon" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z"/>
+          </svg>
+          <span>In Sticker</span>
         </button>
 
         <button class="drawer-item" data-nav="staff-schedule" id="nav-staff-schedule">
@@ -1098,6 +1108,285 @@
         </div>
       </section>
 
+      <!-- View: In Sticker (3 mục: In Sticker Event, Sticker Tự chọn, In Sticker Mẫu 81) -->
+      <section id="view-sticker" class="view-section hidden">
+        <div class="stk-main-tabs" id="sticker-main-tabs">
+          <button type="button" class="stk-main-tab active" data-stab="event">🏷️ In Sticker Event</button>
+          <button type="button" class="stk-main-tab" data-stab="custom">✨ Sticker Tự chọn</button>
+          <button type="button" class="stk-main-tab" data-stab="m81">📄 In Sticker Mẫu 81</button>
+        </div>
+
+        <!-- ==================== MỤC 1: IN STICKER EVENT ==================== -->
+        <div id="stk-panel-event" class="stk-panel">
+          <!-- Khối nhập link Google Sheet (CHỈ Admin & Quản trị viên thấy) -->
+          <div id="stk-event-admin-box" class="admin-card stk-sheet-cfg-card hidden">
+            <div class="admin-card-head" style="margin-bottom:8px">
+              <div>
+                <h3>🔗 Nguồn Google Sheet Bảng Giá Event</h3>
+                <p class="muted" id="stk-event-admin-meta">Chỉ Admin và Quản trị viên có quyền cập nhật đường link Google Sheet cho cụm siêu thị.</p>
+              </div>
+            </div>
+            <div class="stk-sheet-cfg-grid">
+              <div class="field" style="margin:0">
+                <label for="stk-event-sheet-url">Link Google Sheets (bật xem công khai)</label>
+                <input id="stk-event-sheet-url" type="url" placeholder="https://docs.google.com/spreadsheets/d/.../edit?gid=..." />
+              </div>
+              <div class="field" style="margin:0">
+                <label for="stk-event-sheet-title">Tiêu đề tem mặc định (tuỳ chọn)</label>
+                <input id="stk-event-sheet-title" type="text" maxlength="120" placeholder="VD: GIÁ SỐC EVENT" />
+              </div>
+            </div>
+            <div class="stk-cfg-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-stk-save-sheet">💾 Lưu link &amp; Tải giá</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-stk-ev-reload">🔄 Tải lại giá</button>
+            </div>
+          </div>
+
+          <!-- Khối trạng thái gọn cho Nhân viên (không có ô nhập link) -->
+          <div id="stk-event-staff-box" class="admin-card stk-staff-bar hidden">
+            <span id="stk-event-staff-status" class="stk-staff-status-text">🔗 Đang kiểm tra nguồn bảng giá Event...</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-stk-ev-staff-reload">🔄 Tải lại giá</button>
+          </div>
+
+          <!-- Danh sách các mục (Sheet tab) trong Google Sheet -->
+          <div id="stk-event-sheet-tabs" class="stk-sheet-pills hidden"></div>
+          <div id="stk-event-tab-notices" class="stk-notice-box hidden"></div>
+
+          <!-- Bảng lọc & chọn sản phẩm Event -->
+          <div class="admin-card">
+            <div class="stk-card-topbar">
+              <div>
+                <h3 style="margin:0">In Sticker theo Bảng giá Event</h3>
+                <p class="muted" id="stk-event-summary-line" style="margin:2px 0 0">Chọn mục ở trên, lọc sản phẩm và tick số lượng cần in.</p>
+              </div>
+              <div class="stk-top-actions">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-stk-ev-scroll-hist">🕒 Lịch sử <span id="stk-ev-hist-count"></span></button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-stk-ev-export">📊 Xuất Excel</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-stk-ev-clear-sel">Bỏ chọn</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-stk-ev-print" disabled>🖨️ IN STICKER (0)</button>
+              </div>
+            </div>
+
+            <div class="stk-filter-bar">
+              <div class="stk-search-scan-row">
+                <input id="stk-ev-search" type="search" placeholder="Tìm mã SP, tên SP, ghi chú…" />
+                <label class="stk-check-pill" for="stk-ev-scan-mode">
+                  <input type="checkbox" id="stk-ev-scan-mode" />
+                  <span>Bắn Code</span>
+                </label>
+              </div>
+              <div class="stk-filter-selects">
+                <select id="stk-ev-filter-km" aria-label="Lọc loại KM">
+                  <option value="ALL">Tất cả loại KM</option>
+                </select>
+                <select id="stk-ev-filter-nhom" aria-label="Lọc nhóm hàng">
+                  <option value="ALL">Tất cả nhóm hàng</option>
+                </select>
+                <label class="stk-check-pill" for="stk-ev-only-priced">
+                  <input type="checkbox" id="stk-ev-only-priced" />
+                  <span>Chỉ SP có giá</span>
+                </label>
+                <label class="stk-check-pill" for="stk-ev-sort-discount">
+                  <input type="checkbox" id="stk-ev-sort-discount" />
+                  <span>🔥 Giảm sốc</span>
+                </label>
+              </div>
+              <div class="stk-filter-meta" id="stk-ev-filtered-count">Hiển thị 0 sản phẩm</div>
+            </div>
+
+            <div class="table-wrap stk-table-wrap">
+              <table class="data-table stk-table">
+                <thead>
+                  <tr>
+                    <th class="stk-th-center" style="width:36px">
+                      <input type="checkbox" id="stk-ev-select-all" title="Chọn tất cả sản phẩm có giá đang lọc" />
+                    </th>
+                    <th style="width:70px">SL</th>
+                    <th style="min-width:120px">Nhóm / Loại KM</th>
+                    <th style="min-width:210px">Sản phẩm</th>
+                    <th class="stk-th-num" style="min-width:96px">Giá gốc</th>
+                    <th class="stk-th-num" style="min-width:110px">Giá Event</th>
+                    <th class="stk-th-num" style="min-width:96px">Giảm</th>
+                  </tr>
+                </thead>
+                <tbody id="stk-ev-tbody"></tbody>
+              </table>
+            </div>
+            <div id="stk-ev-empty" class="empty-state hidden"></div>
+          </div>
+
+          <!-- Lịch sử phiên in Event -->
+          <div id="stk-ev-history-section" class="admin-card stk-hist-card">
+            <div class="stk-card-topbar">
+              <h3 style="margin:0">🕒 Lịch sử phiên in Sticker Event</h3>
+              <div class="stk-top-actions">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-stk-ev-hist-export">📊 Xuất Excel lịch sử</button>
+                <button type="button" class="btn btn-danger-outline btn-sm" id="btn-stk-ev-hist-clear">Xoá tất cả</button>
+              </div>
+            </div>
+            <div id="stk-ev-hist-stats" class="stk-stats-grid"></div>
+            <div class="stk-hist-filters">
+              <input id="stk-ev-hist-search" type="search" placeholder="Tìm mã phiên, mã SP, tên sản phẩm..." />
+              <select id="stk-ev-hist-date">
+                <option value="all">Tất cả thời gian</option>
+                <option value="today">Hôm nay</option>
+                <option value="7days">7 ngày gần nhất</option>
+                <option value="30days">30 ngày gần nhất</option>
+              </select>
+            </div>
+            <div id="stk-ev-hist-list" class="stk-hist-list"></div>
+          </div>
+        </div>
+
+        <!-- ==================== MỤC 2: STICKER TỰ CHỌN ==================== -->
+        <div id="stk-panel-custom" class="stk-panel hidden">
+          <div class="admin-card">
+            <div class="stk-card-topbar">
+              <div>
+                <h3 style="margin:0">✨ STICKER TỰ CHỌN</h3>
+                <p class="muted" style="margin:2px 0 0">Nhập tay nội dung tem giá tuỳ ý · Hỗ trợ hình Vuông, Bát giác, Tròn &amp; mã vạch CODE128.</p>
+              </div>
+              <div class="stk-top-actions">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-stk-custom-guide">❓ Hướng dẫn</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-stk-custom-scroll-hist">🕒 Lịch sử in <span id="stk-custom-hist-count"></span></button>
+              </div>
+            </div>
+
+            <div id="stk-custom-guide" class="stk-guide-box hidden">
+              <strong>Hướng dẫn nhanh Sticker Tự chọn:</strong>
+              <ol>
+                <li>Nhập <b>Tên sản phẩm</b> và <b>Giá giảm</b> (có thể thêm <b>Giá gốc</b> để hiện gạch ngang nếu lớn hơn giá giảm).</li>
+                <li>Nhập <b>Dòng nhóm</b> (VD: <code>NỒI CƠM</code>), <b>Tiêu đề riêng</b> (để trống sẽ lấy tiêu đề chung <code>GIÁ SỐC</code>) và <b>Mã vạch</b> (bỏ trống sẽ không in mã vạch).</li>
+                <li>Bấm <b>+ Thêm tem</b> hoặc <b>Nhân bản</b> để tạo nhiều tem trên cùng khổ A4, sau đó bấm <b>IN STICKER</b> để chọn hình dạng (<b>Vuông / Bát giác / Tròn</b>), cỡ tem và in hoặc lưu PDF.</li>
+              </ol>
+            </div>
+
+            <div class="stk-sub-toolbar">
+              <div class="stk-top-actions">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-stk-custom-add">＋ Thêm tem</button>
+                <button type="button" class="btn btn-danger-outline btn-sm" id="btn-stk-custom-clear">Xoá hết</button>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-stk-custom-print" disabled>🖨️ IN STICKER (0)</button>
+            </div>
+
+            <div id="stk-custom-rows" class="stk-custom-list"></div>
+          </div>
+
+          <!-- Lịch sử phiên in Tự chọn -->
+          <div id="stk-custom-history-section" class="admin-card stk-hist-card">
+            <div class="stk-card-topbar">
+              <h3 style="margin:0">🕒 Lịch sử phiên in Sticker Tự chọn</h3>
+              <div class="stk-top-actions">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-stk-custom-hist-export">📊 Xuất Excel lịch sử</button>
+                <button type="button" class="btn btn-danger-outline btn-sm" id="btn-stk-custom-hist-clear">Xoá tất cả</button>
+              </div>
+            </div>
+            <div id="stk-custom-hist-stats" class="stk-stats-grid"></div>
+            <div class="stk-hist-filters">
+              <input id="stk-custom-hist-search" type="search" placeholder="Tìm mã phiên, mã SP, tên sản phẩm..." />
+              <select id="stk-custom-hist-date">
+                <option value="all">Tất cả thời gian</option>
+                <option value="today">Hôm nay</option>
+                <option value="7days">7 ngày gần nhất</option>
+                <option value="30days">30 ngày gần nhất</option>
+              </select>
+            </div>
+            <div id="stk-custom-hist-list" class="stk-hist-list"></div>
+          </div>
+        </div>
+
+        <!-- ==================== MỤC 3: IN STICKER MẪU 81 ==================== -->
+        <div id="stk-panel-m81" class="stk-panel hidden">
+          <div class="admin-card">
+            <div class="stk-card-topbar">
+              <div>
+                <h3 style="margin:0">📄 IN STICKER MẪU 81</h3>
+                <p class="muted" style="margin:2px 0 0">In tem giá từ file Mẫu 81 xuất trên ERP · Điện gia dụng · Dụng cụ nhà bếp · Phụ kiện.</p>
+              </div>
+              <div class="stk-top-actions">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-stk-m81-guide">❓ Hướng dẫn</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-stk-m81-scroll-hist">🕒 Lịch sử in <span id="stk-m81-hist-count"></span></button>
+              </div>
+            </div>
+
+            <div id="stk-m81-guide" class="stk-guide-box hidden">
+              <strong>Cách xuất &amp; in file Mẫu 81 từ ERP:</strong>
+              <ol>
+                <li>Trên ERP chọn <b>In bảng giá › Mẫu 81</b>, lọc nhóm Điện gia dụng / Dụng cụ nhà bếp / Phụ kiện.</li>
+                <li>Chọn <b>Xuất Excel (Data only)</b> để lấy file <code>.xlsx</code> (có thể xuất nhiều file).</li>
+                <li>Bấm hoặc kéo thả 1 hay nhiều file <code>.xlsx</code> vào ô bên dưới — hệ thống tự đọc mã SP (cột AK), tên + model (cột A &amp; B), giá gốc (cột E), giá giảm (cột F) và gộp số lượng nếu trùng mã.</li>
+                <li>Chọn sản phẩm hoặc bật <b>Bắn Code</b> để quét mã vạch tăng số lượng, rồi bấm <b>IN STICKER</b>.</li>
+              </ol>
+            </div>
+
+            <div class="stk-sub-toolbar">
+              <strong style="font-size:0.95rem">In sticker từ file Mẫu 81</strong>
+              <div class="stk-top-actions">
+                <button type="button" class="btn btn-danger-outline btn-sm" id="btn-stk-m81-clear">Xoá dữ liệu</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-stk-m81-print" disabled>🖨️ IN STICKER (0)</button>
+              </div>
+            </div>
+
+            <label id="stk-m81-dropzone" class="stk-dropzone" for="stk-m81-file-input">
+              <input id="stk-m81-file-input" type="file" accept=".xlsx,.xls" multiple class="hidden" />
+              <div class="stk-drop-icon">📥</div>
+              <div class="stk-drop-title">Bấm hoặc kéo thả file Mẫu 81 (.xlsx) vào đây</div>
+              <div class="stk-drop-sub">Xuất từ ERP › In bảng giá › Mẫu 81 › Xuất Excel Data only. Chọn được nhiều file cùng lúc.</div>
+            </label>
+
+            <div id="stk-m81-file-summary" class="stk-file-summary hidden"></div>
+
+            <div id="stk-m81-search-row" class="stk-search-scan-row hidden" style="margin-top:12px">
+              <input id="stk-m81-search" type="search" placeholder="Tìm tên hoặc mã SP…" />
+              <label class="stk-check-pill" for="stk-m81-scan-mode">
+                <input type="checkbox" id="stk-m81-scan-mode" />
+                <span>Bắn Code</span>
+              </label>
+            </div>
+
+            <div id="stk-m81-table-wrap" class="table-wrap stk-table-wrap hidden" style="margin-top:10px">
+              <table class="data-table stk-table">
+                <thead>
+                  <tr>
+                    <th class="stk-th-center" style="width:36px">
+                      <input type="checkbox" id="stk-m81-select-all" title="Chọn tất cả dòng đang hiển thị" />
+                    </th>
+                    <th style="width:70px">SL</th>
+                    <th style="min-width:220px">Sản phẩm</th>
+                    <th class="stk-th-num" style="min-width:100px">Giá gốc</th>
+                    <th class="stk-th-num" style="min-width:100px">Giá giảm</th>
+                    <th class="stk-th-num" style="min-width:96px">Giảm</th>
+                  </tr>
+                </thead>
+                <tbody id="stk-m81-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Lịch sử phiên in Mẫu 81 -->
+          <div id="stk-m81-history-section" class="admin-card stk-hist-card">
+            <div class="stk-card-topbar">
+              <h3 style="margin:0">🕒 Lịch sử phiên in Mẫu 81</h3>
+              <div class="stk-top-actions">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-stk-m81-hist-export">📊 Xuất Excel lịch sử</button>
+                <button type="button" class="btn btn-danger-outline btn-sm" id="btn-stk-m81-hist-clear">Xoá tất cả</button>
+              </div>
+            </div>
+            <div id="stk-m81-hist-stats" class="stk-stats-grid"></div>
+            <div class="stk-hist-filters">
+              <input id="stk-m81-hist-search" type="search" placeholder="Tìm mã phiên, mã SP, tên sản phẩm..." />
+              <select id="stk-m81-hist-date">
+                <option value="all">Tất cả thời gian</option>
+                <option value="today">Hôm nay</option>
+                <option value="7days">7 ngày gần nhất</option>
+                <option value="30days">30 ngày gần nhất</option>
+              </select>
+            </div>
+            <div id="stk-m81-hist-list" class="stk-hist-list"></div>
+          </div>
+        </div>
+      </section>
+
       <!-- View: Quản trị Admin -->
       <section id="view-admin" class="view-section hidden">
         <div class="admin-card">
@@ -1618,13 +1907,159 @@
     </div>
   </div>
 
+  <!-- Modal: Tùy chỉnh định dạng & Xem trước In Sticker (A4) -->
+  <div id="sticker-print-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="sticker-print-modal"></div>
+    <div class="modal-dialog stk-print-dialog">
+      <div class="modal-head">
+        <div>
+          <h3 style="margin:0">🖨️ Tùy chỉnh định dạng in Sticker</h3>
+          <span class="muted" id="stk-preview-meta" style="font-size:0.82rem"></span>
+        </div>
+        <div class="stk-modal-head-actions">
+          <button type="button" class="btn btn-success btn-sm" id="btn-stk-do-print">🖨️ In Sticker</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-close="sticker-print-modal">Đóng</button>
+        </div>
+      </div>
+      <div class="modal-body stk-print-modal-body">
+        <form id="stk-print-config-form" class="stk-cfg-panel" onsubmit="return false">
+          <div class="stk-cfg-row">
+            <div class="field" style="margin:0">
+              <label for="stk-cfg-title">Tiêu đề tem</label>
+              <input id="stk-cfg-title" type="text" value="GIÁ SỐC" placeholder="GIÁ SỐC" />
+            </div>
+            <div class="field" style="margin:0">
+              <label for="stk-cfg-font">Font chữ</label>
+              <select id="stk-cfg-font"></select>
+            </div>
+            <div class="field" style="margin:0">
+              <label>Chế độ in giá</label>
+              <div class="stk-radio-row">
+                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-printMode" value="price" checked /> <span>In Giá Giảm</span></label>
+                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-printMode" value="reduction" /> <span>In Giá Trị Giảm</span></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="stk-cfg-row stk-cfg-row-2">
+            <div class="field" style="margin:0">
+              <label>Hình dạng</label>
+              <div class="stk-radio-row">
+                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-shape" value="square" checked /> <span>Vuông</span></label>
+                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-shape" value="octagon" /> <span>Bát giác</span></label>
+                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-shape" value="circle" /> <span>Tròn</span></label>
+              </div>
+            </div>
+            <div class="field" style="margin:0">
+              <label>Kích thước &amp; Định dạng giá</label>
+              <div class="stk-radio-row">
+                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="landscape" /> <span>A4 (1×1)</span></label>
+                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="xlarge" /> <span>Rất lớn (1×2)</span></label>
+                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="large" checked /> <span>Lớn (2×3)</span></label>
+                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="small" /> <span>Nhỏ (3×5)</span></label>
+                <span class="stk-sep">|</span>
+                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-priceFormat" value="full" /> <span>.000</span></label>
+                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-priceFormat" value="k" checked /> <span>K</span></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="stk-cfg-checks">
+            <label class="stk-radio-opt"><input type="checkbox" id="stk-cfg-showOriginal" checked /> <span>Hiện giá gốc</span></label>
+            <label class="stk-radio-opt">
+              <input type="checkbox" id="stk-cfg-filterDiscount" />
+              <span>Ẩn nếu phần trăm giảm dưới</span>
+              <input type="number" id="stk-cfg-discountThreshold" min="0" max="99" value="10" class="stk-pct-input" />
+              <span>%</span>
+            </label>
+          </div>
+        </form>
+
+        <div id="stk-preview-viewport" class="stk-preview-viewport">
+          <div id="stk-preview-pages" class="stk-preview-pages"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Nhập giá & Số lượng tạm cho SP chưa có giá Event -->
+  <div id="sticker-manual-price-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="sticker-manual-price-modal"></div>
+    <div class="modal-dialog modal-sm">
+      <div class="modal-head">
+        <h3>✏️ Nhập giá &amp; Số lượng in</h3>
+        <button class="icon-btn" data-close="sticker-manual-price-modal" aria-label="Đóng">&times;</button>
+      </div>
+      <form id="stk-mp-form">
+        <div class="modal-body">
+          <div id="stk-mp-name" style="font-weight:700;margin-bottom:4px"></div>
+          <p id="stk-mp-note" class="muted" style="margin-top:0;font-size:0.84rem"></p>
+          <div class="field">
+            <label for="stk-mp-orig">Giá gốc (tuỳ chọn)</label>
+            <input id="stk-mp-orig" type="text" inputmode="numeric" placeholder="VD: 10.790.000" />
+          </div>
+          <div class="field">
+            <label for="stk-mp-event">Giá Event <span class="stk-req">*</span></label>
+            <input id="stk-mp-event" type="text" inputmode="numeric" required placeholder="VD: 8.990.000" />
+          </div>
+          <div class="field">
+            <label for="stk-mp-qty">Số lượng tem in <span class="stk-req">*</span></label>
+            <input id="stk-mp-qty" type="number" min="1" max="999" value="1" required />
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-ghost" data-close="sticker-manual-price-modal">Huỷ</button>
+          <button type="submit" class="btn btn-primary">Lưu &amp; Chọn in</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Chi tiết phiên in Sticker -->
+  <div id="sticker-history-detail-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="sticker-history-detail-modal"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-head">
+        <div>
+          <h3 id="stk-hd-title" style="margin:0">Chi tiết phiên in</h3>
+          <span id="stk-hd-meta" class="muted" style="font-size:0.82rem"></span>
+        </div>
+        <button class="icon-btn" data-close="sticker-history-detail-modal" aria-label="Đóng">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="table-wrap">
+          <table class="data-table stk-table">
+            <thead>
+              <tr>
+                <th>Mã SP</th>
+                <th>Tên sản phẩm</th>
+                <th class="stk-th-num">Giá gốc</th>
+                <th class="stk-th-num">Giá in</th>
+                <th class="stk-th-center">SL</th>
+              </tr>
+            </thead>
+            <tbody id="stk-hd-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-close="sticker-history-detail-modal">Đóng</button>
+        <button type="button" class="btn btn-ghost" id="btn-stk-hd-load">Nạp lại danh sách</button>
+        <button type="button" class="btn btn-primary" id="btn-stk-hd-reprint">🖨️ In lại</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Thông báo nổi -->
   <div id="toast" class="toast hidden"></div>
 
   <script src="/vendor/leaflet.js"></script>
+  <script src="/vendor/JsBarcode.code128.min.js"></script>
+  <script src="/vendor/xlsx.mini.min.js"></script>
   <script src="/app.js"></script>
   <script src="/portal-ops.js"></script>
   <script src="/area-map.js"></script>
   <script src="/order-processing.js"></script>
+  <script src="/sticker-studio.js"></script>
 </body>
 </html>

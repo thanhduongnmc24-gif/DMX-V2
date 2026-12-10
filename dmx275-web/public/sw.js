@@ -1,14 +1,17 @@
-const CACHE_NAME = 'dmx275-pwa-v36';
+const CACHE_NAME = 'dmx275-pwa-v37';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/styles.css',
   '/vendor/leaflet.css',
   '/vendor/leaflet.js',
+  '/vendor/JsBarcode.code128.min.js',
+  '/vendor/xlsx.mini.min.js',
   '/app.js',
   '/portal-ops.js',
   '/area-map.js',
   '/order-processing.js',
+  '/sticker-studio.js',
   '/manifest.json',
   '/icon-192.png',
   '/icon-512.png',
