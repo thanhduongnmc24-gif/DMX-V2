@@ -914,14 +914,35 @@
     return total;
   }
 
+  function syncEventSettingsModalMode(mode) {
+    const m = mode === 'excel' ? 'excel' : 'sheet';
+    document.querySelectorAll('input[name="stk-ev-source-mode"]').forEach((r) => {
+      r.checked = r.value === m;
+    });
+    $('stk-src-opt-sheet')?.classList.toggle('active', m === 'sheet');
+    const exOpt = $('stk-src-opt-excel');
+    if (exOpt) {
+      exOpt.classList.toggle('active', m === 'excel');
+      exOpt.classList.toggle('is-excel', m === 'excel');
+    }
+    $('stk-ev-pane-sheet')?.classList.toggle('hidden', m !== 'sheet');
+    $('stk-ev-pane-excel')?.classList.toggle('hidden', m !== 'excel');
+  }
+
   function renderEventConfigBox() {
+    const barEl = $('stk-event-source-bar');
     const badgeEl = $('stk-event-source-badge');
     const statusEl = $('stk-event-source-status');
+    const reloadBtn = $('btn-stk-ev-reload');
     const isExcel = stk.eventSourceType === 'excel' && stk.eventExcelMeta;
 
+    if (barEl) barEl.classList.toggle('is-excel', Boolean(isExcel));
     if (badgeEl) {
       badgeEl.classList.toggle('is-excel', Boolean(isExcel));
-      badgeEl.textContent = isExcel ? '📊 File Excel' : '🔗 Google Sheet';
+      badgeEl.textContent = isExcel ? '📊 Đang dùng: File Excel' : '🔗 Đang dùng: Google Sheet';
+    }
+    if (reloadBtn) {
+      reloadBtn.classList.toggle('hidden', Boolean(isExcel));
     }
     if (statusEl) {
       if (isExcel) {
@@ -932,7 +953,7 @@
         const who = stk.sheetUpdatedBy ? ` · ${stk.sheetUpdatedBy}` : '';
         statusEl.textContent = `${lbl}${stk.eventTabs.length} mục · ${stk.eventItems.length} SP${who}`;
       } else {
-        statusEl.textContent = 'Chưa có nguồn bảng giá Event — bấm "Nhập file Excel" hoặc "Cài đặt" để gắn link Google Sheet.';
+        statusEl.textContent = 'Chưa chọn nguồn bảng giá — bấm "Cài đặt nguồn" để chọn Google Sheet hoặc File Excel.';
       }
     }
 
@@ -965,9 +986,14 @@
         }
       }
     } else if (staffReadonly) {
-      staffReadonly.textContent = stk.sheetUrl
-        ? `🔗 Đã liên kết Google Sheet chung của cụm${stk.sheetTitle ? ` (${stk.sheetTitle})` : ''}. Bạn có thể bấm "Tải lại" ở thanh trên hoặc tự nhập file Excel riêng.`
-        : '⚠️ Admin / Quản trị viên chưa gắn link Google Sheet chung. Bạn vẫn có thể nhập trực tiếp file Excel ở mục phía trên.';
+      const txtEl = $('stk-event-staff-readonly-text');
+      const btnEl = $('btn-stk-ev-staff-use-sheet');
+      if (txtEl) {
+        txtEl.textContent = stk.sheetUrl
+          ? `🔗 Đã liên kết Google Sheet chung của cụm${stk.sheetTitle ? ` (${stk.sheetTitle})` : ''}.`
+          : '⚠️ Admin / Quản trị viên chưa gắn link Google Sheet chung. Bạn có thể chuyển sang tab "Dùng File Excel" ở trên để tải file riêng.';
+      }
+      if (btnEl) btnEl.classList.toggle('hidden', !stk.sheetUrl);
     }
   }
 
@@ -2507,10 +2533,19 @@
     // --- EVENT TAB EVENTS ---
     $('btn-stk-ev-settings')?.addEventListener('click', () => {
       renderEventConfigBox();
+      syncEventSettingsModalMode(stk.eventSourceType === 'excel' ? 'excel' : 'sheet');
       $('sticker-event-settings-modal')?.classList.remove('hidden');
     });
+    document.querySelectorAll('input[name="stk-ev-source-mode"]').forEach((radio) => {
+      radio.addEventListener('change', () => {
+        if (radio.checked) syncEventSettingsModalMode(radio.value);
+      });
+    });
+    $('btn-stk-ev-staff-use-sheet')?.addEventListener('click', async () => {
+      $('sticker-event-settings-modal')?.classList.add('hidden');
+      await clearEventExcelAndUseSheet();
+    });
     const evExcelInput = $('stk-ev-excel-input');
-    $('btn-stk-ev-import-excel')?.addEventListener('click', () => evExcelInput?.click());
     evExcelInput?.addEventListener('change', (e) => {
       const f = e.target.files?.[0];
       if (f) handleEventExcelFile(f);

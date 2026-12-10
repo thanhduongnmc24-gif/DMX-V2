@@ -1118,16 +1118,15 @@
 
         <!-- ==================== MỤC 1: IN STICKER EVENT ==================== -->
         <div id="stk-panel-event" class="stk-panel">
-          <!-- Thanh trạng thái nguồn bảng giá Event siêu gọn (hỗ trợ cả Google Sheet & File Excel) -->
+          <!-- Thanh trạng thái nguồn bảng giá Event siêu gọn (hiện rõ Google Sheet hay File Excel) -->
           <div id="stk-event-source-bar" class="admin-card stk-source-bar">
             <div class="stk-source-info">
-              <span id="stk-event-source-badge" class="stk-source-badge">🔗 Google Sheet</span>
+              <span id="stk-event-source-badge" class="stk-source-badge">🔗 Đang dùng: Google Sheet</span>
               <span id="stk-event-source-status" class="stk-staff-status-text">Đang kiểm tra nguồn bảng giá Event...</span>
             </div>
             <div class="stk-top-actions">
               <input type="file" id="stk-ev-excel-input" accept=".xlsx,.xls,.csv" class="hidden" />
-              <button type="button" class="btn btn-primary btn-sm" id="btn-stk-ev-import-excel">📂 Nhập file Excel</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="btn-stk-ev-settings">⚙️ Cài đặt</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-stk-ev-settings">⚙️ Cài đặt nguồn</button>
               <button type="button" class="btn btn-ghost btn-sm" id="btn-stk-ev-reload" title="Tải lại bảng giá từ Google Sheet">🔄 Tải lại</button>
             </div>
           </div>
@@ -2034,7 +2033,7 @@
     </div>
   </div>
 
-  <!-- Modal: Cài đặt nguồn bảng giá Event (Google Sheet hoặc File Excel) -->
+  <!-- Modal: Cài đặt nguồn bảng giá Event (Chọn rõ ràng Google Sheet hoặc File Excel) -->
   <div id="sticker-event-settings-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" data-close="sticker-event-settings-modal"></div>
     <div class="modal-dialog modal-lg">
@@ -2043,26 +2042,28 @@
         <button class="icon-btn" data-close="sticker-event-settings-modal" aria-label="Đóng">&times;</button>
       </div>
       <div class="modal-body stk-ev-settings-body">
-        <!-- Phần 1: Nhập trực tiếp từ file Excel -->
-        <div class="stk-ev-set-section">
-          <div class="stk-ev-set-head">
-            <strong>📊 Nguồn 1: Nhập từ file Excel (.xlsx / .xls / .csv)</strong>
-            <span class="muted" style="font-size:0.8rem">Tự động nhận diện nhiều sheet, nhiều bảng giá &amp; nhóm hàng</span>
-          </div>
-          <div id="stk-ev-excel-dropzone" class="stk-dropzone stk-dropzone-compact">
-            <div style="font-weight:700">📂 Kéo thả hoặc bấm để chọn file Excel bảng giá Event</div>
-            <div class="muted" style="font-size:0.8rem">Hỗ trợ file tải xuống từ Google Sheets hoặc bảng giá ERP (.xlsx, .xls, .csv)</div>
-          </div>
-          <div id="stk-ev-excel-active-row" class="stk-ev-excel-active hidden">
-            <span id="stk-ev-excel-meta"></span>
-            <button type="button" class="btn btn-danger-outline btn-xs" id="btn-stk-ev-clear-excel">Xoá file Excel &amp; dùng Google Sheet</button>
-          </div>
+        <!-- Bộ chọn chế độ nguồn rõ ràng -->
+        <div class="stk-source-switcher" role="radiogroup" aria-label="Chọn nguồn bảng giá Event">
+          <label class="stk-source-opt" id="stk-src-opt-sheet">
+            <input type="radio" name="stk-ev-source-mode" value="sheet" checked />
+            <div class="stk-source-opt-body">
+              <strong>🔗 Dùng Google Sheet</strong>
+              <span>Đồng bộ trực tuyến dùng chung toàn cụm</span>
+            </div>
+          </label>
+          <label class="stk-source-opt" id="stk-src-opt-excel">
+            <input type="radio" name="stk-ev-source-mode" value="excel" />
+            <div class="stk-source-opt-body">
+              <strong>📊 Dùng File Excel</strong>
+              <span>Tải trực tiếp file .xlsx / .xls / .csv từ máy</span>
+            </div>
+          </label>
         </div>
 
-        <!-- Phần 2: Liên kết Google Sheet dùng chung -->
-        <div class="stk-ev-set-section">
+        <!-- Panel 1: Cấu hình Google Sheet -->
+        <div id="stk-ev-pane-sheet" class="stk-ev-set-section">
           <div class="stk-ev-set-head">
-            <strong>🔗 Nguồn 2: Liên kết Google Sheet (dùng chung toàn cụm)</strong>
+            <strong>🔗 Cấu hình Google Sheet</strong>
             <p class="muted" id="stk-event-admin-meta" style="margin:2px 0 0;font-size:0.82rem">Chỉ Admin và Quản trị viên có quyền cập nhật đường link Google Sheet cho cụm siêu thị.</p>
           </div>
           <div id="stk-event-admin-fields" class="stk-sheet-cfg-stack">
@@ -2075,11 +2076,32 @@
               <input id="stk-event-sheet-title" type="text" maxlength="120" placeholder="VD: GIÁ SỐC EVENT" />
             </div>
             <div class="stk-cfg-actions" style="margin-top:4px">
-              <button type="button" class="btn btn-primary btn-sm" id="btn-stk-save-sheet">💾 Lưu link &amp; Tải giá</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="btn-stk-ev-use-sheet">🔄 Chuyển sang Google Sheet</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-stk-save-sheet">💾 Lưu &amp; Dùng Google Sheet</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-stk-ev-use-sheet">🔄 Tải lại từ Google Sheet</button>
             </div>
           </div>
-          <div id="stk-event-staff-readonly" class="muted hidden" style="font-size:0.85rem"></div>
+          <div id="stk-event-staff-readonly" class="hidden" style="display:flex;flex-direction:column;gap:8px;font-size:0.85rem">
+            <span id="stk-event-staff-readonly-text" class="muted"></span>
+            <div>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-stk-ev-staff-use-sheet">✅ Dùng nguồn Google Sheet</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel 2: Nhập File Excel -->
+        <div id="stk-ev-pane-excel" class="stk-ev-set-section hidden">
+          <div class="stk-ev-set-head">
+            <strong>📊 Nhập bảng giá từ File Excel (.xlsx / .xls / .csv)</strong>
+            <span class="muted" style="font-size:0.8rem">Tự động nhận diện nhiều sheet, nhiều bảng giá &amp; nhóm hàng</span>
+          </div>
+          <div id="stk-ev-excel-dropzone" class="stk-dropzone stk-dropzone-compact">
+            <div style="font-weight:700">📂 Kéo thả hoặc bấm để chọn file Excel bảng giá Event</div>
+            <div class="muted" style="font-size:0.8rem">Hỗ trợ file tải xuống từ Google Sheets hoặc bảng giá ERP (.xlsx, .xls, .csv)</div>
+          </div>
+          <div id="stk-ev-excel-active-row" class="stk-ev-excel-active hidden">
+            <span id="stk-ev-excel-meta"></span>
+            <button type="button" class="btn btn-danger-outline btn-xs" id="btn-stk-ev-clear-excel">Xoá file Excel</button>
+          </div>
         </div>
       </div>
       <div class="modal-foot">
