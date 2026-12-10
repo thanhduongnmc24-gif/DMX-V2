@@ -244,6 +244,35 @@ function normalizeWebTenantId(username) {
   return s || DMX_ROOT_ADMIN;
 }
 
+async function syncWebOwnerAccount(env, { username, passwordHash, salt, isActive = true, syncPassword = false }) {
+  const syncSecret = String(env.DMX_SYNC_SECRET || "").trim();
+  if (!syncSecret) return false;
+  const tenant = normalizeWebTenantId(username);
+  const baseDmx275 = String(env.DMX275_URL || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
+  try {
+    const res = await fetch(`${baseDmx275}/api/sync/provision-owner?tenant=${encodeURIComponent(tenant)}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${syncSecret}`,
+        "X-DMX-Tenant": tenant,
+        "Content-Type": "application/json; charset=utf-8",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        username: tenant,
+        display_name: tenant.toUpperCase(),
+        password_hash: String(passwordHash || ""),
+        salt: String(salt || ""),
+        is_active: Boolean(isActive),
+        sync_password: Boolean(syncPassword),
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 async function ensureFlyerDraftsTable(db) {
   await db
     .prepare(
@@ -2418,6 +2447,15 @@ async function handleDmxApi(request, env, url, ctx = null) {
         .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, token_version FROM dmx_users WHERE id = ? LIMIT 1")
         .bind(user.id)
         .first();
+      if (updated && isUserWebAllowed(updated)) {
+        await syncWebOwnerAccount(env, {
+          username: updated.username,
+          passwordHash: hash,
+          salt,
+          isActive: true,
+          syncPassword: true,
+        });
+      }
       const session = updated ? await issueUserSession(env, updated) : null;
       return jsonResponse({ ok: true, ...(session || {}) });
     }
@@ -2924,6 +2962,24 @@ async function handleDmxApi(request, env, url, ctx = null) {
         const msg = data?.error || data?.loi || `Cổng DMX275 từ chối đồng bộ (HTTP ${upstream.status}).`;
         return jsonResponse({ loi: msg }, upstream.status >= 400 ? upstream.status : 502);
       }
+      // Tự động tạo sẵn tài khoản Admin chủ cụm trên Web nếu cụm mới chưa có tài khoản nào
+      if (Number(data.webUserCount || 0) === 0) {
+        const credRow = await db
+          .prepare("SELECT username, password_hash, salt FROM dmx_users WHERE id = ? LIMIT 1")
+          .bind(user.id)
+          .first()
+          .catch(() => null);
+        if (credRow?.password_hash && credRow?.salt) {
+          const okProv = await syncWebOwnerAccount(env, {
+            username: credRow.username,
+            passwordHash: credRow.password_hash,
+            salt: credRow.salt,
+            isActive: true,
+            syncPassword: false,
+          });
+          if (okProv) data.webUserCount = 1;
+        }
+      }
       let soBanNhapChoDuyet = 0;
       try {
         await ensureFlyerDraftsTable(db);
@@ -3360,6 +3416,15 @@ async function handleDmxApi(request, env, url, ctx = null) {
           batchStmts.push(prepareBumpSyncMetaStmt(db, { data: true, isoNow }));
         }
         await db.batch(batchStmts);
+        if (choDungWeb) {
+          await syncWebOwnerAccount(env, {
+            username: tenChuan,
+            passwordHash: hash,
+            salt,
+            isActive: true,
+            syncPassword: true,
+          });
+        }
 
         return jsonResponse(
           {
@@ -3388,7 +3453,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
           return jsonResponse({ loi: "Mã tài khoản không hợp lệ." }, 400);
         }
         const existing = await db
-          .prepare("SELECT id, username, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web FROM dmx_users WHERE id = ? LIMIT 1")
+          .prepare("SELECT id, username, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web FROM dmx_users WHERE id = ? LIMIT 1")
           .bind(targetId)
           .first();
         if (!existing?.id) {
@@ -3396,6 +3461,9 @@ async function handleDmxApi(request, env, url, ctx = null) {
         }
         const targetUsername = String(existing.username || "").trim().toLowerCase();
         const isTargetRoot = targetUsername === DMX_ROOT_ADMIN;
+        let latestHash = String(existing.password_hash || "");
+        let latestSalt = String(existing.salt || "");
+        let passwordChanged = false;
 
         if (typeof body?.mat_khau_moi === "string" && body.mat_khau_moi.length > 0) {
           if (body.mat_khau_moi.length < 6) {
@@ -3406,6 +3474,9 @@ async function handleDmxApi(request, env, url, ctx = null) {
           }
           const salt = generateSaltHex(16);
           const hash = await hashPassword(body.mat_khau_moi, salt);
+          latestHash = hash;
+          latestSalt = salt;
+          passwordChanged = true;
           await db
             .prepare("UPDATE dmx_users SET password_hash = ?, salt = ?, token_version = COALESCE(token_version, 1) + 1 WHERE id = ?")
             .bind(hash, salt, targetId)
@@ -3456,12 +3527,25 @@ async function handleDmxApi(request, env, url, ctx = null) {
           const quyenDonHang = isTargetRoot ? 1 : body.cho_xem_don_hang_xa ? 1 : 0;
           await db.prepare("UPDATE dmx_users SET cho_xem_don_hang_xa = ? WHERE id = ?").bind(quyenDonHang, targetId).run();
         }
+        let webPermissionChanged = false;
+        let finalWebAllowed = isTargetRoot || Number(existing.cho_dung_web || 0) === 1;
         if (typeof body?.cho_dung_web === "boolean") {
           if (isTargetRoot && !body.cho_dung_web) {
             return jsonResponse({ loi: `Tài khoản "${DMX_ROOT_ADMIN}" là Admin gốc, không thể tắt quyền dùng Web vệ tinh.` }, 400);
           }
           const quyenWeb = isTargetRoot ? 1 : body.cho_dung_web ? 1 : 0;
+          finalWebAllowed = quyenWeb === 1;
+          webPermissionChanged = true;
           await db.prepare("UPDATE dmx_users SET cho_dung_web = ? WHERE id = ?").bind(quyenWeb, targetId).run();
+        }
+        if (webPermissionChanged || (passwordChanged && finalWebAllowed)) {
+          await syncWebOwnerAccount(env, {
+            username: targetUsername,
+            passwordHash: latestHash,
+            salt: latestSalt,
+            isActive: finalWebAllowed,
+            syncPassword: passwordChanged,
+          });
         }
         if (typeof body?.cho_chot_tuyen_to_roi === "boolean") {
           if (body.cho_chot_tuyen_to_roi) {

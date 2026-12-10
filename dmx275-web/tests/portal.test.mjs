@@ -17,6 +17,7 @@ import * as syncOpsApi from '../functions/api/sync/ops.js';
 import * as syncFlyerApi from '../functions/api/sync/flyer-plan.js';
 import * as syncPgStaffApi from '../functions/api/sync/pg-staff.js';
 import * as syncWebUsersApi from '../functions/api/sync/web-users.js';
+import * as syncProvisionOwnerApi from '../functions/api/sync/provision-owner.js';
 import * as loginApi from '../functions/api/auth/login.js';
 
 import * as postsApi from '../functions/api/posts/index.js';
@@ -1062,9 +1063,14 @@ test('Multi-Tenant Satellite Isolation: separate PG staff, Web users, login & fl
             return { meta: { changes: ex ? 1 : 0 } };
           }
           if (sql.includes('INSERT INTO users')) {
-            const [tenant_id, username, display_name, password_hash, salt, role, account_type, can_post, created_at] = this._binds;
             const id = state.nextUserId++;
-            state.users.push({ id, tenant_id, username, display_name, password_hash, salt, role, account_type, can_post, is_active: 1, token_version: 1, created_at });
+            if (this._binds.length === 6) {
+              const [tenant_id, username, display_name, password_hash, salt, created_at] = this._binds;
+              state.users.push({ id, tenant_id, username, display_name, password_hash, salt, role: 'admin', account_type: 'admin', can_post: 1, is_active: 1, token_version: 1, created_at });
+            } else {
+              const [tenant_id, username, display_name, password_hash, salt, role, account_type, can_post, created_at] = this._binds;
+              state.users.push({ id, tenant_id, username, display_name, password_hash, salt, role, account_type, can_post, is_active: 1, token_version: 1, created_at });
+            }
             return { meta: { last_row_id: id, changes: 1 } };
           }
           if (sql.includes('INSERT INTO flyer_assignments')) {
@@ -1186,4 +1192,38 @@ test('Multi-Tenant Satellite Isolation: separate PG staff, Web users, login & fl
   assert.equal(opsDungData.tenantId, 'dung');
   assert.equal(opsDungData.pg.staff.length, 2);
   assert.equal(opsDungData.flyerPlan.cacTuyen.length, 2);
+
+  // 6. Auto-provision owner account for new tenant 'sieuthi_x' using App PBKDF2 hash/salt -> login works immediately!
+  const { generateSaltHex, hashPassword } = await import('../functions/_lib/auth.js');
+  const appSalt = generateSaltHex();
+  const appHash = await hashPassword('AppPass#2026', appSalt);
+  const provRes = await syncProvisionOwnerApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/sync/provision-owner?tenant=sieuthi_x', {
+      method: 'POST',
+      headers: syncHdr,
+      body: JSON.stringify({
+        username: 'sieuthi_x',
+        display_name: 'SIEUTHI_X',
+        password_hash: appHash,
+        salt: appSalt,
+        is_active: true,
+        sync_password: true,
+      }),
+    }),
+    env,
+  });
+  assert.equal(provRes.status, 201);
+
+  const ownerLogin = await loginApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tenant_id: 'sieuthi_x', username: 'sieuthi_x', password: 'AppPass#2026' }),
+    }),
+    env,
+  });
+  assert.equal(ownerLogin.status, 200);
+  const ownerJson = await ownerLogin.json();
+  assert.equal(ownerJson.user.role, 'admin');
+  assert.equal(ownerJson.user.tenant_id, 'sieuthi_x');
 });

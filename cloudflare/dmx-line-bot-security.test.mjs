@@ -1945,17 +1945,38 @@ test("Per-account Web Satellite cho_dung_web permission & isolated tenant proxy 
     assert.equal((await deny.json()).code, "WEB_ACCESS_DISABLED");
   }
 
-  // Admin enables cho_dung_web = true for sieuthi222
-  const enableRes = await worker.fetch(
-    new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
-      method: "PATCH",
-      headers: { Authorization: `Bearer ${admin1.access_token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ user_id: st222.user_id, cho_dung_web: true }),
-    }),
-    env,
-    {}
-  );
+  // Admin enables cho_dung_web = true for sieuthi222 -> auto-provisions owner account on Web!
+  const provCalls = [];
+  const oldFetchProv = globalThis.fetch;
+  globalThis.fetch = async (input, options = {}) => {
+    const u = new URL(input);
+    if (u.pathname === "/api/sync/provision-owner") {
+      provCalls.push({ tenant: u.searchParams.get("tenant"), body: JSON.parse(options.body) });
+      return Response.json({ ok: true, action: "created" }, { status: 201 });
+    }
+    throw new Error(`Unexpected fetch during enable: ${u.toString()}`);
+  };
+  let enableRes;
+  try {
+    enableRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${admin1.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: st222.user_id, cho_dung_web: true }),
+      }),
+      env,
+      {}
+    );
+  } finally {
+    globalThis.fetch = oldFetchProv;
+  }
   assert.equal(enableRes.status, 200);
+  assert.equal(provCalls.length, 1);
+  assert.equal(provCalls[0].tenant, "sieuthi222");
+  assert.equal(provCalls[0].body.username, "sieuthi222");
+  assert.equal(provCalls[0].body.is_active, true);
+  assert.match(provCalls[0].body.password_hash, /^[0-9a-f]{64}$/);
+  assert.match(provCalls[0].body.salt, /^[0-9a-f]{32}$/);
 
   // Verify /api/dmx/auth/me reflects cho_dung_web = true immediately
   const meSt = await (await worker.fetch(
@@ -1972,7 +1993,10 @@ test("Per-account Web Satellite cho_dung_web permission & isolated tenant proxy 
     const u = new URL(input);
     upstreamCalls.push({ method: options.method || "GET", pathname: u.pathname, tenant: u.searchParams.get("tenant"), body: options.body || null });
     if (u.pathname === "/api/sync/ops") {
-      return Response.json({ ok: true, tenantId: u.searchParams.get("tenant"), pg: { staff: [], weeks: [] }, staff: { weeks: [] }, checkins: [] });
+      return Response.json({ ok: true, tenantId: u.searchParams.get("tenant"), webUserCount: 1, pg: { staff: [], weeks: [] }, staff: { weeks: [] }, checkins: [] });
+    }
+    if (u.pathname === "/api/sync/provision-owner") {
+      return Response.json({ ok: true, tenantId: u.searchParams.get("tenant"), action: "created" }, { status: 201 });
     }
     if (u.pathname === "/api/sync/flyer-plan") {
       return Response.json({ ok: true, tenantId: u.searchParams.get("tenant"), capNhatLuc: "2026-12-10T01:00:00Z" });
