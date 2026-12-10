@@ -1529,8 +1529,8 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     private let cuonChinh = UIScrollView()
     private let nganChinh = UIStackView()
 
-    // Thanh chuyển 4 tab con gọn gàng: Bản đồ | Quét điểm | Lịch phát | Kiểm soát
-    private let chonTabConKhuVuc = UISegmentedControl(items: ["🗺️ Bản đồ", "🔍 Quét điểm", "📅 Lịch phát", "🛡️ Kiểm soát"])
+    // Thanh chuyển 3 tab con gọn gàng: Bản đồ (tích hợp Quét điểm thu gọn) | Lịch phát | Kiểm soát
+    private let chonTabConKhuVuc = UISegmentedControl(items: ["🗺️ Bản đồ", "📅 Lịch phát", "🛡️ Kiểm soát"])
     private let nganTabBanDo = UIStackView()
     private let nganTabQuetDiem = UIStackView()
     private let nganTabLichPhat = UIStackView()
@@ -1607,6 +1607,8 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     private var cacNutBanKinhNhanh: [UIButton] = []
     private let nutChonBanKinhPhatQuet = UIButton(type: .system)
     private var cacNutBanKinhPhatNhanh: [UIButton] = []
+    private let nutChonSoTuyenQuet = UIButton(type: .system)
+    private var cacNutSoTuyenQuetNhanh: [UIButton] = []
 
     // Khối Bản đồ & Thanh chỉnh sửa tuyến phát tờ rơi trực tiếp
     private let khungBanDo = UIView()
@@ -1771,6 +1773,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         keHoachMaTran = KhoMaTranPhatToRoi.dungChung.taiKeHoach()
         cauHinhPhanTuyen = KhoMaTranPhatToRoi.dungChung.taiCauHinhPhanTuyen()
         dsCheckInPWA = KhoCheckInPWADongBo.dungChung.taiDanhSachLuu()
+        capNhatMenuCauHinhPhanTuyen()
         capNhatNutCheDoTrangThaiPhat()
         capNhatGiaoDienMaTran()
     }
@@ -1914,10 +1917,18 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             nganChinh.widthAnchor.constraint(equalTo: cuonChinh.frameLayoutGuide.widthAnchor, constant: -20)
         ])
 
-        // Tab 0: Bản đồ & Tuyến (tối giản, ưu tiên bản đồ lên đầu)
+        // Khối Quét điểm tích hợp trực tiếp trong Tab Bản đồ (mặc định thu gọn, bấm nút "🔍 Quét điểm" để mở/đóng)
+        nganTabQuetDiem.axis = .vertical
+        nganTabQuetDiem.spacing = 9
+        nganTabQuetDiem.addArrangedSubview(taoTheDieuKhienQuet())
+        nganTabQuetDiem.addArrangedSubview(taoTheKetQuaQuetDiaDiem())
+        nganTabQuetDiem.isHidden = true
+
+        // Tab 0: Bản đồ & Tuyến (tối giản, ưu tiên bản đồ lên đầu; Quét điểm thu gọn ngay dưới thanh tóm tắt)
         nganTabBanDo.axis = .vertical
         nganTabBanDo.spacing = 9
         nganTabBanDo.addArrangedSubview(taoThanhTomTatBanDo())
+        nganTabBanDo.addArrangedSubview(nganTabQuetDiem)
         nganTabBanDo.addArrangedSubview(taoThanhCanhBaoSaiBanDo())
         nganTabBanDo.addArrangedSubview(taoThanhXemThuBanNhap())
         nganTabBanDo.addArrangedSubview(taoTheBanDo())
@@ -1925,26 +1936,21 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         nganTabBanDo.addArrangedSubview(taoThanhChuThichTuyenBanDo())
         nganTabBanDo.addArrangedSubview(taoTheTuyenPhatToRoi())
 
-        // Tab 1: Quét địa điểm (Tìm siêu thị, bán kính, lọc đối thủ, 6 ô KPI địa điểm & xuất ảnh)
-        nganTabQuetDiem.axis = .vertical
-        nganTabQuetDiem.spacing = 10
-        nganTabQuetDiem.addArrangedSubview(taoTheDieuKhienQuet())
-        nganTabQuetDiem.addArrangedSubview(taoTheKetQuaQuetDiaDiem())
-
-        // Tab 2: Lịch phát xoay vòng
+        // Tab 1: Lịch phát xoay vòng
         nganTabLichPhat.axis = .vertical
         nganTabLichPhat.spacing = 10
         nganTabLichPhat.addArrangedSubview(taoTheMaTranPhatToRoi())
 
-        // Tab 3: Kiểm soát Check-in & Sai điểm trực tiếp
+        // Tab 2: Kiểm soát Check-in & Sai điểm trực tiếp
         nganTabKiemSoat.axis = .vertical
         nganTabKiemSoat.spacing = 10
         nganTabKiemSoat.addArrangedSubview(taoTabKiemSoatCheckIn())
 
         nganChinh.addArrangedSubview(nganTabBanDo)
-        nganChinh.addArrangedSubview(nganTabQuetDiem)
         nganChinh.addArrangedSubview(nganTabLichPhat)
         nganChinh.addArrangedSubview(nganTabKiemSoat)
+
+        capNhatTrangThaiThuGonThietLapBanDo(dongBoHoa: false)
 
         let tapAnBanPhim = UITapGestureRecognizer(target: self, action: #selector(anBanPhim))
         tapAnBanPhim.cancelsTouchesInView = false
@@ -1957,7 +1963,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     }
 
     private func chuyenSangTabCon(_ idx: Int, cuonLenDau: Bool = true) {
-        let muc = max(0, min(3, idx))
+        let muc = max(0, min(2, idx))
         if chonTabConKhuVuc.selectedSegmentIndex != muc {
             chonTabConKhuVuc.selectedSegmentIndex = muc
         }
@@ -1967,10 +1973,9 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     private func capNhatHienThiTheoTabCon(cuonLenDau: Bool) {
         let idx = chonTabConKhuVuc.selectedSegmentIndex
         nganTabBanDo.isHidden = (idx != 0)
-        nganTabQuetDiem.isHidden = (idx != 1)
-        nganTabLichPhat.isHidden = (idx != 2)
-        nganTabKiemSoat.isHidden = (idx != 3)
-        if idx == 3 {
+        nganTabLichPhat.isHidden = (idx != 1)
+        nganTabKiemSoat.isHidden = (idx != 2)
+        if idx == 2 {
             capNhatTabKiemSoat()
         }
         if cuonLenDau {
@@ -2123,11 +2128,31 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     }
 
     @objc private func bamBatTatThietLapBanDo() {
-        chuyenSangTabCon(1, cuonLenDau: true)
+        view.endEditing(true)
+        dangMoThietLapBanDo.toggle()
+        capNhatTrangThaiThuGonThietLapBanDo(dongBoHoa: true)
     }
 
     private func capNhatTrangThaiThuGonThietLapBanDo(dongBoHoa: Bool) {
-        khungDieuKhienQuet.isHidden = false
+        let an = !dangMoThietLapBanDo
+        nutMoThietLapBanDo.setTitle(an ? "🔍 Quét điểm ▾" : "🔍 Quét điểm ▴", for: .normal)
+        if an {
+            nutMoThietLapBanDo.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+            nutMoThietLapBanDo.backgroundColor = BangMauBCTD.nenHeaderPhu
+            nutMoThietLapBanDo.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+        } else {
+            nutMoThietLapBanDo.setTitleColor(.white, for: .normal)
+            nutMoThietLapBanDo.backgroundColor = BangMauBCTD.xanhChuDao
+            nutMoThietLapBanDo.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+        }
+        if dongBoHoa {
+            UIView.animate(withDuration: 0.22) {
+                self.nganTabQuetDiem.isHidden = an
+                self.view.layoutIfNeeded()
+            }
+        } else {
+            nganTabQuetDiem.isHidden = an
+        }
     }
 
     private func taoTheKetQuaQuetDiaDiem() -> UIView {
@@ -2194,7 +2219,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
 
     @objc private func bamXemCanhBaoSaiTuBanDo() {
         chonLocKiemSoat.selectedSegmentIndex = 0
-        chuyenSangTabCon(3, cuonLenDau: true)
+        chuyenSangTabCon(2, cuonLenDau: true)
     }
 
     @objc private func bamBatTatCauHinhChiaTuyen() {
@@ -2543,12 +2568,78 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             stackBKPhat.bottomAnchor.constraint(equalTo: khungBKPhat.bottomAnchor, constant: -8)
         ])
 
+        // Hàng 6: Chọn Số tuyến chia tự động khi quét (đồng bộ với cấu hình chia tuyến)
+        let khungSoTuyenQuet = UIView()
+        khungSoTuyenQuet.backgroundColor = BangMauBCTD.nenHeaderPhu
+        khungSoTuyenQuet.layer.cornerRadius = 10
+        khungSoTuyenQuet.layer.borderWidth = 1
+        khungSoTuyenQuet.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+
+        let nhanSoTuyenQuet = UILabel()
+        nhanSoTuyenQuet.text = "🛣️ Số tuyến chia tự động:"
+        nhanSoTuyenQuet.font = .systemFont(ofSize: 12, weight: .heavy)
+        nhanSoTuyenQuet.textColor = BangMauBCTD.xanhChuDaoDam
+        nhanSoTuyenQuet.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        nutChonSoTuyenQuet.setTitle("Tự động ▾", for: .normal)
+        nutChonSoTuyenQuet.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        nutChonSoTuyenQuet.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutChonSoTuyenQuet.backgroundColor = BangMauBCTD.nenThe
+        nutChonSoTuyenQuet.layer.cornerRadius = 8
+        nutChonSoTuyenQuet.layer.borderWidth = 1
+        nutChonSoTuyenQuet.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+        nutChonSoTuyenQuet.contentEdgeInsets = UIEdgeInsets(top: 5, left: 9, bottom: 5, right: 9)
+        nutChonSoTuyenQuet.setContentHuggingPriority(.required, for: .horizontal)
+        nutChonSoTuyenQuet.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nutChonSoTuyenQuet.showsMenuAsPrimaryAction = true
+
+        let hangTieuDeSoTuyen = UIStackView(arrangedSubviews: [nhanSoTuyenQuet, nutChonSoTuyenQuet])
+        hangTieuDeSoTuyen.axis = .horizontal
+        hangTieuDeSoTuyen.spacing = 6
+        hangTieuDeSoTuyen.alignment = .center
+
+        let mucSoTuyen: [(Int, String)] = [(0, "Tự động"), (1, "1"), (2, "2"), (3, "3"), (4, "4"), (5, "5"), (6, "6")]
+        let hangChonNhanhSoTuyen = UIStackView()
+        hangChonNhanhSoTuyen.axis = .horizontal
+        hangChonNhanhSoTuyen.spacing = 5
+        hangChonNhanhSoTuyen.distribution = .fillEqually
+        cacNutSoTuyenQuetNhanh = []
+
+        for (so, nhan) in mucSoTuyen {
+            let btn = UIButton(type: .system)
+            btn.tag = so
+            btn.setTitle(nhan, for: .normal)
+            btn.titleLabel?.font = .systemFont(ofSize: 11, weight: .bold)
+            btn.titleLabel?.numberOfLines = 1
+            btn.titleLabel?.adjustsFontSizeToFitWidth = true
+            btn.titleLabel?.minimumScaleFactor = 0.72
+            btn.layer.cornerRadius = 7
+            btn.layer.borderWidth = 1
+            btn.heightAnchor.constraint(equalToConstant: 27).isActive = true
+            btn.addTarget(self, action: #selector(bamChonSoTuyenQuetNhanh(_:)), for: .touchUpInside)
+            cacNutSoTuyenQuetNhanh.append(btn)
+            hangChonNhanhSoTuyen.addArrangedSubview(btn)
+        }
+        capNhatNutSoTuyenQuetNhanh()
+
+        let stackSoTuyenQuet = UIStackView(arrangedSubviews: [hangTieuDeSoTuyen, hangChonNhanhSoTuyen])
+        stackSoTuyenQuet.axis = .vertical
+        stackSoTuyenQuet.spacing = 6
+        stackSoTuyenQuet.translatesAutoresizingMaskIntoConstraints = false
+        khungSoTuyenQuet.addSubview(stackSoTuyenQuet)
+        NSLayoutConstraint.activate([
+            stackSoTuyenQuet.topAnchor.constraint(equalTo: khungSoTuyenQuet.topAnchor, constant: 8),
+            stackSoTuyenQuet.leadingAnchor.constraint(equalTo: khungSoTuyenQuet.leadingAnchor, constant: 9),
+            stackSoTuyenQuet.trailingAnchor.constraint(equalTo: khungSoTuyenQuet.trailingAnchor, constant: -9),
+            stackSoTuyenQuet.bottomAnchor.constraint(equalTo: khungSoTuyenQuet.bottomAnchor, constant: -8)
+        ])
+
         nhanTrangThaiQuet.text = "Nhập tên siêu thị/địa chỉ rồi chọn 1 địa điểm trong danh sách để tự động quét khu vực."
         nhanTrangThaiQuet.font = .systemFont(ofSize: 11.5, weight: .medium)
         nhanTrangThaiQuet.textColor = BangMauBCTD.chuPhu
         nhanTrangThaiQuet.numberOfLines = 0
 
-        let stack = UIStackView(arrangedSubviews: [hangTieuDe, hangTim, khungKetQuaTimDiaChi, hangSieuThi, hangBanKinh, hangChonNhanh, khungBKPhat, nhanTrangThaiQuet])
+        let stack = UIStackView(arrangedSubviews: [hangTieuDe, hangTim, khungKetQuaTimDiaChi, hangSieuThi, hangBanKinh, hangChonNhanh, khungBKPhat, khungSoTuyenQuet, nhanTrangThaiQuet])
         stack.axis = .vertical
         stack.spacing = 7
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -3441,6 +3532,46 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             btn.backgroundColor = dangChon ? BangMauBCTD.xanhDatVach : BangMauBCTD.nenThe
             btn.setTitleColor(dangChon ? .white : BangMauBCTD.xanhDatChu, for: .normal)
             btn.layer.borderColor = (dangChon ? BangMauBCTD.xanhDatVach : BangMauBCTD.xanhDatVach.withAlphaComponent(0.4)).cgColor
+        }
+    }
+
+    @objc private func bamChonSoTuyenQuetNhanh(_ sender: UIButton) {
+        view.endEditing(true)
+        apDungSoTuyenChiaTuDong(sender.tag)
+    }
+
+    private func capNhatNutSoTuyenQuetNhanh() {
+        let giaTri = cauHinhPhanTuyen.soTuyenMongMuon
+        for btn in cacNutSoTuyenQuetNhanh {
+            let dangChon = (btn.tag == giaTri)
+            btn.backgroundColor = dangChon ? BangMauBCTD.xanhChuDao : BangMauBCTD.nenThe
+            btn.setTitleColor(dangChon ? .white : BangMauBCTD.xanhChuDaoDam, for: .normal)
+            btn.layer.borderColor = (dangChon ? BangMauBCTD.vangChuDao : BangMauBCTD.vienXanhNhat).cgColor
+        }
+    }
+
+    private func apDungSoTuyenChiaTuDong(_ st: Int) {
+        let apDung = {
+            self.cauHinhPhanTuyen.soTuyenMongMuon = st
+            KhoMaTranPhatToRoi.dungChung.luuCauHinhPhanTuyen(self.cauHinhPhanTuyen)
+            self.capNhatMenuCauHinhPhanTuyen()
+            if !self.tatCaDiaDiem.isEmpty || !(self.keHoachMaTran?.cacTuyen.isEmpty ?? true) {
+                self.datCoDaChinhTuyenThuCong(false)
+                self.taoMaTranXoayVong(buocTaoLaiTuyenTuDong: true)
+            }
+        }
+        if daChinhSuaTuyenThuCong, let cu = keHoachMaTran, !cu.cacTuyen.isEmpty {
+            hienHopXacNhanDMX(
+                tieuDe: "🛣️ Chia lại số tuyến tự động?",
+                noiDung: "Bạn đã chỉnh sửa tuyến thủ công. Đổi chế độ chia số tuyến sẽ tạo lại các tuyến mới theo số tuyến vừa chọn.",
+                nutXacNhan: "Chia lại tuyến",
+                nguyHiem: true,
+                nutHuy: "Giữ tuyến cũ"
+            ) {
+                apDung()
+            }
+        } else {
+            apDung()
         }
     }
 
@@ -5427,7 +5558,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         chonLocKiemSoat.setTitle("📸 Tất cả (\(tatCa.count))", forSegmentAt: 1)
         chonLocKiemSoat.setTitle("🟢 Đúng (\(dsDung.count))", forSegmentAt: 2)
 
-        chonTabConKhuVuc.setTitle(dsSai.isEmpty ? "🛡️ Kiểm soát" : "🚨 Sai (\(dsSai.count))", forSegmentAt: 3)
+        chonTabConKhuVuc.setTitle(dsSai.isEmpty ? "🛡️ Kiểm soát" : "🚨 Sai (\(dsSai.count))", forSegmentAt: 2)
 
         if dsSai.isEmpty {
             khungCanhBaoSaiBanDo.isHidden = true
@@ -5982,31 +6113,17 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             ? "Tự động"
             : "\(cauHinhPhanTuyen.soTuyenMongMuon) tuyến"
         nutChonSoTuyen.setTitle("🛣️ \(tieuDeTuyen) ▾", for: .normal)
-        let cacMucTuyen = [0, 2, 3, 4, 5, 6, 8]
-        nutChonSoTuyen.menu = UIMenu(title: "Chế độ chia tuyến phát tờ rơi", children: cacMucTuyen.map { st in
+        let cacMucTuyen = [0, 1, 2, 3, 4, 5, 6, 8]
+        let actionSoTuyen: [UIAction] = cacMucTuyen.map { st in
             let title = st == 0 ? "Tự động theo số nhân sự/tuyến" : "Chia \(st) tuyến quanh siêu thị"
             return UIAction(title: title, state: (st == cauHinhPhanTuyen.soTuyenMongMuon) ? .on : .off) { [weak self] _ in
-                guard let self else { return }
-                let apDung = {
-                    self.cauHinhPhanTuyen.soTuyenMongMuon = st
-                    KhoMaTranPhatToRoi.dungChung.luuCauHinhPhanTuyen(self.cauHinhPhanTuyen)
-                    self.datCoDaChinhTuyenThuCong(false)
-                    self.taoMaTranXoayVong(buocTaoLaiTuyenTuDong: true)
-                }
-                if self.daChinhSuaTuyenThuCong, let cu = self.keHoachMaTran, !cu.cacTuyen.isEmpty {
-                    let ac = UIAlertController(
-                        title: "Chia lại số tuyến tự động?",
-                        message: "Bạn đã chỉnh sửa tuyến thủ công. Đổi chế độ chia số tuyến sẽ tạo lại các tuyến mới.",
-                        preferredStyle: .alert
-                    )
-                    ac.addAction(UIAlertAction(title: "Giữ tuyến đã chỉnh", style: .cancel))
-                    ac.addAction(UIAlertAction(title: "Chia lại tuyến", style: .destructive) { _ in apDung() })
-                    self.present(ac, animated: true)
-                } else {
-                    apDung()
-                }
+                self?.apDungSoTuyenChiaTuDong(st)
             }
-        })
+        }
+        nutChonSoTuyen.menu = UIMenu(title: "Chế độ chia tuyến phát tờ rơi", children: actionSoTuyen)
+        nutChonSoTuyenQuet.setTitle("\(tieuDeTuyen) ▾", for: .normal)
+        nutChonSoTuyenQuet.menu = UIMenu(title: "Chọn số tuyến chia tự động khi quét", children: actionSoTuyen)
+        capNhatNutSoTuyenQuetNhanh()
 
         let bkPhatHieuLuc = cauHinhPhanTuyen.banKinhPhatHieuLuc(banKinhQuetMet: banKinhMet)
         let nhanBanKinhPhat = cauHinhPhanTuyen.banKinhPhatToRoiMet <= 0
@@ -6065,30 +6182,31 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
 
     private func moHopNhapBanKinhPhatTuyChinh() {
         let bkHien = cauHinhPhanTuyen.banKinhPhatHieuLuc(banKinhQuetMet: banKinhMet)
-        let ac = UIAlertController(
-            title: "Nhập bán kính phát tờ rơi (mét)",
-            message: "Nhập phạm vi phát tờ rơi quanh siêu thị từ 200m đến 20.000m (có thể nhỏ hơn bán kính quét để gom tuyến tập trung hơn).",
-            preferredStyle: .alert
+        hienHopThoaiDMX(
+            tieuDe: "🎯 Bán kính phát tờ rơi (mét)",
+            huongDan: "Nhập phạm vi phát tờ rơi quanh siêu thị từ 200m đến 20.000m (có thể nhỏ hơn bán kính quét để gom tuyến tập trung hơn).",
+            cacTruong: [
+                TruongNhapDMX(nhan: "Bán kính (mét)", goiY: "VD: 1200", giaTriMacDinh: "\(Int(bkHien))", khongVietHoa: true)
+            ],
+            cacNut: [
+                NutHopThoaiDMX(
+                    tieuDe: "Áp dụng",
+                    kieu: .chinh,
+                    kiemTra: { vals in
+                        let so = Double((vals.first ?? "").filter { $0.isNumber }) ?? 0
+                        return (so >= 200 && so <= 20000) ? nil : "⚠️ Vui lòng nhập từ 200m đến 20.000m."
+                    },
+                    khiBam: { [weak self] vals in
+                        let so = Double((vals.first ?? "").filter { $0.isNumber }) ?? 0
+                        self?.apDungBanKinhPhatToRoi(so)
+                    }
+                ),
+                NutHopThoaiDMX(tieuDe: "Dùng theo bán kính quét", kieu: .xanh, khiBam: { [weak self] _ in
+                    self?.apDungBanKinhPhatToRoi(0)
+                }),
+                NutHopThoaiDMX(tieuDe: "Huỷ", kieu: .huy)
+            ]
         )
-        ac.addTextField { tf in
-            tf.placeholder = "VD: 1200"
-            tf.text = "\(Int(bkHien))"
-            tf.keyboardType = .numberPad
-            tf.clearButtonMode = .whileEditing
-        }
-        ac.addAction(UIAlertAction(title: "Áp dụng", style: .default) { [weak self, weak ac] _ in
-            let so = Double((ac?.textFields?.first?.text ?? "").filter { $0.isNumber }) ?? 0
-            guard so >= 200 && so <= 20000 else {
-                self?.hienThongBao(tieuDe: "Bán kính chưa hợp lệ", noiDung: "Vui lòng nhập bán kính phát tờ rơi từ 200m đến 20.000m.")
-                return
-            }
-            self?.apDungBanKinhPhatToRoi(so)
-        })
-        ac.addAction(UIAlertAction(title: "Dùng theo bán kính quét", style: .default) { [weak self] _ in
-            self?.apDungBanKinhPhatToRoi(0)
-        })
-        ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
-        present(ac, animated: true)
     }
 
     @objc private func bamTaoMaTranXoayVong() {

@@ -1873,7 +1873,7 @@ final class BoLapMaTranToRoiXoayVong {
         cauHinh: CauHinhPhanTuyenToRoi,
         soDiemNong: Int
     ) -> Int {
-        if cauHinh.soTuyenMongMuon >= 2 && cauHinh.soTuyenMongMuon <= 8 {
+        if cauHinh.soTuyenMongMuon >= 1 && cauHinh.soTuyenMongMuon <= 8 {
             return cauHinh.soTuyenMongMuon
         }
         let tongPG = khoiPG?.danhSachNguoi.count ?? 0
