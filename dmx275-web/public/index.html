@@ -1922,34 +1922,32 @@
         </div>
       </div>
       <div class="modal-body stk-print-modal-body">
+        <div id="stk-preview-viewport" class="stk-preview-viewport">
+          <div id="stk-preview-pages" class="stk-preview-pages"></div>
+        </div>
+
         <form id="stk-print-config-form" class="stk-cfg-panel" onsubmit="return false">
-          <div class="stk-cfg-row">
+          <div class="stk-cfg-section">
             <div class="field" style="margin:0">
               <label for="stk-cfg-title">Tiêu đề tem (chữ đỏ)</label>
               <input id="stk-cfg-title" type="text" value="GIÁ SỐC" placeholder="GIÁ SỐC" />
             </div>
+
+            <div class="stk-cfg-group-box">
+              <label class="stk-radio-opt">
+                <input type="checkbox" id="stk-cfg-showGroup" checked />
+                <span>Hiện dòng chữ đen trên tiêu đề</span>
+              </label>
+              <input id="stk-cfg-groupText" type="text" placeholder="Để trống = lấy nhóm hàng SP (hoặc nhập để sửa)" />
+            </div>
+
             <div class="field" style="margin:0">
               <label for="stk-cfg-font">Font chữ</label>
               <select id="stk-cfg-font"></select>
             </div>
-            <div class="field" style="margin:0">
-              <label>Chế độ in giá</label>
-              <div class="stk-radio-row">
-                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-printMode" value="price" checked /> <span>In Giá Giảm</span></label>
-                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-printMode" value="reduction" /> <span>In Giá Trị Giảm</span></label>
-              </div>
-            </div>
           </div>
 
-          <div class="stk-cfg-group-row">
-            <label class="stk-radio-opt">
-              <input type="checkbox" id="stk-cfg-showGroup" checked />
-              <span>Hiện dòng chữ đen trên tiêu đề</span>
-            </label>
-            <input id="stk-cfg-groupText" type="text" placeholder="Để trống = lấy theo nhóm hàng SP (hoặc nhập để sửa chung)" />
-          </div>
-
-          <div class="stk-cfg-row stk-cfg-row-2">
+          <div class="stk-cfg-section">
             <div class="field" style="margin:0">
               <label>Hình dạng</label>
               <div class="stk-radio-row">
@@ -1958,63 +1956,89 @@
                 <label class="stk-radio-opt"><input type="radio" name="stk-cfg-shape" value="circle" /> <span>Tròn</span></label>
               </div>
             </div>
+
             <div class="field" style="margin:0">
-              <label>Kích thước &amp; Định dạng giá</label>
+              <label>Kích thước trang in</label>
               <div class="stk-radio-row">
                 <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="landscape" /> <span>A4 (1×1)</span></label>
                 <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="xlarge" /> <span>Rất lớn (1×2)</span></label>
                 <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="large" checked /> <span>Lớn (2×3)</span></label>
                 <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="small" /> <span>Nhỏ (3×5)</span></label>
-                <span class="stk-sep">|</span>
-                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-priceFormat" value="full" /> <span>.000</span></label>
-                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-priceFormat" value="k" checked /> <span>K</span></label>
               </div>
             </div>
-          </div>
 
-          <div class="stk-cfg-checks">
-            <label class="stk-radio-opt"><input type="checkbox" id="stk-cfg-showOriginal" checked /> <span>Hiện giá gốc</span></label>
-            <label class="stk-radio-opt">
-              <input type="checkbox" id="stk-cfg-filterDiscount" />
-              <span>Ẩn nếu phần trăm giảm dưới</span>
-              <input type="number" id="stk-cfg-discountThreshold" min="0" max="99" value="10" class="stk-pct-input" />
-              <span>%</span>
-            </label>
+            <div class="stk-cfg-two-col">
+              <div class="field" style="margin:0">
+                <label>Chế độ in giá</label>
+                <div class="stk-radio-row">
+                  <label class="stk-radio-opt"><input type="radio" name="stk-cfg-printMode" value="price" checked /> <span>Giá Giảm</span></label>
+                  <label class="stk-radio-opt"><input type="radio" name="stk-cfg-printMode" value="reduction" /> <span>Giá Trị Giảm</span></label>
+                </div>
+              </div>
+              <div class="field" style="margin:0">
+                <label>Định dạng giá</label>
+                <div class="stk-radio-row">
+                  <label class="stk-radio-opt"><input type="radio" name="stk-cfg-priceFormat" value="full" /> <span>.000</span></label>
+                  <label class="stk-radio-opt"><input type="radio" name="stk-cfg-priceFormat" value="k" checked /> <span>K</span></label>
+                </div>
+              </div>
+            </div>
+
+            <div class="stk-cfg-checks">
+              <label class="stk-radio-opt"><input type="checkbox" id="stk-cfg-showOriginal" checked /> <span>Hiện giá gốc</span></label>
+              <label class="stk-radio-opt">
+                <input type="checkbox" id="stk-cfg-filterDiscount" />
+                <span>Ẩn nếu giảm dưới</span>
+                <input type="number" id="stk-cfg-discountThreshold" min="0" max="99" value="10" class="stk-pct-input" />
+                <span>%</span>
+              </label>
+            </div>
           </div>
 
           <div class="stk-cfg-fontsizes">
             <div class="stk-fs-head">
-              <span class="stk-fs-title">Cỡ chữ trên tem (%)</span>
-              <button type="button" class="btn btn-ghost btn-xs" id="btn-stk-reset-fonts">↺ Mặc định 100%</button>
+              <span class="stk-fs-title">Cỡ chữ trên tem (pt)</span>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-stk-reset-fonts">↺ Mặc định</button>
             </div>
             <div class="stk-fs-grid">
               <label class="stk-fs-item">
-                <span class="stk-fs-label">Chữ đen trên <strong id="stk-cfg-fs-group-val">100%</strong></span>
-                <input type="range" id="stk-cfg-fs-group" min="50" max="160" step="5" value="100" />
+                <span>Chữ đen trên</span>
+                <div class="stk-fs-num-wrap">
+                  <input type="number" id="stk-cfg-fs-group" min="4" max="200" step="1" value="18" />
+                  <span class="stk-fs-unit">pt</span>
+                </div>
               </label>
               <label class="stk-fs-item">
-                <span class="stk-fs-label">Tiêu đề đỏ <strong id="stk-cfg-fs-title-val">100%</strong></span>
-                <input type="range" id="stk-cfg-fs-title" min="50" max="160" step="5" value="100" />
+                <span>Tiêu đề đỏ</span>
+                <div class="stk-fs-num-wrap">
+                  <input type="number" id="stk-cfg-fs-title" min="4" max="200" step="1" value="20" />
+                  <span class="stk-fs-unit">pt</span>
+                </div>
               </label>
               <label class="stk-fs-item">
-                <span class="stk-fs-label">Giá gốc <strong id="stk-cfg-fs-orig-val">100%</strong></span>
-                <input type="range" id="stk-cfg-fs-orig" min="50" max="160" step="5" value="100" />
+                <span>Giá gốc</span>
+                <div class="stk-fs-num-wrap">
+                  <input type="number" id="stk-cfg-fs-orig" min="4" max="200" step="1" value="18" />
+                  <span class="stk-fs-unit">pt</span>
+                </div>
               </label>
               <label class="stk-fs-item">
-                <span class="stk-fs-label">Giá chính <strong id="stk-cfg-fs-price-val">100%</strong></span>
-                <input type="range" id="stk-cfg-fs-price" min="50" max="160" step="5" value="100" />
+                <span>Giá chính</span>
+                <div class="stk-fs-num-wrap">
+                  <input type="number" id="stk-cfg-fs-price" min="8" max="320" step="1" value="60" />
+                  <span class="stk-fs-unit">pt</span>
+                </div>
               </label>
               <label class="stk-fs-item">
-                <span class="stk-fs-label">Tên SP <strong id="stk-cfg-fs-name-val">100%</strong></span>
-                <input type="range" id="stk-cfg-fs-name" min="50" max="160" step="5" value="100" />
+                <span>Tên sản phẩm</span>
+                <div class="stk-fs-num-wrap">
+                  <input type="number" id="stk-cfg-fs-name" min="4" max="120" step="1" value="8" />
+                  <span class="stk-fs-unit">pt</span>
+                </div>
               </label>
             </div>
           </div>
         </form>
-
-        <div id="stk-preview-viewport" class="stk-preview-viewport">
-          <div id="stk-preview-pages" class="stk-preview-pages"></div>
-        </div>
       </div>
     </div>
   </div>

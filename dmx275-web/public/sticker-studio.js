@@ -46,10 +46,23 @@
     small: { group: 12, title: 14, orig: 12, price: 32, name: 6 },
   };
 
-  function clampFontScale(val) {
+  function clampFontPt(val, fallback, minVal = 4, maxVal = 320) {
     const n = Number(val);
-    if (!Number.isFinite(n)) return 100;
-    return Math.max(50, Math.min(160, Math.round(n)));
+    if (!Number.isFinite(n) || n <= 0) return fallback;
+    return Math.max(minVal, Math.min(maxVal, Math.round(n)));
+  }
+
+  function getEffectiveFontPt(cfg, sizeOverride) {
+    const size = sizeOverride || cfg.size || 'large';
+    const base = BASE_FONT_PT[size] || BASE_FONT_PT.large;
+    const saved = (cfg.customFontPt && cfg.customFontPt[size]) || {};
+    return {
+      group: clampFontPt(saved.group, base.group, 4, 200),
+      title: clampFontPt(saved.title, base.title, 4, 200),
+      orig: clampFontPt(saved.orig, base.orig, 4, 200),
+      price: clampFontPt(saved.price, base.price, 8, 320),
+      name: clampFontPt(saved.name, base.name, 4, 120),
+    };
   }
 
   function defaultConfig(mode) {
@@ -64,11 +77,7 @@
       stickerTitle: 'GIÁ SỐC',
       showGroupName: true,
       groupNameOverride: '',
-      fontScaleGroup: 100,
-      fontScaleTitle: 100,
-      fontScaleOrig: 100,
-      fontScalePrice: 100,
-      fontScaleName: 100,
+      customFontPt: {},
       fontFamily: "'Inter', sans-serif",
     };
   }
@@ -1220,18 +1229,17 @@
     const threshEl = $('stk-cfg-discountThreshold');
     if (threshEl) threshEl.value = String(cfg.discountThreshold ?? 10);
 
-    const fontSliders = [
-      ['stk-cfg-fs-group', 'stk-cfg-fs-group-val', clampFontScale(cfg.fontScaleGroup)],
-      ['stk-cfg-fs-title', 'stk-cfg-fs-title-val', clampFontScale(cfg.fontScaleTitle)],
-      ['stk-cfg-fs-orig', 'stk-cfg-fs-orig-val', clampFontScale(cfg.fontScaleOrig)],
-      ['stk-cfg-fs-price', 'stk-cfg-fs-price-val', clampFontScale(cfg.fontScalePrice)],
-      ['stk-cfg-fs-name', 'stk-cfg-fs-name-val', clampFontScale(cfg.fontScaleName)],
+    const fpt = getEffectiveFontPt(cfg);
+    const fontInputs = [
+      ['stk-cfg-fs-group', fpt.group],
+      ['stk-cfg-fs-title', fpt.title],
+      ['stk-cfg-fs-orig', fpt.orig],
+      ['stk-cfg-fs-price', fpt.price],
+      ['stk-cfg-fs-name', fpt.name],
     ];
-    for (const [inpId, valId, val] of fontSliders) {
+    for (const [inpId, val] of fontInputs) {
       const inp = $(inpId);
-      const lbl = $(valId);
       if (inp) inp.value = String(val);
-      if (lbl) lbl.textContent = `${val}%`;
     }
   }
 
@@ -1262,13 +1270,12 @@
     const customGroup = String(cfg.groupNameOverride || '').trim();
     const groupText = showGroup ? (customGroup || String(product.nhomHang || '').trim()) : '';
 
-    const basePt = BASE_FONT_PT[size] || BASE_FONT_PT.large;
-    const pt = (key, scaleVal) => `${((basePt[key] * clampFontScale(scaleVal)) / 100).toFixed(1)}pt`;
-    const fsGroup = pt('group', cfg.fontScaleGroup);
-    const fsTitle = pt('title', cfg.fontScaleTitle);
-    const fsOrig = pt('orig', cfg.fontScaleOrig);
-    const fsPrice = pt('price', cfg.fontScalePrice);
-    const fsName = pt('name', cfg.fontScaleName);
+    const fpt = getEffectiveFontPt(cfg, size);
+    const fsGroup = `${fpt.group}pt`;
+    const fsTitle = `${fpt.title}pt`;
+    const fsOrig = `${fpt.orig}pt`;
+    const fsPrice = `${fpt.price}pt`;
+    const fsName = `${fpt.name}pt`;
 
     const cardStyles = [`font-family: ${cfg.fontFamily || "'Inter', sans-serif"}`];
     if (isNonSquare && isRectSlot) {
@@ -1416,19 +1423,18 @@
   function scalePreviewPagesToFit(previewWrap) {
     const viewport = $('stk-preview-viewport');
     if (!viewport || !previewWrap) return;
-    const availW = Math.max(240, viewport.clientWidth - 24);
-    const maxPreviewW = Math.min(availW, 520);
+    const availW = Math.max(260, viewport.clientWidth - 32);
     previewWrap.querySelectorAll('.stk-a4-page').forEach((page) => {
       page.style.transform = '';
       page.style.marginBottom = '';
       const rawW = page.offsetWidth;
       const rawH = page.offsetHeight;
-      if (rawW > maxPreviewW) {
-        const scale = maxPreviewW / rawW;
+      if (rawW > availW) {
+        const scale = availW / rawW;
         page.style.transformOrigin = 'top center';
         page.style.transform = `scale(${scale.toFixed(4)})`;
         const shrinkH = rawH * (1 - scale);
-        page.style.marginBottom = `${Math.round(12 - shrinkH)}px`;
+        page.style.marginBottom = `${Math.round(14 - shrinkH)}px`;
       }
     });
   }
@@ -1482,8 +1488,8 @@
         transform-origin: center center;
       }
       .stk-card-header { margin-bottom: 1mm; text-align: center; width: 100%; display: flex; flex-direction: column; align-items: center; }
-      .stk-group-name { font-weight: 800; color: #1e293b; text-transform: uppercase; line-height: 1.15; white-space: nowrap; overflow: hidden; max-width: 100%; }
-      .stk-shock-label { font-weight: 900; color: #dc2626; text-transform: uppercase; line-height: 1.12; max-width: 100%; overflow-wrap: break-word; }
+      .stk-group-name { font-weight: 800; color: #1e293b; text-transform: uppercase; line-height: 1.25; margin-bottom: 0.42em; white-space: nowrap; overflow: hidden; max-width: 100%; }
+      .stk-shock-label { font-weight: 900; color: #dc2626; text-transform: uppercase; line-height: 1.16; margin-bottom: 0.14em; max-width: 100%; overflow-wrap: break-word; }
       .stk-original-price { font-weight: 700; color: #64748b; text-decoration: line-through; line-height: 1.15; white-space: nowrap; max-width: 100%; }
       .stk-price {
         font-weight: 900; color: #1e293b; line-height: 1; margin-bottom: 1mm;
@@ -2292,7 +2298,11 @@
     });
 
     // --- PRINT MODAL CONTROLS ---
-    const onCfgChange = () => {
+    const onCfgChange = (e) => {
+      const prevSize = stk.printModalConfig.size || 'large';
+      const nextSize =
+        document.querySelector('input[name="stk-cfg-size"]:checked')?.value || 'large';
+
       stk.printModalConfig.stickerTitle = ($('stk-cfg-title')?.value || '').trim() || 'GIÁ SỐC';
       stk.printModalConfig.showGroupName = Boolean($('stk-cfg-showGroup')?.checked);
       stk.printModalConfig.groupNameOverride = ($('stk-cfg-groupText')?.value || '').trim();
@@ -2304,8 +2314,7 @@
         document.querySelector('input[name="stk-cfg-printMode"]:checked')?.value || 'price';
       stk.printModalConfig.shape =
         document.querySelector('input[name="stk-cfg-shape"]:checked')?.value || 'square';
-      stk.printModalConfig.size =
-        document.querySelector('input[name="stk-cfg-size"]:checked')?.value || 'large';
+      stk.printModalConfig.size = nextSize;
       stk.printModalConfig.priceFormat =
         document.querySelector('input[name="stk-cfg-priceFormat"]:checked')?.value || 'k';
       stk.printModalConfig.showOriginalPrice = Boolean($('stk-cfg-showOriginal')?.checked);
@@ -2315,18 +2324,30 @@
         Math.min(99, Number($('stk-cfg-discountThreshold')?.value || 10))
       );
 
-      const fsPairs = [
-        ['fontScaleGroup', 'stk-cfg-fs-group', 'stk-cfg-fs-group-val'],
-        ['fontScaleTitle', 'stk-cfg-fs-title', 'stk-cfg-fs-title-val'],
-        ['fontScaleOrig', 'stk-cfg-fs-orig', 'stk-cfg-fs-orig-val'],
-        ['fontScalePrice', 'stk-cfg-fs-price', 'stk-cfg-fs-price-val'],
-        ['fontScaleName', 'stk-cfg-fs-name', 'stk-cfg-fs-name-val'],
-      ];
-      for (const [key, inpId, valId] of fsPairs) {
-        const v = clampFontScale($(inpId)?.value ?? 100);
-        stk.printModalConfig[key] = v;
-        const lbl = $(valId);
-        if (lbl) lbl.textContent = `${v}%`;
+      if (!stk.printModalConfig.customFontPt || typeof stk.printModalConfig.customFontPt !== 'object') {
+        stk.printModalConfig.customFontPt = {};
+      }
+
+      if (nextSize !== prevSize) {
+        // Khi đổi kích thước tem -> nạp lại cỡ chữ pt tương ứng với kích thước mới
+        const fpt = getEffectiveFontPt(stk.printModalConfig, nextSize);
+        if ($('stk-cfg-fs-group')) $('stk-cfg-fs-group').value = String(fpt.group);
+        if ($('stk-cfg-fs-title')) $('stk-cfg-fs-title').value = String(fpt.title);
+        if ($('stk-cfg-fs-orig')) $('stk-cfg-fs-orig').value = String(fpt.orig);
+        if ($('stk-cfg-fs-price')) $('stk-cfg-fs-price').value = String(fpt.price);
+        if ($('stk-cfg-fs-name')) $('stk-cfg-fs-name').value = String(fpt.name);
+      } else {
+        const targetId = e?.target?.id || '';
+        if (targetId.startsWith('stk-cfg-fs-')) {
+          const base = BASE_FONT_PT[nextSize] || BASE_FONT_PT.large;
+          stk.printModalConfig.customFontPt[nextSize] = {
+            group: clampFontPt($('stk-cfg-fs-group')?.value, base.group, 4, 200),
+            title: clampFontPt($('stk-cfg-fs-title')?.value, base.title, 4, 200),
+            orig: clampFontPt($('stk-cfg-fs-orig')?.value, base.orig, 4, 200),
+            price: clampFontPt($('stk-cfg-fs-price')?.value, base.price, 8, 320),
+            name: clampFontPt($('stk-cfg-fs-name')?.value, base.name, 4, 120),
+          };
+        }
       }
 
       persistActivePrintConfig();
@@ -2337,11 +2358,10 @@
     $('stk-print-config-form')?.addEventListener('change', onCfgChange);
 
     $('btn-stk-reset-fonts')?.addEventListener('click', () => {
-      stk.printModalConfig.fontScaleGroup = 100;
-      stk.printModalConfig.fontScaleTitle = 100;
-      stk.printModalConfig.fontScaleOrig = 100;
-      stk.printModalConfig.fontScalePrice = 100;
-      stk.printModalConfig.fontScaleName = 100;
+      const sz = stk.printModalConfig.size || 'large';
+      if (stk.printModalConfig.customFontPt && typeof stk.printModalConfig.customFontPt === 'object') {
+        delete stk.printModalConfig.customFontPt[sz];
+      }
       syncPrintModalControls();
       persistActivePrintConfig();
       renderPrintPreviewPages();
