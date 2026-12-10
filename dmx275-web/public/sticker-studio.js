@@ -1416,18 +1416,19 @@
   function scalePreviewPagesToFit(previewWrap) {
     const viewport = $('stk-preview-viewport');
     if (!viewport || !previewWrap) return;
-    const availW = Math.max(260, viewport.clientWidth - 24);
+    const availW = Math.max(240, viewport.clientWidth - 24);
+    const maxPreviewW = Math.min(availW, 520);
     previewWrap.querySelectorAll('.stk-a4-page').forEach((page) => {
       page.style.transform = '';
       page.style.marginBottom = '';
       const rawW = page.offsetWidth;
       const rawH = page.offsetHeight;
-      if (rawW > availW) {
-        const scale = availW / rawW;
-        page.style.transformOrigin = 'top left';
+      if (rawW > maxPreviewW) {
+        const scale = maxPreviewW / rawW;
+        page.style.transformOrigin = 'top center';
         page.style.transform = `scale(${scale.toFixed(4)})`;
         const shrinkH = rawH * (1 - scale);
-        page.style.marginBottom = `${Math.round(14 - shrinkH)}px`;
+        page.style.marginBottom = `${Math.round(12 - shrinkH)}px`;
       }
     });
   }
