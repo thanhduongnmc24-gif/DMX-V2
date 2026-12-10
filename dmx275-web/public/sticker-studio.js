@@ -707,9 +707,6 @@
       };
       stk.eventTabs = tabsSummary;
       stk.eventItems = allItems;
-      stk.eventSourceType = 'sheet';
-      stk.eventExcelMeta = null;
-      try { localStorage.removeItem(storagePrefix() + 'event_excel_v1'); } catch {}
       stk.eventActiveGid = 'ALL';
       stk.eventLoaiKM = 'ALL';
       stk.eventNhomHang = 'ALL';
@@ -831,6 +828,9 @@
       stk.sheetTitle = res.sheet_title || '';
       stk.sheetUpdatedBy = res.updated_by || '';
       stk.sheetUpdatedAt = Number(res.updated_at || 0);
+      stk.eventSourceType = 'sheet';
+      stk.eventExcelMeta = null;
+      try { localStorage.removeItem(storagePrefix() + 'event_excel_v1'); } catch {}
       stk.eventActiveGid = 'ALL';
       stk.eventLoaiKM = 'ALL';
       stk.eventNhomHang = 'ALL';
