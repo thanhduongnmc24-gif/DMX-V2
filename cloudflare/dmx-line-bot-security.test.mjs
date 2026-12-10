@@ -2087,3 +2087,77 @@ test("Per-account Web Satellite cho_dung_web permission & isolated tenant proxy 
   );
   assert.equal(badRootOff.status, 400);
 });
+
+test("Admin /api/dmx/admin/users reports latest user data-activity date accurately in VN timezone", async () => {
+  const DB = createTestD1();
+  const env = { DB, JWT_SECRET, DMX_ADMIN_INIT_PASS: "Admin#2026" };
+  const admin = (await loginAs(env, "duongnt", "Admin#2026")).data;
+
+  // Create fresh user with no data yet
+  const createRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ ten_dang_nhap: "nvmoi", mat_khau: "Staff#123", la_admin: false }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(createRes.status, 201);
+  const created = await createRes.json();
+  assert.equal(created.user.duLieuGanNhat, "--");
+  assert.equal(created.user.soNgayDuLieu, 0);
+
+  // Even if background image row exists in dmx_line_anh_bao_cao, duLieuGanNhat must remain "--"
+  const staff = (await loginAs(env, "nvmoi", "Staff#123")).data;
+  const stores = await (await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/stores", { headers: { Authorization: `Bearer ${staff.access_token}` } }),
+    env,
+    {}
+  )).json();
+  const sid = stores.sieuThiDangChon;
+  await DB.prepare(
+    "INSERT INTO dmx_line_anh_bao_cao (nguoi_dung_id, sieu_thi_id, loai, ngay, nha_cung_cap, ngay_cap_nhat) VALUES (?, ?, 'luyke', '2026-12-04', 'r2', '2026-12-04T10:15:00.000Z')"
+  ).bind(staff.user_id, sid).run();
+
+  let listData = await (await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", { headers: { Authorization: `Bearer ${admin.access_token}` } }),
+    env,
+    {}
+  )).json();
+  let nv = listData.users.find(u => u.tenDangNhap === "nvmoi");
+  assert.equal(nv.duLieuGanNhat, "--");
+  assert.equal(nv.soNgayDuLieu, 0);
+
+  // Push real daily data from app via POST /api/dmx/data -> duLieuGanNhat updates immediately
+  const pushRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/data", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${staff.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sieu_thi_id: sid,
+        cac_ngay: {
+          "2026-12-09": { khoaNgay: "2026-12-09", doanhThu: { doanhThuQuyDoi: 320 } },
+        },
+      }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(pushRes.status, 200);
+
+  // Override timestamp to UTC 18:30 on Dec 9 (= 01:30 Dec 10 VN time) to verify Asia/Ho_Chi_Minh conversion
+  await DB.prepare("UPDATE dmx_du_lieu_ngay SET ngay_cap_nhat = ? WHERE nguoi_dung_id = ?")
+    .bind("2026-12-09T18:30:00.000Z", staff.user_id)
+    .run();
+
+  listData = await (await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", { headers: { Authorization: `Bearer ${admin.access_token}` } }),
+    env,
+    {}
+  )).json();
+  nv = listData.users.find(u => u.tenDangNhap === "nvmoi");
+  assert.equal(nv.duLieuGanNhat, "10/12/2026");
+  assert.equal(nv.duLieuGanNhatIso, "2026-12-09T18:30:00.000Z");
+  assert.equal(nv.soNgayDuLieu, 1);
+});

@@ -655,8 +655,86 @@ function normalizeDmxUsername(raw) {
 
 function formatIsoDateVN(raw) {
   if (!raw || typeof raw !== "string") return "--";
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
-  return m ? `${m[3]}/${m[2]}/${m[1]}` : raw.slice(0, 10);
+  const s = raw.trim();
+  if (!s) return "--";
+  if (s.includes("T")) {
+    const ms = Date.parse(s);
+    if (Number.isFinite(ms)) {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Ho_Chi_Minh",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(new Date(ms));
+      const get = type => parts.find(p => p.type === type)?.value || "";
+      const d = get("day");
+      const mo = get("month");
+      const y = get("year");
+      if (d && mo && y) return `${d}/${mo}/${y}`;
+    }
+  }
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : s.slice(0, 10);
+}
+
+async function layThongKePhatSinhDuLieuTheoUser(db) {
+  const [ngayRes, sieuThiRes, fbRes, draftRes] = await Promise.all([
+    db
+      .prepare("SELECT nguoi_dung_id, MAX(ngay_cap_nhat) AS last_ts, COUNT(*) AS day_cnt FROM dmx_du_lieu_ngay GROUP BY nguoi_dung_id")
+      .all()
+      .catch(() => ({ results: [] })),
+    db
+      .prepare("SELECT nguoi_dung_id, MAX(ngay_cap_nhat) AS last_ts FROM dmx_sieu_thi WHERE ngay_cap_nhat > ngay_tao AND cai_dat <> '{}' GROUP BY nguoi_dung_id")
+      .all()
+      .catch(() => ({ results: [] })),
+    db
+      .prepare("SELECT nguoi_dung_id, MAX(ngay_cap_nhat) AS last_ts FROM dmx_fb_messenger_pages GROUP BY nguoi_dung_id")
+      .all()
+      .catch(() => ({ results: [] })),
+    db
+      .prepare("SELECT nguoi_gui_id AS nguoi_dung_id, MAX(ngay_cap_nhat) AS last_ts FROM dmx_flyer_drafts GROUP BY nguoi_gui_id")
+      .all()
+      .catch(() => ({ results: [] })),
+  ]);
+
+  const map = new Map();
+  const capNhat = (uidRaw, tsRaw, dayCnt = null) => {
+    const uid = String(uidRaw || "").trim();
+    if (!uid) return;
+    let cur = map.get(uid);
+    if (!cur) {
+      cur = { lastTs: "", lastMs: -1, dayCount: 0 };
+      map.set(uid, cur);
+    }
+    if (dayCnt !== null) {
+      cur.dayCount = Math.max(cur.dayCount, Number(dayCnt) || 0);
+    }
+    const ts = String(tsRaw || "").trim();
+    if (!ts) return;
+    const ms = Date.parse(ts);
+    if (Number.isFinite(ms)) {
+      if (ms > cur.lastMs) {
+        cur.lastMs = ms;
+        cur.lastTs = ts;
+      }
+    } else if (!cur.lastTs || ts > cur.lastTs) {
+      cur.lastTs = ts;
+    }
+  };
+
+  for (const r of ngayRes?.results || []) {
+    capNhat(r.nguoi_dung_id, r.last_ts, r.day_cnt);
+  }
+  for (const r of sieuThiRes?.results || []) {
+    capNhat(r.nguoi_dung_id, r.last_ts);
+  }
+  for (const r of fbRes?.results || []) {
+    capNhat(r.nguoi_dung_id, r.last_ts);
+  }
+  for (const r of draftRes?.results || []) {
+    capNhat(r.nguoi_dung_id, r.last_ts);
+  }
+  return map;
 }
 
 // ==========================================
@@ -3316,14 +3394,20 @@ async function handleDmxApi(request, env, url, ctx = null) {
       const db = getDb(env);
 
       if (method === "GET" && path === "/api/dmx/admin/users") {
-        const { results } = await db
-          .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, created_at, last_sign_in_at FROM dmx_users WHERE is_active = 1")
-          .all();
+        const [{ results }, thongKeDuLieu] = await Promise.all([
+          db
+            .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, created_at, last_sign_in_at FROM dmx_users WHERE is_active = 1")
+            .all(),
+          layThongKePhatSinhDuLieuTheoUser(db),
+        ]);
         const users = (results || [])
           .map(u => {
+            const idStr = String(u.id);
             const ten = String(u.username || "").trim().toLowerCase();
+            const tkDl = thongKeDuLieu.get(idStr);
+            const lastDataIso = tkDl?.lastTs || "";
             return {
-              id: String(u.id),
+              id: idStr,
               tenDangNhap: ten,
               email: String(u.email || `${ten}${DMX_EMAIL_SUFFIX}`),
               laAdmin: ten === DMX_ROOT_ADMIN || Number(u.la_admin) === 1,
@@ -3334,6 +3418,9 @@ async function handleDmxApi(request, env, url, ctx = null) {
               choDungWeb: isUserWebAllowed(u),
               ngayTao: formatIsoDateVN(u.created_at),
               dangNhapCuoi: formatIsoDateVN(u.last_sign_in_at),
+              duLieuGanNhat: formatIsoDateVN(lastDataIso),
+              duLieuGanNhatIso: lastDataIso,
+              soNgayDuLieu: Number(tkDl?.dayCount || 0),
             };
           })
           .filter(u => u.tenDangNhap)
@@ -3440,6 +3527,9 @@ async function handleDmxApi(request, env, url, ctx = null) {
               choDungWeb,
               ngayTao: formatIsoDateVN(isoNow),
               dangNhapCuoi: "--",
+              duLieuGanNhat: "--",
+              duLieuGanNhatIso: "",
+              soNgayDuLieu: 0,
             },
           },
           201

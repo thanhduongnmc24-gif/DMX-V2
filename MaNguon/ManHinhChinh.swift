@@ -10,6 +10,7 @@ final class MenuDieuHuongBenTraiView: UIView {
     var khiChonMucChinh: ((MucMenuChinh) -> Void)?
     var khiChonMucConDoSo: ((MucConDoSo) -> Void)?
     var khiDongMenu: (() -> Void)?
+    var khiBamDangXuat: (() -> Void)?
 
     private let nhanTenTaiKhoan = UILabel()
     private let khungHuyHieu = UIView()
@@ -91,11 +92,27 @@ final class MenuDieuHuongBenTraiView: UIView {
 
         let nhanPhienBanMenu = UILabel()
         nhanPhienBanMenu.text = "Phiên bản \(BangMauBCTD.phienBanApp)"
-        nhanPhienBanMenu.font = .systemFont(ofSize: 12.0, weight: .semibold)
+        nhanPhienBanMenu.font = .systemFont(ofSize: 11.5, weight: .semibold)
         nhanPhienBanMenu.textColor = BangMauBCTD.chuMo
         nhanPhienBanMenu.textAlignment = .left
         nhanPhienBanMenu.translatesAutoresizingMaskIntoConstraints = false
         khungChanMenu.addSubview(nhanPhienBanMenu)
+
+        let nutDangXuatMenu = UIButton(type: .system)
+        let cfgLogout = UIImage.SymbolConfiguration(pointSize: 14.5, weight: .bold)
+        nutDangXuatMenu.setImage(UIImage(systemName: "rectangle.portrait.and.arrow.right", withConfiguration: cfgLogout), for: .normal)
+        nutDangXuatMenu.setTitle("  Đăng xuất", for: .normal)
+        nutDangXuatMenu.titleLabel?.font = .systemFont(ofSize: 14.5, weight: .bold)
+        nutDangXuatMenu.tintColor = BangMauBCTD.doYeuChu
+        nutDangXuatMenu.setTitleColor(BangMauBCTD.doYeuChu, for: .normal)
+        nutDangXuatMenu.backgroundColor = BangMauBCTD.doYeuNenDong
+        nutDangXuatMenu.layer.cornerRadius = 10
+        nutDangXuatMenu.layer.borderWidth = 1.0
+        nutDangXuatMenu.layer.borderColor = BangMauBCTD.doYeuVach.withAlphaComponent(0.35).cgColor
+        nutDangXuatMenu.contentEdgeInsets = UIEdgeInsets(top: 10, left: 14, bottom: 10, right: 14)
+        nutDangXuatMenu.translatesAutoresizingMaskIntoConstraints = false
+        nutDangXuatMenu.addTarget(self, action: #selector(bamDangXuatMenu), for: .touchUpInside)
+        khungChanMenu.addSubview(nutDangXuatMenu)
 
         NSLayoutConstraint.activate([
             khungDau.topAnchor.constraint(equalTo: topAnchor),
@@ -131,9 +148,14 @@ final class MenuDieuHuongBenTraiView: UIView {
             vachChanMenu.heightAnchor.constraint(equalToConstant: 0.8),
 
             nhanPhienBanMenu.topAnchor.constraint(equalTo: vachChanMenu.bottomAnchor, constant: 8),
-            nhanPhienBanMenu.leadingAnchor.constraint(equalTo: khungChanMenu.leadingAnchor, constant: 20),
+            nhanPhienBanMenu.leadingAnchor.constraint(equalTo: khungChanMenu.leadingAnchor, constant: 18),
             nhanPhienBanMenu.trailingAnchor.constraint(equalTo: khungChanMenu.trailingAnchor, constant: -16),
-            nhanPhienBanMenu.bottomAnchor.constraint(equalTo: khungChanMenu.bottomAnchor, constant: -8),
+
+            nutDangXuatMenu.topAnchor.constraint(equalTo: nhanPhienBanMenu.bottomAnchor, constant: 8),
+            nutDangXuatMenu.leadingAnchor.constraint(equalTo: khungChanMenu.leadingAnchor, constant: 14),
+            nutDangXuatMenu.trailingAnchor.constraint(equalTo: khungChanMenu.trailingAnchor, constant: -14),
+            nutDangXuatMenu.heightAnchor.constraint(greaterThanOrEqualToConstant: 42),
+            nutDangXuatMenu.bottomAnchor.constraint(equalTo: khungChanMenu.bottomAnchor, constant: -10),
 
             cuonMenu.topAnchor.constraint(equalTo: khungDau.bottomAnchor, constant: 6),
             cuonMenu.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -339,6 +361,10 @@ final class MenuDieuHuongBenTraiView: UIView {
         mucConDangChon = mucCon
         dungLaiDanhSachMenu()
         khiChonMucConDoSo?(mucCon)
+    }
+
+    @objc private func bamDangXuatMenu() {
+        khiBamDangXuat?()
     }
 }
 
@@ -3128,6 +3154,12 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             self.napDuLieu()
         }
 
+        menuBenTrai.khiBamDangXuat = { [weak self] in
+            guard let self = self else { return }
+            self.anMenu(animated: true)
+            self.xacNhanDangXuatTuMenu()
+        }
+
         let vuotMoMenu = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(xuLyVuotMepTrai(_:)))
         vuotMoMenu.edges = .left
         view.addGestureRecognizer(vuotMoMenu)
@@ -3137,6 +3169,41 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         if gesture.state == .began && !dangMoMenu {
             hienMenu(animated: true)
         }
+    }
+
+    private func xacNhanDangXuatTuMenu() {
+        let tenTK = DichVuDongBo.dungChung.tenDangNhap.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tieuDe = tenTK.isEmpty ? "Đăng xuất tài khoản DMX?" : "Đăng xuất \"\(tenTK)\"?"
+        if KhoKeychainFacebookFanpage.dungChung.coKhoaDaLuuCuaTaiKhoanHienTai() {
+            let tb = UIAlertController(
+                title: tieuDe,
+                message: "Tài khoản này đang lưu khóa Fanpage Facebook trong Keychain trên máy (tài khoản khác đăng nhập sẽ không thấy). Bạn muốn giữ lại hay xóa luôn khóa trên máy này?",
+                preferredStyle: .alert
+            )
+            tb.addAction(UIAlertAction(title: "Đăng xuất (giữ khóa trên máy)", style: .default) { _ in
+                DichVuDongBo.dungChung.dangXuat()
+                (UIApplication.shared.delegate as? UyQuyenUngDung)?.hienThiDangNhap()
+            })
+            tb.addAction(UIAlertAction(title: "Đăng xuất & Xóa khóa FB máy này", style: .destructive) { _ in
+                KhoKeychainFacebookFanpage.dungChung.xoaTatCaCuaTaiKhoanHienTai()
+                DichVuDongBo.dungChung.dangXuat()
+                (UIApplication.shared.delegate as? UyQuyenUngDung)?.hienThiDangNhap()
+            })
+            tb.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
+            present(tb, animated: true)
+            return
+        }
+        let tb = UIAlertController(
+            title: tieuDe,
+            message: "Bạn có chắc chắn muốn đăng xuất khỏi tài khoản hiện tại không?",
+            preferredStyle: .alert
+        )
+        tb.addAction(UIAlertAction(title: "Đăng xuất", style: .destructive) { _ in
+            DichVuDongBo.dungChung.dangXuat()
+            (UIApplication.shared.delegate as? UyQuyenUngDung)?.hienThiDangNhap()
+        })
+        tb.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
+        present(tb, animated: true)
     }
 
     private func taoLopPhuTienTrinh() {

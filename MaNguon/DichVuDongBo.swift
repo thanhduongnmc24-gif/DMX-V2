@@ -41,6 +41,42 @@ struct ThongTinTaiKhoanDMX: Codable, Hashable, Identifiable {
     var choDungWeb: Bool?
     var ngayTao: String
     var dangNhapCuoi: String
+    var duLieuGanNhat: String?
+    var duLieuGanNhatIso: String?
+    var soNgayDuLieu: Int?
+
+    var coPhatSinhDuLieu: Bool {
+        let s = (duLieuGanNhat ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return !s.isEmpty && s != "--"
+    }
+
+    var hienThiDuLieuGanNhat: String {
+        coPhatSinhDuLieu ? (duLieuGanNhat ?? "--") : "Chưa phát sinh"
+    }
+
+    var soNgayTuLanDungGanNhat: Int? {
+        guard coPhatSinhDuLieu else { return nil }
+        var ngayTimDuoc: Date?
+        if let iso = duLieuGanNhatIso?.trimmingCharacters(in: .whitespacesAndNewlines), !iso.isEmpty {
+            let fmtFrac = ISO8601DateFormatter()
+            fmtFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let d = fmtFrac.date(from: iso) {
+                ngayTimDuoc = d
+            } else {
+                let fmtPlain = ISO8601DateFormatter()
+                fmtPlain.formatOptions = [.withInternetDateTime]
+                ngayTimDuoc = fmtPlain.date(from: iso)
+            }
+        }
+        if ngayTimDuoc == nil, let ngayVN = duLieuGanNhat {
+            ngayTimDuoc = TienIchNgay.hienThiNgay.date(from: ngayVN)
+        }
+        guard let ngayDL = ngayTimDuoc else { return nil }
+        let homNay = TienIchNgay.lich.startOfDay(for: Date())
+        let ngayStart = TienIchNgay.lich.startOfDay(for: ngayDL)
+        let delta = TienIchNgay.lich.dateComponents([.day], from: ngayStart, to: homNay).day
+        return delta.map { max(0, $0) }
+    }
 
     var laAdminGoc: Bool {
         tenDangNhap.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == DichVuDongBo.taiKhoanAdminGoc
