@@ -861,16 +861,16 @@
             <input type="number" min="0" max="999" data-cfield="soLuong" data-cid="${escapeHtml(row.id)}" value="${escapeHtml(String(row.soLuong ?? 1))}" />
           </div>
           <div class="field">
-            <label>Tiêu đề riêng <span class="muted">(để trống = theo tiêu đề chung)</span></label>
-            <input type="text" data-cfield="title" data-cid="${escapeHtml(row.id)}" value="${escapeHtml(row.title)}" placeholder="VD: GIÁ SỐC" />
+            <label>Tiêu đề riêng <span class="muted">(tuỳ chọn)</span></label>
+            <input type="text" data-cfield="title" data-cid="${escapeHtml(row.id)}" value="${escapeHtml(row.title)}" placeholder="Trống = theo tiêu đề chung" />
           </div>
           <div class="field">
-            <label>Dòng nhóm <span class="muted">(tuỳ chọn)</span></label>
+            <label>Dòng chữ đen trên <span class="muted">(tuỳ chọn)</span></label>
             <input type="text" data-cfield="nhomHang" data-cid="${escapeHtml(row.id)}" value="${escapeHtml(row.nhomHang)}" placeholder="VD: NỒI CƠM" />
           </div>
           <div class="field">
-            <label>Mã vạch <span class="muted">(tuỳ chọn — trống sẽ ẩn mã vạch)</span></label>
-            <input type="text" data-cfield="maSP" data-cid="${escapeHtml(row.id)}" value="${escapeHtml(row.maSP)}" placeholder="VD: 4844156000437" />
+            <label>Mã vạch <span class="muted">(tuỳ chọn)</span></label>
+            <input type="text" data-cfield="maSP" data-cid="${escapeHtml(row.id)}" value="${escapeHtml(row.maSP)}" placeholder="Trống = ẩn mã vạch" />
           </div>
         </div>
       </div>

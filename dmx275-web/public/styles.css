@@ -4712,11 +4712,47 @@ html[data-theme='dark-neon'] .stk-price-edit-btn {
 .stk-custom-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px 14px;
+  align-items: end;
 }
 
 .stk-custom-grid .field {
   margin: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 0;
+}
+
+.stk-custom-grid .field label {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stk-custom-grid .field input[type="text"],
+.stk-custom-grid .field input[type="number"] {
+  width: 100%;
+  height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface, #ffffff);
+  color: var(--text);
+  font-size: 0.92rem;
+  box-sizing: border-box;
+  margin: 0;
+}
+
+.stk-custom-grid .field input[type="number"] {
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .stk-col-span-2 {
@@ -5061,12 +5097,17 @@ html[data-theme='dark-neon'] .stk-file-summary {
 .stk-fs-num-wrap input[type="number"] {
   width: 100%;
   min-width: 0;
+  height: 34px;
   padding: 5px 8px;
-  min-height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface, #ffffff);
+  color: var(--text);
   font-size: 0.88rem;
   font-weight: 700;
   text-align: center;
   font-variant-numeric: tabular-nums;
+  box-sizing: border-box;
 }
 
 .stk-fs-unit {
