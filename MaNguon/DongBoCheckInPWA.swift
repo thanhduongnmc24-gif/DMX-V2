@@ -808,6 +808,9 @@ struct KetQuaDongBoVanHanhDMX275 {
     let khoiPGMacDinh: KhoiLichTuanExcel?
     let khoiNVMacDinh: KhoiLichTuanExcel?
     let dsCheckIn: [BanGhiCheckInPWA]
+    let choDungWeb: Bool?
+    let webTenant: String?
+    let webUrl: String?
     let choChotTuyenToRoi: Bool?
     let nguoiChotTuyen: String?
     let soBanNhapChoDuyet: Int
@@ -826,6 +829,9 @@ final class BoDongBoCheckInPWA {
         let staff: DuLieuNVDMX275?
         let checkins: [BanGhiCheckInPWA]?
         let flyerPlan: KeHoachWebDMX275?
+        let choDungWeb: Bool?
+        let webTenant: String?
+        let webUrl: String?
         let choChotTuyenToRoi: Bool?
         let nguoiChotTuyen: String?
         let soBanNhapChoDuyet: Int?
@@ -1025,6 +1031,9 @@ final class BoDongBoCheckInPWA {
                     let nvMacDinh = dsNV.first(where: { !pgKey.isEmpty && $0.id == "cf_nv_\(pgKey)" }) ?? dsNV.first
                     let dsCheckIn = data.checkins ?? []
                     KhoCheckInPWADongBo.dungChung.luuDanhSach(dsCheckIn)
+                    if let quyenWeb = data.choDungWeb {
+                        DichVuDongBo.dungChung.capNhatQuyenDungWebTuServer(quyenWeb)
+                    }
                     if let quyenChot = data.choChotTuyenToRoi {
                         DichVuDongBo.dungChung.capNhatQuyenChotTuyenTuServer(quyenChot)
                     }
@@ -1035,6 +1044,9 @@ final class BoDongBoCheckInPWA {
                         khoiPGMacDinh: pgMacDinh,
                         khoiNVMacDinh: nvMacDinh,
                         dsCheckIn: dsCheckIn,
+                        choDungWeb: data.choDungWeb,
+                        webTenant: data.webTenant,
+                        webUrl: data.webUrl,
                         choChotTuyenToRoi: data.choChotTuyenToRoi,
                         nguoiChotTuyen: data.nguoiChotTuyen,
                         soBanNhapChoDuyet: data.soBanNhapChoDuyet ?? 0,
@@ -2401,5 +2413,678 @@ final class HopBanNhapTuyenToRoiViewController: UIViewController {
         })
         ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
         present(ac, animated: true)
+    }
+}
+
+// MARK: - 8. Hộp Quản Lý Bộ PG Riêng & Tài Khoản Web Vệ Tinh (Theo Từng Tài Khoản App)
+
+final class HopQuanLyWebVeTinhViewController: UIViewController {
+    private var dsPG: [DichVuDongBo.NhanSuPGWebDMX] = []
+    private var dsTaiKhoanWeb: [DichVuDongBo.TaiKhoanWebVeTinhDMX] = []
+    private var webUrl: String
+    private var tenantId: String
+    private var coThayDoi: Bool = false
+    private let khiDongCoThayDoi: () -> Void
+
+    private let nhanLinkWeb = UILabel()
+    private let chonTab = UISegmentedControl(items: ["👥 Bộ PG riêng", "🔑 Tài khoản Web"])
+    private let vongQuay = UIActivityIndicatorView(style: .medium)
+    private let cuon = UIScrollView()
+    private let ngan = UIStackView()
+
+    init(webUrlMacDinh: String, khiDongCoThayDoi: @escaping () -> Void) {
+        self.tenantId = DichVuDongBo.dungChung.maCumWebVeTinh
+        self.webUrl = webUrlMacDinh
+        self.khiDongCoThayDoi = khiDongCoThayDoi
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Khong ho tro coder")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = BangMauBCTD.nenTrang
+        title = "🌐 Web Vệ Tinh Riêng"
+        navigationItem.leftBarButtonItem = UIBarButtonItem(title: "🔄 Tải lại", style: .plain, target: self, action: #selector(taiTatCa))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Xong", style: .done, target: self, action: #selector(bamDong))
+        dungGiaoDien()
+        taiTatCa()
+    }
+
+    private func dungGiaoDien() {
+        // 1. Thẻ đường dẫn Web vệ tinh riêng
+        let khungLink = UIView()
+        khungLink.backgroundColor = BangMauBCTD.nenHeaderPhu
+        khungLink.layer.cornerRadius = 12
+        khungLink.layer.borderWidth = 1
+        khungLink.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+        khungLink.translatesAutoresizingMaskIntoConstraints = false
+
+        nhanLinkWeb.font = .systemFont(ofSize: 12, weight: .bold)
+        nhanLinkWeb.textColor = BangMauBCTD.xanhChuDaoDam
+        nhanLinkWeb.numberOfLines = 0
+        nhanLinkWeb.text = "🏢 Cụm riêng: \(tenantId.uppercased())\n🔗 \(webUrl)"
+
+        let nutCopy = UIButton(type: .system)
+        nutCopy.setTitle("📋 Copy link gửi PG/NV", for: .normal)
+        nutCopy.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        nutCopy.setTitleColor(.white, for: .normal)
+        nutCopy.backgroundColor = BangMauBCTD.xanhChuDao
+        nutCopy.layer.cornerRadius = 8
+        nutCopy.contentEdgeInsets = UIEdgeInsets(top: 7, left: 8, bottom: 7, right: 8)
+        nutCopy.addTarget(self, action: #selector(bamCopyLink), for: .touchUpInside)
+
+        let nutMo = UIButton(type: .system)
+        nutMo.setTitle("🌐 Mở Web", for: .normal)
+        nutMo.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
+        nutMo.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutMo.backgroundColor = BangMauBCTD.nenThe
+        nutMo.layer.cornerRadius = 8
+        nutMo.layer.borderWidth = 1
+        nutMo.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+        nutMo.contentEdgeInsets = UIEdgeInsets(top: 7, left: 10, bottom: 7, right: 10)
+        nutMo.setContentHuggingPriority(.required, for: .horizontal)
+        nutMo.addTarget(self, action: #selector(bamMoWeb), for: .touchUpInside)
+
+        let hangLink = UIStackView(arrangedSubviews: [nutCopy, nutMo])
+        hangLink.axis = .horizontal
+        hangLink.spacing = 7
+
+        let stackLink = UIStackView(arrangedSubviews: [nhanLinkWeb, hangLink])
+        stackLink.axis = .vertical
+        stackLink.spacing = 7
+        stackLink.translatesAutoresizingMaskIntoConstraints = false
+        khungLink.addSubview(stackLink)
+        NSLayoutConstraint.activate([
+            stackLink.topAnchor.constraint(equalTo: khungLink.topAnchor, constant: 9),
+            stackLink.leadingAnchor.constraint(equalTo: khungLink.leadingAnchor, constant: 10),
+            stackLink.trailingAnchor.constraint(equalTo: khungLink.trailingAnchor, constant: -10),
+            stackLink.bottomAnchor.constraint(equalTo: khungLink.bottomAnchor, constant: -9)
+        ])
+        view.addSubview(khungLink)
+
+        // 2. Thanh chuyển 2 tab: Bộ PG riêng | Tài khoản Web
+        chonTab.selectedSegmentIndex = 0
+        chonTab.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
+        chonTab.setTitleTextAttributes([.foregroundColor: BangMauBCTD.chuChinh, .font: UIFont.systemFont(ofSize: 12, weight: .bold)], for: .normal)
+        chonTab.setTitleTextAttributes([.foregroundColor: UIColor.white, .font: UIFont.systemFont(ofSize: 12, weight: .heavy)], for: .selected)
+        chonTab.translatesAutoresizingMaskIntoConstraints = false
+        chonTab.addTarget(self, action: #selector(doiTab), for: .valueChanged)
+        view.addSubview(chonTab)
+
+        vongQuay.color = BangMauBCTD.xanhChuDao
+        vongQuay.hidesWhenStopped = true
+        vongQuay.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(vongQuay)
+
+        cuon.alwaysBounceVertical = true
+        cuon.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(cuon)
+
+        ngan.axis = .vertical
+        ngan.spacing = 8
+        ngan.translatesAutoresizingMaskIntoConstraints = false
+        cuon.addSubview(ngan)
+
+        NSLayoutConstraint.activate([
+            khungLink.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10),
+            khungLink.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            khungLink.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+
+            chonTab.topAnchor.constraint(equalTo: khungLink.bottomAnchor, constant: 10),
+            chonTab.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            chonTab.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            chonTab.heightAnchor.constraint(equalToConstant: 36),
+
+            vongQuay.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            vongQuay.topAnchor.constraint(equalTo: chonTab.bottomAnchor, constant: 6),
+
+            cuon.topAnchor.constraint(equalTo: chonTab.bottomAnchor, constant: 10),
+            cuon.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            cuon.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            cuon.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            ngan.topAnchor.constraint(equalTo: cuon.contentLayoutGuide.topAnchor, constant: 2),
+            ngan.leadingAnchor.constraint(equalTo: cuon.contentLayoutGuide.leadingAnchor, constant: 12),
+            ngan.trailingAnchor.constraint(equalTo: cuon.contentLayoutGuide.trailingAnchor, constant: -12),
+            ngan.bottomAnchor.constraint(equalTo: cuon.contentLayoutGuide.bottomAnchor, constant: -24),
+            ngan.widthAnchor.constraint(equalTo: cuon.frameLayoutGuide.widthAnchor, constant: -24)
+        ])
+    }
+
+    @objc private func bamDong() {
+        let canDongBo = coThayDoi
+        let cb = khiDongCoThayDoi
+        dismiss(animated: true) {
+            if canDongBo { cb() }
+        }
+    }
+
+    @objc private func bamCopyLink() {
+        UIPasteboard.general.string = webUrl
+        hienThongBao(
+            tieuDe: "✅ Đã copy link Web riêng",
+            noiDung: "\(webUrl)\n\nGửi link này cùng tài khoản đăng nhập cho PG/NV của bạn. Khi mở link, Web tự vào đúng cụm \(tenantId.uppercased())."
+        )
+    }
+
+    @objc private func bamMoWeb() {
+        if let u = URL(string: webUrl) {
+            UIApplication.shared.open(u)
+        }
+    }
+
+    @objc private func doiTab() {
+        veNoiDungTab()
+    }
+
+    @objc private func taiTatCa() {
+        vongQuay.startAnimating()
+        let nhom = DispatchGroup()
+        var loiDau: Error? = nil
+
+        nhom.enter()
+        DichVuDongBo.dungChung.taiDanhSachPGWeb { [weak self] res in
+            defer { nhom.leave() }
+            guard let self else { return }
+            switch res {
+            case .success(let ph):
+                self.dsPG = ph.staff ?? []
+                if let t = ph.tenantId, !t.isEmpty { self.tenantId = t }
+            case .failure(let loi):
+                if loiDau == nil { loiDau = loi }
+            }
+        }
+
+        nhom.enter()
+        DichVuDongBo.dungChung.taiDanhSachTaiKhoanWeb { [weak self] res in
+            defer { nhom.leave() }
+            guard let self else { return }
+            switch res {
+            case .success(let ph):
+                self.dsTaiKhoanWeb = ph.users ?? []
+                if let t = ph.tenantId, !t.isEmpty { self.tenantId = t }
+                if let u = ph.webUrl, !u.isEmpty { self.webUrl = u }
+            case .failure(let loi):
+                if loiDau == nil { loiDau = loi }
+            }
+        }
+
+        nhom.notify(queue: .main) { [weak self] in
+            guard let self else { return }
+            self.vongQuay.stopAnimating()
+            self.nhanLinkWeb.text = "🏢 Cụm riêng: \(self.tenantId.uppercased())\n🔗 \(self.webUrl)"
+            self.chonTab.setTitle("👥 Bộ PG (\(self.dsPG.count))", forSegmentAt: 0)
+            self.chonTab.setTitle("🔑 TK Web (\(self.dsTaiKhoanWeb.count))", forSegmentAt: 1)
+            self.veNoiDungTab()
+            if let loi = loiDau {
+                self.hienThongBao(tieuDe: "Chưa tải được Web vệ tinh", noiDung: loi.localizedDescription)
+            }
+        }
+    }
+
+    private func veNoiDungTab() {
+        ngan.arrangedSubviews.forEach {
+            ngan.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+
+        if chonTab.selectedSegmentIndex == 0 {
+            veTabPG()
+        } else {
+            veTabTaiKhoanWeb()
+        }
+    }
+
+    private func veTabPG() {
+        let nutThem1 = UIButton(type: .system)
+        nutThem1.setTitle("＋ Thêm 1 PG", for: .normal)
+        nutThem1.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .heavy)
+        nutThem1.setTitleColor(.white, for: .normal)
+        nutThem1.backgroundColor = BangMauBCTD.xanhLaDam
+        nutThem1.layer.cornerRadius = 9
+        nutThem1.contentEdgeInsets = UIEdgeInsets(top: 9, left: 8, bottom: 9, right: 8)
+        nutThem1.addTarget(self, action: #selector(bamThemMotPG), for: .touchUpInside)
+
+        let nutDanNhieu = UIButton(type: .system)
+        nutDanNhieu.setTitle("📋 Dán nhiều PG", for: .normal)
+        nutDanNhieu.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .heavy)
+        nutDanNhieu.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutDanNhieu.backgroundColor = BangMauBCTD.nenHeaderPhu
+        nutDanNhieu.layer.cornerRadius = 9
+        nutDanNhieu.layer.borderWidth = 1
+        nutDanNhieu.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+        nutDanNhieu.contentEdgeInsets = UIEdgeInsets(top: 9, left: 8, bottom: 9, right: 8)
+        nutDanNhieu.addTarget(self, action: #selector(bamDanNhieuPG), for: .touchUpInside)
+
+        let hangNut = UIStackView(arrangedSubviews: [nutThem1, nutDanNhieu])
+        hangNut.axis = .horizontal
+        hangNut.spacing = 8
+        hangNut.distribution = .fillEqually
+        ngan.addArrangedSubview(hangNut)
+
+        if dsPG.isEmpty {
+            let lb = UILabel()
+            lb.text = "Chưa có PG nào trong cụm \(tenantId.uppercased()).\nBấm “＋ Thêm 1 PG” hoặc “📋 Dán nhiều PG” để tạo bộ PG riêng — hệ thống sẽ tự đồng bộ lên Web vệ tinh ngay lập tức!"
+            lb.font = .systemFont(ofSize: 12.5, weight: .medium)
+            lb.textColor = BangMauBCTD.chuMo
+            lb.textAlignment = .center
+            lb.numberOfLines = 0
+            ngan.addArrangedSubview(lb)
+            return
+        }
+
+        for (idx, pg) in dsPG.enumerated() {
+            let the = UIView()
+            the.backgroundColor = BangMauBCTD.nenThe
+            the.layer.cornerRadius = 10
+            the.layer.borderWidth = 1
+            the.layer.borderColor = BangMauBCTD.vienThe.cgColor
+
+            let lbTen = UILabel()
+            lbTen.text = "\(idx + 1). \(pg.ten)"
+            lbTen.font = .systemFont(ofSize: 13.5, weight: .bold)
+            lbTen.textColor = BangMauBCTD.chuChinh
+
+            let lbNganh = UILabel()
+            let nganh = (pg.boPhan ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            lbNganh.text = nganh.isEmpty ? "PG" : nganh
+            lbNganh.font = .systemFont(ofSize: 11.5, weight: .semibold)
+            lbNganh.textColor = BangMauBCTD.chuPhu
+
+            let cotChu = UIStackView(arrangedSubviews: [lbTen, lbNganh])
+            cotChu.axis = .vertical
+            cotChu.spacing = 2
+
+            let nutXoa = UIButton(type: .system)
+            nutXoa.setTitle("🗑️", for: .normal)
+            nutXoa.titleLabel?.font = .systemFont(ofSize: 14)
+            nutXoa.backgroundColor = BangMauBCTD.doYeuPill
+            nutXoa.layer.cornerRadius = 7
+            nutXoa.contentEdgeInsets = UIEdgeInsets(top: 6, left: 9, bottom: 6, right: 9)
+            nutXoa.setContentHuggingPriority(.required, for: .horizontal)
+            nutXoa.addAction(UIAction { [weak self] _ in
+                self?.xacNhanXoaPG(pg)
+            }, for: .touchUpInside)
+
+            let row = UIStackView(arrangedSubviews: [cotChu, nutXoa])
+            row.axis = .horizontal
+            row.spacing = 8
+            row.alignment = .center
+            row.translatesAutoresizingMaskIntoConstraints = false
+            the.addSubview(row)
+            NSLayoutConstraint.activate([
+                row.topAnchor.constraint(equalTo: the.topAnchor, constant: 9),
+                row.leadingAnchor.constraint(equalTo: the.leadingAnchor, constant: 11),
+                row.trailingAnchor.constraint(equalTo: the.trailingAnchor, constant: -10),
+                row.bottomAnchor.constraint(equalTo: the.bottomAnchor, constant: -9)
+            ])
+            ngan.addArrangedSubview(the)
+        }
+    }
+
+    private func veTabTaiKhoanWeb() {
+        let nutTao = UIButton(type: .system)
+        nutTao.setTitle("＋ Tạo tài khoản đăng nhập Web (PG / NV / Admin)", for: .normal)
+        nutTao.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .heavy)
+        nutTao.setTitleColor(.white, for: .normal)
+        nutTao.backgroundColor = BangMauBCTD.xanhChuDao
+        nutTao.layer.cornerRadius = 9
+        nutTao.contentEdgeInsets = UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
+        nutTao.addTarget(self, action: #selector(bamTaoTaiKhoanWeb), for: .touchUpInside)
+        ngan.addArrangedSubview(nutTao)
+
+        let goiY = UILabel()
+        goiY.text = "💡 Bạn có thể tạo 1 tài khoản Khách (PG) dùng chung cho nhóm PG (VD: pg / 123456) và các tài khoản Nhân viên / Admin cho siêu thị mình."
+        goiY.font = .systemFont(ofSize: 11.5, weight: .medium)
+        goiY.textColor = BangMauBCTD.chuPhu
+        goiY.numberOfLines = 0
+        ngan.addArrangedSubview(goiY)
+
+        if dsTaiKhoanWeb.isEmpty {
+            let lb = UILabel()
+            lb.text = "Cụm \(tenantId.uppercased()) chưa có tài khoản đăng nhập Web nào.\nHãy bấm nút trên để tạo tài khoản PG/NV/Admin đầu tiên!"
+            lb.font = .systemFont(ofSize: 12.5, weight: .medium)
+            lb.textColor = BangMauBCTD.chuMo
+            lb.textAlignment = .center
+            lb.numberOfLines = 0
+            ngan.addArrangedSubview(lb)
+            return
+        }
+
+        for u in dsTaiKhoanWeb {
+            let the = UIView()
+            the.backgroundColor = BangMauBCTD.nenThe
+            the.layer.cornerRadius = 11
+            the.layer.borderWidth = 1
+            the.layer.borderColor = BangMauBCTD.vienThe.cgColor
+
+            let tenHien = (u.display_name?.isEmpty == false) ? "\(u.display_name!) (\(u.username))" : u.username
+            let lbTen = UILabel()
+            lbTen.text = (u.is_active == 0 ? "🔒 " : "") + tenHien
+            lbTen.font = .systemFont(ofSize: 13.5, weight: .heavy)
+            lbTen.textColor = (u.is_active == 0) ? BangMauBCTD.chuMo : BangMauBCTD.chuChinh
+            lbTen.numberOfLines = 0
+
+            let lbRole = UILabel()
+            lbRole.text = "Vai trò: \(Self.tenVaiTroWeb(u.role)) • Trạng thái: \(u.is_active == 0 ? "Đã khóa" : "Đang mở")"
+            lbRole.font = .systemFont(ofSize: 11.5, weight: .semibold)
+            lbRole.textColor = BangMauBCTD.chuPhu
+
+            let nutSua = UIButton(type: .system)
+            nutSua.setTitle("✏️ Đổi MK / Quyền", for: .normal)
+            nutSua.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
+            nutSua.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+            nutSua.backgroundColor = BangMauBCTD.nenHeaderPhu
+            nutSua.layer.cornerRadius = 7
+            nutSua.contentEdgeInsets = UIEdgeInsets(top: 6, left: 8, bottom: 6, right: 8)
+            nutSua.addAction(UIAction { [weak self] _ in
+                self?.moMenuSuaTaiKhoanWeb(u)
+            }, for: .touchUpInside)
+
+            let nutXoa = UIButton(type: .system)
+            nutXoa.setTitle("🗑️ Xóa", for: .normal)
+            nutXoa.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
+            nutXoa.setTitleColor(BangMauBCTD.doYeuChu, for: .normal)
+            nutXoa.backgroundColor = BangMauBCTD.doYeuPill
+            nutXoa.layer.cornerRadius = 7
+            nutXoa.contentEdgeInsets = UIEdgeInsets(top: 6, left: 8, bottom: 6, right: 8)
+            nutXoa.addAction(UIAction { [weak self] _ in
+                self?.xacNhanXoaTaiKhoanWeb(u)
+            }, for: .touchUpInside)
+
+            let hangNut = UIStackView(arrangedSubviews: [nutSua, nutXoa])
+            hangNut.axis = .horizontal
+            hangNut.spacing = 6
+            hangNut.distribution = .fillEqually
+
+            let st = UIStackView(arrangedSubviews: [lbTen, lbRole, hangNut])
+            st.axis = .vertical
+            st.spacing = 5
+            st.translatesAutoresizingMaskIntoConstraints = false
+            the.addSubview(st)
+            NSLayoutConstraint.activate([
+                st.topAnchor.constraint(equalTo: the.topAnchor, constant: 9),
+                st.leadingAnchor.constraint(equalTo: the.leadingAnchor, constant: 11),
+                st.trailingAnchor.constraint(equalTo: the.trailingAnchor, constant: -11),
+                st.bottomAnchor.constraint(equalTo: the.bottomAnchor, constant: -9)
+            ])
+            ngan.addArrangedSubview(the)
+        }
+    }
+
+    private static func tenVaiTroWeb(_ role: String) -> String {
+        switch role {
+        case "admin": return "🛡️ Admin Web"
+        case "manager": return "🧭 Quản trị viên"
+        case "pg_manager": return "📋 Quản lý PG"
+        case "guest": return "👤 Khách (PG)"
+        default: return "🧑‍💼 Nhân viên"
+        }
+    }
+
+    @objc private func bamThemMotPG() {
+        let ac = UIAlertController(
+            title: "＋ Thêm PG vào cụm \(tenantId.uppercased())",
+            message: "Nhập tên PG và ngành hàng (không bắt buộc). Tự động đồng bộ lên Web ngay lập tức.",
+            preferredStyle: .alert
+        )
+        ac.addTextField { tf in
+            tf.placeholder = "Tên PG (VD: LỆ SH, MAI SAMSUNG)"
+        }
+        ac.addTextField { tf in
+            tf.placeholder = "Ngành hàng (VD: GIA DỤNG, ĐIỆN TỬ, ICT)"
+        }
+        ac.addAction(UIAlertAction(title: "Thêm & Đồng bộ Web", style: .default) { [weak self] _ in
+            guard let self else { return }
+            let ten = (ac.textFields?[0].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let nganh = (ac.textFields?[1].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !ten.isEmpty else { return }
+            self.vongQuay.startAnimating()
+            DichVuDongBo.dungChung.themPGWeb(ten: ten, boPhan: nganh) { [weak self] res in
+                guard let self else { return }
+                self.vongQuay.stopAnimating()
+                switch res {
+                case .success(let ph):
+                    self.coThayDoi = true
+                    self.dsPG = ph.staff ?? self.dsPG
+                    self.chonTab.setTitle("👥 Bộ PG (\(self.dsPG.count))", forSegmentAt: 0)
+                    self.veNoiDungTab()
+                case .failure(let loi):
+                    self.hienThongBao(tieuDe: "Chưa thêm được PG", noiDung: loi.localizedDescription)
+                }
+            }
+        })
+        ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
+        present(ac, animated: true)
+    }
+
+    @objc private func bamDanNhieuPG() {
+        let ac = UIAlertController(
+            title: "📋 Thêm nhanh nhiều PG",
+            message: "Nhập danh sách PG cách nhau bằng dấu phẩy (,) hoặc xuống dòng. Có thể ghi: Tên PG - Ngành.\nVD: Lệ SH - Gia dụng, Mai SS - Điện tử",
+            preferredStyle: .alert
+        )
+        ac.addTextField { tf in
+            tf.placeholder = "Lệ SH - Gia dụng, Mai SS - Điện tử, Tài - ICT..."
+            if let clip = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !clip.isEmpty && clip.count < 1500 && !clip.hasPrefix("http") {
+                tf.text = clip
+            }
+        }
+        ac.addAction(UIAlertAction(title: "Thêm tất cả lên Web", style: .default) { [weak self] _ in
+            guard let self else { return }
+            let raw = (ac.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !raw.isEmpty else { return }
+            let normalized = raw.contains("\n") ? raw : raw.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n")
+            self.vongQuay.startAnimating()
+            DichVuDongBo.dungChung.themPGWeb(bulkText: normalized) { [weak self] res in
+                guard let self else { return }
+                self.vongQuay.stopAnimating()
+                switch res {
+                case .success(let ph):
+                    self.coThayDoi = true
+                    self.dsPG = ph.staff ?? self.dsPG
+                    self.chonTab.setTitle("👥 Bộ PG (\(self.dsPG.count))", forSegmentAt: 0)
+                    self.veNoiDungTab()
+                    self.hienThongBao(tieuDe: "✅ Đã đồng bộ bộ PG", noiDung: "Đã thêm \(ph.added_count ?? 0) PG lên Web vệ tinh cụm \(self.tenantId.uppercased()).")
+                case .failure(let loi):
+                    self.hienThongBao(tieuDe: "Chưa thêm được PG", noiDung: loi.localizedDescription)
+                }
+            }
+        })
+        ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
+        present(ac, animated: true)
+    }
+
+    private func xacNhanXoaPG(_ pg: DichVuDongBo.NhanSuPGWebDMX) {
+        let ac = UIAlertController(
+            title: "Xóa PG \"\(pg.ten)\"?",
+            message: "PG này sẽ bị gỡ khỏi danh sách đăng ký & check-in trên Web cụm \(tenantId.uppercased()).",
+            preferredStyle: .alert
+        )
+        ac.addAction(UIAlertAction(title: "Xóa", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            self.vongQuay.startAnimating()
+            DichVuDongBo.dungChung.xoaPGWeb(id: pg.id) { [weak self] res in
+                guard let self else { return }
+                self.vongQuay.stopAnimating()
+                switch res {
+                case .success(let ph):
+                    self.coThayDoi = true
+                    self.dsPG = ph.staff ?? self.dsPG
+                    self.chonTab.setTitle("👥 Bộ PG (\(self.dsPG.count))", forSegmentAt: 0)
+                    self.veNoiDungTab()
+                case .failure(let loi):
+                    self.hienThongBao(tieuDe: "Chưa xóa được PG", noiDung: loi.localizedDescription)
+                }
+            }
+        })
+        ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
+        present(ac, animated: true)
+    }
+
+    @objc private func bamTaoTaiKhoanWeb() {
+        let sheet = UIAlertController(
+            title: "Chọn loại tài khoản Web muốn tạo",
+            message: "Tài khoản chỉ truy cập đúng cụm \(tenantId.uppercased()).",
+            preferredStyle: .actionSheet
+        )
+        let roles: [(String, String)] = [
+            ("👤 Khách (PG) — Đăng ký ca PG & Check-in", "guest"),
+            ("📋 Quản lý PG — Khóa/mở lịch PG & Check-in", "pg_manager"),
+            ("🧑‍💼 Nhân viên — Bài viết, Coupon, Lịch NV, Check-in", "user"),
+            ("🧭 Quản trị viên — Thêm xem Bản đồ khu vực", "manager"),
+            ("🛡️ Admin Web — Toàn quyền trên Web cụm này", "admin"),
+        ]
+        for (label, roleKey) in roles {
+            sheet.addAction(UIAlertAction(title: label, style: .default) { [weak self] _ in
+                self?.moHopNhapTaiKhoanWebMoi(role: roleKey, tenVaiTro: label)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
+        if let pop = sheet.popoverPresentationController {
+            pop.sourceView = view
+            pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        }
+        present(sheet, animated: true)
+    }
+
+    private func moHopNhapTaiKhoanWebMoi(role: String, tenVaiTro: String) {
+        let ac = UIAlertController(
+            title: "＋ Tạo tài khoản Web",
+            message: "\(tenVaiTro)\nCụm: \(tenantId.uppercased())",
+            preferredStyle: .alert
+        )
+        ac.addTextField { tf in
+            tf.placeholder = "Tên đăng nhập (VD: pg, nv01, \(self.tenantId))"
+            tf.autocapitalizationType = .none
+        }
+        ac.addTextField { tf in
+            tf.placeholder = "Tên hiển thị (VD: Nhóm PG, Nguyễn Văn A)"
+        }
+        ac.addTextField { tf in
+            tf.placeholder = "Mật khẩu (tối thiểu 6 ký tự)"
+            tf.isSecureTextEntry = true
+        }
+        ac.addAction(UIAlertAction(title: "Tạo tài khoản", style: .default) { [weak self] _ in
+            guard let self else { return }
+            let un = (ac.textFields?[0].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let dn = (ac.textFields?[1].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let pw = ac.textFields?[2].text ?? ""
+            guard !un.isEmpty, pw.count >= 6 else {
+                self.hienThongBao(tieuDe: "Thiếu thông tin", noiDung: "Vui lòng nhập tên đăng nhập và mật khẩu tối thiểu 6 ký tự.")
+                return
+            }
+            self.vongQuay.startAnimating()
+            DichVuDongBo.dungChung.taoTaiKhoanWeb(
+                username: un,
+                displayName: dn.isEmpty ? un : dn,
+                password: pw,
+                role: role
+            ) { [weak self] res in
+                guard let self else { return }
+                self.vongQuay.stopAnimating()
+                switch res {
+                case .success:
+                    self.coThayDoi = true
+                    self.taiTatCa()
+                    self.hienThongBao(
+                        tieuDe: "✅ Đã tạo tài khoản Web",
+                        noiDung: "Tài khoản \"\(un)\" đã sẵn sàng đăng nhập tại:\n\(self.webUrl)"
+                    )
+                case .failure(let loi):
+                    self.hienThongBao(tieuDe: "Chưa tạo được tài khoản", noiDung: loi.localizedDescription)
+                }
+            }
+        })
+        ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
+        present(ac, animated: true)
+    }
+
+    private func moMenuSuaTaiKhoanWeb(_ u: DichVuDongBo.TaiKhoanWebVeTinhDMX) {
+        let sheet = UIAlertController(
+            title: "Tài khoản Web: \(u.username)",
+            message: "Vai trò: \(Self.tenVaiTroWeb(u.role))",
+            preferredStyle: .actionSheet
+        )
+        sheet.addAction(UIAlertAction(title: "🔑 Đặt mật khẩu mới", style: .default) { [weak self] _ in
+            let ac = UIAlertController(title: "🔑 Đổi mật khẩu Web: \(u.username)", message: "Tối thiểu 6 ký tự:", preferredStyle: .alert)
+            ac.addTextField { tf in
+                tf.placeholder = "Mật khẩu mới"
+                tf.isSecureTextEntry = true
+            }
+            ac.addAction(UIAlertAction(title: "Lưu", style: .default) { [weak self] _ in
+                guard let self, let pw = ac.textFields?.first?.text, pw.count >= 6 else { return }
+                self.vongQuay.startAnimating()
+                DichVuDongBo.dungChung.capNhatTaiKhoanWeb(id: u.id, password: pw) { [weak self] res in
+                    guard let self else { return }
+                    self.vongQuay.stopAnimating()
+                    switch res {
+                    case .success:
+                        self.hienThongBao(tieuDe: "✅ Đã đổi mật khẩu", noiDung: "Đã cập nhật mật khẩu cho \"\(u.username)\".")
+                    case .failure(let loi):
+                        self.hienThongBao(tieuDe: "Lỗi đổi mật khẩu", noiDung: loi.localizedDescription)
+                    }
+                }
+            })
+            ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
+            self?.present(ac, animated: true)
+        })
+        let dangMo = (u.is_active ?? 1) == 1
+        sheet.addAction(UIAlertAction(title: dangMo ? "🔒 Khóa tài khoản này" : "🔓 Mở khóa tài khoản này", style: .default) { [weak self] _ in
+            guard let self else { return }
+            self.vongQuay.startAnimating()
+            DichVuDongBo.dungChung.capNhatTaiKhoanWeb(id: u.id, isActive: !dangMo) { [weak self] res in
+                guard let self else { return }
+                self.vongQuay.stopAnimating()
+                switch res {
+                case .success:
+                    self.coThayDoi = true
+                    self.taiTatCa()
+                case .failure(let loi):
+                    self.hienThongBao(tieuDe: "Lỗi cập nhật", noiDung: loi.localizedDescription)
+                }
+            }
+        })
+        sheet.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
+        if let pop = sheet.popoverPresentationController {
+            pop.sourceView = view
+            pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        }
+        present(sheet, animated: true)
+    }
+
+    private func xacNhanXoaTaiKhoanWeb(_ u: DichVuDongBo.TaiKhoanWebVeTinhDMX) {
+        let ac = UIAlertController(
+            title: "Xóa tài khoản Web \"\(u.username)\"?",
+            message: "Tài khoản này sẽ không thể đăng nhập vào cụm Web \(tenantId.uppercased()) nữa.",
+            preferredStyle: .alert
+        )
+        ac.addAction(UIAlertAction(title: "Xóa", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            self.vongQuay.startAnimating()
+            DichVuDongBo.dungChung.xoaTaiKhoanWeb(id: u.id) { [weak self] res in
+                guard let self else { return }
+                self.vongQuay.stopAnimating()
+                switch res {
+                case .success:
+                    self.coThayDoi = true
+                    self.taiTatCa()
+                case .failure(let loi):
+                    self.hienThongBao(tieuDe: "Chưa xóa được", noiDung: loi.localizedDescription)
+                }
+            }
+        })
+        ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
+        present(ac, animated: true)
+    }
+
+    private func hienThongBao(tieuDe: String, noiDung: String) {
+        let tb = UIAlertController(title: tieuDe, message: noiDung, preferredStyle: .alert)
+        tb.addAction(UIAlertAction(title: "Đóng", style: .default))
+        present(tb, animated: true)
     }
 }

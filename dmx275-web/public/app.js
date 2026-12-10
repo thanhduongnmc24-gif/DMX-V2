@@ -201,8 +201,50 @@ function setActiveNav(key) {
   });
 }
 
+/* ==================== WORKSPACE / TENANT HINT ==================== */
+function getWorkspaceHintFromUrl() {
+  try {
+    const p = new URLSearchParams(window.location.search);
+    const raw = (p.get('w') || p.get('tenant') || '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+    return raw;
+  } catch {
+    return '';
+  }
+}
+
+function initLoginWorkspaceField() {
+  const fromUrl = getWorkspaceHintFromUrl();
+  const saved = (() => {
+    try {
+      return (localStorage.getItem('dmx275_workspace') || '').trim().toLowerCase();
+    } catch {
+      return '';
+    }
+  })();
+  const activeHint = fromUrl || saved;
+  if (fromUrl) {
+    try {
+      localStorage.setItem('dmx275_workspace', fromUrl);
+    } catch {}
+  }
+  const input = $('login-workspace');
+  const badge = $('login-workspace-badge');
+  if (input && activeHint && !input.value) {
+    input.value = activeHint;
+  }
+  if (badge) {
+    if (fromUrl) {
+      badge.textContent = `🏢 Đang mở cụm Web vệ tinh: ${fromUrl.toUpperCase()}`;
+      badge.classList.remove('hidden');
+    } else {
+      badge.classList.add('hidden');
+    }
+  }
+}
+
 /* ==================== AUTH & BOOTSTRAP ==================== */
 async function checkSession() {
+  initLoginWorkspaceField();
   try {
     const { user } = await apiFetch('/api/auth/me');
     state.user = user;
@@ -225,8 +267,12 @@ function enterApp() {
   const canPost = isAdmin || isManager || (state.user.role === 'user' && state.user.can_post === 1);
 
   const displayName = state.user.display_name || state.user.username;
-  $('drawer-user-title').textContent = state.user.username.toUpperCase();
+  const tenantLabel = String(state.user.tenant_id || 'dung').toUpperCase();
+  $('drawer-user-title').textContent = `${state.user.username.toUpperCase()} · ${tenantLabel}`;
   $('current-user-name').textContent = displayName;
+  try {
+    if (state.user.tenant_id) localStorage.setItem('dmx275_workspace', state.user.tenant_id);
+  } catch {}
 
   const roleEl = $('current-user-role');
   roleEl.textContent = roleDisplayLabel(state.user.role);
@@ -1341,20 +1387,30 @@ $('login-form').addEventListener('submit', async (e) => {
   btn.disabled = true;
 
   try {
+    const wsVal = ($('login-workspace')?.value || getWorkspaceHintFromUrl() || '').trim().toLowerCase();
     const data = await apiFetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         username: $('login-username').value.trim(),
         password: $('login-password').value,
+        tenant_id: wsVal || undefined,
       }),
     });
     state.user = data.user;
+    if (data.user?.tenant_id) {
+      try {
+        localStorage.setItem('dmx275_workspace', data.user.tenant_id);
+      } catch {}
+    }
     $('login-password').value = '';
     enterApp();
   } catch (err) {
     errEl.textContent = err.message;
     errEl.classList.remove('hidden');
+    if (err.message && err.message.includes('Mã cụm')) {
+      $('login-workspace')?.focus();
+    }
   } finally {
     btn.disabled = false;
   }

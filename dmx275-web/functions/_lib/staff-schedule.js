@@ -410,7 +410,8 @@ export function parseStaffScheduleTSV(rawText, options = {}) {
 export async function ensureStaffSchedulesTable(env) {
   await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS staff_schedules (
-      week_key TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      week_key TEXT NOT NULL,
       week_label TEXT NOT NULL,
       has_dates INTEGER NOT NULL DEFAULT 1,
       day_headers_json TEXT NOT NULL,
@@ -418,7 +419,8 @@ export async function ensureStaffSchedulesTable(env) {
       raw_tsv TEXT NOT NULL DEFAULT '',
       updated_by INTEGER,
       updated_by_name TEXT NOT NULL DEFAULT '',
-      updated_at INTEGER NOT NULL
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (tenant_id, week_key)
     )`
   ).run();
 }

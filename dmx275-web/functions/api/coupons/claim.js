@@ -1,5 +1,6 @@
 import { jsonResponse, requireStaff } from '../../_lib/auth.js';
 import { ensureCouponsTable } from '../../_lib/coupons.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 /**
  * POST /api/coupons/claim
@@ -10,6 +11,7 @@ export async function onRequestPost(context) {
   const auth = await requireStaff(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensureCouponsTable(env);
 
   const body = await request.json().catch(() => null);
@@ -35,13 +37,13 @@ export async function onRequestPost(context) {
          claimed_at = ?
      WHERE id = (
        SELECT id FROM coupons
-       WHERE status = 'available' AND category = ? AND coupon_date = ? AND model = ?
+       WHERE tenant_id = ? AND status = 'available' AND category = ? AND coupon_date = ? AND model = ?
        ORDER BY id ASC
        LIMIT 1
      )
      RETURNING id, category, coupon_date, model, code, claimed_by_name, claimed_at`
   )
-    .bind(auth.user.id, displayName, now, category, couponDate, model)
+    .bind(auth.user.id, displayName, now, tenantId, category, couponDate, model)
     .first();
 
   if (!claimed) {

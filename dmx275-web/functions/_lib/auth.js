@@ -1,3 +1,5 @@
+import { DEFAULT_TENANT_ID, normalizeTenantId } from './tenant.js';
+
 const COOKIE_NAME = 'cf_portal_session';
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 ngày
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 phút
@@ -217,6 +219,7 @@ export function formatPublicUser(row) {
   const role = resolveEffectiveRole(row);
   return {
     id: row.id,
+    tenant_id: normalizeTenantId(row.tenant_id, DEFAULT_TENANT_ID),
     username: row.username,
     display_name: row.display_name || '',
     role,
@@ -248,6 +251,9 @@ export async function ensureUsersSchema(env) {
   }
   if (!names.has('token_version')) {
     await env.DB.prepare('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1').run().catch(() => {});
+  }
+  if (!names.has('tenant_id')) {
+    await env.DB.prepare(`ALTER TABLE users ADD COLUMN tenant_id TEXT NOT NULL DEFAULT '${DEFAULT_TENANT_ID}'`).run().catch(() => {});
   }
 
   const meta = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").first();
@@ -380,7 +386,9 @@ export async function clearLoginFailures(env, key) {
  */
 export async function ensureBootstrapAdmin(env) {
   await ensureUsersSchema(env);
-  const existing = await env.DB.prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1").first();
+  const existing = await env.DB.prepare("SELECT id FROM users WHERE tenant_id = ? AND role = 'admin' LIMIT 1")
+    .bind(DEFAULT_TENANT_ID)
+    .first();
   if (existing) return;
 
   const adminUser = (env.ADMIN_USER || 'admin').trim();
@@ -390,10 +398,10 @@ export async function ensureBootstrapAdmin(env) {
   const salt = generateSaltHex();
   const passwordHash = await hashPassword(adminPass, salt);
   await env.DB.prepare(
-    `INSERT OR IGNORE INTO users (username, display_name, password_hash, salt, role, account_type, can_post, is_active, token_version, created_at)
-     VALUES (?, ?, ?, ?, 'admin', 'admin', 1, 1, 1, ?)`
+    `INSERT OR IGNORE INTO users (tenant_id, username, display_name, password_hash, salt, role, account_type, can_post, is_active, token_version, created_at)
+     VALUES (?, ?, ?, ?, ?, 'admin', 'admin', 1, 1, 1, ?)`
   )
-    .bind(adminUser, 'Quản trị viên', passwordHash, salt, Date.now())
+    .bind(DEFAULT_TENANT_ID, adminUser, 'Quản trị viên', passwordHash, salt, Date.now())
     .run();
 }
 
@@ -413,7 +421,7 @@ export async function getSessionUser(request, env) {
   await ensureUsersSchema(env);
 
   const user = await env.DB.prepare(
-    'SELECT id, username, display_name, role, account_type, can_post, is_active, token_version, created_at FROM users WHERE id = ?'
+    'SELECT id, tenant_id, username, display_name, role, account_type, can_post, is_active, token_version, created_at FROM users WHERE id = ?'
   )
     .bind(payload.sub)
     .first();

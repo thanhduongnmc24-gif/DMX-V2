@@ -1,10 +1,11 @@
--- Schema khởi tạo đầy đủ cho Cloudflare D1 (DMX275)
--- Hỗ trợ 4 loại tài khoản: admin (Admin toàn quyền), manager (Quản trị viên), user (Nhân viên), guest (Khách / PG)
--- Các bảng mở rộng cũng được tự động tạo qua CREATE TABLE IF NOT EXISTS khi API chạy lần đầu.
+-- Schema khởi tạo đầy đủ cho Cloudflare D1 (DMX275 Multi-Tenant Web Satellite)
+-- Mỗi tài khoản App DMX-V2 được cấp quyền dùng Web sở hữu 1 cụm độc lập theo tenant_id (mặc định dữ liệu cũ thuộc 'dung').
+-- Hỗ trợ 5 vai trò: admin, manager (Quản trị viên), user (Nhân viên), pg_manager (Quản lý PG), guest (Khách / PG).
 
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  tenant_id TEXT NOT NULL DEFAULT 'dung',
+  username TEXT NOT NULL COLLATE NOCASE,
   display_name TEXT NOT NULL DEFAULT '',
   password_hash TEXT NOT NULL,
   salt TEXT NOT NULL,
@@ -13,7 +14,8 @@ CREATE TABLE IF NOT EXISTS users (
   can_post INTEGER NOT NULL DEFAULT 1,
   is_active INTEGER NOT NULL DEFAULT 1,
   token_version INTEGER NOT NULL DEFAULT 1,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  UNIQUE(tenant_id, username)
 );
 
 CREATE TABLE IF NOT EXISTS login_attempts (
@@ -23,8 +25,17 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   locked_until INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS app_settings (
+  tenant_id TEXT NOT NULL DEFAULT 'dung',
+  key TEXT NOT NULL,
+  value TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (tenant_id, key)
+);
+
 CREATE TABLE IF NOT EXISTS posts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'dung',
   title TEXT NOT NULL,
   content TEXT NOT NULL,
   category TEXT NOT NULL DEFAULT 'Chung',
@@ -36,6 +47,7 @@ CREATE TABLE IF NOT EXISTS posts (
 
 CREATE TABLE IF NOT EXISTS post_images (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'dung',
   post_id INTEGER NOT NULL,
   r2_key TEXT NOT NULL UNIQUE,
   filename TEXT NOT NULL DEFAULT '',
@@ -46,7 +58,8 @@ CREATE TABLE IF NOT EXISTS post_images (
 );
 
 CREATE TABLE IF NOT EXISTS staff_schedules (
-  week_key TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL DEFAULT 'dung',
+  week_key TEXT NOT NULL,
   week_label TEXT NOT NULL,
   has_dates INTEGER NOT NULL DEFAULT 1,
   day_headers_json TEXT NOT NULL,
@@ -54,19 +67,23 @@ CREATE TABLE IF NOT EXISTS staff_schedules (
   raw_tsv TEXT NOT NULL DEFAULT '',
   updated_by INTEGER,
   updated_by_name TEXT NOT NULL DEFAULT '',
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (tenant_id, week_key)
 );
 
 CREATE TABLE IF NOT EXISTS pg_staff (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  tenant_id TEXT NOT NULL DEFAULT 'dung',
+  name TEXT NOT NULL COLLATE NOCASE,
   department TEXT NOT NULL DEFAULT '',
   sort_order INTEGER NOT NULL DEFAULT 0,
   is_active INTEGER NOT NULL DEFAULT 1,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  UNIQUE(tenant_id, name)
 );
 
 CREATE TABLE IF NOT EXISTS pg_week_shifts (
+  tenant_id TEXT NOT NULL DEFAULT 'dung',
   week_key TEXT NOT NULL,
   staff_name TEXT NOT NULL COLLATE NOCASE,
   department TEXT NOT NULL DEFAULT '',
@@ -74,11 +91,12 @@ CREATE TABLE IF NOT EXISTS pg_week_shifts (
   updated_by INTEGER,
   updated_by_name TEXT NOT NULL DEFAULT '',
   updated_at INTEGER NOT NULL,
-  PRIMARY KEY (week_key, staff_name)
+  PRIMARY KEY (tenant_id, week_key, staff_name)
 );
 
 CREATE TABLE IF NOT EXISTS checkins (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'dung',
   user_id INTEGER,
   nhom TEXT NOT NULL DEFAULT 'PG' CHECK (nhom IN ('PG', 'NV')),
   ho_ten TEXT NOT NULL,
@@ -97,33 +115,43 @@ CREATE TABLE IF NOT EXISTS checkins (
 );
 
 CREATE TABLE IF NOT EXISTS flyer_assignments (
-  id INTEGER PRIMARY KEY CHECK (id = 1),
+  tenant_id TEXT PRIMARY KEY,
   payload_json TEXT NOT NULL DEFAULT '{}',
   updated_at INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS map_workspace_state (
-  id INTEGER PRIMARY KEY CHECK (id = 1),
+  tenant_id TEXT PRIMARY KEY,
   payload_json TEXT NOT NULL DEFAULT '{}',
   updated_by INTEGER,
   updated_by_name TEXT NOT NULL DEFAULT '',
   updated_at INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_posts_created_at ON posts(created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_posts_category ON posts(category);
-CREATE INDEX IF NOT EXISTS idx_post_images_post_id ON post_images(post_id);
-CREATE INDEX IF NOT EXISTS idx_post_images_created_at ON post_images(created_at ASC, id ASC);
-CREATE INDEX IF NOT EXISTS idx_staff_schedules_updated ON staff_schedules(updated_at DESC);
-CREATE INDEX IF NOT EXISTS idx_pg_week_shifts_week ON pg_week_shifts(week_key);
-CREATE INDEX IF NOT EXISTS idx_checkins_created_at ON checkins(created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_checkins_nhom ON checkins(nhom, created_at DESC);
+CREATE TABLE IF NOT EXISTS coupons (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'dung',
+  category TEXT NOT NULL,
+  coupon_date TEXT NOT NULL,
+  model TEXT NOT NULL,
+  code TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('available', 'claimed')),
+  claimed_by INTEGER,
+  claimed_by_name TEXT,
+  claimed_at INTEGER,
+  created_at INTEGER NOT NULL,
+  UNIQUE(tenant_id, code),
+  FOREIGN KEY (claimed_by) REFERENCES users(id) ON DELETE SET NULL
+);
 
 CREATE TABLE IF NOT EXISTS order_requests (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'dung',
   order_code TEXT NOT NULL,
   order_type TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT '',
+  image_r2_key TEXT NOT NULL DEFAULT '',
+  image_size_bytes INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'done')),
   created_by INTEGER NOT NULL,
   created_by_username TEXT NOT NULL DEFAULT '',
@@ -141,6 +169,26 @@ CREATE TABLE IF NOT EXISTS order_requests (
   FOREIGN KEY (assignee_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_order_requests_created_at ON order_requests(created_at DESC, id DESC);
-CREATE INDEX IF NOT EXISTS idx_order_requests_assignee ON order_requests(assignee_id, status, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_order_requests_creator ON order_requests(created_by, created_at DESC);
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_tenant_username ON users(tenant_id, username);
+CREATE INDEX IF NOT EXISTS idx_posts_tenant_created ON posts(tenant_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_tenant_category ON posts(tenant_id, category);
+CREATE INDEX IF NOT EXISTS idx_post_images_post_id ON post_images(post_id);
+CREATE INDEX IF NOT EXISTS idx_post_images_created_at ON post_images(created_at ASC, id ASC);
+CREATE INDEX IF NOT EXISTS idx_staff_schedules_tenant_updated ON staff_schedules(tenant_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_pg_staff_tenant_order ON pg_staff(tenant_id, sort_order ASC, id ASC);
+CREATE INDEX IF NOT EXISTS idx_pg_week_shifts_tenant_week ON pg_week_shifts(tenant_id, week_key);
+CREATE INDEX IF NOT EXISTS idx_checkins_tenant_created ON checkins(tenant_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_checkins_tenant_nhom ON checkins(tenant_id, nhom, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_coupons_tenant_lookup ON coupons(tenant_id, status, category, coupon_date, model);
+CREATE INDEX IF NOT EXISTS idx_orders_tenant_created ON order_requests(tenant_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_tenant_assignee ON order_requests(tenant_id, assignee_id, status, created_at DESC);

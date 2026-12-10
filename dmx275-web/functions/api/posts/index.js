@@ -6,12 +6,14 @@ import {
   validateImageFile,
 } from '../../_lib/r2.js';
 import { notifyNewPost } from '../../_lib/webpush.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 export async function onRequestGet(context) {
   const { request, env } = context;
   const auth = await requireStaff(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   const url = new URL(request.url);
   const q = (url.searchParams.get('q') || '').trim();
   const category = (url.searchParams.get('category') || '').trim();
@@ -19,8 +21,8 @@ export async function onRequestGet(context) {
   const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit') || 20)));
   const offset = (page - 1) * limit;
 
-  const where = [];
-  const binds = [];
+  const where = ['p.tenant_id = ?'];
+  const binds = [tenantId];
 
   if (q) {
     where.push('(p.title LIKE ? OR p.content LIKE ?)');
@@ -75,8 +77,10 @@ export async function onRequestGet(context) {
   }
 
   const { results: catRows } = await env.DB.prepare(
-    'SELECT DISTINCT category FROM posts ORDER BY category ASC'
-  ).all();
+    'SELECT DISTINCT category FROM posts WHERE tenant_id = ? ORDER BY category ASC'
+  )
+    .bind(tenantId)
+    .all();
 
   return jsonResponse({
     posts: postList.map((p) => ({
@@ -134,12 +138,13 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: err.message || 'File ảnh không hợp lệ.' }, 400);
   }
 
+  const tenantId = getUserTenantId(auth.user);
   const now = Date.now();
   const insertRes = await env.DB.prepare(
-    `INSERT INTO posts (title, content, category, author_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
+    `INSERT INTO posts (tenant_id, title, content, category, author_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
   )
-    .bind(title, content, category, auth.user.id, now, now)
+    .bind(tenantId, title, content, category, auth.user.id, now, now)
     .run();
 
   const postId = insertRes.meta.last_row_id;
@@ -147,7 +152,7 @@ export async function onRequestPost(context) {
 
   try {
     for (const imgData of validatedImages) {
-      const img = await uploadValidatedPostImage(env, postId, imgData);
+      const img = await uploadValidatedPostImage(env, postId, imgData, tenantId);
       uploadedImages.push(img);
     }
   } catch (err) {
@@ -175,7 +180,7 @@ export async function onRequestPost(context) {
     images: uploadedImages,
   };
 
-  context.waitUntil(notifyNewPost(env, createdPost, auth.user.id).catch(() => {}));
+  context.waitUntil(notifyNewPost(env, createdPost, auth.user.id, tenantId).catch(() => {}));
 
   return jsonResponse(
     {

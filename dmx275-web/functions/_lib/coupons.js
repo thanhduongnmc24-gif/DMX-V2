@@ -11,21 +11,23 @@ export async function ensureCouponsTable(env) {
   await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS coupons (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
       category TEXT NOT NULL,
       coupon_date TEXT NOT NULL,
       model TEXT NOT NULL,
-      code TEXT NOT NULL UNIQUE,
+      code TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('available', 'claimed')),
       claimed_by INTEGER,
       claimed_by_name TEXT,
       claimed_at INTEGER,
       created_at INTEGER NOT NULL,
+      UNIQUE(tenant_id, code),
       FOREIGN KEY (claimed_by) REFERENCES users(id) ON DELETE SET NULL
     )`
   ).run();
 
   await env.DB.prepare(
-    'CREATE INDEX IF NOT EXISTS idx_coupons_lookup ON coupons(status, category, coupon_date, model)'
+    'CREATE INDEX IF NOT EXISTS idx_coupons_tenant_lookup ON coupons(tenant_id, status, category, coupon_date, model)'
   ).run();
 }
 

@@ -6,12 +6,14 @@ import {
   normalizeOptionalText,
 } from '../../_lib/orders.js';
 import { notifyOrderCompleted, notifyOrderHandlerNote } from '../../_lib/webpush.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 export async function onRequestPatch(context) {
   const { request, env, params } = context;
   const auth = await requireStaff(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensureOrdersSchema(env);
 
   const id = Number(params.id);
@@ -19,8 +21,8 @@ export async function onRequestPatch(context) {
     return jsonResponse({ error: 'ID yêu cầu không hợp lệ.' }, 400);
   }
 
-  const existing = await env.DB.prepare('SELECT * FROM order_requests WHERE id = ?')
-    .bind(id)
+  const existing = await env.DB.prepare('SELECT * FROM order_requests WHERE id = ? AND tenant_id = ?')
+    .bind(id, tenantId)
     .first();
   if (!existing) {
     return jsonResponse({ error: 'Không tìm thấy yêu cầu xử lý đơn này.' }, 404);
@@ -86,13 +88,13 @@ export async function onRequestPatch(context) {
          handled_by_name = ?,
          handled_at = ?,
          updated_at = ?
-     WHERE id = ?`
+     WHERE id = ? AND tenant_id = ?`
   )
-    .bind(nextStatus, nextHandlerNote, nextHandledBy, nextHandledByName, nextHandledAt, now, id)
+    .bind(nextStatus, nextHandlerNote, nextHandledBy, nextHandledByName, nextHandledAt, now, id, tenantId)
     .run();
 
-  const updatedRow = await env.DB.prepare('SELECT * FROM order_requests WHERE id = ?')
-    .bind(id)
+  const updatedRow = await env.DB.prepare('SELECT * FROM order_requests WHERE id = ? AND tenant_id = ?')
+    .bind(id, tenantId)
     .first();
   const updatedOrder = formatOrderRow(updatedRow);
 
@@ -117,6 +119,7 @@ export async function onRequestDelete(context) {
   const auth = await requireStaff(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensureOrdersSchema(env);
 
   const id = Number(params.id);
@@ -125,9 +128,9 @@ export async function onRequestDelete(context) {
   }
 
   const existing = await env.DB.prepare(
-    'SELECT id, created_by, status, image_r2_key FROM order_requests WHERE id = ?'
+    'SELECT id, created_by, status, image_r2_key FROM order_requests WHERE id = ? AND tenant_id = ?'
   )
-    .bind(id)
+    .bind(id, tenantId)
     .first();
   if (!existing) {
     return jsonResponse({ error: 'Không tìm thấy yêu cầu xử lý đơn này.' }, 404);
@@ -143,7 +146,7 @@ export async function onRequestDelete(context) {
     );
   }
 
-  await env.DB.prepare('DELETE FROM order_requests WHERE id = ?').bind(id).run();
+  await env.DB.prepare('DELETE FROM order_requests WHERE id = ? AND tenant_id = ?').bind(id, tenantId).run();
   if (existing.image_r2_key && env.BUCKET) {
     await env.BUCKET.delete(existing.image_r2_key).catch(() => {});
   }

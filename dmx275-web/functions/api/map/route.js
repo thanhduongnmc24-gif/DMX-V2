@@ -6,6 +6,7 @@ import {
   loadMapWorkspaceState,
   saveMapWorkspaceState,
 } from '../../_lib/area-map.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 /**
  * POST /api/map/route
@@ -17,8 +18,9 @@ export async function onRequestPost(context) {
   const auth = await requireManagerOrAdmin(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   const body = await request.json().catch(() => null);
-  const current = await loadMapWorkspaceState(env);
+  const current = await loadMapWorkspaceState(env, tenantId);
 
   const center =
     body?.center && Number.isFinite(Number(body.center.lat)) && Number.isFinite(Number(body.center.lng))
@@ -41,7 +43,7 @@ export async function onRequestPost(context) {
     center,
     radius,
     route,
-  });
+  }, tenantId);
 
   return jsonResponse({
     ok: true,

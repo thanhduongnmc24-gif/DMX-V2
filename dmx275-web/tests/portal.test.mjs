@@ -15,6 +15,9 @@ import { normalizePGShiftValue } from '../functions/_lib/pg-schedule.js';
 import { signCheckinImageUrl, verifyCheckinImageSignature } from '../functions/_lib/sync-bridge.js';
 import * as syncOpsApi from '../functions/api/sync/ops.js';
 import * as syncFlyerApi from '../functions/api/sync/flyer-plan.js';
+import * as syncPgStaffApi from '../functions/api/sync/pg-staff.js';
+import * as syncWebUsersApi from '../functions/api/sync/web-users.js';
+import * as loginApi from '../functions/api/auth/login.js';
 
 import * as postsApi from '../functions/api/posts/index.js';
 import * as couponsApi from '../functions/api/coupons/index.js';
@@ -429,7 +432,7 @@ test('Cloudflare D1+R2 Sync Bridge: enforces DMX_SYNC_SECRET, returns signed R2 
         },
         async run() {
           if (sql.includes('INSERT INTO flyer_assignments')) {
-            savedFlyer = this._binds[0];
+            savedFlyer = this._binds[1];
           }
           return { meta: { last_row_id: 1, changes: 1 } };
         },
@@ -970,4 +973,217 @@ test('Area Map Upgrades: Short Google Maps link resolution, DMS coords & non-ove
   assert.equal(cleanZones[0].cells.length, 3);
   assert.deepEqual(cleanZones[1].cells, [[2, 2]]);
   assert.equal(cleanZones[1].so, 2);
+});
+
+test('Multi-Tenant Satellite Isolation: separate PG staff, Web users, login & flyer plans per App tenant', async () => {
+  const SYNC_SECRET = 'multi-tenant-sync-secret-test-987654';
+  const JWT_SECRET = 'multi-tenant-jwt-secret-test-987654';
+
+  const state = {
+    nextUserId: 1,
+    nextPgId: 1,
+    users: [],
+    pgStaff: [],
+    flyerByTenant: new Map(),
+  };
+
+  const mockDb = {
+    prepare(sql) {
+      return {
+        _binds: [],
+        bind(...args) {
+          this._binds = args;
+          return this;
+        },
+        async first() {
+          if (sql.includes('FROM sqlite_master')) return { sql: "CREATE TABLE users (role TEXT CHECK (role IN ('admin','manager','user','guest')))" };
+          if (sql.includes('FROM login_attempts')) return null;
+          if (sql.includes("FROM users WHERE tenant_id = ? AND role = 'admin'")) {
+            return state.users.find((u) => u.tenant_id === this._binds[0] && u.role === 'admin') || null;
+          }
+          if (sql.includes('FROM users WHERE tenant_id = ? AND username = ?')) {
+            return state.users.find((u) => u.tenant_id === this._binds[0] && u.username.toLowerCase() === String(this._binds[1]).toLowerCase()) || null;
+          }
+          if (sql.includes('FROM users WHERE id = ? AND tenant_id = ?')) {
+            return state.users.find((u) => u.id === this._binds[0] && u.tenant_id === this._binds[1]) || null;
+          }
+          if (sql.includes('FROM users WHERE id = ?')) {
+            return state.users.find((u) => u.id === this._binds[0]) || null;
+          }
+          if (sql.includes('MAX(sort_order)')) {
+            const list = state.pgStaff.filter((p) => p.tenant_id === this._binds[0]);
+            return { mx: list.reduce((m, p) => Math.max(m, p.sort_order), 0) };
+          }
+          if (sql.includes('FROM flyer_assignments WHERE tenant_id = ?')) {
+            const v = state.flyerByTenant.get(this._binds[0]);
+            return v ? { payload_json: v } : null;
+          }
+          if (sql.includes('COUNT(*) AS cnt FROM users WHERE tenant_id = ?')) {
+            return { cnt: state.users.filter((u) => u.tenant_id === this._binds[0] && u.is_active === 1).length };
+          }
+          return null;
+        },
+        async all() {
+          if (sql.includes('PRAGMA table_info(users)')) {
+            return { results: [{ name: 'id' }, { name: 'tenant_id' }, { name: 'account_type' }, { name: 'token_version' }] };
+          }
+          if (sql.includes('FROM users WHERE tenant_id = ?')) {
+            return { results: state.users.filter((u) => u.tenant_id === this._binds[0]) };
+          }
+          if (sql.includes('FROM users WHERE username = ?')) {
+            return { results: state.users.filter((u) => u.username.toLowerCase() === String(this._binds[0]).toLowerCase()) };
+          }
+          if (sql.includes('FROM pg_staff') && sql.includes('tenant_id = ?')) {
+            return {
+              results: state.pgStaff
+                .filter((p) => p.tenant_id === this._binds[0] && p.is_active === 1)
+                .sort((a, b) => a.sort_order - b.sort_order),
+            };
+          }
+          return { results: [] };
+        },
+        async run() {
+          if (sql.includes('INSERT INTO pg_staff')) {
+            const [tenant_id, name, department, sort_order, updated_at] = this._binds;
+            const ex = state.pgStaff.find((p) => p.tenant_id === tenant_id && p.name.toLowerCase() === name.toLowerCase());
+            if (ex) {
+              ex.department = department || ex.department;
+              ex.is_active = 1;
+              ex.updated_at = updated_at;
+            } else {
+              state.pgStaff.push({ id: state.nextPgId++, tenant_id, name, department, sort_order, is_active: 1, updated_at });
+            }
+            return { meta: { last_row_id: state.nextPgId - 1, changes: 1 } };
+          }
+          if (sql.includes('UPDATE pg_staff SET is_active = 0')) {
+            const [, id, tenant_id] = this._binds;
+            const ex = state.pgStaff.find((p) => p.id === id && p.tenant_id === tenant_id);
+            if (ex) ex.is_active = 0;
+            return { meta: { changes: ex ? 1 : 0 } };
+          }
+          if (sql.includes('INSERT INTO users')) {
+            const [tenant_id, username, display_name, password_hash, salt, role, account_type, can_post, created_at] = this._binds;
+            const id = state.nextUserId++;
+            state.users.push({ id, tenant_id, username, display_name, password_hash, salt, role, account_type, can_post, is_active: 1, token_version: 1, created_at });
+            return { meta: { last_row_id: id, changes: 1 } };
+          }
+          if (sql.includes('INSERT INTO flyer_assignments')) {
+            state.flyerByTenant.set(this._binds[0], this._binds[1]);
+            return { meta: { changes: 1 } };
+          }
+          return { meta: { last_row_id: 1, changes: 1 } };
+        },
+      };
+    },
+    async batch(stmts) {
+      const out = [];
+      for (const s of stmts) out.push(await s.run());
+      return out;
+    },
+  };
+
+  const env = { DB: mockDb, BUCKET: { async delete() {} }, DMX_SYNC_SECRET: SYNC_SECRET, JWT_SECRET };
+  const syncHdr = { Authorization: `Bearer ${SYNC_SECRET}`, 'Content-Type': 'application/json' };
+
+  // 1. Tenant 'dung' adds 2 PGs, tenant 'duongnt' adds 1 different PG
+  const rPgDung = await syncPgStaffApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/sync/pg-staff?tenant=dung', {
+      method: 'POST',
+      headers: syncHdr,
+      body: JSON.stringify({ bulk_text: 'LỆ SH - GIA DỤNG\nTÀI - ICT' }),
+    }),
+    env,
+  });
+  assert.equal(rPgDung.status, 201);
+  assert.equal((await rPgDung.json()).staff.length, 2);
+
+  const rPgDuong = await syncPgStaffApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/sync/pg-staff?tenant=duongnt', {
+      method: 'POST',
+      headers: syncHdr,
+      body: JSON.stringify({ name: 'MAI SAMSUNG', department: 'ĐIỆN TỬ' }),
+    }),
+    env,
+  });
+  assert.equal(rPgDuong.status, 201);
+  const pgDuongJson = await rPgDuong.json();
+  assert.equal(pgDuongJson.staff.length, 1);
+  assert.equal(pgDuongJson.staff[0].ten, 'MAI SAMSUNG');
+
+  // 2. Both tenants create Web account with SAME username 'pg' (different passwords)
+  const rUserDung = await syncWebUsersApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/sync/web-users?tenant=dung', {
+      method: 'POST',
+      headers: syncHdr,
+      body: JSON.stringify({ username: 'pg', display_name: 'PG Cụm Dũng', password: 'dungpass123', role: 'guest' }),
+    }),
+    env,
+  });
+  assert.equal(rUserDung.status, 201);
+
+  const rUserDuong = await syncWebUsersApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/sync/web-users?tenant=duongnt', {
+      method: 'POST',
+      headers: syncHdr,
+      body: JSON.stringify({ username: 'pg', display_name: 'PG Cụm Dương', password: 'duongpass123', role: 'guest' }),
+    }),
+    env,
+  });
+  assert.equal(rUserDuong.status, 201);
+
+  // 3. Login into ?w=duongnt as 'pg' binds strictly to tenant 'duongnt'
+  const loginRes = await loginApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tenant_id: 'duongnt', username: 'pg', password: 'duongpass123' }),
+    }),
+    env,
+  });
+  assert.equal(loginRes.status, 200);
+  const loginData = await loginRes.json();
+  assert.equal(loginData.user.tenant_id, 'duongnt');
+  const setCookie = loginRes.headers.get('Set-Cookie');
+
+  // 4. Push 2 routes for 'dung' and 4 routes for 'duongnt' -> each Check-in only sees its OWN routes & PG list!
+  await syncFlyerApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/sync/flyer-plan?tenant=dung', {
+      method: 'POST',
+      headers: syncHdr,
+      body: JSON.stringify({ cacTuyen: [{ soThuTu: 1, ten: 'Tuyến 1' }, { soThuTu: 2, ten: 'Tuyến 2' }], cacPhanCong: [] }),
+    }),
+    env,
+  });
+  await syncFlyerApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/sync/flyer-plan?tenant=duongnt', {
+      method: 'POST',
+      headers: syncHdr,
+      body: JSON.stringify({
+        cacTuyen: [{ soThuTu: 1, ten: 'T1' }, { soThuTu: 2, ten: 'T2' }, { soThuTu: 3, ten: 'T3' }, { soThuTu: 4, ten: 'T4' }],
+        cacPhanCong: [],
+      }),
+    }),
+    env,
+  });
+
+  const ciDuongRes = await checkinsApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/checkins', { headers: { Cookie: setCookie } }),
+    env,
+  });
+  assert.equal(ciDuongRes.status, 200);
+  const ciDuongData = await ciDuongRes.json();
+  assert.equal(ciDuongData.staff.pg.length, 1);
+  assert.equal(ciDuongData.staff.pg[0].ten, 'MAI SAMSUNG');
+  assert.equal(ciDuongData.schedule.cacTuyen.length, 4);
+
+  // 5. /api/sync/ops?tenant=dung returns ONLY dung's 2 PGs & 2 routes
+  const opsDungRes = await syncOpsApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/sync/ops?tenant=dung', { headers: { Authorization: `Bearer ${SYNC_SECRET}` } }),
+    env,
+  });
+  assert.equal(opsDungRes.status, 200);
+  const opsDungData = await opsDungRes.json();
+  assert.equal(opsDungData.tenantId, 'dung');
+  assert.equal(opsDungData.pg.staff.length, 2);
+  assert.equal(opsDungData.flyerPlan.cacTuyen.length, 2);
 });

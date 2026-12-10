@@ -1893,145 +1893,173 @@ test("POST /api/dmx/fb-messenger/publish posts text/photo drafts & public posts 
   }
 });
 
-test("Exclusive single-holder cho_chot_tuyen_to_roi permission & flyer drafts submit/approve workflow", async () => {
+test("Per-account Web Satellite cho_dung_web permission & isolated tenant proxy (ops/sync, flyer-plan, pg-staff, web-users)", async () => {
   const DB = createTestD1();
   const env = { DB, JWT_SECRET, DMX_ADMIN_INIT_PASS: "Admin#2026", DMX_SYNC_SECRET: "sync-secret-test-32-chars-minimum!!" };
   const admin1 = (await loginAs(env, "duongnt", "Admin#2026")).data;
-  assert.equal(admin1.cho_chot_tuyen_to_roi, true);
+  assert.equal(admin1.cho_dung_web, true);
 
-  // Create second admin -> defaults to cho_chot_tuyen_to_roi = false (strictly 1 holder!)
+  // Create regular store user -> defaults to cho_dung_web = false
   const createRes = await worker.fetch(
     new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
       method: "POST",
       headers: { Authorization: `Bearer ${admin1.access_token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ ten_dang_nhap: "admin2", mat_khau: "Admin2#2026", la_admin: true }),
+      body: JSON.stringify({ ten_dang_nhap: "sieuthi222", mat_khau: "Store#2026", la_admin: false }),
     }),
     env,
     {}
   );
   assert.equal(createRes.status, 201);
   const created = await createRes.json();
-  assert.equal(created.user.choChotTuyenToRoi, false);
+  assert.equal(created.user.choDungWeb, false);
 
-  const admin2 = (await loginAs(env, "admin2", "Admin2#2026")).data;
-  assert.equal(admin2.cho_chot_tuyen_to_roi, false);
+  const st222 = (await loginAs(env, "sieuthi222", "Store#2026")).data;
+  assert.equal(st222.cho_dung_web, false);
 
   const samplePlan = {
     tuan: "Tuần 12/2026",
     cacTuyen: [
       { id: "t1", soThuTu: 1, ten: "Tuyến 1", cacDiemMucTieu: [] },
       { id: "t2", soThuTu: 2, ten: "Tuyến 2", cacDiemMucTieu: [] },
-      { id: "t3", soThuTu: 3, ten: "Tuyến 3", cacDiemMucTieu: [] },
     ],
     cacPhanCong: [{ id: "o1", thuIndex: 0, buoi: "Sáng", tuyenId: "t1", tenTuyen: "Tuyến 1", danhSachPG: ["Lan"], danhSachNV: [], daPhat: false }],
   };
 
-  // admin2 CANNOT publish official plan directly -> 403 NEED_DRAFT_APPROVAL
-  const denyPub = await worker.fetch(
-    new Request("https://dmx-line-bot.example/api/dmx/ops/flyer-plan", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${admin2.access_token}`, "Content-Type": "application/json" },
-      body: JSON.stringify(samplePlan),
-    }),
-    env,
-    {}
-  );
-  assert.equal(denyPub.status, 403);
-  const denyBody = await denyPub.json();
-  assert.equal(denyBody.code, "NEED_DRAFT_APPROVAL");
-  assert.equal(denyBody.nguoiChotTuyen, "duongnt");
-
-  // admin2 CAN submit a draft -> 201
-  const draftRes = await worker.fetch(
-    new Request("https://dmx-line-bot.example/api/dmx/ops/flyer-drafts", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${admin2.access_token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ tieuDe: "Phương án 3 tuyến mới", ghiChu: "Tập trung chợ trung tâm", payload: samplePlan }),
-    }),
-    env,
-    {}
-  );
-  assert.equal(draftRes.status, 201);
-  const draftData = await draftRes.json();
-  assert.equal(draftData.soTuyen, 3);
-  assert.ok(draftData.draftId);
-
-  // admin2 CANNOT approve their own draft -> 403
-  const denyApprove = await worker.fetch(
-    new Request("https://dmx-line-bot.example/api/dmx/ops/flyer-drafts/approve", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${admin2.access_token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ draft_id: draftData.draftId }),
-    }),
-    env,
-    {}
-  );
-  assert.equal(denyApprove.status, 403);
-
-  // admin1 (sole publisher) lists drafts & approves -> pushes to dmx275.pages.dev
-  const listRes = await worker.fetch(
-    new Request("https://dmx-line-bot.example/api/dmx/ops/flyer-drafts", {
-      headers: { Authorization: `Bearer ${admin1.access_token}` },
-    }),
-    env,
-    {}
-  );
-  const listData = await listRes.json();
-  assert.equal(listData.drafts.length, 1);
-  assert.equal(listData.drafts[0].nguoiGuiTen, "admin2");
-  assert.equal(listData.drafts[0].soTuyen, 3);
-
-  const pushedPayloads = [];
-  const oldFetch = globalThis.fetch;
-  globalThis.fetch = async (input, options = {}) => {
-    const u = new URL(input);
-    if (u.pathname === "/api/sync/flyer-plan") {
-      pushedPayloads.push(JSON.parse(options.body));
-      return Response.json({ ok: true, capNhatLuc: "2026-12-09T12:00:00Z" });
-    }
-    throw new Error(`Unexpected fetch: ${u.toString()}`);
-  };
-  try {
-    const appRes = await worker.fetch(
-      new Request("https://dmx-line-bot.example/api/dmx/ops/flyer-drafts/approve", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${admin1.access_token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ draft_id: draftData.draftId }),
+  // Before permission granted -> ALL Web satellite endpoints return 403 WEB_ACCESS_DISABLED
+  for (const [m, p, b] of [
+    ["GET", "/api/dmx/ops/sync", null],
+    ["POST", "/api/dmx/ops/flyer-plan", samplePlan],
+    ["GET", "/api/dmx/ops/pg-staff", null],
+    ["GET", "/api/dmx/ops/web-users", null],
+  ]) {
+    const deny = await worker.fetch(
+      new Request(`https://dmx-line-bot.example${p}`, {
+        method: m,
+        headers: { Authorization: `Bearer ${st222.access_token}`, ...(b ? { "Content-Type": "application/json" } : {}) },
+        ...(b ? { body: JSON.stringify(b) } : {}),
       }),
       env,
       {}
     );
-    assert.equal(appRes.status, 200);
-    assert.equal(pushedPayloads.length, 1);
-    assert.equal(pushedPayloads[0].cacTuyen.length, 3);
-    assert.equal(pushedPayloads[0].updatedBy, "duongnt");
-    assert.equal(pushedPayloads[0].approvedFrom, "admin2");
-  } finally {
-    globalThis.fetch = oldFetch;
+    assert.equal(deny.status, 403);
+    assert.equal((await deny.json()).code, "WEB_ACCESS_DISABLED");
   }
 
-  // Transfer exclusive permission to admin2 -> automatically revokes from duongnt!
-  const transferRes = await worker.fetch(
+  // Admin enables cho_dung_web = true for sieuthi222
+  const enableRes = await worker.fetch(
     new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
       method: "PATCH",
       headers: { Authorization: `Bearer ${admin1.access_token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ user_id: admin2.user_id, cho_chot_tuyen_to_roi: true }),
+      body: JSON.stringify({ user_id: st222.user_id, cho_dung_web: true }),
     }),
     env,
     {}
   );
-  assert.equal(transferRes.status, 200);
+  assert.equal(enableRes.status, 200);
 
-  const me1 = await (await worker.fetch(
-    new Request("https://dmx-line-bot.example/api/dmx/auth/me", { headers: { Authorization: `Bearer ${admin1.access_token}` } }),
+  // Verify /api/dmx/auth/me reflects cho_dung_web = true immediately
+  const meSt = await (await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/auth/me", { headers: { Authorization: `Bearer ${st222.access_token}` } }),
     env,
     {}
   )).json();
-  const me2 = await (await worker.fetch(
-    new Request("https://dmx-line-bot.example/api/dmx/auth/me", { headers: { Authorization: `Bearer ${admin2.access_token}` } }),
+  assert.equal(meSt.cho_dung_web, true);
+
+  // Verify upstream calls carry strictly tenant=sieuthi222 for st222 and tenant=duongnt for admin1
+  const upstreamCalls = [];
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (input, options = {}) => {
+    const u = new URL(input);
+    upstreamCalls.push({ method: options.method || "GET", pathname: u.pathname, tenant: u.searchParams.get("tenant"), body: options.body || null });
+    if (u.pathname === "/api/sync/ops") {
+      return Response.json({ ok: true, tenantId: u.searchParams.get("tenant"), pg: { staff: [], weeks: [] }, staff: { weeks: [] }, checkins: [] });
+    }
+    if (u.pathname === "/api/sync/flyer-plan") {
+      return Response.json({ ok: true, tenantId: u.searchParams.get("tenant"), capNhatLuc: "2026-12-10T01:00:00Z" });
+    }
+    if (u.pathname === "/api/sync/pg-staff") {
+      return Response.json({ ok: true, tenantId: u.searchParams.get("tenant"), staff: [{ id: 1, ten: "PG 222", boPhan: "ICT" }] }, { status: options.method === "POST" ? 201 : 200 });
+    }
+    if (u.pathname === "/api/sync/web-users") {
+      return Response.json({ ok: true, tenantId: u.searchParams.get("tenant"), users: [{ id: 9, username: "pg222", role: "guest" }] }, { status: options.method === "POST" ? 201 : 200 });
+    }
+    throw new Error(`Unexpected fetch: ${u.toString()}`);
+  };
+  try {
+    const syncSt = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/ops/sync", { headers: { Authorization: `Bearer ${st222.access_token}` } }),
+      env,
+      {}
+    );
+    assert.equal(syncSt.status, 200);
+    const syncStJson = await syncSt.json();
+    assert.equal(syncStJson.webTenant, "sieuthi222");
+    assert.match(syncStJson.webUrl, /\?w=sieuthi222$/);
+
+    const addPgSt = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/ops/pg-staff", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${st222.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "PG 222", department: "ICT" }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(addPgSt.status, 201);
+
+    const addWebUserSt = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/ops/web-users", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${st222.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "pg222", password: "Password123", role: "guest" }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(addWebUserSt.status, 201);
+
+    const pubSt = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/ops/flyer-plan", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${st222.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(samplePlan),
+      }),
+      env,
+      {}
+    );
+    assert.equal(pubSt.status, 200);
+
+    const syncAdmin = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/ops/sync", { headers: { Authorization: `Bearer ${admin1.access_token}` } }),
+      env,
+      {}
+    );
+    assert.equal(syncAdmin.status, 200);
+    assert.equal((await syncAdmin.json()).webTenant, "duongnt");
+
+    assert.deepEqual(
+      upstreamCalls.map((c) => `${c.method} ${c.pathname}?tenant=${c.tenant}`),
+      [
+        "GET /api/sync/ops?tenant=sieuthi222",
+        "POST /api/sync/pg-staff?tenant=sieuthi222",
+        "POST /api/sync/web-users?tenant=sieuthi222",
+        "POST /api/sync/flyer-plan?tenant=sieuthi222",
+        "GET /api/sync/ops?tenant=duongnt",
+      ]
+    );
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+
+  // Root admin duongnt cannot disable their own cho_dung_web
+  const badRootOff = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${admin1.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: admin1.user_id, cho_dung_web: false }),
+    }),
     env,
     {}
-  )).json();
-  assert.equal(me1.cho_chot_tuyen_to_roi, false);
-  assert.equal(me2.cho_chot_tuyen_to_roi, true);
+  );
+  assert.equal(badRootOff.status, 400);
 });

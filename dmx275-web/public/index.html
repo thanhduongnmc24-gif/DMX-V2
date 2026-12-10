@@ -39,7 +39,12 @@
       <div class="login-body">
         <h1>Đăng nhập</h1>
         <p class="subtitle">Sử dụng tài khoản Admin, Quản trị viên, Nhân viên hoặc Khách (PG) được cấp để truy cập.</p>
+        <div id="login-workspace-badge" class="alert hidden" style="background:rgba(22,89,232,0.1);color:#1659e8;border:1px solid rgba(22,89,232,0.28);font-weight:700;margin-bottom:12px"></div>
         <form id="login-form">
+          <div class="field" id="login-workspace-field">
+            <label for="login-workspace">Mã cụm Web <span class="muted" style="font-weight:400">(tự điền từ link ?w=... hoặc để trống)</span></label>
+            <input id="login-workspace" type="text" autocomplete="organization" placeholder="VD: dung, duongnt... (có thể bỏ trống)" />
+          </div>
           <div class="field">
             <label for="login-username">Tên đăng nhập</label>
             <input id="login-username" type="text" autocomplete="username" required placeholder="Nhập tên đăng nhập..." />

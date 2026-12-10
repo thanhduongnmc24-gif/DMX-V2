@@ -1,7 +1,8 @@
-import { jsonResponse } from '../../_lib/auth.js';
+import { ensureUsersSchema, jsonResponse } from '../../_lib/auth.js';
 import { ensurePGAndCheckinTables, getPGTwoWeeksData } from '../../_lib/pg-schedule.js';
 import { ensureStaffSchedulesTable } from '../../_lib/staff-schedule.js';
 import { requireSyncAuth, signCheckinImageUrl } from '../../_lib/sync-bridge.js';
+import { getSyncTenantId } from '../../_lib/tenant.js';
 
 function formatVNDateTime(ms) {
   const d = new Date(Number(ms || Date.now()) + 7 * 3600 * 1000);
@@ -18,35 +19,49 @@ function formatVNDateTime(ms) {
 }
 
 /**
- * GET /api/sync/ops
- * - Cầu nối bảo mật (Bearer DMX_SYNC_SECRET) trả thẳng dữ liệu từ Cloudflare D1 & ảnh R2 ký tạm 1h
- *   cho Worker `dmx-line-bot` -> App iOS DMX-V2 (không cần lưu bản sao ảnh/JSON lên Supabase).
+ * GET /api/sync/ops?tenant=<username>
+ * - Cầu nối bảo mật (Bearer DMX_SYNC_SECRET) trả thẳng dữ liệu riêng của đúng cụm `tenant`
+ *   từ Cloudflare D1 & ảnh R2 ký tạm 1h cho Worker `dmx-line-bot` -> App iOS DMX-V2.
  */
 export async function onRequestGet(context) {
   const { request, env } = context;
   const auth = requireSyncAuth(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getSyncTenantId(request);
   await ensurePGAndCheckinTables(env);
   await ensureStaffSchedulesTable(env);
+  await ensureUsersSchema(env).catch(() => {});
 
   const origin = new URL(request.url).origin;
 
-  const [pgData, staffRes, checkinsRes, flyerRow] = await Promise.all([
-    getPGTwoWeeksData(env),
+  const [pgData, staffRes, checkinsRes, flyerRow, webUsersCountRow] = await Promise.all([
+    getPGTwoWeeksData(env, tenantId),
     env.DB.prepare(
       `SELECT week_key, week_label, has_dates, day_headers_json, rows_json, updated_by_name, updated_at
        FROM staff_schedules
+       WHERE tenant_id = ?
        ORDER BY CASE WHEN week_key = 'nodate' THEN '0000-00-00' ELSE week_key END DESC, updated_at DESC
        LIMIT 6`
-    ).all(),
+    )
+      .bind(tenantId)
+      .all(),
     env.DB.prepare(
       `SELECT id, nhom, ho_ten, bo_phan, tuyen, dia_diem, ghi_chu, lat, lng, accuracy, link_maps, r2_key, created_at
        FROM checkins
+       WHERE tenant_id = ?
        ORDER BY created_at DESC, id DESC
        LIMIT 150`
-    ).all(),
-    env.DB.prepare('SELECT payload_json FROM flyer_assignments WHERE id = 1').first(),
+    )
+      .bind(tenantId)
+      .all(),
+    env.DB.prepare('SELECT payload_json FROM flyer_assignments WHERE tenant_id = ?')
+      .bind(tenantId)
+      .first(),
+    env.DB.prepare('SELECT COUNT(*) AS cnt FROM users WHERE tenant_id = ? AND is_active = 1')
+      .bind(tenantId)
+      .first()
+      .catch(() => ({ cnt: 0 })),
   ]);
 
   const staffWeeks = (staffRes?.results || []).map((row) => {
@@ -111,8 +126,12 @@ export async function onRequestGet(context) {
 
   return jsonResponse({
     ok: true,
+    tenantId,
+    webUrl: `${origin}/?w=${encodeURIComponent(tenantId)}`,
     storage: 'cloudflare-d1-r2',
     syncedAt: Date.now(),
+    pgStaffCount: pgData.staff.length,
+    webUserCount: Number(webUsersCountRow?.cnt || 0),
     pg: {
       staff: pgData.staff,
       weeks: pgData.weeks,

@@ -1,3 +1,5 @@
+import { DEFAULT_TENANT_ID, normalizeTenantId } from './tenant.js';
+
 // Giới hạn mặc định: 2 GB (2,147,483,648 bytes)
 // Khi vượt ngưỡng 2 GB, hệ thống xóa ảnh cũ nhất trước (FIFO) cho đến khi còn ~1.8 GB
 export const DEFAULT_R2_MAX_BYTES = 2 * 1024 * 1024 * 1024;
@@ -112,7 +114,8 @@ function randomHex(len = 6) {
   return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export async function uploadValidatedPostImage(env, postId, validated) {
+export async function uploadValidatedPostImage(env, postId, validated, tenantId = DEFAULT_TENANT_ID) {
+  const tid = normalizeTenantId(tenantId);
   const now = Date.now();
   const r2Key = `posts/${postId}/${now}-${randomHex(6)}.${validated.ext}`;
 
@@ -122,16 +125,17 @@ export async function uploadValidatedPostImage(env, postId, validated) {
       cacheControl: 'private, max-age=86400',
     },
     customMetadata: {
+      tenantId: tid,
       postId: String(postId),
       originalName: validated.filename.slice(0, 120),
     },
   });
 
   const result = await env.DB.prepare(
-    `INSERT INTO post_images (post_id, r2_key, filename, content_type, size_bytes, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
+    `INSERT INTO post_images (tenant_id, post_id, r2_key, filename, content_type, size_bytes, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
   )
-    .bind(postId, r2Key, validated.filename, validated.contentType, validated.sizeBytes, now)
+    .bind(tid, postId, r2Key, validated.filename, validated.contentType, validated.sizeBytes, now)
     .run();
 
   return {
@@ -145,16 +149,17 @@ export async function uploadValidatedPostImage(env, postId, validated) {
   };
 }
 
-export async function uploadImageToR2(env, postId, file) {
+export async function uploadImageToR2(env, postId, file, tenantId = DEFAULT_TENANT_ID) {
   const validated = await validateImageFile(file);
-  return uploadValidatedPostImage(env, postId, validated);
+  return uploadValidatedPostImage(env, postId, validated, tenantId);
 }
 
-export async function uploadCheckinImageToR2(env, file, ymFolder = '') {
+export async function uploadCheckinImageToR2(env, file, ymFolder = '', tenantId = DEFAULT_TENANT_ID) {
   const validated = await validateImageFile(file);
+  const tid = normalizeTenantId(tenantId);
   const now = Date.now();
   const folder = /^\d{4}-\d{2}$/.test(ymFolder) ? ymFolder : new Date(now + 7 * 3600 * 1000).toISOString().slice(0, 7);
-  const r2Key = `checkins/${folder}/${now}-${randomHex(6)}.${validated.ext}`;
+  const r2Key = `checkins/${tid}/${folder}/${now}-${randomHex(6)}.${validated.ext}`;
 
   await env.BUCKET.put(r2Key, validated.buffer, {
     httpMetadata: {
@@ -163,6 +168,7 @@ export async function uploadCheckinImageToR2(env, file, ymFolder = '') {
     },
     customMetadata: {
       kind: 'checkin',
+      tenantId: tid,
       originalName: validated.filename.slice(0, 120),
     },
   });

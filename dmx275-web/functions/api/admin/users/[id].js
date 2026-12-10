@@ -7,12 +7,14 @@ import {
   requireAdmin,
   resolveEffectiveRole,
 } from '../../../_lib/auth.js';
+import { getUserTenantId } from '../../../_lib/tenant.js';
 
 export async function onRequestPatch(context) {
   const { request, env, params } = context;
   const auth = await requireAdmin(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensureUsersSchema(env);
 
   const targetId = Number(params.id);
@@ -20,7 +22,9 @@ export async function onRequestPatch(context) {
     return jsonResponse({ error: 'ID tài khoản không hợp lệ.' }, 400);
   }
 
-  const existing = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(targetId).first();
+  const existing = await env.DB.prepare('SELECT * FROM users WHERE id = ? AND tenant_id = ?')
+    .bind(targetId, tenantId)
+    .first();
   if (!existing) {
     return jsonResponse({ error: 'Không tìm thấy tài khoản.' }, 404);
   }
@@ -140,6 +144,7 @@ export async function onRequestDelete(context) {
   const auth = await requireAdmin(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   const targetId = Number(params.id);
   if (!Number.isInteger(targetId) || targetId <= 0) {
     return jsonResponse({ error: 'ID tài khoản không hợp lệ.' }, 400);
@@ -148,12 +153,19 @@ export async function onRequestDelete(context) {
     return jsonResponse({ error: 'Không thể tự xóa tài khoản Admin đang đăng nhập.' }, 400);
   }
 
+  const existing = await env.DB.prepare('SELECT id FROM users WHERE id = ? AND tenant_id = ?')
+    .bind(targetId, tenantId)
+    .first();
+  if (!existing) {
+    return jsonResponse({ error: 'Không tìm thấy tài khoản trong cụm của bạn.' }, 404);
+  }
+
   const { results: imgs } = await env.DB.prepare(
     `SELECT pi.r2_key FROM post_images pi
      INNER JOIN posts p ON p.id = pi.post_id
-     WHERE p.author_id = ?`
+     WHERE p.author_id = ? AND p.tenant_id = ?`
   )
-    .bind(targetId)
+    .bind(targetId, tenantId)
     .all();
 
   if (imgs && imgs.length > 0) {
@@ -163,6 +175,6 @@ export async function onRequestDelete(context) {
     }
   }
 
-  await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(targetId).run();
+  await env.DB.prepare('DELETE FROM users WHERE id = ? AND tenant_id = ?').bind(targetId, tenantId).run();
   return jsonResponse({ ok: true });
 }

@@ -1,4 +1,5 @@
 // Web Push (RFC 8291 aes128gcm + RFC 8292 VAPID ES256) thuần Web Crypto API cho Cloudflare Pages Functions
+import { DEFAULT_TENANT_ID, normalizeTenantId } from './tenant.js';
 
 const encoder = new TextEncoder();
 
@@ -218,20 +219,22 @@ export async function sendPushToSubscription(env, sub, payload) {
   return res.status;
 }
 
-export async function notifyNewPost(env, post, authorId) {
+export async function notifyNewPost(env, post, authorId, tenantId = DEFAULT_TENANT_ID) {
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return;
 
   await ensurePushTable(env);
+  const tid = normalizeTenantId(tenantId);
   const { results: subs } = await env.DB.prepare(
     `SELECT ps.endpoint, ps.p256dh, ps.auth
      FROM push_subscriptions ps
      INNER JOIN users u ON u.id = ps.user_id
-     WHERE u.is_active = 1
+     WHERE u.tenant_id = ?
+       AND u.is_active = 1
        AND u.role != 'guest'
        AND COALESCE(u.account_type, '') NOT IN ('guest', 'pg_manager')
        AND ps.user_id != ?`
   )
-    .bind(authorId)
+    .bind(tid, authorId)
     .all();
 
   if (!subs || subs.length === 0) return;

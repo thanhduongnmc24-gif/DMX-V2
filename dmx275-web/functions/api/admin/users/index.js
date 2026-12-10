@@ -7,18 +7,21 @@ import {
   mapRoleForStorage,
   requireAdmin,
 } from '../../../_lib/auth.js';
+import { getUserTenantId } from '../../../_lib/tenant.js';
 
 export async function onRequestGet(context) {
   const { request, env } = context;
   const auth = await requireAdmin(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensureUsersSchema(env);
 
   const { results } = await env.DB.prepare(
-    `SELECT u.id, u.username, u.display_name, u.role, u.account_type, u.can_post, u.is_active, u.created_at,
-            (SELECT COUNT(*) FROM posts p WHERE p.author_id = u.id) AS post_count
+    `SELECT u.id, u.tenant_id, u.username, u.display_name, u.role, u.account_type, u.can_post, u.is_active, u.created_at,
+            (SELECT COUNT(*) FROM posts p WHERE p.author_id = u.id AND p.tenant_id = u.tenant_id) AS post_count
      FROM users u
+     WHERE u.tenant_id = ?
      ORDER BY
        CASE
          WHEN u.role = 'admin' THEN 0
@@ -28,14 +31,16 @@ export async function onRequestGet(context) {
          ELSE 2
        END,
        u.created_at DESC`
-  ).all();
+  )
+    .bind(tenantId)
+    .all();
 
   const users = (results || []).map((row) => ({
     ...formatPublicUser(row),
     post_count: Number(row.post_count || 0),
   }));
 
-  return jsonResponse({ users });
+  return jsonResponse({ users, tenant_id: tenantId });
 }
 
 export async function onRequestPost(context) {
@@ -43,6 +48,7 @@ export async function onRequestPost(context) {
   const auth = await requireAdmin(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensureUsersSchema(env);
 
   const body = await request.json().catch(() => null);
@@ -71,9 +77,11 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: 'Mật khẩu phải có ít nhất 6 ký tự.' }, 400);
   }
 
-  const exists = await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(username).first();
+  const exists = await env.DB.prepare('SELECT id FROM users WHERE tenant_id = ? AND username = ?')
+    .bind(tenantId, username)
+    .first();
   if (exists) {
-    return jsonResponse({ error: 'Tên đăng nhập này đã tồn tại.' }, 409);
+    return jsonResponse({ error: 'Tên đăng nhập này đã tồn tại trong cụm của bạn.' }, 409);
   }
 
   const mapped = await mapRoleForStorage(env, desiredRole, desiredCanPost);
@@ -82,16 +90,17 @@ export async function onRequestPost(context) {
   const now = Date.now();
 
   const res = await env.DB.prepare(
-    `INSERT INTO users (username, display_name, password_hash, salt, role, account_type, can_post, is_active, token_version, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?)`
+    `INSERT INTO users (tenant_id, username, display_name, password_hash, salt, role, account_type, can_post, is_active, token_version, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)`
   )
-    .bind(username, displayName, passwordHash, salt, mapped.dbRole, mapped.accountType, mapped.canPost, now)
+    .bind(tenantId, username, displayName, passwordHash, salt, mapped.dbRole, mapped.accountType, mapped.canPost, now)
     .run();
 
   return jsonResponse(
     {
       user: {
         id: res.meta.last_row_id,
+        tenant_id: tenantId,
         username,
         display_name: displayName,
         role: mapped.effectiveRole,

@@ -4,6 +4,7 @@ import {
   ensureCouponsTable,
   parseCouponClipboardText,
 } from '../../_lib/coupons.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 function getTodayKeyVN() {
   // Giờ Việt Nam UTC+7
@@ -20,11 +21,13 @@ function parseDateKey(ddmmyyyy) {
   return Number(m[3]) * 10000 + Number(m[2]) * 100 + Number(m[1]);
 }
 
-async function getShowExpiredSetting(env) {
+async function getShowExpiredSetting(env, tenantId) {
   try {
     const row = await env.DB.prepare(
-      "SELECT value FROM app_settings WHERE key = 'show_expired_coupons'"
-    ).first();
+      "SELECT value FROM app_settings WHERE tenant_id = ? AND key = 'show_expired_coupons'"
+    )
+      .bind(tenantId)
+      .first();
     return row?.value === '1';
   } catch {
     return false;
@@ -40,13 +43,14 @@ export async function onRequestGet(context) {
   const auth = await requireStaff(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensureCouponsTable(env);
 
   const url = new URL(request.url);
   const category = (url.searchParams.get('category') || '').trim();
   const couponDate = (url.searchParams.get('date') || '').trim();
 
-  const showExpired = await getShowExpiredSetting(env);
+  const showExpired = await getShowExpiredSetting(env, tenantId);
   const todayKey = getTodayKeyVN();
   const isDateAllowed = (dateStr) => {
     if (showExpired) return true;
@@ -59,10 +63,12 @@ export async function onRequestGet(context) {
   const { results: allGroups } = await env.DB.prepare(
     `SELECT category, coupon_date, model, COUNT(*) AS available_count
      FROM coupons
-     WHERE status = 'available'
+     WHERE tenant_id = ? AND status = 'available'
      GROUP BY category, coupon_date, model
      ORDER BY coupon_date ASC, model ASC`
-  ).all();
+  )
+    .bind(tenantId)
+    .all();
 
   const visibleGroups = (allGroups || []).filter((g) => isDateAllowed(g.coupon_date));
 
@@ -89,11 +95,11 @@ export async function onRequestGet(context) {
   const { results: myClaimed } = await env.DB.prepare(
     `SELECT id, category, coupon_date, model, code, claimed_at
      FROM coupons
-     WHERE status = 'claimed' AND claimed_by = ?
+     WHERE tenant_id = ? AND status = 'claimed' AND claimed_by = ?
      ORDER BY claimed_at DESC
      LIMIT 20`
   )
-    .bind(auth.user.id)
+    .bind(tenantId, auth.user.id)
     .all();
 
   return jsonResponse({
@@ -115,6 +121,7 @@ export async function onRequestPost(context) {
   const auth = await requireAdmin(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensureCouponsTable(env);
 
   const body = await request.json().catch(() => null);
@@ -137,14 +144,14 @@ export async function onRequestPost(context) {
   let duplicateInDb = 0;
 
   const stmt = env.DB.prepare(
-    `INSERT OR IGNORE INTO coupons (category, coupon_date, model, code, status, created_at)
-     VALUES (?, ?, ?, ?, 'available', ?)`
+    `INSERT OR IGNORE INTO coupons (tenant_id, category, coupon_date, model, code, status, created_at)
+     VALUES (?, ?, ?, ?, ?, 'available', ?)`
   );
 
   for (let i = 0; i < parsed.length; i += 50) {
     const chunk = parsed.slice(i, i + 50);
     const results = await env.DB.batch(
-      chunk.map((item) => stmt.bind(item.category, item.coupon_date, item.model, item.code, now))
+      chunk.map((item) => stmt.bind(tenantId, item.category, item.coupon_date, item.model, item.code, now))
     );
     for (const r of results) {
       if (r.meta && r.meta.changes > 0) inserted += 1;
@@ -175,6 +182,7 @@ export async function onRequestDelete(context) {
   const auth = await requireAdmin(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensureCouponsTable(env);
 
   const url = new URL(request.url);
@@ -183,12 +191,14 @@ export async function onRequestDelete(context) {
   const clearAll = url.searchParams.get('clear_all') === '1';
 
   if (clearAll) {
-    const res = await env.DB.prepare('DELETE FROM coupons').run();
+    const res = await env.DB.prepare('DELETE FROM coupons WHERE tenant_id = ?').bind(tenantId).run();
     return jsonResponse({ ok: true, deleted: res.meta?.changes || 0 });
   }
 
   if (clearClaimed) {
-    const res = await env.DB.prepare("DELETE FROM coupons WHERE status = 'claimed'").run();
+    const res = await env.DB.prepare("DELETE FROM coupons WHERE tenant_id = ? AND status = 'claimed'")
+      .bind(tenantId)
+      .run();
     return jsonResponse({ ok: true, deleted: res.meta?.changes || 0 });
   }
 
@@ -196,6 +206,6 @@ export async function onRequestDelete(context) {
     return jsonResponse({ error: 'Thiếu ID mã cần xóa.' }, 400);
   }
 
-  await env.DB.prepare('DELETE FROM coupons WHERE id = ?').bind(id).run();
+  await env.DB.prepare('DELETE FROM coupons WHERE id = ? AND tenant_id = ?').bind(id, tenantId).run();
   return jsonResponse({ ok: true });
 }

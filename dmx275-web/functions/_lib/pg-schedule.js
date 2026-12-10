@@ -3,6 +3,7 @@ import {
   getMondayDateVN,
   getVNNowDate,
 } from './staff-schedule.js';
+import { DEFAULT_TENANT_ID, normalizeTenantId } from './tenant.js';
 
 export const PG_SHIFT_TIME_MAP = {
   'SÁNG': '8h-16h',
@@ -32,15 +33,18 @@ export async function ensurePGAndCheckinTables(env) {
     env.DB.prepare(
       `CREATE TABLE IF NOT EXISTS pg_staff (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        tenant_id TEXT NOT NULL DEFAULT 'dung',
+        name TEXT NOT NULL COLLATE NOCASE,
         department TEXT NOT NULL DEFAULT '',
         sort_order INTEGER NOT NULL DEFAULT 0,
         is_active INTEGER NOT NULL DEFAULT 1,
-        updated_at INTEGER NOT NULL
+        updated_at INTEGER NOT NULL,
+        UNIQUE(tenant_id, name)
       )`
     ),
     env.DB.prepare(
       `CREATE TABLE IF NOT EXISTS pg_week_shifts (
+        tenant_id TEXT NOT NULL DEFAULT 'dung',
         week_key TEXT NOT NULL,
         staff_name TEXT NOT NULL COLLATE NOCASE,
         department TEXT NOT NULL DEFAULT '',
@@ -48,12 +52,13 @@ export async function ensurePGAndCheckinTables(env) {
         updated_by INTEGER,
         updated_by_name TEXT NOT NULL DEFAULT '',
         updated_at INTEGER NOT NULL,
-        PRIMARY KEY (week_key, staff_name)
+        PRIMARY KEY (tenant_id, week_key, staff_name)
       )`
     ),
     env.DB.prepare(
       `CREATE TABLE IF NOT EXISTS checkins (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tenant_id TEXT NOT NULL DEFAULT 'dung',
         user_id INTEGER,
         nhom TEXT NOT NULL DEFAULT 'PG' CHECK (nhom IN ('PG', 'NV')),
         ho_ten TEXT NOT NULL,
@@ -73,7 +78,7 @@ export async function ensurePGAndCheckinTables(env) {
     ),
     env.DB.prepare(
       `CREATE TABLE IF NOT EXISTS flyer_assignments (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
+        tenant_id TEXT PRIMARY KEY,
         payload_json TEXT NOT NULL DEFAULT '{}',
         updated_at INTEGER NOT NULL
       )`
@@ -100,8 +105,9 @@ export function getTwoPGWeekMetas(nowVN = getVNNowDate()) {
   };
 }
 
-export async function getPGTwoWeeksData(env) {
+export async function getPGTwoWeeksData(env, tenantId = DEFAULT_TENANT_ID) {
   await ensurePGAndCheckinTables(env);
+  const tid = normalizeTenantId(tenantId);
   const metas = getTwoPGWeekMetas();
   const weekKeys = [metas.current.week_key, metas.next.week_key];
 
@@ -109,15 +115,17 @@ export async function getPGTwoWeeksData(env) {
     env.DB.prepare(
       `SELECT id, name, department, sort_order, updated_at
        FROM pg_staff
-       WHERE is_active = 1
+       WHERE tenant_id = ? AND is_active = 1
        ORDER BY sort_order ASC, id ASC`
-    ).all(),
+    )
+      .bind(tid)
+      .all(),
     env.DB.prepare(
       `SELECT week_key, staff_name, department, shifts_json, updated_by_name, updated_at
        FROM pg_week_shifts
-       WHERE week_key IN (?, ?)`
+       WHERE tenant_id = ? AND week_key IN (?, ?)`
     )
-      .bind(weekKeys[0], weekKeys[1])
+      .bind(tid, weekKeys[0], weekKeys[1])
       .all(),
   ]);
 
@@ -184,17 +192,20 @@ const PG_LOCK_SETTING_KEY = 'pg_registration_lock';
 async function ensureAppSettingsTable(env) {
   await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS app_settings (
-      key TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      key TEXT NOT NULL,
       value TEXT NOT NULL DEFAULT '',
-      updated_at INTEGER NOT NULL
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (tenant_id, key)
     )`
   ).run();
 }
 
-export async function getPGRegistrationLock(env) {
+export async function getPGRegistrationLock(env, tenantId = DEFAULT_TENANT_ID) {
   await ensureAppSettingsTable(env);
-  const row = await env.DB.prepare('SELECT value, updated_at FROM app_settings WHERE key = ?')
-    .bind(PG_LOCK_SETTING_KEY)
+  const tid = normalizeTenantId(tenantId);
+  const row = await env.DB.prepare('SELECT value, updated_at FROM app_settings WHERE tenant_id = ? AND key = ?')
+    .bind(tid, PG_LOCK_SETTING_KEY)
     .first();
   if (!row || !row.value) {
     return { locked: false, locked_by: null, locked_by_name: '', locked_at: 0 };
@@ -212,8 +223,9 @@ export async function getPGRegistrationLock(env) {
   }
 }
 
-export async function setPGRegistrationLock(env, locked, user) {
+export async function setPGRegistrationLock(env, locked, user, tenantId = DEFAULT_TENANT_ID) {
   await ensureAppSettingsTable(env);
+  const tid = normalizeTenantId(tenantId || user?.tenant_id);
   const now = Date.now();
   const actorName = user?.display_name || user?.username || 'Quản lý PG';
   const payload = {
@@ -223,11 +235,11 @@ export async function setPGRegistrationLock(env, locked, user) {
     locked_at: now,
   };
   await env.DB.prepare(
-    `INSERT INTO app_settings (key, value, updated_at)
-     VALUES (?, ?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+    `INSERT INTO app_settings (tenant_id, key, value, updated_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(tenant_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
   )
-    .bind(PG_LOCK_SETTING_KEY, JSON.stringify(payload), now)
+    .bind(tid, PG_LOCK_SETTING_KEY, JSON.stringify(payload), now)
     .run();
   return payload;
 }

@@ -1,4 +1,5 @@
 import { ensureUsersSchema, resolveEffectiveRole } from './auth.js';
+import { DEFAULT_TENANT_ID, normalizeTenantId } from './tenant.js';
 
 const HANDLERS_SETTING_KEY = 'order_handler_ids';
 const schemaReadyCache = new WeakMap();
@@ -9,15 +10,18 @@ export async function ensureOrdersSchema(env) {
 
   await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS app_settings (
-      key TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      key TEXT NOT NULL,
       value TEXT NOT NULL DEFAULT '',
-      updated_at INTEGER NOT NULL
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (tenant_id, key)
     )`
   ).run();
 
   await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS order_requests (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
       order_code TEXT NOT NULL,
       order_type TEXT NOT NULL DEFAULT '',
       note TEXT NOT NULL DEFAULT '',
@@ -86,10 +90,11 @@ export function formatUserLabel(row) {
   return dn || un;
 }
 
-export async function getOrderHandlerIds(env) {
+export async function getOrderHandlerIds(env, tenantId = DEFAULT_TENANT_ID) {
   await ensureOrdersSchema(env);
-  const row = await env.DB.prepare('SELECT value FROM app_settings WHERE key = ?')
-    .bind(HANDLERS_SETTING_KEY)
+  const tid = normalizeTenantId(tenantId);
+  const row = await env.DB.prepare('SELECT value FROM app_settings WHERE tenant_id = ? AND key = ?')
+    .bind(tid, HANDLERS_SETTING_KEY)
     .first();
   if (!row || !row.value) return [];
   try {
@@ -110,15 +115,18 @@ export async function getOrderHandlerIds(env) {
   }
 }
 
-export async function listEligibleStaffUsers(env) {
+export async function listEligibleStaffUsers(env, tenantId = DEFAULT_TENANT_ID) {
   await ensureOrdersSchema(env);
+  const tid = normalizeTenantId(tenantId);
   const { results } = await env.DB.prepare(
     `SELECT id, username, display_name, role, account_type, is_active
      FROM users
-     WHERE is_active = 1
+     WHERE tenant_id = ? AND is_active = 1
      ORDER BY CASE WHEN role = 'admin' THEN 0 WHEN role = 'manager' OR account_type = 'manager' THEN 1 ELSE 2 END,
               COALESCE(NULLIF(TRIM(display_name), ''), username) COLLATE NOCASE ASC`
-  ).all();
+  )
+    .bind(tid)
+    .all();
 
   return (results || [])
     .map((u) => ({
@@ -131,10 +139,11 @@ export async function listEligibleStaffUsers(env) {
     .filter((u) => u.role !== 'guest' && u.role !== 'pg_manager');
 }
 
-export async function getConfiguredOrderHandlers(env) {
+export async function getConfiguredOrderHandlers(env, tenantId = DEFAULT_TENANT_ID) {
+  const tid = normalizeTenantId(tenantId);
   const [ids, eligible] = await Promise.all([
-    getOrderHandlerIds(env),
-    listEligibleStaffUsers(env),
+    getOrderHandlerIds(env, tid),
+    listEligibleStaffUsers(env, tid),
   ]);
   if (!ids.length) return [];
   const byId = new Map(eligible.map((u) => [u.id, u]));
@@ -146,9 +155,10 @@ export async function getConfiguredOrderHandlers(env) {
   return handlers;
 }
 
-export async function saveOrderHandlerIds(env, rawIds) {
+export async function saveOrderHandlerIds(env, rawIds, tenantId = DEFAULT_TENANT_ID) {
   await ensureOrdersSchema(env);
-  const eligible = await listEligibleStaffUsers(env);
+  const tid = normalizeTenantId(tenantId);
+  const eligible = await listEligibleStaffUsers(env, tid);
   const eligibleSet = new Set(eligible.map((u) => u.id));
   const cleanIds = [];
   const seen = new Set();
@@ -163,11 +173,11 @@ export async function saveOrderHandlerIds(env, rawIds) {
 
   const now = Date.now();
   await env.DB.prepare(
-    `INSERT INTO app_settings (key, value, updated_at)
-     VALUES (?, ?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+    `INSERT INTO app_settings (tenant_id, key, value, updated_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(tenant_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
   )
-    .bind(HANDLERS_SETTING_KEY, JSON.stringify(cleanIds), now)
+    .bind(tid, HANDLERS_SETTING_KEY, JSON.stringify(cleanIds), now)
     .run();
 
   const byId = new Map(eligible.map((u) => [u.id, u]));

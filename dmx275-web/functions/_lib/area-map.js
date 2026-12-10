@@ -1,6 +1,8 @@
 // Bộ động cơ Quét Bản Đồ Khu Vực (Đối thủ, ĐMX/TGDĐ, Trường học, Chợ, Khác)
 // & Tối ưu Tuyến Phát Tờ Rơi (TSP + 2-opt + OSRM Turn-by-Turn) cho DMX275.
 
+import { DEFAULT_TENANT_ID, normalizeTenantId } from './tenant.js';
+
 export const DEFAULT_CENTER = {
   lat: 15.126256,
   lng: 108.80275,
@@ -1354,7 +1356,7 @@ export function sanitizeZones(rawZones) {
 export async function ensureMapWorkspaceTable(env) {
   await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS map_workspace_state (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
+      tenant_id TEXT PRIMARY KEY,
       payload_json TEXT NOT NULL DEFAULT '{}',
       updated_by INTEGER,
       updated_by_name TEXT NOT NULL DEFAULT '',
@@ -1364,9 +1366,11 @@ export async function ensureMapWorkspaceTable(env) {
 
   await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS app_settings (
-      key TEXT PRIMARY KEY,
-      value TEXT NOT NULL,
-      updated_at INTEGER NOT NULL
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      key TEXT NOT NULL,
+      value TEXT NOT NULL DEFAULT '',
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (tenant_id, key)
     )`
   ).run();
 }
@@ -1396,11 +1400,14 @@ export function buildDefaultWorkspace() {
   };
 }
 
-export async function loadMapWorkspaceState(env) {
+export async function loadMapWorkspaceState(env, tenantId = DEFAULT_TENANT_ID) {
   await ensureMapWorkspaceTable(env);
+  const tid = normalizeTenantId(tenantId);
   const row = await env.DB.prepare(
-    'SELECT payload_json, updated_by_name, updated_at FROM map_workspace_state WHERE id = 1'
-  ).first();
+    'SELECT payload_json, updated_by_name, updated_at FROM map_workspace_state WHERE tenant_id = ?'
+  )
+    .bind(tid)
+    .first();
 
   const base = buildDefaultWorkspace();
   if (row?.payload_json) {
@@ -1435,8 +1442,9 @@ export async function loadMapWorkspaceState(env) {
   };
 }
 
-export async function saveMapWorkspaceState(env, user, nextState) {
+export async function saveMapWorkspaceState(env, user, nextState, tenantId = DEFAULT_TENANT_ID) {
   await ensureMapWorkspaceTable(env);
+  const tid = normalizeTenantId(tenantId || user?.tenant_id);
   const now = Date.now();
   const updaterName = user
     ? user.display_name
@@ -1463,15 +1471,15 @@ export async function saveMapWorkspaceState(env, user, nextState) {
   };
 
   await env.DB.prepare(
-    `INSERT INTO map_workspace_state (id, payload_json, updated_by, updated_by_name, updated_at)
-     VALUES (1, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET
+    `INSERT INTO map_workspace_state (tenant_id, payload_json, updated_by, updated_by_name, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(tenant_id) DO UPDATE SET
        payload_json = excluded.payload_json,
        updated_by = excluded.updated_by,
        updated_by_name = excluded.updated_by_name,
        updated_at = excluded.updated_at`
   )
-    .bind(JSON.stringify(toStore), user?.id || null, updaterName, now)
+    .bind(tid, JSON.stringify(toStore), user?.id || null, updaterName, now)
     .run();
 
   return {
@@ -1482,27 +1490,33 @@ export async function saveMapWorkspaceState(env, user, nextState) {
   };
 }
 
-export async function getGooglePlacesApiKey(env) {
+export async function getGooglePlacesApiKey(env, tenantId = DEFAULT_TENANT_ID) {
   await ensureMapWorkspaceTable(env);
+  const tid = normalizeTenantId(tenantId);
   const row = await env.DB.prepare(
-    "SELECT value FROM app_settings WHERE key = 'google_places_api_key'"
-  ).first();
+    "SELECT value FROM app_settings WHERE tenant_id = ? AND key = 'google_places_api_key'"
+  )
+    .bind(tid)
+    .first();
   return String(row?.value || '').trim();
 }
 
-export async function saveGooglePlacesApiKey(env, rawKey) {
+export async function saveGooglePlacesApiKey(env, rawKey, tenantId = DEFAULT_TENANT_ID) {
   await ensureMapWorkspaceTable(env);
+  const tid = normalizeTenantId(tenantId);
   const cleaned = String(rawKey || '').trim().slice(0, 160);
   if (!cleaned) {
-    await env.DB.prepare("DELETE FROM app_settings WHERE key = 'google_places_api_key'").run();
+    await env.DB.prepare("DELETE FROM app_settings WHERE tenant_id = ? AND key = 'google_places_api_key'")
+      .bind(tid)
+      .run();
     return false;
   }
   await env.DB.prepare(
-    `INSERT INTO app_settings (key, value, updated_at)
-     VALUES ('google_places_api_key', ?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+    `INSERT INTO app_settings (tenant_id, key, value, updated_at)
+     VALUES (?, 'google_places_api_key', ?, ?)
+     ON CONFLICT(tenant_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
   )
-    .bind(cleaned, Date.now())
+    .bind(tid, cleaned, Date.now())
     .run();
   return true;
 }

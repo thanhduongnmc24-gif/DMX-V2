@@ -224,6 +224,26 @@ function isUserChotTuyenAllowed(userRow) {
   return Number(userRow.cho_chot_tuyen_to_roi) === 1;
 }
 
+function isUserWebAllowed(userRow) {
+  if (!userRow || Number(userRow.is_active ?? 1) !== 1) return false;
+  const username = String(userRow.username || "").trim().toLowerCase();
+  if (username === DMX_ROOT_ADMIN) return true;
+  if (userRow.cho_dung_web === null || userRow.cho_dung_web === undefined) {
+    return false;
+  }
+  return Number(userRow.cho_dung_web) === 1;
+}
+
+function normalizeWebTenantId(username) {
+  const s = String(username || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, "")
+    .replace(/^\.+|\.+$/g, "")
+    .slice(0, 48);
+  return s || DMX_ROOT_ADMIN;
+}
+
 async function ensureFlyerDraftsTable(db) {
   await db
     .prepare(
@@ -274,6 +294,7 @@ async function issueUserSession(env, userRow) {
   const choXemThiDuaTinh = isUserThiDuaTinhAllowed(userRow);
   const choXemDonHangXa = isUserDonHangXaAllowed(userRow);
   const choChotTuyenToRoi = isUserChotTuyenAllowed(userRow);
+  const choDungWeb = isUserWebAllowed(userRow);
   const tv = Number(userRow.token_version || 1);
   const access = await signJwt(
     { typ: "access", sub: userRow.id, un: username, adm: laAdmin, tv },
@@ -296,6 +317,7 @@ async function issueUserSession(env, userRow) {
     cho_xem_thi_dua_tinh: choXemThiDuaTinh,
     cho_xem_don_hang_xa: choXemDonHangXa,
     cho_chot_tuyen_to_roi: choChotTuyenToRoi,
+    cho_dung_web: choDungWeb,
   };
 }
 
@@ -515,8 +537,8 @@ async function ensureBootstrapRootAdmin(env) {
   await db.batch([
     db
       .prepare(
-        `INSERT OR IGNORE INTO dmx_users (id, username, email, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, is_active, token_version, created_at, last_sign_in_at)
-         VALUES (?, ?, ?, ?, ?, 1, 1, 1, 1, 1, 1, 1, ?, '')`
+        `INSERT OR IGNORE INTO dmx_users (id, username, email, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, token_version, created_at, last_sign_in_at)
+         VALUES (?, ?, ?, ?, ?, 1, 1, 1, 1, 1, 1, 1, 1, ?, '')`
       )
       .bind(userId, rootName, `${rootName}${DMX_EMAIL_SUFFIX}`, passwordHash, salt, nowIso),
     db
@@ -547,7 +569,7 @@ async function verifyDmxJwtUser(env, accessToken) {
   if (!payload || payload.typ !== "access" || !payload.sub) return null;
   const db = getDb(env);
   const row = await db
-    .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, is_active, token_version, created_at, last_sign_in_at FROM dmx_users WHERE id = ?")
+    .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, token_version, created_at, last_sign_in_at FROM dmx_users WHERE id = ?")
     .bind(String(payload.sub))
     .first();
   if (!row || Number(row.is_active) !== 1) return null;
@@ -562,6 +584,7 @@ async function verifyDmxJwtUser(env, accessToken) {
     choXemThiDuaTinh: isUserThiDuaTinhAllowed(row),
     choXemDonHangXa: isUserDonHangXaAllowed(row),
     choChotTuyenToRoi: isUserChotTuyenAllowed(row),
+    choDungWeb: isUserWebAllowed(row),
     createdAt: String(row.created_at || ""),
     lastSignInAt: String(row.last_sign_in_at || ""),
   };
@@ -2308,7 +2331,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
 
       const db = getDb(env);
       const row = await db
-        .prepare("SELECT id, username, email, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, is_active, token_version FROM dmx_users WHERE username = ? LIMIT 1")
+        .prepare("SELECT id, username, email, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, token_version FROM dmx_users WHERE username = ? LIMIT 1")
         .bind(username)
         .first();
       if (!row || Number(row.is_active) !== 1) {
@@ -2345,7 +2368,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
       }
       const dbRefresh = getDb(env);
       const row = await dbRefresh
-        .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, is_active, token_version FROM dmx_users WHERE id = ? LIMIT 1")
+        .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, token_version FROM dmx_users WHERE id = ? LIMIT 1")
         .bind(String(payload.sub))
         .first();
       if (!row || Number(row.is_active) !== 1 || Number(row.token_version ?? 1) !== Number(payload.tv ?? 1)) {
@@ -2374,6 +2397,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
         cho_xem_thi_dua_tinh: user.choXemThiDuaTinh,
         cho_xem_don_hang_xa: user.choXemDonHangXa,
         cho_chot_tuyen_to_roi: user.choChotTuyenToRoi,
+        cho_dung_web: user.choDungWeb,
       });
     }
 
@@ -2391,7 +2415,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
         .bind(hash, salt, user.id)
         .run();
       const updated = await db
-        .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, is_active, token_version FROM dmx_users WHERE id = ? LIMIT 1")
+        .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, token_version FROM dmx_users WHERE id = ? LIMIT 1")
         .bind(user.id)
         .first();
       const session = updated ? await issueUserSession(env, updated) : null;
@@ -2874,16 +2898,24 @@ async function handleDmxApi(request, env, url, ctx = null) {
     // --- 2B. ĐỒNG BỘ VẬN HÀNH DMX275 (CLOUDFLARE D1 + R2) <-> WORKER <-> APP DMX-V2 ---
 
     if (method === "GET" && path === "/api/dmx/ops/sync") {
+      if (!user.choDungWeb) {
+        return jsonResponse({
+          loi: `Tài khoản "${user.username}" chưa được Admin cấp quyền dùng Web vệ tinh (DMX275).`,
+          code: "WEB_ACCESS_DISABLED",
+        }, 403);
+      }
       const syncSecret = String(env.DMX_SYNC_SECRET || "").trim();
       if (!syncSecret) {
         return jsonResponse({ loi: "Worker chưa cấu hình khóa DMX_SYNC_SECRET để đồng bộ với cổng DMX275." }, 503);
       }
       const db = getDb(env);
+      const tenant = normalizeWebTenantId(user.username);
       const baseDmx275 = String(env.DMX275_URL || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
-      const upstream = await fetch(`${baseDmx275}/api/sync/ops`, {
+      const upstream = await fetch(`${baseDmx275}/api/sync/ops?tenant=${encodeURIComponent(tenant)}`, {
         method: "GET",
         headers: {
           Authorization: `Bearer ${syncSecret}`,
+          "X-DMX-Tenant": tenant,
           Accept: "application/json",
         },
       });
@@ -2893,34 +2925,32 @@ async function handleDmxApi(request, env, url, ctx = null) {
         return jsonResponse({ loi: msg }, upstream.status >= 400 ? upstream.status : 502);
       }
       let soBanNhapChoDuyet = 0;
-      let nguoiChotTuyen = DMX_ROOT_ADMIN;
       try {
         await ensureFlyerDraftsTable(db);
-        const [cntRow, pubName] = await Promise.all([
-          db.prepare("SELECT COUNT(*) AS cnt FROM dmx_flyer_drafts WHERE trang_thai = 'pending'").first(),
-          layNguoiChotTuyenHienTai(db),
-        ]);
+        const cntRow = await db
+          .prepare("SELECT COUNT(*) AS cnt FROM dmx_flyer_drafts WHERE nguoi_gui_id = ? AND trang_thai = 'pending'")
+          .bind(user.id)
+          .first();
         soBanNhapChoDuyet = Number(cntRow?.cnt || 0);
-        nguoiChotTuyen = pubName;
       } catch {
         // Không làm hỏng đồng bộ nếu truy vấn phụ gặp lỗi
       }
       return jsonResponse({
         ...data,
-        choChotTuyenToRoi: Boolean(user.choChotTuyenToRoi),
-        nguoiChotTuyen,
+        choDungWeb: true,
+        webTenant: tenant,
+        webUrl: `${baseDmx275}/?w=${encodeURIComponent(tenant)}`,
+        choChotTuyenToRoi: true,
+        nguoiChotTuyen: user.username,
         soBanNhapChoDuyet,
       }, 200);
     }
 
     if (method === "POST" && path === "/api/dmx/ops/flyer-plan") {
-      const db = getDb(env);
-      if (!user.choChotTuyenToRoi) {
-        const nguoiChot = await layNguoiChotTuyenHienTai(db);
+      if (!user.choDungWeb) {
         return jsonResponse({
-          loi: `Tài khoản "${user.username}" không giữ quyền Chốt tuyến chính thức (hiện phân quyền duy nhất cho "${nguoiChot}"). Hãy dùng nút "📝 Gửi bản nháp" để lưu lại cho "${nguoiChot}" xem xét và áp dụng.`,
-          code: "NEED_DRAFT_APPROVAL",
-          nguoiChotTuyen: nguoiChot,
+          loi: `Tài khoản "${user.username}" chưa được Admin cấp quyền dùng Web vệ tinh (DMX275).`,
+          code: "WEB_ACCESS_DISABLED",
         }, 403);
       }
       const syncSecret = String(env.DMX_SYNC_SECRET || "").trim();
@@ -2940,15 +2970,18 @@ async function handleDmxApi(request, env, url, ctx = null) {
       if (!body || typeof body !== "object" || (!Array.isArray(body.cacPhanCong) && !Array.isArray(body.cacTuyen))) {
         return jsonResponse({ loi: "Thiếu danh sách tuyến hoặc phân công phát tờ rơi." }, 400);
       }
+      const tenant = normalizeWebTenantId(user.username);
       const payload = {
         ...body,
+        tenantId: tenant,
         updatedBy: user.username || "dmx-ios",
       };
       const baseDmx275 = String(env.DMX275_URL || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
-      const upstream = await fetch(`${baseDmx275}/api/sync/flyer-plan`, {
+      const upstream = await fetch(`${baseDmx275}/api/sync/flyer-plan?tenant=${encodeURIComponent(tenant)}`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${syncSecret}`,
+          "X-DMX-Tenant": tenant,
           "Content-Type": "application/json; charset=utf-8",
           Accept: "application/json",
         },
@@ -2962,24 +2995,98 @@ async function handleDmxApi(request, env, url, ctx = null) {
       return jsonResponse(data, 200);
     }
 
+    // Quản lý Bộ PG riêng trên Web vệ tinh của chính tài khoản App
+    if (path === "/api/dmx/ops/pg-staff" && (method === "GET" || method === "POST" || method === "DELETE")) {
+      if (!user.choDungWeb) {
+        return jsonResponse({
+          loi: `Tài khoản "${user.username}" chưa được Admin cấp quyền dùng Web vệ tinh (DMX275).`,
+          code: "WEB_ACCESS_DISABLED",
+        }, 403);
+      }
+      const syncSecret = String(env.DMX_SYNC_SECRET || "").trim();
+      if (!syncSecret) {
+        return jsonResponse({ loi: "Worker chưa cấu hình khóa DMX_SYNC_SECRET để đồng bộ với cổng DMX275." }, 503);
+      }
+      const tenant = normalizeWebTenantId(user.username);
+      const baseDmx275 = String(env.DMX275_URL || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
+      const qs = new URLSearchParams({ tenant });
+      if (method === "DELETE") {
+        const idParam = String(url.searchParams.get("id") || "").trim();
+        if (idParam) qs.set("id", idParam);
+      }
+      const init = {
+        method,
+        headers: {
+          Authorization: `Bearer ${syncSecret}`,
+          "X-DMX-Tenant": tenant,
+          Accept: "application/json",
+        },
+      };
+      if (method === "POST") {
+        init.headers["Content-Type"] = "application/json; charset=utf-8";
+        init.body = await request.text();
+      }
+      const upstream = await fetch(`${baseDmx275}/api/sync/pg-staff?${qs.toString()}`, init);
+      const data = await upstream.json().catch(() => null);
+      if (!upstream.ok || !data) {
+        const msg = data?.error || data?.loi || `Không thể đồng bộ bộ PG lên Web (HTTP ${upstream.status}).`;
+        return jsonResponse({ loi: msg }, upstream.status >= 400 ? upstream.status : 502);
+      }
+      return jsonResponse(data, upstream.status);
+    }
+
+    // Quản lý Tài khoản đăng nhập Web (PG / Quản lý PG / NV / Admin) của chính cụm Web vệ tinh
+    if (path === "/api/dmx/ops/web-users" && (method === "GET" || method === "POST" || method === "PATCH" || method === "DELETE")) {
+      if (!user.choDungWeb) {
+        return jsonResponse({
+          loi: `Tài khoản "${user.username}" chưa được Admin cấp quyền dùng Web vệ tinh (DMX275).`,
+          code: "WEB_ACCESS_DISABLED",
+        }, 403);
+      }
+      const syncSecret = String(env.DMX_SYNC_SECRET || "").trim();
+      if (!syncSecret) {
+        return jsonResponse({ loi: "Worker chưa cấu hình khóa DMX_SYNC_SECRET để đồng bộ với cổng DMX275." }, 503);
+      }
+      const tenant = normalizeWebTenantId(user.username);
+      const baseDmx275 = String(env.DMX275_URL || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
+      const qs = new URLSearchParams({ tenant });
+      if (method === "DELETE") {
+        const idParam = String(url.searchParams.get("id") || "").trim();
+        if (idParam) qs.set("id", idParam);
+      }
+      const init = {
+        method,
+        headers: {
+          Authorization: `Bearer ${syncSecret}`,
+          "X-DMX-Tenant": tenant,
+          Accept: "application/json",
+        },
+      };
+      if (method === "POST" || method === "PATCH") {
+        init.headers["Content-Type"] = "application/json; charset=utf-8";
+        init.body = await request.text();
+      }
+      const upstream = await fetch(`${baseDmx275}/api/sync/web-users?${qs.toString()}`, init);
+      const data = await upstream.json().catch(() => null);
+      if (!upstream.ok || !data) {
+        const msg = data?.error || data?.loi || `Không thể đồng bộ tài khoản Web (HTTP ${upstream.status}).`;
+        return jsonResponse({ loi: msg }, upstream.status >= 400 ? upstream.status : 502);
+      }
+      return jsonResponse(data, upstream.status);
+    }
+
     if (method === "GET" && path === "/api/dmx/ops/flyer-drafts") {
       const db = getDb(env);
       await ensureFlyerDraftsTable(db);
-      const nguoiChot = await layNguoiChotTuyenHienTai(db);
-      const q = user.choChotTuyenToRoi
-        ? db.prepare(
-            `SELECT id, tieu_de, ghi_chu, so_tuyen, so_buoi, nguoi_gui_id, nguoi_gui_ten, payload_json, trang_thai, duyet_boi, ngay_tao, ngay_cap_nhat
-             FROM dmx_flyer_drafts
-             ORDER BY CASE WHEN trang_thai = 'pending' THEN 0 ELSE 1 END ASC, ngay_tao DESC
-             LIMIT 25`
-          )
-        : db.prepare(
-            `SELECT id, tieu_de, ghi_chu, so_tuyen, so_buoi, nguoi_gui_id, nguoi_gui_ten, payload_json, trang_thai, duyet_boi, ngay_tao, ngay_cap_nhat
-             FROM dmx_flyer_drafts
-             WHERE nguoi_gui_id = ?
-             ORDER BY ngay_tao DESC
-             LIMIT 25`
-          ).bind(user.id);
+      const q = db
+        .prepare(
+          `SELECT id, tieu_de, ghi_chu, so_tuyen, so_buoi, nguoi_gui_id, nguoi_gui_ten, payload_json, trang_thai, duyet_boi, ngay_tao, ngay_cap_nhat
+           FROM dmx_flyer_drafts
+           WHERE nguoi_gui_id = ?
+           ORDER BY CASE WHEN trang_thai = 'pending' THEN 0 ELSE 1 END ASC, ngay_tao DESC
+           LIMIT 25`
+        )
+        .bind(user.id);
       const { results } = await q.all();
       const drafts = (results || []).map((r) => ({
         id: String(r.id),
@@ -2996,8 +3103,8 @@ async function handleDmxApi(request, env, url, ctx = null) {
       }));
       return jsonResponse({
         drafts,
-        choChotTuyenToRoi: Boolean(user.choChotTuyenToRoi),
-        nguoiChotTuyen: nguoiChot,
+        choChotTuyenToRoi: Boolean(user.choDungWeb),
+        nguoiChotTuyen: user.username,
       });
     }
 
@@ -3057,10 +3164,10 @@ async function handleDmxApi(request, env, url, ctx = null) {
 
     if (method === "POST" && path === "/api/dmx/ops/flyer-drafts/approve") {
       const db = getDb(env);
-      if (!user.choChotTuyenToRoi) {
-        const nguoiChot = await layNguoiChotTuyenHienTai(db);
+      if (!user.choDungWeb) {
         return jsonResponse({
-          loi: `Chỉ tài khoản "${nguoiChot}" (người được phân quyền Chốt tuyến duy nhất) mới có quyền duyệt và áp dụng bản nháp.`,
+          loi: `Tài khoản "${user.username}" chưa được Admin cấp quyền dùng Web vệ tinh (DMX275).`,
+          code: "WEB_ACCESS_DISABLED",
         }, 403);
       }
       const syncSecret = String(env.DMX_SYNC_SECRET || "").trim();
@@ -3074,8 +3181,8 @@ async function handleDmxApi(request, env, url, ctx = null) {
         return jsonResponse({ loi: "Thiếu mã bản nháp cần duyệt." }, 400);
       }
       const draftRow = await db
-        .prepare("SELECT id, tieu_de, nguoi_gui_ten, payload_json FROM dmx_flyer_drafts WHERE id = ? LIMIT 1")
-        .bind(draftId)
+        .prepare("SELECT id, tieu_de, nguoi_gui_id, nguoi_gui_ten, payload_json FROM dmx_flyer_drafts WHERE id = ? AND nguoi_gui_id = ? LIMIT 1")
+        .bind(draftId, user.id)
         .first();
       if (!draftRow?.id) {
         return jsonResponse({ loi: "Không tìm thấy bản nháp hoặc bản nháp đã bị xóa." }, 404);
@@ -3086,17 +3193,20 @@ async function handleDmxApi(request, env, url, ctx = null) {
       } catch {
         return jsonResponse({ loi: "Nội dung bản nháp bị lỗi JSON." }, 400);
       }
+      const tenant = normalizeWebTenantId(user.username);
       const publishPayload = {
         ...parsedPayload,
+        tenantId: tenant,
         updatedBy: user.username,
         approvedFrom: String(draftRow.nguoi_gui_ten || ""),
         approvedDraftId: String(draftRow.id),
       };
       const baseDmx275 = String(env.DMX275_URL || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
-      const upstream = await fetch(`${baseDmx275}/api/sync/flyer-plan`, {
+      const upstream = await fetch(`${baseDmx275}/api/sync/flyer-plan?tenant=${encodeURIComponent(tenant)}`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${syncSecret}`,
+          "X-DMX-Tenant": tenant,
           "Content-Type": "application/json; charset=utf-8",
           Accept: "application/json",
         },
@@ -3151,7 +3261,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
 
       if (method === "GET" && path === "/api/dmx/admin/users") {
         const { results } = await db
-          .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, is_active, created_at, last_sign_in_at FROM dmx_users WHERE is_active = 1")
+          .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, created_at, last_sign_in_at FROM dmx_users WHERE is_active = 1")
           .all();
         const users = (results || [])
           .map(u => {
@@ -3165,6 +3275,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
               choXemThiDuaTinh: isUserThiDuaTinhAllowed(u),
               choXemDonHangXa: isUserDonHangXaAllowed(u),
               choChotTuyenToRoi: isUserChotTuyenAllowed(u),
+              choDungWeb: isUserWebAllowed(u),
               ngayTao: formatIsoDateVN(u.created_at),
               dangNhapCuoi: formatIsoDateVN(u.last_sign_in_at),
             };
@@ -3214,6 +3325,11 @@ async function handleDmxApi(request, env, url, ctx = null) {
           : typeof body?.cho_xem_don_hang_xa === "boolean"
             ? body.cho_xem_don_hang_xa
             : quyenAdmin;
+        const choDungWeb = tenChuan === DMX_ROOT_ADMIN
+          ? true
+          : typeof body?.cho_dung_web === "boolean"
+            ? body.cho_dung_web
+            : false;
         const newId = crypto.randomUUID();
         const storeId = crypto.randomUUID();
         const isoNow = new Date().toISOString();
@@ -3223,10 +3339,10 @@ async function handleDmxApi(request, env, url, ctx = null) {
         const batchStmts = [
           db
             .prepare(
-              `INSERT INTO dmx_users (id, username, email, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, is_active, token_version, created_at, last_sign_in_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, 1, ?, '')`
+              `INSERT INTO dmx_users (id, username, email, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, token_version, created_at, last_sign_in_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 1, 1, ?, '')`
             )
-            .bind(newId, tenChuan, email, hash, salt, quyenAdmin ? 1 : 0, choDungBot ? 1 : 0, choXemThiDuaTinh ? 1 : 0, choXemDonHangXa ? 1 : 0, isoNow),
+            .bind(newId, tenChuan, email, hash, salt, quyenAdmin ? 1 : 0, choDungBot ? 1 : 0, choXemThiDuaTinh ? 1 : 0, choXemDonHangXa ? 1 : 0, choDungWeb ? 1 : 0, isoNow),
           db
             .prepare(
               `INSERT INTO dmx_sieu_thi (id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_tao, ngay_cap_nhat)
@@ -3256,6 +3372,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
               choXemThiDuaTinh,
               choXemDonHangXa,
               choChotTuyenToRoi: false,
+              choDungWeb,
               ngayTao: formatIsoDateVN(isoNow),
               dangNhapCuoi: "--",
             },
@@ -3271,7 +3388,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
           return jsonResponse({ loi: "Mã tài khoản không hợp lệ." }, 400);
         }
         const existing = await db
-          .prepare("SELECT id, username, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi FROM dmx_users WHERE id = ? LIMIT 1")
+          .prepare("SELECT id, username, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web FROM dmx_users WHERE id = ? LIMIT 1")
           .bind(targetId)
           .first();
         if (!existing?.id) {
@@ -3338,6 +3455,13 @@ async function handleDmxApi(request, env, url, ctx = null) {
           }
           const quyenDonHang = isTargetRoot ? 1 : body.cho_xem_don_hang_xa ? 1 : 0;
           await db.prepare("UPDATE dmx_users SET cho_xem_don_hang_xa = ? WHERE id = ?").bind(quyenDonHang, targetId).run();
+        }
+        if (typeof body?.cho_dung_web === "boolean") {
+          if (isTargetRoot && !body.cho_dung_web) {
+            return jsonResponse({ loi: `Tài khoản "${DMX_ROOT_ADMIN}" là Admin gốc, không thể tắt quyền dùng Web vệ tinh.` }, 400);
+          }
+          const quyenWeb = isTargetRoot ? 1 : body.cho_dung_web ? 1 : 0;
+          await db.prepare("UPDATE dmx_users SET cho_dung_web = ? WHERE id = ?").bind(quyenWeb, targetId).run();
         }
         if (typeof body?.cho_chot_tuyen_to_roi === "boolean") {
           if (body.cho_chot_tuyen_to_roi) {

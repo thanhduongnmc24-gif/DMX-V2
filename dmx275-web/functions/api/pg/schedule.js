@@ -7,6 +7,7 @@ import {
   normalizePGShiftValue,
   setPGRegistrationLock,
 } from '../../_lib/pg-schedule.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 /**
  * GET /api/pg/schedule
@@ -18,6 +19,7 @@ export async function onRequestGet(context) {
   const auth = await requireAuth(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensurePGAndCheckinTables(env);
 
   const canManage =
@@ -28,8 +30,8 @@ export async function onRequestGet(context) {
   const isPGManager = auth.user.role === 'pg_manager';
 
   const [payload, lock] = await Promise.all([
-    getPGTwoWeeksData(env),
-    getPGRegistrationLock(env),
+    getPGTwoWeeksData(env, tenantId),
+    getPGRegistrationLock(env, tenantId),
   ]);
 
   return jsonResponse({
@@ -63,7 +65,8 @@ export async function onRequestPut(context) {
     return jsonResponse({ error: 'Dữ liệu khóa lịch không hợp lệ.' }, 400);
   }
 
-  const lock = await setPGRegistrationLock(env, body.locked, auth.user);
+  const tenantId = getUserTenantId(auth.user);
+  const lock = await setPGRegistrationLock(env, body.locked, auth.user, tenantId);
   return jsonResponse({
     ok: true,
     registration_lock: lock,
@@ -80,9 +83,10 @@ export async function onRequestPost(context) {
   const auth = await requireAuth(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensurePGAndCheckinTables(env);
 
-  const lock = await getPGRegistrationLock(env);
+  const lock = await getPGRegistrationLock(env, tenantId);
   if (lock.locked && auth.user.role !== 'pg_manager') {
     return jsonResponse(
       {
@@ -111,9 +115,9 @@ export async function onRequestPost(context) {
   }
 
   const pgRow = await env.DB.prepare(
-    'SELECT id, name, department FROM pg_staff WHERE name = ? AND is_active = 1'
+    'SELECT id, name, department FROM pg_staff WHERE tenant_id = ? AND name = ? AND is_active = 1'
   )
-    .bind(staffName)
+    .bind(tenantId, staffName)
     .first();
 
   if (!pgRow) {
@@ -134,9 +138,9 @@ export async function onRequestPost(context) {
     : auth.user.username;
 
   await env.DB.prepare(
-    `INSERT INTO pg_week_shifts (week_key, staff_name, department, shifts_json, updated_by, updated_by_name, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(week_key, staff_name) DO UPDATE SET
+    `INSERT INTO pg_week_shifts (tenant_id, week_key, staff_name, department, shifts_json, updated_by, updated_by_name, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(tenant_id, week_key, staff_name) DO UPDATE SET
        department = excluded.department,
        shifts_json = excluded.shifts_json,
        updated_by = excluded.updated_by,
@@ -144,6 +148,7 @@ export async function onRequestPost(context) {
        updated_at = excluded.updated_at`
   )
     .bind(
+      tenantId,
       weekKey,
       pgRow.name,
       pgRow.department || '',
@@ -154,7 +159,7 @@ export async function onRequestPost(context) {
     )
     .run();
 
-  const updated = await getPGTwoWeeksData(env);
+  const updated = await getPGTwoWeeksData(env, tenantId);
   return jsonResponse({
     ok: true,
     staff_name: pgRow.name,

@@ -6,6 +6,7 @@ import {
   getVNNowDate,
   parseStaffScheduleTSV,
 } from '../../_lib/staff-schedule.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 /**
  * GET /api/schedules/staff?week=<week_key>
@@ -16,6 +17,7 @@ export async function onRequestGet(context) {
   const auth = await requireStaff(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensureStaffSchedulesTable(env);
 
   const nowVN = getVNNowDate();
@@ -25,9 +27,12 @@ export async function onRequestGet(context) {
   const { results: weeksList } = await env.DB.prepare(
     `SELECT week_key, week_label, has_dates, updated_by_name, updated_at
      FROM staff_schedules
+     WHERE tenant_id = ?
      ORDER BY CASE WHEN week_key = 'nodate' THEN '0000-00-00' ELSE week_key END DESC
      LIMIT 24`
-  ).all();
+  )
+    .bind(tenantId)
+    .all();
 
   const weeks = weeksList || [];
   const url = new URL(request.url);
@@ -50,9 +55,9 @@ export async function onRequestGet(context) {
     const row = await env.DB.prepare(
       `SELECT week_key, week_label, has_dates, day_headers_json, rows_json, updated_by_name, updated_at
        FROM staff_schedules
-       WHERE week_key = ?`
+       WHERE tenant_id = ? AND week_key = ?`
     )
-      .bind(selectedKey)
+      .bind(tenantId, selectedKey)
       .first();
 
     if (row) {
@@ -89,6 +94,7 @@ export async function onRequestPost(context) {
   const auth = await requireStaffCanPost(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensureStaffSchedulesTable(env);
 
   const body = await request.json().catch(() => null);
@@ -118,9 +124,9 @@ export async function onRequestPost(context) {
 
   await env.DB.prepare(
     `INSERT INTO staff_schedules (
-       week_key, week_label, has_dates, day_headers_json, rows_json, raw_tsv, updated_by, updated_by_name, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(week_key) DO UPDATE SET
+       tenant_id, week_key, week_label, has_dates, day_headers_json, rows_json, raw_tsv, updated_by, updated_by_name, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(tenant_id, week_key) DO UPDATE SET
        week_label = excluded.week_label,
        has_dates = excluded.has_dates,
        day_headers_json = excluded.day_headers_json,
@@ -131,6 +137,7 @@ export async function onRequestPost(context) {
        updated_at = excluded.updated_at`
   )
     .bind(
+      tenantId,
       parsed.week_key,
       finalLabel,
       parsed.has_dates ? 1 : 0,
@@ -170,6 +177,7 @@ export async function onRequestDelete(context) {
   const auth = await requireAdmin(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensureStaffSchedulesTable(env);
 
   const url = new URL(request.url);
@@ -178,6 +186,8 @@ export async function onRequestDelete(context) {
     return jsonResponse({ error: 'Thiếu mã tuần cần xóa.' }, 400);
   }
 
-  await env.DB.prepare('DELETE FROM staff_schedules WHERE week_key = ?').bind(weekKey).run();
+  await env.DB.prepare('DELETE FROM staff_schedules WHERE tenant_id = ? AND week_key = ?')
+    .bind(tenantId, weekKey)
+    .run();
   return jsonResponse({ ok: true });
 }

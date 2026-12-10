@@ -10,6 +10,7 @@ import {
   saveMapWorkspaceState,
 } from '../../_lib/area-map.js';
 import { ensurePGAndCheckinTables } from '../../_lib/pg-schedule.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 function sanitizeStore(s, idx) {
   if (!s || typeof s !== 'object') return null;
@@ -48,17 +49,23 @@ export async function onRequestGet(context) {
   const auth = await requireManagerOrAdmin(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensurePGAndCheckinTables(env);
   const [workspace, googleKey, ciRes, assignRow] = await Promise.all([
-    loadMapWorkspaceState(env),
-    getGooglePlacesApiKey(env),
+    loadMapWorkspaceState(env, tenantId),
+    getGooglePlacesApiKey(env, tenantId),
     env.DB.prepare(
       `SELECT id, nhom, ho_ten, bo_phan, tuyen, dia_diem, ghi_chu, lat, lng, accuracy, link_maps, r2_key, created_at
        FROM checkins
+       WHERE tenant_id = ?
        ORDER BY created_at DESC, id DESC
        LIMIT 150`
-    ).all(),
-    env.DB.prepare('SELECT payload_json FROM flyer_assignments WHERE id = 1').first(),
+    )
+      .bind(tenantId)
+      .all(),
+    env.DB.prepare('SELECT payload_json FROM flyer_assignments WHERE tenant_id = ?')
+      .bind(tenantId)
+      .first(),
   ]);
 
   let flyerPlan = null;
@@ -104,12 +111,13 @@ export async function onRequestPut(context) {
   const auth = await requireManagerOrAdmin(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== 'object') {
     return jsonResponse({ error: 'Dữ liệu bản đồ không hợp lệ.' }, 400);
   }
 
-  const current = await loadMapWorkspaceState(env);
+  const current = await loadMapWorkspaceState(env, tenantId);
   const next = { ...current };
 
   if (body.center && typeof body.center === 'object') {
@@ -191,12 +199,12 @@ export async function onRequestPut(context) {
     next.counts = countByCategory(next.places);
   }
 
-  let hasGoogleKey = Boolean(await getGooglePlacesApiKey(env));
+  let hasGoogleKey = Boolean(await getGooglePlacesApiKey(env, tenantId));
   if (typeof body.google_places_api_key === 'string') {
-    hasGoogleKey = await saveGooglePlacesApiKey(env, body.google_places_api_key);
+    hasGoogleKey = await saveGooglePlacesApiKey(env, body.google_places_api_key, tenantId);
   }
 
-  const saved = await saveMapWorkspaceState(env, auth.user, next);
+  const saved = await saveMapWorkspaceState(env, auth.user, next, tenantId);
   return jsonResponse({
     ok: true,
     workspace: saved,

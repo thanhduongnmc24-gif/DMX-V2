@@ -1,5 +1,6 @@
 import { jsonResponse, requireStaff } from '../../_lib/auth.js';
 import { ensureCouponsTable } from '../../_lib/coupons.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 /**
  * POST /api/coupons/return
@@ -12,6 +13,7 @@ export async function onRequestPost(context) {
   const auth = await requireStaff(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensureCouponsTable(env);
 
   const body = await request.json().catch(() => null);
@@ -21,9 +23,9 @@ export async function onRequestPost(context) {
   }
 
   const existing = await env.DB.prepare(
-    'SELECT id, code, status, claimed_by FROM coupons WHERE id = ?'
+    'SELECT id, code, status, claimed_by FROM coupons WHERE id = ? AND tenant_id = ?'
   )
-    .bind(id)
+    .bind(id, tenantId)
     .first();
 
   if (!existing) {
@@ -44,9 +46,9 @@ export async function onRequestPost(context) {
          claimed_by = NULL,
          claimed_by_name = NULL,
          claimed_at = NULL
-     WHERE id = ? AND status = 'claimed'`
+     WHERE id = ? AND tenant_id = ? AND status = 'claimed'`
   )
-    .bind(id)
+    .bind(id, tenantId)
     .run();
 
   return jsonResponse({ ok: true, code: existing.code });

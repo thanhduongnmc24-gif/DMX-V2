@@ -9,6 +9,7 @@ import {
 } from '../../_lib/orders.js';
 import { validateImageFile } from '../../_lib/r2.js';
 import { notifyOrderAssigned } from '../../_lib/webpush.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 function randomHex(len = 6) {
   const arr = new Uint8Array(len);
@@ -21,9 +22,10 @@ export async function onRequestGet(context) {
   const auth = await requireStaff(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensureOrdersSchema(env);
 
-  const handlers = await getConfiguredOrderHandlers(env);
+  const handlers = await getConfiguredOrderHandlers(env, tenantId);
   const isAdmin = auth.user.role === 'admin';
   const isHandler = handlers.some((h) => h.id === auth.user.id);
 
@@ -33,15 +35,15 @@ export async function onRequestGet(context) {
   const q = (url.searchParams.get('q') || '').trim();
   const limit = Math.min(300, Math.max(10, parseInt(url.searchParams.get('limit') || '150', 10) || 150));
 
-  const where = [];
-  const binds = [];
+  const where = ['tenant_id = ?'];
+  const binds = [tenantId];
 
   // Phân quyền xem danh sách đơn:
-  // - Admin: xem tất cả đơn
+  // - Admin: xem tất cả đơn trong cụm của mình
   // - Người được chọn xử lý đơn: xem đơn gửi cho mình và đơn mình tạo
   // - Nhân viên không phải người xử lý: CHỈ xem đơn do chính họ tạo
-  let statsWhereSql = '';
-  let statsWhereBinds = [];
+  let statsWhereSql = 'WHERE tenant_id = ?';
+  let statsWhereBinds = [tenantId];
 
   if (isAdmin) {
     if (scope === 'assigned') {
@@ -52,8 +54,8 @@ export async function onRequestGet(context) {
       binds.push(auth.user.id);
     }
   } else if (isHandler) {
-    statsWhereSql = 'WHERE (assignee_id = ? OR created_by = ?)';
-    statsWhereBinds = [auth.user.id, auth.user.id];
+    statsWhereSql = 'WHERE tenant_id = ? AND (assignee_id = ? OR created_by = ?)';
+    statsWhereBinds = [tenantId, auth.user.id, auth.user.id];
     if (scope === 'assigned') {
       where.push('assignee_id = ?');
       binds.push(auth.user.id);
@@ -65,8 +67,8 @@ export async function onRequestGet(context) {
       binds.push(auth.user.id, auth.user.id);
     }
   } else {
-    statsWhereSql = 'WHERE created_by = ?';
-    statsWhereBinds = [auth.user.id];
+    statsWhereSql = 'WHERE tenant_id = ? AND created_by = ?';
+    statsWhereBinds = [tenantId, auth.user.id];
     where.push('created_by = ?');
     binds.push(auth.user.id);
   }
@@ -134,6 +136,7 @@ export async function onRequestPost(context) {
   const auth = await requireStaff(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensureOrdersSchema(env);
 
   const contentType = (request.headers.get('Content-Type') || '').toLowerCase();
@@ -173,7 +176,7 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: 'Vui lòng nhập mã đơn hàng (ví dụ: 00076SO26110047111).' }, 400);
   }
 
-  const handlers = await getConfiguredOrderHandlers(env);
+  const handlers = await getConfiguredOrderHandlers(env, tenantId);
   if (!handlers.length) {
     return jsonResponse(
       { error: 'Admin chưa chọn danh sách người xử lý trong phần Cài đặt của tab Xử lý đơn.' },
@@ -221,14 +224,15 @@ export async function onRequestPost(context) {
 
   const insertRes = await env.DB.prepare(
     `INSERT INTO order_requests (
-       order_code, order_type, note, image_r2_key, image_size_bytes, status,
+       tenant_id, order_code, order_type, note, image_r2_key, image_size_bytes, status,
        created_by, created_by_username, created_by_name,
        assignee_id, assignee_username, assignee_name,
        handler_note, handled_by, handled_by_name,
        created_at, handled_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, '', NULL, '', ?, NULL, ?)`
+     ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, '', NULL, '', ?, NULL, ?)`
   )
     .bind(
+      tenantId,
       orderCode,
       orderType,
       note,

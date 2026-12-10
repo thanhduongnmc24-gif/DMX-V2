@@ -1,5 +1,6 @@
 import { jsonResponse, requireAdmin, requireStaffCanPost } from '../../_lib/auth.js';
 import { ensurePGAndCheckinTables, getPGTwoWeeksData } from '../../_lib/pg-schedule.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 /**
  * POST /api/pg/staff
@@ -11,6 +12,7 @@ export async function onRequestPost(context) {
   const auth = await requireStaffCanPost(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensurePGAndCheckinTables(env);
 
   const body = await request.json().catch(() => null);
@@ -53,26 +55,28 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: 'Vui lòng nhập ít nhất 1 tên PG hợp lệ.' }, 400);
   }
 
-  const maxOrderRow = await env.DB.prepare('SELECT COALESCE(MAX(sort_order), 0) AS mx FROM pg_staff').first();
+  const maxOrderRow = await env.DB.prepare('SELECT COALESCE(MAX(sort_order), 0) AS mx FROM pg_staff WHERE tenant_id = ?')
+    .bind(tenantId)
+    .first();
   let nextOrder = Number(maxOrderRow?.mx || 0);
 
   const stmts = items.map((item) => {
     nextOrder += 1;
     return env.DB.prepare(
-      `INSERT INTO pg_staff (name, department, sort_order, is_active, updated_at)
-       VALUES (?, ?, ?, 1, ?)
-       ON CONFLICT(name) DO UPDATE SET
+      `INSERT INTO pg_staff (tenant_id, name, department, sort_order, is_active, updated_at)
+       VALUES (?, ?, ?, ?, 1, ?)
+       ON CONFLICT(tenant_id, name) DO UPDATE SET
          department = CASE WHEN excluded.department != '' THEN excluded.department ELSE pg_staff.department END,
          is_active = 1,
          updated_at = excluded.updated_at`
-    ).bind(item.name, item.department, nextOrder, now);
+    ).bind(tenantId, item.name, item.department, nextOrder, now);
   });
 
   for (let i = 0; i < stmts.length; i += 40) {
     await env.DB.batch(stmts.slice(i, i + 40));
   }
 
-  const updated = await getPGTwoWeeksData(env);
+  const updated = await getPGTwoWeeksData(env, tenantId);
   return jsonResponse({ ok: true, added_count: items.length, ...updated }, 201);
 }
 
@@ -85,6 +89,7 @@ export async function onRequestDelete(context) {
   const auth = await requireAdmin(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensurePGAndCheckinTables(env);
 
   const url = new URL(request.url);
@@ -93,10 +98,10 @@ export async function onRequestDelete(context) {
     return jsonResponse({ error: 'ID PG không hợp lệ.' }, 400);
   }
 
-  await env.DB.prepare('UPDATE pg_staff SET is_active = 0, updated_at = ? WHERE id = ?')
-    .bind(Date.now(), id)
+  await env.DB.prepare('UPDATE pg_staff SET is_active = 0, updated_at = ? WHERE id = ? AND tenant_id = ?')
+    .bind(Date.now(), id, tenantId)
     .run();
 
-  const updated = await getPGTwoWeeksData(env);
+  const updated = await getPGTwoWeeksData(env, tenantId);
   return jsonResponse({ ok: true, ...updated });
 }

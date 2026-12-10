@@ -13,6 +13,7 @@ import {
   queryPhotonOsm,
   saveMapWorkspaceState,
 } from '../../_lib/area-map.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 /**
  * POST /api/map/scan
@@ -25,8 +26,9 @@ export async function onRequestPost(context) {
   const auth = await requireManagerOrAdmin(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   const body = await request.json().catch(() => null);
-  const current = await loadMapWorkspaceState(env);
+  const current = await loadMapWorkspaceState(env, tenantId);
 
   const radius = Math.round(
     Math.max(100, Math.min(15000, Number(body?.radius || current.radius || DEFAULT_RADIUS_METERS)))
@@ -61,7 +63,7 @@ export async function onRequestPost(context) {
     : current.exclude_keywords;
   const excludedPlaces = Array.isArray(body?.excluded_places) ? body.excluded_places : current.excluded_places;
 
-  const googleKey = body?.use_google === false ? '' : await getGooglePlacesApiKey(env);
+  const googleKey = body?.use_google === false ? '' : await getGooglePlacesApiKey(env, tenantId);
   const compactMode = centers.length > 2;
   const runOverpass = centers.length <= 2;
 
@@ -128,7 +130,7 @@ export async function onRequestPost(context) {
     route,
     sources: sourceList,
     scanned_at: scannedAt,
-  });
+  }, tenantId);
 
   return jsonResponse({
     ok: true,

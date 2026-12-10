@@ -7,12 +7,14 @@ import {
   uploadValidatedPostImage,
   validateImageFile,
 } from '../../_lib/r2.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 export async function onRequestGet(context) {
   const { request, env, params } = context;
   const auth = await requireStaff(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   const postId = Number(params.id);
   if (!Number.isInteger(postId) || postId <= 0) {
     return jsonResponse({ error: 'ID bài viết không hợp lệ.' }, 400);
@@ -23,9 +25,9 @@ export async function onRequestGet(context) {
             u.username AS author_username, u.display_name AS author_name
      FROM posts p
      LEFT JOIN users u ON u.id = p.author_id
-     WHERE p.id = ?`
+     WHERE p.id = ? AND p.tenant_id = ?`
   )
-    .bind(postId)
+    .bind(postId, tenantId)
     .first();
 
   if (!post) {
@@ -57,12 +59,15 @@ export async function onRequestPut(context) {
   const auth = await requireStaff(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   const postId = Number(params.id);
   if (!Number.isInteger(postId) || postId <= 0) {
     return jsonResponse({ error: 'ID bài viết không hợp lệ.' }, 400);
   }
 
-  const existing = await env.DB.prepare('SELECT * FROM posts WHERE id = ?').bind(postId).first();
+  const existing = await env.DB.prepare('SELECT * FROM posts WHERE id = ? AND tenant_id = ?')
+    .bind(postId, tenantId)
+    .first();
   if (!existing) {
     return jsonResponse({ error: 'Không tìm thấy bài viết.' }, 404);
   }
@@ -113,14 +118,14 @@ export async function onRequestPut(context) {
   }
 
   for (const imgData of validatedImages) {
-    await uploadValidatedPostImage(env, postId, imgData);
+    await uploadValidatedPostImage(env, postId, imgData, tenantId);
   }
 
   const now = Date.now();
   await env.DB.prepare(
-    'UPDATE posts SET title = ?, content = ?, category = ?, updated_at = ? WHERE id = ?'
+    'UPDATE posts SET title = ?, content = ?, category = ?, updated_at = ? WHERE id = ? AND tenant_id = ?'
   )
-    .bind(title, content, category, now, postId)
+    .bind(title, content, category, now, postId, tenantId)
     .run();
 
   const quota = await enforceR2Quota(env);
@@ -155,13 +160,14 @@ export async function onRequestDelete(context) {
   const auth = await requireStaff(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   const postId = Number(params.id);
   if (!Number.isInteger(postId) || postId <= 0) {
     return jsonResponse({ error: 'ID bài viết không hợp lệ.' }, 400);
   }
 
-  const existing = await env.DB.prepare('SELECT id, author_id FROM posts WHERE id = ?')
-    .bind(postId)
+  const existing = await env.DB.prepare('SELECT id, author_id FROM posts WHERE id = ? AND tenant_id = ?')
+    .bind(postId, tenantId)
     .first();
   if (!existing) {
     return jsonResponse({ error: 'Không tìm thấy bài viết.' }, 404);
@@ -172,7 +178,7 @@ export async function onRequestDelete(context) {
   }
 
   await deleteImagesByPostId(env, postId);
-  await env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(postId).run();
+  await env.DB.prepare('DELETE FROM posts WHERE id = ? AND tenant_id = ?').bind(postId, tenantId).run();
 
   return jsonResponse({ ok: true });
 }

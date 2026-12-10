@@ -1105,8 +1105,8 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
                 let soDungBot = ds.filter(\.duocDungBotLine).count
                 let soThiDuaTinh = ds.filter(\.duocXemThiDuaTinh).count
                 let soDonHangXa = ds.filter(\.duocXemDonHangXa).count
-                let nguoiChot = ds.first(where: \.duocChotTuyenToRoi)?.tenDangNhap ?? DichVuDongBo.taiKhoanAdminGoc
-                self.nhanTomTat.text = "👥 \(ds.count) tài khoản (\(soAdmin) Admin · \(soThuong) thường)  •  👑 Chốt tuyến: \(nguoiChot)\n🤖 Bot: \(soDungBot)   •   📊 Thi đua: \(soThiDuaTinh)   •   📍 ĐH Xã: \(soDonHangXa)"
+                let soDungWeb = ds.filter(\.duocDungWeb).count
+                self.nhanTomTat.text = "👥 \(ds.count) tài khoản (\(soAdmin) Admin · \(soThuong) thường)  •  🌐 Web riêng: \(soDungWeb)\n🤖 Bot: \(soDungBot)   •   📊 Thi đua: \(soThiDuaTinh)   •   📍 ĐH Xã: \(soDonHangXa)"
                 self.bang.reloadData()
             case .failure(let loi):
                 self.hienThongBao(tieuDe: "Lỗi tải danh sách", noiDung: loi.localizedDescription)
@@ -1215,20 +1215,24 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
         let trangThaiBot = tk.duocDungBotLine ? "Đang bật" : "Đã khóa"
         let trangThaiThiDuaTinh = tk.duocXemThiDuaTinh ? "Đang hiện" : "Đang ẩn"
         let trangThaiDonHangXa = tk.duocXemDonHangXa ? "Đang hiện" : "Đang ẩn"
-        let trangThaiChotTuyen = tk.duocChotTuyenToRoi ? "Chính (duy nhất)" : "Chỉ gửi nháp"
+        let trangThaiWeb = tk.duocDungWeb ? "Đang bật (?w=\(tk.tenDangNhap))" : "Chưa cấp"
         var cacMuc: [MucChonDMX] = [
             MucChonDMX(tieuDe: "🔑 Đổi mật khẩu cho \"\(tk.tenDangNhap)\"") { [weak self] in
                 self?.moHopThoaiDoiMatKhau(cho: tk)
             }
         ]
 
-        if !tk.duocChotTuyenToRoi {
-            cacMuc.append(MucChonDMX(tieuDe: "👑 Giao quyền duy nhất Chốt tuyến phát tờ rơi") { [weak self] in
-                self?.xacNhanGiaoQuyenChotTuyen(cho: tk)
-            })
-        }
-
         if !tk.laAdminGoc {
+            if tk.duocDungWeb {
+                cacMuc.append(MucChonDMX(tieuDe: "🚫 Tắt quyền dùng Web vệ tinh riêng") { [weak self] in
+                    self?.thucHienDoiQuyenDungWeb(cho: tk, choDungWeb: false)
+                })
+            } else {
+                cacMuc.append(MucChonDMX(tieuDe: "🌐 Cấp quyền dùng Web vệ tinh riêng (PG & Check-in)") { [weak self] in
+                    self?.thucHienDoiQuyenDungWeb(cho: tk, choDungWeb: true)
+                })
+            }
+
             if tk.duocDungBotLine {
                 cacMuc.append(MucChonDMX(tieuDe: "🚫 Tắt quyền dùng Bot LINE (OA & VPS)") { [weak self] in
                     self?.thucHienDoiQuyenBotLine(cho: tk, choDungBot: false)
@@ -1277,7 +1281,7 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
 
         hienMenuChon(
             tieuDe: "Tài khoản: \(tk.tenDangNhap)",
-            thongDiep: "Quyền: \(vaiTro)  •  Bot LINE: \(trangThaiBot)\nThi đua Tỉnh: \(trangThaiThiDuaTinh)  •  Đơn hàng Xã: \(trangThaiDonHangXa)\nChốt tuyến tờ rơi: \(trangThaiChotTuyen)",
+            thongDiep: "Quyền: \(vaiTro)  •  Bot LINE: \(trangThaiBot)\nThi đua Tỉnh: \(trangThaiThiDuaTinh)  •  Đơn hàng Xã: \(trangThaiDonHangXa)\nWeb vệ tinh: \(trangThaiWeb)",
             cacMuc: cacMuc
         )
     }
@@ -1387,6 +1391,26 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
                 )
             case .failure(let loi):
                 self.hienThongBao(tieuDe: "Không cập nhật được quyền Đơn hàng theo Xã", noiDung: loi.localizedDescription)
+            }
+        }
+    }
+
+    private func thucHienDoiQuyenDungWeb(cho tk: ThongTinTaiKhoanDMX, choDungWeb: Bool) {
+        vongQuay.startAnimating()
+        DichVuDongBo.dungChung.adminDatQuyenDungWeb(taiKhoan: tk, choDungWeb: choDungWeb) { [weak self] kq in
+            guard let self else { return }
+            self.vongQuay.stopAnimating()
+            switch kq {
+            case .success:
+                self.taiDanhSach()
+                self.hienThongBao(
+                    tieuDe: choDungWeb ? "🌐 Đã bật Web vệ tinh" : "🔒 Đã tắt Web vệ tinh",
+                    noiDung: choDungWeb
+                        ? "Tài khoản \"\(tk.tenDangNhap)\" đã có không gian Web riêng tại ?w=\(tk.tenDangNhap) (bộ PG riêng, tài khoản Web riêng, tuyến & check-in tách biệt hoàn toàn)."
+                        : "Đã tắt quyền đồng bộ Web vệ tinh của tài khoản \"\(tk.tenDangNhap)\"."
+                )
+            case .failure(let loi):
+                self.hienThongBao(tieuDe: "Không cập nhật được quyền Web", noiDung: loi.localizedDescription)
             }
         }
     }
@@ -1521,7 +1545,7 @@ private final class TaiKhoanQuanTriCell: UITableViewCell {
         let dongBot = taoHangQuyen(tieuDe: "🤖 Bot LINE", badge: badgeBot)
         let dongThiDua = taoHangQuyen(tieuDe: "📊 Thi đua Tỉnh", badge: badgeThiDua)
         let dongDonHang = taoHangQuyen(tieuDe: "📍 Đơn hàng Xã", badge: badgeDonHang)
-        let dongChotTuyen = taoHangQuyen(tieuDe: "🛣️ Chốt tuyến tờ rơi", badge: badgeChotTuyen)
+        let dongChotTuyen = taoHangQuyen(tieuDe: "🌐 Web vệ tinh", badge: badgeChotTuyen)
 
         let nganQuyen = UIStackView(arrangedSubviews: [dongBot, dongThiDua, dongDonHang, dongChotTuyen])
         nganQuyen.axis = .vertical
@@ -1615,7 +1639,7 @@ private final class TaiKhoanQuanTriCell: UITableViewCell {
         toMauBadge(badgeBot, dangBat: tk.duocDungBotLine, chuBat: "Bật", chuTat: "Khóa")
         toMauBadge(badgeThiDua, dangBat: tk.duocXemThiDuaTinh, chuBat: "Hiện", chuTat: "Ẩn")
         toMauBadge(badgeDonHang, dangBat: tk.duocXemDonHangXa, chuBat: "Hiện", chuTat: "Ẩn")
-        toMauBadge(badgeChotTuyen, dangBat: tk.duocChotTuyenToRoi, chuBat: "👑 Chính", chuTat: "Nháp")
+        toMauBadge(badgeChotTuyen, dangBat: tk.duocDungWeb, chuBat: "Bật", chuTat: "Tắt")
 
         nhanNgayTao.text = "Tạo: \(tk.ngayTao)"
         nhanDangNhap.text = "Đăng nhập: \(tk.dangNhapCuoi)"

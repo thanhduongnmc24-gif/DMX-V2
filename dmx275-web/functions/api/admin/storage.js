@@ -1,22 +1,26 @@
 import { jsonResponse, requireAdmin } from '../../_lib/auth.js';
 import { enforceR2Quota, getR2Limits, getTotalStorageBytes } from '../../_lib/r2.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 export async function onRequestGet(context) {
   const { request, env } = context;
   const auth = await requireAdmin(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   const { maxBytes, targetBytes } = getR2Limits(env);
   const [usedBytes, imgRow, postRow, userRow] = await Promise.all([
     getTotalStorageBytes(env),
-    env.DB.prepare('SELECT COUNT(*) AS cnt FROM post_images').first(),
-    env.DB.prepare('SELECT COUNT(*) AS cnt FROM posts').first(),
-    env.DB.prepare('SELECT COUNT(*) AS cnt FROM users').first(),
+    env.DB.prepare('SELECT COUNT(*) AS cnt FROM post_images WHERE tenant_id = ?').bind(tenantId).first(),
+    env.DB.prepare('SELECT COUNT(*) AS cnt FROM posts WHERE tenant_id = ?').bind(tenantId).first(),
+    env.DB.prepare('SELECT COUNT(*) AS cnt FROM users WHERE tenant_id = ?').bind(tenantId).first(),
   ]);
 
   let checkinImgCount = 0;
   try {
-    const ciImg = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM checkins WHERE r2_key != ''").first();
+    const ciImg = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM checkins WHERE tenant_id = ? AND r2_key != ''")
+      .bind(tenantId)
+      .first();
     checkinImgCount = Number(ciImg?.cnt || 0);
   } catch {
     checkinImgCount = 0;

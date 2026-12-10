@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS dmx_users (
   cho_xem_thi_dua_tinh INTEGER NOT NULL DEFAULT 0,
   cho_xem_don_hang_xa INTEGER NOT NULL DEFAULT 0,
   cho_chot_tuyen_to_roi INTEGER NOT NULL DEFAULT 0,
+  cho_dung_web INTEGER NOT NULL DEFAULT 0,
   is_active INTEGER NOT NULL DEFAULT 1,
   token_version INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,

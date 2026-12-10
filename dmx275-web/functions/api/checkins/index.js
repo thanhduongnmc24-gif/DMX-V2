@@ -2,6 +2,7 @@ import { jsonResponse, requireAdmin, requireAuth } from '../../_lib/auth.js';
 import { ensurePGAndCheckinTables } from '../../_lib/pg-schedule.js';
 import { enforceR2Quota, uploadCheckinImageToR2 } from '../../_lib/r2.js';
 import { ensureStaffSchedulesTable } from '../../_lib/staff-schedule.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 function sanitizeMapsUrl(raw) {
   const s = String(raw || '').trim();
@@ -27,21 +28,27 @@ export async function onRequestGet(context) {
   const auth = await requireAuth(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensurePGAndCheckinTables(env);
   const isGuest = auth.user.role === 'guest' || auth.user.role === 'pg_manager';
 
   const { results: pgRows } = await env.DB.prepare(
-    'SELECT id, name, department FROM pg_staff WHERE is_active = 1 ORDER BY sort_order ASC, id ASC'
-  ).all();
+    'SELECT id, name, department FROM pg_staff WHERE tenant_id = ? AND is_active = 1 ORDER BY sort_order ASC, id ASC'
+  )
+    .bind(tenantId)
+    .all();
 
   let nvList = [];
   if (!isGuest) {
     await ensureStaffSchedulesTable(env);
     const latestSched = await env.DB.prepare(
       `SELECT rows_json FROM staff_schedules
+       WHERE tenant_id = ?
        ORDER BY CASE WHEN week_key = 'nodate' THEN '0000-00-00' ELSE week_key END DESC, updated_at DESC
        LIMIT 1`
-    ).first();
+    )
+      .bind(tenantId)
+      .first();
     if (latestSched?.rows_json) {
       try {
         const parsed = JSON.parse(latestSched.rows_json);
@@ -58,21 +65,24 @@ export async function onRequestGet(context) {
     ? env.DB.prepare(
         `SELECT id, nhom, ho_ten, bo_phan, tuyen, dia_diem, ghi_chu, lat, lng, accuracy, link_maps, r2_key, sync_drive_url, created_at
          FROM checkins
-         WHERE nhom = 'PG'
+         WHERE tenant_id = ? AND nhom = 'PG'
          ORDER BY created_at DESC, id DESC
          LIMIT 100`
-      )
+      ).bind(tenantId)
     : env.DB.prepare(
         `SELECT id, nhom, ho_ten, bo_phan, tuyen, dia_diem, ghi_chu, lat, lng, accuracy, link_maps, r2_key, sync_drive_url, created_at
          FROM checkins
+         WHERE tenant_id = ?
          ORDER BY created_at DESC, id DESC
          LIMIT 150`
-      );
+      ).bind(tenantId);
 
   const { results: ciRows } = await checkinsQuery.all();
 
   let schedulePayload = null;
-  const assignRow = await env.DB.prepare('SELECT payload_json FROM flyer_assignments WHERE id = 1').first();
+  const assignRow = await env.DB.prepare('SELECT payload_json FROM flyer_assignments WHERE tenant_id = ?')
+    .bind(tenantId)
+    .first();
   if (assignRow?.payload_json) {
     try {
       const rawSched = JSON.parse(assignRow.payload_json);
@@ -133,6 +143,7 @@ export async function onRequestPost(context) {
   const auth = await requireAuth(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensurePGAndCheckinTables(env);
 
   let formData;
@@ -188,7 +199,7 @@ export async function onRequestPost(context) {
 
   let uploaded;
   try {
-    uploaded = await uploadCheckinImageToR2(env, photoFile);
+    uploaded = await uploadCheckinImageToR2(env, photoFile, '', tenantId);
   } catch (err) {
     return jsonResponse({ error: err.message || 'Ảnh minh chứng không hợp lệ.' }, 400);
   }
@@ -196,11 +207,12 @@ export async function onRequestPost(context) {
   const now = Date.now();
   const insertRes = await env.DB.prepare(
     `INSERT INTO checkins (
-       user_id, nhom, ho_ten, bo_phan, tuyen, dia_diem, ghi_chu,
+       tenant_id, user_id, nhom, ho_ten, bo_phan, tuyen, dia_diem, ghi_chu,
        lat, lng, accuracy, link_maps, r2_key, photo_size_bytes, sync_drive_url, created_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`
   )
     .bind(
+      tenantId,
       auth.user.id,
       nhom,
       hoTen,
@@ -252,6 +264,7 @@ export async function onRequestDelete(context) {
   const auth = await requireAdmin(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensurePGAndCheckinTables(env);
 
   const url = new URL(request.url);
@@ -260,10 +273,15 @@ export async function onRequestDelete(context) {
     return jsonResponse({ error: 'ID lượt check-in không hợp lệ.' }, 400);
   }
 
-  const row = await env.DB.prepare('SELECT r2_key FROM checkins WHERE id = ?').bind(id).first();
+  const row = await env.DB.prepare('SELECT r2_key FROM checkins WHERE id = ? AND tenant_id = ?')
+    .bind(id, tenantId)
+    .first();
+  if (!row) {
+    return jsonResponse({ error: 'Không tìm thấy lượt check-in trong cụm của bạn.' }, 404);
+  }
   if (row?.r2_key) {
     await env.BUCKET.delete(row.r2_key).catch(() => {});
   }
-  await env.DB.prepare('DELETE FROM checkins WHERE id = ?').bind(id).run();
+  await env.DB.prepare('DELETE FROM checkins WHERE id = ? AND tenant_id = ?').bind(id, tenantId).run();
   return jsonResponse({ ok: true });
 }

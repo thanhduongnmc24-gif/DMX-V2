@@ -1555,7 +1555,8 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     private let nutDuyetBanNhapXemThu = UIButton(type: .system)
     private let nutThoatXemThuBanNhap = UIButton(type: .system)
 
-    // Trạng thái phân quyền Chốt tuyến duy nhất & Bản nháp từ DMX275
+    // Trạng thái cụm Web vệ tinh riêng & Bản nháp từ DMX275
+    private var webUrlCaNhan: String? = nil
     private var nguoiChotTuyenHienTai: String = DichVuDongBo.taiKhoanAdminGoc
     private var soBanNhapChoDuyet: Int = 0
     private var keHoachChinhThucTuWeb: KeHoachMaTranTuan? = nil
@@ -2163,12 +2164,10 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         var phanPhu = "🎯 \(bkStr) • 🛣️ \(tuyenStr)\(soDiem > 0 ? " • 📍 \(soDiem) địa điểm" : "")"
         if banNhapDangXemThu != nil {
             phanPhu += " • 👁️ Xem thử nháp"
-        } else if DichVuDongBo.dungChung.choChotTuyenToRoi {
-            if soBanNhapChoDuyet > 0 {
-                phanPhu += " • 📥 \(soBanNhapChoDuyet) nháp chờ"
-            }
+        } else if DichVuDongBo.dungChung.choDungWeb {
+            phanPhu += " • 🌐 \(DichVuDongBo.dungChung.maCumWebVeTinh)"
         } else {
-            phanPhu += " • 📝 Chế độ nháp"
+            phanPhu += " • 🔒 Chưa bật Web"
         }
         nhanPhuTomTatBanDo.text = phanPhu
     }
@@ -3552,6 +3551,10 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
 
     private func dongBoToanBoTuDMX275(imLang: Bool) {
         guard !dangDongBoPWA else { return }
+        if imLang && !DichVuDongBo.dungChung.choDungWeb {
+            capNhatTrangThaiQuyenChotTuyen()
+            return
+        }
         dangDongBoPWA = true
         if !imLang {
             nutDongBoDMX275.isEnabled = false
@@ -3572,6 +3575,9 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             switch res {
             case .success(let kq):
                 self.dsCheckInPWA = kq.dsCheckIn
+                if let urlW = kq.webUrl, !urlW.isEmpty {
+                    self.webUrlCaNhan = urlW
+                }
                 if let tenChot = kq.nguoiChotTuyen, !tenChot.isEmpty {
                     self.nguoiChotTuyenHienTai = tenChot
                 }
@@ -3632,8 +3638,8 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
                     self.bamTaoMaTranXoayVong()
                 }
 
-                // Chỉ tài khoản giữ quyền Chốt tuyến duy nhất mới tự đồng bộ đẩy tuyến lên Web DMX275
-                if !imLang && self.keHoachMaTran != nil && DichVuDongBo.dungChung.choChotTuyenToRoi && self.banNhapDangXemThu == nil {
+                // Chỉ tài khoản được cấp Web vệ tinh mới đẩy tuyến lên cụm Web riêng của mình
+                if !imLang && self.keHoachMaTran != nil && DichVuDongBo.dungChung.choDungWeb && self.banNhapDangXemThu == nil {
                     self.dongBoLichLenDMX275Nen(hienKetQua: false)
                 }
 
@@ -3651,27 +3657,21 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
                         nguongMet: self.cauHinhPhanTuyen.nguongKiemSoatMet
                     )
                     var dong: [String] = [
+                        "• Cụm Web riêng: \(DichVuDongBo.dungChung.maCumWebVeTinh.uppercased())",
                         "• PG: \(soPG) người (\(self.khoiLichPG?.tenTuan ?? "Chưa có lịch"))",
                         "• Nhân viên: \(soNV) người (\(self.khoiLichNV?.tenTuan ?? "Chưa có lịch"))",
-                        "• Check-in (R2): \(soCI) lượt từ cổng DMX275"
+                        "• Check-in (R2): \(soCI) lượt từ cổng Web riêng"
                     ]
-                    if DichVuDongBo.dungChung.choChotTuyenToRoi {
-                        if self.soBanNhapChoDuyet > 0 {
-                            dong.append("• 📥 Có \(self.soBanNhapChoDuyet) bản nháp chia tuyến đang chờ bạn duyệt!")
-                        }
-                    } else {
-                        dong.append("• 📝 Quyền chốt tuyến chính thức: \(self.nguoiChotTuyenHienTai) (bạn tạo & gửi bản nháp)")
-                    }
                     if !dsSai.isEmpty {
                         let mauTen = dsSai.prefix(3).map { "\($0.banGhi.tenSachKhongNgoac) (\($0.ketQua.nhanGhimNgan))" }.joined(separator: ", ")
                         dong.append("• 🚨 Cảnh báo: \(dsSai.count) lượt phát sai tuyến/lệch điểm (\(mauTen))")
                     }
                     if soPG == 0 && soNV == 0 {
-                        dong.append("\n💡 Hãy vào web DMX275 đăng ký ca PG hoặc dán lịch NV để đồng bộ tự động qua Cloudflare D1 & R2.")
+                        dong.append("\n💡 Bấm “👥 PG & TK Web” để tạo bộ PG riêng và tài khoản Web cho siêu thị của bạn.")
                     } else {
                         dong.append("\nBấm “⚡ Phân lịch xoay vòng” nếu muốn chia lại ma trận theo lịch mới nhất.")
                     }
-                    self.hienThongBao(tieuDe: "☁️ Đã đồng bộ DMX275", noiDung: dong.joined(separator: "\n"))
+                    self.hienThongBao(tieuDe: "☁️ Đã đồng bộ Web riêng", noiDung: dong.joined(separator: "\n"))
                 }
             case .failure(let loi):
                 if !imLang {
@@ -3693,20 +3693,14 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         }
         guard let kh = keHoachMaTran, !kh.cacTuyen.isEmpty else { return }
 
-        // Nếu tài khoản hiện tại KHÔNG giữ quyền Chốt tuyến duy nhất -> chỉ lưu trên máy & hướng dẫn Gửi bản nháp!
-        guard DichVuDongBo.dungChung.choChotTuyenToRoi else {
-            nhanTrangThaiDongBo.text = "📝 Đã lưu nháp trên máy • Bấm “📝 Gửi bản nháp” để \(nguoiChotTuyenHienTai) duyệt"
+        // Chỉ tài khoản đã được Admin cấp quyền Web vệ tinh mới đẩy lên cụm Web riêng
+        guard DichVuDongBo.dungChung.choDungWeb else {
+            nhanTrangThaiDongBo.text = "🔒 Chưa bật Web vệ tinh — tuyến chỉ lưu nội bộ trên máy"
             if hienKetQua {
-                let ac = UIAlertController(
-                    title: "📝 Chế độ tạo Bản nháp",
-                    message: "Hiện tài khoản “\(nguoiChotTuyenHienTai)” đang giữ quyền Chốt tuyến duy nhất lên web DMX275.\n\nBạn có muốn gửi \(kh.cacTuyen.count) tuyến vừa chia dưới dạng Bản nháp để \(nguoiChotTuyenHienTai) xem xét & duyệt áp dụng không?",
-                    preferredStyle: .alert
+                hienThongBao(
+                    tieuDe: "🔒 Chưa cấp quyền Web vệ tinh",
+                    noiDung: "Tài khoản \"\(DichVuDongBo.dungChung.tenDangNhap)\" chưa được Admin bật quyền dùng Web vệ tinh riêng. Hãy liên hệ Admin bật quyền 🌐 Web vệ tinh trong mục Quản trị tài khoản."
                 )
-                ac.addAction(UIAlertAction(title: "📝 Gửi bản nháp ngay", style: .default) { [weak self] _ in
-                    self?.moHopGuiBanNhap()
-                })
-                ac.addAction(UIAlertAction(title: "Để sau", style: .cancel))
-                present(ac, animated: true)
             }
             return
         }
@@ -5040,7 +5034,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         }
 
         nutPhatHanhHoacGuiNhap.addTarget(self, action: #selector(bamPhatHanhHoacGuiBanNhap), for: .touchUpInside)
-        nutMoBanNhapTuyen.addTarget(self, action: #selector(bamMoHopBanNhapTuyen), for: .touchUpInside)
+        nutMoBanNhapTuyen.addTarget(self, action: #selector(bamMoQuanLyWebVeTinh), for: .touchUpInside)
 
         nutTaiBanChinhThucTuWeb.setTitle("⬇️ Bản web", for: .normal)
         nutTaiBanChinhThucTuWeb.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
@@ -5587,88 +5581,101 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         dongBoToanBoTuDMX275(imLang: false)
     }
 
+    private func layLinkWebVeTinhCaNhan() -> String {
+        if let u = webUrlCaNhan, !u.isEmpty { return u }
+        let base = KhoMaTranPhatToRoi.dungChung.layLinkCongDMX275().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let tenant = DichVuDongBo.dungChung.maCumWebVeTinh
+        return "\(base)/?w=\(tenant)"
+    }
+
     private func capNhatMenuCongDMX275() {
-        let portalUrl = KhoMaTranPhatToRoi.dungChung.layLinkCongDMX275()
-        let laNguoiChot = DichVuDongBo.dungChung.choChotTuyenToRoi
-        let tieuDeDay = laNguoiChot
-            ? "🚀 Chốt & Đẩy tuyến chính thức lên DMX275"
-            : "📝 Gửi bản nháp tuyến cho \(nguoiChotTuyenHienTai) duyệt"
-        nutCongDMX275.menu = UIMenu(title: "Cổng DMX275 (Cloudflare Pages)", children: [
-            UIAction(title: "📋 Copy link DMX275 gửi PG/NV") { [weak self] _ in
+        let portalUrl = layLinkWebVeTinhCaNhan()
+        let duocDungWeb = DichVuDongBo.dungChung.choDungWeb
+        let tenant = DichVuDongBo.dungChung.maCumWebVeTinh.uppercased()
+        var muc: [UIAction] = []
+        if duocDungWeb {
+            muc.append(UIAction(title: "👥 Quản lý Bộ PG & Tài khoản Web (\(tenant))") { [weak self] _ in
+                self?.bamMoQuanLyWebVeTinh()
+            })
+            muc.append(UIAction(title: "📋 Copy link Web riêng (?w=\(DichVuDongBo.dungChung.maCumWebVeTinh))") { [weak self] _ in
                 UIPasteboard.general.string = portalUrl
                 self?.hienThongBao(
-                    tieuDe: "✅ Đã sao chép link DMX275",
-                    noiDung: "\(portalUrl)\n\nGửi vào nhóm Zalo/LINE để PG đăng ký lịch & check-in phát tờ rơi trực tiếp trên Cloudflare."
+                    tieuDe: "✅ Đã sao chép link Web riêng",
+                    noiDung: "\(portalUrl)\n\nGửi link này cùng tài khoản đăng nhập cho PG/NV của cụm \(tenant). Web tự tách dữ liệu hoàn toàn độc lập."
                 )
-            },
-            UIAction(title: "🌐 Mở cổng DMX275 trên Safari") { _ in
+            })
+            muc.append(UIAction(title: "🌐 Mở Web vệ tinh trên Safari") { _ in
                 if let url = URL(string: portalUrl) {
                     UIApplication.shared.open(url)
                 }
-            },
-            UIAction(title: tieuDeDay) { [weak self] _ in
+            })
+            muc.append(UIAction(title: "🚀 Đẩy tuyến hiện tại lên Web riêng") { [weak self] _ in
                 self?.bamPhatHanhHoacGuiBanNhap()
-            },
-            UIAction(title: "📥 Quản lý & Duyệt bản nháp tuyến...") { [weak self] _ in
-                self?.bamMoHopBanNhapTuyen()
-            },
-            UIAction(title: "✏️ Đổi địa chỉ web DMX275...") { [weak self] _ in
-                self?.moHopDoiLinkCongDMX275()
-            }
-        ])
+            })
+        }
+        muc.append(UIAction(title: "📥 Bản nháp tuyến đã lưu...") { [weak self] _ in
+            self?.bamMoHopBanNhapTuyen()
+        })
+        muc.append(UIAction(title: "✏️ Đổi địa chỉ máy chủ Web...") { [weak self] _ in
+            self?.moHopDoiLinkCongDMX275()
+        })
+        nutCongDMX275.menu = UIMenu(title: "Web vệ tinh (\(tenant))", children: muc)
     }
 
-    // MARK: - Phân Quyền Chốt Tuyến Duy Nhất & Quy Trình Bản Nháp
+    @objc private func bamMoQuanLyWebVeTinh() {
+        guard DichVuDongBo.dungChung.choDungWeb else {
+            hienThongBao(
+                tieuDe: "🔒 Chưa cấp quyền Web vệ tinh",
+                noiDung: "Tài khoản \"\(DichVuDongBo.dungChung.tenDangNhap)\" chưa được Admin bật quyền 🌐 Web vệ tinh trong mục Quản trị tài khoản."
+            )
+            return
+        }
+        let vc = HopQuanLyWebVeTinhViewController(webUrlMacDinh: layLinkWebVeTinhCaNhan()) { [weak self] in
+            self?.dongBoToanBoTuDMX275(imLang: true)
+        }
+        let nav = UINavigationController(rootViewController: vc)
+        if let sheet = nav.sheetPresentationController {
+            sheet.detents = [.large()]
+            sheet.prefersGrabberVisible = true
+        }
+        present(nav, animated: true)
+    }
+
+    // MARK: - Cụm Web Vệ Tinh Riêng & Bản Nháp Tuyến
 
     private func capNhatTrangThaiQuyenChotTuyen() {
-        let laNguoiChot = DichVuDongBo.dungChung.choChotTuyenToRoi
+        let duocDungWeb = DichVuDongBo.dungChung.choDungWeb
+        let tenant = DichVuDongBo.dungChung.maCumWebVeTinh
         let soTuyenHienTai = keHoachMaTran?.cacTuyen.count ?? 0
 
-        if laNguoiChot {
+        if duocDungWeb {
             khungQuyenChotTuyen.backgroundColor = BangMauBCTD.xanhDatNenDong
             khungQuyenChotTuyen.layer.borderColor = BangMauBCTD.xanhDatVach.withAlphaComponent(0.5).cgColor
             nhanQuyenChotTuyen.textColor = BangMauBCTD.xanhDatChu
-            let dongNhap = soBanNhapChoDuyet > 0
-                ? "Có \(soBanNhapChoDuyet) bản nháp chờ bạn duyệt"
-                : "Chưa có bản nháp mới"
-            nhanQuyenChotTuyen.text = "👑 Quyền Chốt tuyến duy nhất (\(soTuyenHienTai) tuyến) • \(dongNhap)"
+            nhanQuyenChotTuyen.text = "🌐 Web riêng: ?w=\(tenant)  •  🛣️ \(soTuyenHienTai) tuyến (tự đồng bộ độc lập)"
 
-            nutPhatHanhHoacGuiNhap.setTitle("🚀 Chốt & Đẩy Web", for: .normal)
+            nutPhatHanhHoacGuiNhap.isHidden = false
+            nutPhatHanhHoacGuiNhap.setTitle("🚀 Đẩy tuyến Web", for: .normal)
             nutPhatHanhHoacGuiNhap.setTitleColor(.white, for: .normal)
             nutPhatHanhHoacGuiNhap.backgroundColor = BangMauBCTD.xanhLaDam
             nutPhatHanhHoacGuiNhap.layer.borderWidth = 0
 
-            if soBanNhapChoDuyet > 0 {
-                nutMoBanNhapTuyen.setTitle("📥 Nháp chờ (\(soBanNhapChoDuyet))", for: .normal)
-                nutMoBanNhapTuyen.setTitleColor(.white, for: .normal)
-                nutMoBanNhapTuyen.backgroundColor = BangMauBCTD.camPhanTich
-                nutMoBanNhapTuyen.layer.borderWidth = 0
-            } else {
-                nutMoBanNhapTuyen.setTitle("📥 Bản nháp", for: .normal)
-                nutMoBanNhapTuyen.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
-                nutMoBanNhapTuyen.backgroundColor = BangMauBCTD.nenThe
-                nutMoBanNhapTuyen.layer.borderWidth = 1
-                nutMoBanNhapTuyen.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
-            }
+            nutMoBanNhapTuyen.isHidden = false
+            nutMoBanNhapTuyen.setTitle("👥 PG & TK Web", for: .normal)
+            nutMoBanNhapTuyen.setTitleColor(.white, for: .normal)
+            nutMoBanNhapTuyen.backgroundColor = BangMauBCTD.xanhChuDao
+            nutMoBanNhapTuyen.layer.borderWidth = 0
         } else {
-            khungQuyenChotTuyen.backgroundColor = BangMauBCTD.vangNhatNen
-            khungQuyenChotTuyen.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
-            nhanQuyenChotTuyen.textColor = BangMauBCTD.camPhanTich
-            nhanQuyenChotTuyen.text = "📝 Chế độ tạo Bản nháp • Người chốt chính thức: \(nguoiChotTuyenHienTai)"
+            khungQuyenChotTuyen.backgroundColor = BangMauBCTD.nenThePhu
+            khungQuyenChotTuyen.layer.borderColor = BangMauBCTD.vienThe.cgColor
+            nhanQuyenChotTuyen.textColor = BangMauBCTD.chuPhu
+            nhanQuyenChotTuyen.text = "🔒 Chưa cấp quyền Web vệ tinh • Liên hệ Admin bật 🌐 Web vệ tinh để có cụm PG & Check-in riêng"
 
-            nutPhatHanhHoacGuiNhap.setTitle("📝 Gửi bản nháp", for: .normal)
-            nutPhatHanhHoacGuiNhap.setTitleColor(.white, for: .normal)
-            nutPhatHanhHoacGuiNhap.backgroundColor = BangMauBCTD.camPhanTich
-            nutPhatHanhHoacGuiNhap.layer.borderWidth = 0
-
-            nutMoBanNhapTuyen.setTitle("📋 Nháp đã gửi", for: .normal)
-            nutMoBanNhapTuyen.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
-            nutMoBanNhapTuyen.backgroundColor = BangMauBCTD.nenThe
-            nutMoBanNhapTuyen.layer.borderWidth = 1
-            nutMoBanNhapTuyen.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+            nutPhatHanhHoacGuiNhap.isHidden = true
+            nutMoBanNhapTuyen.isHidden = true
         }
 
-        if let khWeb = keHoachChinhThucTuWeb, !khWeb.cacTuyen.isEmpty {
+        if duocDungWeb, let khWeb = keHoachChinhThucTuWeb, !khWeb.cacTuyen.isEmpty {
             nutTaiBanChinhThucTuWeb.isHidden = false
             nutTaiBanChinhThucTuWeb.setTitle("⬇️ Web (\(khWeb.cacTuyen.count)T)", for: .normal)
         } else {
@@ -5678,7 +5685,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         if let preview = banNhapDangXemThu {
             khungXemThuBanNhap.isHidden = false
             nhanXemThuBanNhap.text = "👁️ Đang xem thử bản nháp “\(preview.draft.tieuDe)” của \(preview.draft.nguoiGuiTen) (\(preview.draft.soTuyen) tuyến • \(preview.draft.soBuoi) buổi)"
-            nutDuyetBanNhapXemThu.isHidden = !laNguoiChot
+            nutDuyetBanNhapXemThu.isHidden = !duocDungWeb
         } else {
             khungXemThuBanNhap.isHidden = true
         }
@@ -5688,6 +5695,13 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     }
 
     @objc private func bamPhatHanhHoacGuiBanNhap() {
+        guard DichVuDongBo.dungChung.choDungWeb else {
+            hienThongBao(
+                tieuDe: "🔒 Chưa cấp quyền Web vệ tinh",
+                noiDung: "Tài khoản \"\(DichVuDongBo.dungChung.tenDangNhap)\" chưa được Admin bật quyền dùng Web vệ tinh riêng."
+            )
+            return
+        }
         guard let kh = keHoachMaTran, !kh.cacTuyen.isEmpty else {
             hienThongBao(
                 tieuDe: "Chưa có tuyến phát tờ rơi",
@@ -5703,20 +5717,17 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             return
         }
 
-        if DichVuDongBo.dungChung.choChotTuyenToRoi {
-            let ac = UIAlertController(
-                title: "🚀 Chốt & Đẩy tuyến lên Web DMX275?",
-                message: "Web DMX275 sẽ cập nhật chính xác \(kh.cacTuyen.count) tuyến và \(kh.cacO.count) buổi phân công cho toàn bộ PG/NV check-in.",
-                preferredStyle: .alert
-            )
-            ac.addAction(UIAlertAction(title: "Chốt & Đẩy Web", style: .default) { [weak self] _ in
-                self?.dongBoLichLenDMX275Nen(hienKetQua: true)
-            })
-            ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
-            present(ac, animated: true)
-        } else {
-            moHopGuiBanNhap()
-        }
+        let tenant = DichVuDongBo.dungChung.maCumWebVeTinh.uppercased()
+        let ac = UIAlertController(
+            title: "🚀 Đẩy \(kh.cacTuyen.count) tuyến lên Web riêng (\(tenant))?",
+            message: "Web vệ tinh cụm \(tenant) sẽ cập nhật đúng \(kh.cacTuyen.count) tuyến và \(kh.cacO.count) buổi phân công cho PG/NV check-in (không ảnh hưởng các tài khoản khác).",
+            preferredStyle: .alert
+        )
+        ac.addAction(UIAlertAction(title: "Đẩy lên Web riêng", style: .default) { [weak self] _ in
+            self?.dongBoLichLenDMX275Nen(hienKetQua: true)
+        })
+        ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
+        present(ac, animated: true)
     }
 
     private func moHopGuiBanNhap() {

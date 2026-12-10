@@ -1,5 +1,6 @@
 import { jsonResponse, requireAdmin } from '../../_lib/auth.js';
 import { COUPON_CATEGORIES, ensureCouponsTable } from '../../_lib/coupons.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 /**
  * GET /api/coupons/history?status=ALL|available|claimed&category=ALL&date=ALL&q=...
@@ -10,6 +11,7 @@ export async function onRequestGet(context) {
   const auth = await requireAdmin(request, env);
   if (auth.error) return auth.error;
 
+  const tenantId = getUserTenantId(auth.user);
   await ensureCouponsTable(env);
 
   const url = new URL(request.url);
@@ -18,8 +20,8 @@ export async function onRequestGet(context) {
   const couponDate = (url.searchParams.get('date') || 'ALL').trim();
   const q = (url.searchParams.get('q') || '').trim();
 
-  const where = [];
-  const binds = [];
+  const where = ['tenant_id = ?'];
+  const binds = [tenantId];
 
   if (status === 'available' || status === 'claimed') {
     where.push('status = ?');
@@ -55,9 +57,14 @@ export async function onRequestGet(context) {
          COUNT(*) AS total,
          SUM(CASE WHEN status = 'available' THEN 1 ELSE 0 END) AS available,
          SUM(CASE WHEN status = 'claimed' THEN 1 ELSE 0 END) AS claimed
-       FROM coupons`
-    ).first(),
-    env.DB.prepare('SELECT DISTINCT coupon_date FROM coupons ORDER BY coupon_date ASC').all(),
+       FROM coupons
+       WHERE tenant_id = ?`
+    )
+      .bind(tenantId)
+      .first(),
+    env.DB.prepare('SELECT DISTINCT coupon_date FROM coupons WHERE tenant_id = ? ORDER BY coupon_date ASC')
+      .bind(tenantId)
+      .all(),
   ]);
 
   return jsonResponse({

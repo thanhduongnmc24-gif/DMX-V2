@@ -1,5 +1,6 @@
 import { requireAuth } from '../../_lib/auth.js';
 import { verifyCheckinImageSignature } from '../../_lib/sync-bridge.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 const SAFE_RESPONSE_MIMES = new Set([
   'image/jpeg',
@@ -38,19 +39,46 @@ export async function onRequestGet(context) {
     const auth = await requireAuth(request, env);
     if (auth.error) return auth.error;
 
-    // Tài khoản Khách (PG) tuyệt đối không được đọc ảnh bài viết/đơn nội bộ, và chỉ xem được ảnh check-in nhóm PG
-    if (auth.user.role === 'guest' || auth.user.role === 'pg_manager') {
-      if (r2Key.startsWith('posts/') || r2Key.startsWith('orders/')) {
-        return new Response('Forbidden', { status: 403 });
-      }
-      if (r2Key.startsWith('checkins/')) {
-        const ci = await env.DB.prepare('SELECT nhom, user_id FROM checkins WHERE r2_key = ? LIMIT 1')
-          .bind(r2Key)
-          .first()
-          .catch(() => null);
-        if (!ci || (ci.nhom !== 'PG' && ci.user_id !== auth.user.id)) {
+    const tenantId = getUserTenantId(auth.user);
+    const isGuest = auth.user.role === 'guest' || auth.user.role === 'pg_manager';
+
+    // Tài khoản Khách (PG) tuyệt đối không được đọc ảnh bài viết/đơn nội bộ, và chỉ xem được ảnh check-in nhóm PG cùng cụm
+    if (isGuest && (r2Key.startsWith('posts/') || r2Key.startsWith('orders/'))) {
+      return new Response('Forbidden', { status: 403 });
+    }
+
+    if (r2Key.startsWith('checkins/')) {
+      const ci = await env.DB.prepare('SELECT nhom, user_id, tenant_id FROM checkins WHERE r2_key = ? LIMIT 1')
+        .bind(r2Key)
+        .first()
+        .catch(() => null);
+      if (ci) {
+        if (ci.tenant_id && ci.tenant_id !== tenantId) {
           return new Response('Forbidden', { status: 403 });
         }
+        if (isGuest && ci.nhom !== 'PG' && ci.user_id !== auth.user.id) {
+          return new Response('Forbidden', { status: 403 });
+        }
+      } else if (isGuest) {
+        return new Response('Forbidden', { status: 403 });
+      }
+    } else if (r2Key.startsWith('posts/')) {
+      const imgRow = await env.DB.prepare(
+        'SELECT p.tenant_id FROM post_images pi INNER JOIN posts p ON p.id = pi.post_id WHERE pi.r2_key = ? LIMIT 1'
+      )
+        .bind(r2Key)
+        .first()
+        .catch(() => null);
+      if (imgRow?.tenant_id && imgRow.tenant_id !== tenantId) {
+        return new Response('Forbidden', { status: 403 });
+      }
+    } else if (r2Key.startsWith('orders/')) {
+      const ordRow = await env.DB.prepare('SELECT tenant_id FROM order_requests WHERE image_r2_key = ? LIMIT 1')
+        .bind(r2Key)
+        .first()
+        .catch(() => null);
+      if (ordRow?.tenant_id && ordRow.tenant_id !== tenantId) {
+        return new Response('Forbidden', { status: 403 });
       }
     }
   }
