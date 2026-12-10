@@ -1,6 +1,30 @@
 import { jsonResponse, requireAdmin } from '../../_lib/auth.js';
 import { ensurePushTable, sendPushToSubscription } from '../../_lib/webpush.js';
-import { getUserTenantId } from '../../_lib/tenant.js';
+import { getUserTenantId, normalizeTenantId } from '../../_lib/tenant.js';
+import { requireSyncAuth } from '../../_lib/sync-bridge.js';
+
+async function resolveBroadcastContext(request, env) {
+  const authHeader = String(request.headers.get('Authorization') || '').trim();
+  if (/^Bearer\s+/i.test(authHeader)) {
+    const sync = requireSyncAuth(request, env);
+    if (sync.error) return { error: sync.error };
+    const url = new URL(request.url);
+    const rawTenant = request.headers.get('X-DMX-Tenant') || url.searchParams.get('tenant') || '';
+    const tenantId = normalizeTenantId(rawTenant);
+    return {
+      isBridge: true,
+      tenantId,
+      user: null,
+    };
+  }
+  const auth = await requireAdmin(request, env);
+  if (auth.error) return { error: auth.error };
+  return {
+    isBridge: false,
+    tenantId: getUserTenantId(auth.user),
+    user: auth.user,
+  };
+}
 
 async function listTargetSubscriptions(env, tenantId, excludeUserId = null) {
   await ensurePushTable(env);
@@ -40,11 +64,12 @@ async function listTargetSubscriptions(env, tenantId, excludeUserId = null) {
  */
 export async function onRequestGet(context) {
   const { request, env } = context;
-  const auth = await requireAdmin(request, env);
-  if (auth.error) return auth.error;
+  const ctx = await resolveBroadcastContext(request, env);
+  if (ctx.error) return ctx.error;
 
-  const tenantId = getUserTenantId(auth.user);
-  const subsOthers = await listTargetSubscriptions(env, tenantId, auth.user.id);
+  const tenantId = ctx.tenantId;
+  const excludeId = ctx.user ? ctx.user.id : null;
+  const subsOthers = await listTargetSubscriptions(env, tenantId, excludeId);
   const subsAll = await listTargetSubscriptions(env, tenantId, null);
 
   const uniqueOtherUsers = new Set(subsOthers.map((s) => s.user_id)).size;
@@ -61,13 +86,14 @@ export async function onRequestGet(context) {
 
 /**
  * POST /api/push/broadcast
- * Admin gửi thông báo Web Push tùy chỉnh đến tất cả tài khoản đã bật thông báo trong cụm.
- * Body JSON: { title?: string, message: string, includeSelf?: boolean }
+ * Admin (Web 275 hoặc App DMX-V2 qua cầu nối Worker) gửi thông báo Web Push tùy chỉnh
+ * đến tất cả tài khoản đã bật thông báo trong cụm.
+ * Body JSON: { title?: string, message: string, includeSelf?: boolean, senderName?: string }
  */
 export async function onRequestPost(context) {
   const { request, env } = context;
-  const auth = await requireAdmin(request, env);
-  if (auth.error) return auth.error;
+  const ctx = await resolveBroadcastContext(request, env);
+  if (ctx.error) return ctx.error;
 
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
     return jsonResponse(
@@ -85,7 +111,7 @@ export async function onRequestPost(context) {
 
   const rawTitle = String(body?.title || '').replace(/\s+/g, ' ').trim();
   const rawMessage = String(body?.message || '').trim();
-  const includeSelf = Boolean(body?.includeSelf);
+  const includeSelf = ctx.isBridge ? true : Boolean(body?.includeSelf);
 
   if (!rawMessage) {
     return jsonResponse({ error: 'Vui lòng nhập nội dung thông báo.' }, 400);
@@ -94,17 +120,20 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: 'Nội dung thông báo tối đa 500 ký tự.' }, 400);
   }
 
-  const tenantId = getUserTenantId(auth.user);
-  const subs = await listTargetSubscriptions(env, tenantId, includeSelf ? null : auth.user.id);
+  const tenantId = ctx.tenantId;
+  const excludeId = (!includeSelf && ctx.user) ? ctx.user.id : null;
+  const subs = await listTargetSubscriptions(env, tenantId, excludeId);
 
   if (subs.length === 0) {
     return jsonResponse(
-      { error: 'Hiện chưa có tài khoản nào khác bật thông báo trên thiết bị.' },
+      { error: 'Hiện chưa có tài khoản nào bật thông báo trên thiết bị trong cụm.' },
       400
     );
   }
 
-  const senderName = auth.user.display_name || auth.user.username || 'Admin';
+  const senderName = ctx.isBridge
+    ? String(body?.senderName || 'Quản lý').trim() || 'Quản lý'
+    : (ctx.user.display_name || ctx.user.username || 'Admin');
   const finalTitle = (rawTitle || `Thông báo từ ${senderName}`).slice(0, 100);
   const payload = {
     title: finalTitle,

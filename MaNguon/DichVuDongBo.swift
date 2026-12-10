@@ -1455,6 +1455,28 @@ final class DichVuDongBo {
         guiWorkerDMX(path: "/api/dmx/ops/sync", method: "GET", hoanTat: hoanTat)
     }
 
+    struct PhanHoiGuiPushBroadcast: Decodable {
+        let ok: Bool?
+        let sent_devices: Int?
+        let total_devices: Int?
+        let sent_users: Int?
+    }
+
+    /// Gửi thông báo Web Push từ App DMX-V2 tới các tài khoản đã bật thông báo trên cổng Web DMX275.
+    func guiThongBaoPushDMX275(
+        tieuDe: String,
+        noiDung: String,
+        guiChoChinhMinh: Bool = true,
+        hoanTat: @escaping (Result<PhanHoiGuiPushBroadcast, Error>) -> Void
+    ) {
+        let body: [String: Any] = [
+            "title": tieuDe,
+            "message": noiDung,
+            "includeSelf": guiChoChinhMinh
+        ]
+        guiWorkerDMX(path: "/api/dmx/ops/push-broadcast", method: "POST", bodyDict: body, hoanTat: hoanTat)
+    }
+
     /// Đẩy ma trận phân tuyến & lịch phát tờ rơi chính thức lên Cloudflare D1 của DMX275 (chỉ người giữ quyền duy nhất Chốt tuyến).
     func dayKeHoachPhatToRoiDMX275(
         payload: [String: Any],

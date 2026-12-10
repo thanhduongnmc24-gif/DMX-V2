@@ -3129,6 +3129,57 @@ async function handleDmxApi(request, env, url, ctx = null) {
       return jsonResponse(data, 200);
     }
 
+    // Gửi thông báo Web Push từ App DMX-V2 sang các thiết bị đã bật thông báo trên Web 275
+    if (method === "POST" && path === "/api/dmx/ops/push-broadcast") {
+      if (!user.choDungWeb && !user.laAdmin) {
+        return jsonResponse({
+          loi: `Tài khoản "${user.username}" chưa được Admin cấp quyền dùng Web vệ tinh (DMX275).`,
+          code: "WEB_ACCESS_DISABLED",
+        }, 403);
+      }
+      const syncSecret = String(env.DMX_SYNC_SECRET || "").trim();
+      if (!syncSecret) {
+        return jsonResponse({ loi: "Worker chưa cấu hình khóa DMX_SYNC_SECRET để nối với cổng DMX275." }, 503);
+      }
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return jsonResponse({ loi: "Dữ liệu thông báo không hợp lệ." }, 400);
+      }
+      const title = String(body?.title || "").replace(/\s+/g, " ").trim();
+      const message = String(body?.message || "").trim();
+      if (!message) {
+        return jsonResponse({ loi: "Vui lòng nhập nội dung thông báo." }, 400);
+      }
+      if (message.length > 500) {
+        return jsonResponse({ loi: "Nội dung thông báo tối đa 500 ký tự." }, 400);
+      }
+      const tenant = normalizeWebTenantId(user.username);
+      const baseDmx275 = String(env.DMX275_URL || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
+      const upstream = await fetch(`${baseDmx275}/api/push/broadcast?tenant=${encodeURIComponent(tenant)}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${syncSecret}`,
+          "X-DMX-Tenant": tenant,
+          "Content-Type": "application/json; charset=utf-8",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          title,
+          message,
+          includeSelf: Boolean(body?.includeSelf ?? true),
+          senderName: user.username || "Quản lý",
+        }),
+      });
+      const data = await upstream.json().catch(() => null);
+      if (!upstream.ok || !data) {
+        const msg = data?.error || data?.loi || `Cổng DMX275 không gửi được thông báo (HTTP ${upstream.status}).`;
+        return jsonResponse({ loi: msg }, upstream.status >= 400 ? upstream.status : 502);
+      }
+      return jsonResponse(data, 200);
+    }
+
     // Quản lý Bộ PG riêng trên Web vệ tinh của chính tài khoản App
     if (path === "/api/dmx/ops/pg-staff" && (method === "GET" || method === "POST" || method === "DELETE")) {
       if (!user.choDungWeb) {

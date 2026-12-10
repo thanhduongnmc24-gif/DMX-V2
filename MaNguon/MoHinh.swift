@@ -1316,10 +1316,24 @@ struct DongXepHangEventNhanVien: Hashable {
     var tongDoanhThu: Double
     var soNgayCoSo: Int
     var targetEvent: Double
+    var soNgayConLai: Int
 
     var phanTramHT: Double {
         guard targetEvent > 0.0001 else { return 0 }
         return (tongDoanhThu / targetEvent) * 100.0
+    }
+
+    var conThieu: Double {
+        guard targetEvent > 0.0001 else { return 0 }
+        return max(0, targetEvent - tongDoanhThu)
+    }
+
+    var canChayMoiNgay: Double {
+        guard targetEvent > 0.0001, conThieu > 0.0001 else { return 0 }
+        if soNgayConLai > 0 {
+            return conThieu / Double(soNgayConLai)
+        }
+        return conThieu
     }
 }
 
@@ -3396,7 +3410,8 @@ final class KhoDuLieu {
         cacNgay: [NgayTrongEventNV],
         danhSach: [DongXepHangEventNhanVien],
         tongDoanhThuSieuThi: Double,
-        tongTargetSieuThi: Double
+        tongTargetSieuThi: Double,
+        soNgayConLai: Int
     ) {
         khoaTruyCap.lock()
         defer { khoaTruyCap.unlock() }
@@ -3474,6 +3489,29 @@ final class KhoDuLieu {
         // Chỉ giữ lại các ngày trong khoảng Event thực sự có số liệu Realtime
         let cacNgayCoSo = danhSachNgayEvent.filter { tapKhoaNgayCoSo.contains($0.khoaNgay) }
 
+        // Tính số ngày còn lại của Event (tính theo ngày thực tế hôm nay)
+        let homNay = lich.startOfDay(for: Date())
+        let khoaHomNay = TienIchNgay.khoa.string(from: homNay)
+        let soNgayConLai: Int
+        if let d1 = event.dateBatDau, let d2 = event.dateKetThuc {
+            let bd = lich.startOfDay(for: min(d1, d2))
+            let kt = lich.startOfDay(for: max(d1, d2))
+            if homNay < bd {
+                soNgayConLai = event.soNgay
+            } else if homNay > kt {
+                soNgayConLai = 0
+            } else {
+                let tuHomNayDenKetThuc = max(1, (lich.dateComponents([.day], from: homNay, to: kt).day ?? 0) + 1)
+                if tapKhoaNgayCoSo.contains(khoaHomNay) && tuHomNayDenKetThuc > 1 {
+                    soNgayConLai = tuHomNayDenKetThuc - 1
+                } else {
+                    soNgayConLai = tuHomNayDenKetThuc
+                }
+            }
+        } else {
+            soNgayConLai = max(0, event.soNgay - cacNgayCoSo.count)
+        }
+
         var tatCaNV = dsNV
         for nvPhu in dsNVBoSung.values.sorted(by: { $0.hoTen.localizedCaseInsensitiveCompare($1.hoTen) == .orderedAscending }) {
             if !tatCaMaSet.contains(nvPhu.maNV) {
@@ -3504,7 +3542,8 @@ final class KhoDuLieu {
                 doanhThuTheoNgay: theoNgay,
                 tongDoanhThu: tongNV,
                 soNgayCoSo: soNgayCoSo,
-                targetEvent: targetNV
+                targetEvent: targetNV,
+                soNgayConLai: soNgayConLai
             ))
         }
 
@@ -3515,7 +3554,7 @@ final class KhoDuLieu {
             return a.nhanVien.hoTen.localizedCaseInsensitiveCompare(b.nhanVien.hoTen) == .orderedAscending
         }
 
-        return (cacNgayCoSo, ketQua, tongST, tongTarget)
+        return (cacNgayCoSo, ketQua, tongST, tongTarget, soNgayConLai)
     }
 
     func tongHopNhanVien(

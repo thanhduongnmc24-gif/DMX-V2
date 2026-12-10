@@ -6,6 +6,7 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
     private let thanhDieuKhien = UIView()
     private let nutLichSuEvent = UIButton(type: .system)
     private let nutTaoEvent = UIButton(type: .system)
+    private let nutGuiThongBaoPush = UIButton(type: .system)
     private let nutSuaEvent = UIButton(type: .system)
 
     private let khungThongTinEvent = UIView()
@@ -32,12 +33,13 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
     private var danhSach: [DongXepHangEventNhanVien] = []
     private var tongDoanhThuSieuThi: Double = 0
     private var tongTargetSieuThi: Double = 0
+    private var soNgayConLai: Int = 0
 
     var khiThayDoiEvent: (() -> Void)?
 
     private var chieuRongCot: [CGFloat] {
-        // [Hạng, Nhân viên, Target, Tổng DT Event, % HT Target, Ngày có số 1, Ngày có số 2, ...]
-        var cot: [CGFloat] = [42, 150, 74, 84, 72]
+        // [Hạng, Nhân viên, Target, Tổng DT Event, % HT Target, Cần chạy/ngày, Ngày có số 1, ...]
+        var cot: [CGFloat] = [42, 150, 74, 84, 72, 78]
         for _ in cacNgayEvent {
             cot.append(64)
         }
@@ -69,7 +71,7 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
     private func thietLapGiaoDien() {
         backgroundColor = .clear
 
-        // 1. Thanh điều khiển trên cùng: [🕒 Lịch sử Event ▾] ... [+ Tạo Event] [⚙️]
+        // 1. Thanh điều khiển trên cùng: [🕒 Lịch sử ▾] [+ Tạo Event] [🔔] [⚙️]
         thanhDieuKhien.translatesAutoresizingMaskIntoConstraints = false
 
         let cfgHist = UIImage.SymbolConfiguration(pointSize: 11.5, weight: .bold)
@@ -95,10 +97,23 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
         nutTaoEvent.tintColor = .white
         nutTaoEvent.setTitleColor(.white, for: .normal)
         nutTaoEvent.layer.cornerRadius = 8
-        nutTaoEvent.contentEdgeInsets = UIEdgeInsets(top: 4, left: 10, bottom: 4, right: 10)
+        nutTaoEvent.contentEdgeInsets = UIEdgeInsets(top: 4, left: 9, bottom: 4, right: 9)
         nutTaoEvent.setContentHuggingPriority(.required, for: .horizontal)
         nutTaoEvent.setContentCompressionResistancePriority(.required, for: .horizontal)
         nutTaoEvent.addTarget(self, action: #selector(bamTaoEventMoi), for: .touchUpInside)
+
+        let cfgBell = UIImage.SymbolConfiguration(pointSize: 12.5, weight: .bold)
+        nutGuiThongBaoPush.setImage(UIImage(systemName: "bell.badge.fill", withConfiguration: cfgBell), for: .normal)
+        nutGuiThongBaoPush.setTitle(nil, for: .normal)
+        nutGuiThongBaoPush.accessibilityLabel = "Gửi thông báo Push tiến độ Event"
+        nutGuiThongBaoPush.backgroundColor = BangMauBCTD.vangKhaPill
+        nutGuiThongBaoPush.tintColor = BangMauBCTD.vangKhaChu
+        nutGuiThongBaoPush.layer.cornerRadius = 8
+        nutGuiThongBaoPush.layer.borderWidth = 1
+        nutGuiThongBaoPush.layer.borderColor = BangMauBCTD.vangKhaVach.withAlphaComponent(0.45).cgColor
+        nutGuiThongBaoPush.translatesAutoresizingMaskIntoConstraints = false
+        nutGuiThongBaoPush.widthAnchor.constraint(equalToConstant: 32).isActive = true
+        nutGuiThongBaoPush.addTarget(self, action: #selector(bamGuiThongBaoPush), for: .touchUpInside)
 
         let cfgEdit = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
         nutSuaEvent.setImage(UIImage(systemName: "slider.horizontal.3", withConfiguration: cfgEdit), for: .normal)
@@ -113,7 +128,7 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
         nutSuaEvent.widthAnchor.constraint(equalToConstant: 32).isActive = true
         nutSuaEvent.addTarget(self, action: #selector(bamSuaEventDangXem), for: .touchUpInside)
 
-        let hangTren = UIStackView(arrangedSubviews: [nutLichSuEvent, nutTaoEvent, nutSuaEvent])
+        let hangTren = UIStackView(arrangedSubviews: [nutLichSuEvent, nutTaoEvent, nutGuiThongBaoPush, nutSuaEvent])
         hangTren.axis = .horizontal
         hangTren.spacing = 6
         hangTren.alignment = .fill
@@ -136,7 +151,7 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
         nhanTenEvent.textColor = BangMauBCTD.chuChinh
         nhanTenEvent.numberOfLines = 1
 
-        nhanKhoangNgay.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+        nhanKhoangNgay.font = .monospacedDigitSystemFont(ofSize: 10.8, weight: .semibold)
         nhanKhoangNgay.textColor = BangMauBCTD.xanhChuDaoDam
         nhanKhoangNgay.backgroundColor = BangMauBCTD.tagNen
         nhanKhoangNgay.layer.cornerRadius = 6
@@ -287,12 +302,14 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
 
         let soLichSu = dsEvent.count
         nutSuaEvent.isHidden = (ev == nil)
+        nutGuiThongBaoPush.isHidden = (ev == nil)
 
         guard let ev else {
             cacNgayEvent = []
             danhSach = []
             tongDoanhThuSieuThi = 0
             tongTargetSieuThi = 0
+            soNgayConLai = 0
             nutLichSuEvent.setTitle(" Lịch sử Event", for: .normal)
             khungThongTinEvent.isHidden = true
             cuonNgang.isHidden = true
@@ -306,6 +323,7 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
         danhSach = kq.danhSach
         tongDoanhThuSieuThi = kq.tongDoanhThuSieuThi
         tongTargetSieuThi = kq.tongTargetSieuThi
+        soNgayConLai = kq.soNgayConLai
 
         nutLichSuEvent.setTitle(soLichSu > 1 ? " Lịch sử (\(soLichSu)) ▾" : " Lịch sử Event ▾", for: .normal)
         khungThongTinEvent.isHidden = false
@@ -313,7 +331,8 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
         khungTrong.isHidden = true
 
         nhanTenEvent.text = "🏆 \(ev.tenEvent)"
-        nhanKhoangNgay.text = "  \(ev.chuoiKhoangNgay) (\(cacNgayEvent.count)/\(ev.soNgay) ngày có số)  "
+        let trangThaiNgay = (soNgayConLai > 0) ? "Còn \(soNgayConLai) ngày" : "Đã kết thúc"
+        nhanKhoangNgay.text = "  \(ev.chuoiKhoangNgay) • \(trangThaiNgay)  "
 
         if tongTargetSieuThi > 0.0001 {
             nhanChiSoTarget.text = "Target: \(tongTargetSieuThi.chuoiSoGonVN) tr"
@@ -347,13 +366,14 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
         let ds = kq.danhSach
         let tongST = kq.tongDoanhThuSieuThi
         let tongTG = kq.tongTargetSieuThi
+        let ngayCon = kq.soNgayConLai
 
-        // Cột: [Hạng, Nhân viên, Target, Tổng DT Event, % HT Target, Ngày có số 1..N]
-        var cacRong: [CGFloat] = [44, 174, 78, 92, 76]
+        // Cột: [Hạng, Nhân viên, Target, Tổng DT Event, % HT Target, Cần chạy/ngày, Ngày có số 1..N]
+        var cacRong: [CGFloat] = [44, 172, 76, 90, 74, 82]
         for _ in cacNgay {
             cacRong.append(66)
         }
-        let rongBang = max(580, cacRong.reduce(0, +))
+        let rongBang = max(620, cacRong.reduce(0, +))
         let le: CGFloat = 18
         let rongAnh = rongBang + le * 2
 
@@ -398,7 +418,8 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
         lbTieuDe.minimumScaleFactor = 0.75
         banner.addSubview(lbTieuDe)
 
-        var phanPhu: [String] = ["📅 \(ev.chuoiKhoangNgay) (\(cacNgay.count)/\(ev.soNgay) ngày có số)"]
+        let trangThaiNgay = (ngayCon > 0) ? "Còn \(ngayCon) ngày" : "Đã kết thúc"
+        var phanPhu: [String] = ["📅 \(ev.chuoiKhoangNgay) (\(cacNgay.count)/\(ev.soNgay) ngày có số • \(trangThaiNgay))"]
         if !thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             phanPhu.append(thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines))
         }
@@ -477,7 +498,7 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
         headerView.backgroundColor = mauHeaderDam
         khungBang.addSubview(headerView)
 
-        var tieuDeCot: [String] = ["HẠNG", "NHÂN VIÊN", "TARGET", "TỔNG DT\nEVENT", "% HT\nTARGET"]
+        var tieuDeCot: [String] = ["HẠNG", "NHÂN VIÊN", "TARGET", "TỔNG DT\nEVENT", "% HT\nTARGET", "CẦN CHẠY\n/ NGÀY"]
         for ng in cacNgay {
             tieuDeCot.append("\(ng.thuNgan)\n\(ng.nhanNgan)")
         }
@@ -488,9 +509,9 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
             let lb = UILabel(frame: CGRect(x: xCol + 4, y: 2, width: w - 8, height: caoHeaderBang - 5))
             lb.text = td
             lb.font = .systemFont(ofSize: 10, weight: .bold)
-            lb.textColor = (i == 2 || i == 3 || i == 4) ? mauVang : .white
+            lb.textColor = (i >= 2 && i <= 5) ? mauVang : .white
             lb.numberOfLines = 2
-            lb.textAlignment = (i == 1) ? .left : ((i == 2 || i == 3) ? .right : .center)
+            lb.textAlignment = (i == 1) ? .left : ((i == 2 || i == 3 || i == 5) ? .right : .center)
             lb.adjustsFontSizeToFitWidth = true
             lb.minimumScaleFactor = 0.78
             headerView.addSubview(lb)
@@ -624,8 +645,35 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
                         dongView.addSubview(lb)
                     }
 
+                case 5: // CẦN CHẠY / NGÀY
+                    let lb = UILabel(frame: rect.insetBy(dx: 5, dy: 2))
+                    if row.targetEvent <= 0.0001 {
+                        lb.text = "–"
+                        lb.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
+                        lb.textColor = mauChuPhu
+                        lb.textAlignment = .center
+                    } else if row.conThieu <= 0.0001 {
+                        lb.text = "Đạt ✓"
+                        lb.font = .systemFont(ofSize: 11.5, weight: .heavy)
+                        lb.textColor = mauXanhDat
+                        lb.textAlignment = .center
+                    } else if row.soNgayConLai == 0 {
+                        lb.text = "-\(row.conThieu.chuoiSoLieu)"
+                        lb.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)
+                        lb.textColor = mauDoYeu
+                        lb.textAlignment = .right
+                    } else {
+                        lb.text = "\(row.canChayMoiNgay.chuoiSoLieu)/ng"
+                        lb.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)
+                        lb.textColor = (row.phanTramHT >= 80.0) ? mauCamKha : mauDoYeu
+                        lb.textAlignment = .right
+                    }
+                    lb.adjustsFontSizeToFitWidth = true
+                    lb.minimumScaleFactor = 0.76
+                    dongView.addSubview(lb)
+
                 default: // Các ngày có số
-                    let idxNgay = i - 5
+                    let idxNgay = i - 6
                     let lb = UILabel(frame: rect.insetBy(dx: 5, dy: 2))
                     if idxNgay >= 0 && idxNgay < cacNgay.count {
                         let val = row.doanhThuTheoNgay[cacNgay[idxNgay].khoaNgay] ?? 0
@@ -695,8 +743,32 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
                 lb.textColor = mauHeaderDam
                 lb.textAlignment = .center
                 dongTong.addSubview(lb)
-            } else if i >= 5 {
-                let idxNgay = i - 5
+            } else if i == 5 {
+                let lb = UILabel(frame: rect.insetBy(dx: 5, dy: 2))
+                let conThieuST = max(0, tongTG - tongST)
+                if tongTG <= 0.0001 {
+                    lb.text = "–"
+                    lb.textAlignment = .center
+                    lb.textColor = mauChuPhu
+                } else if conThieuST <= 0.0001 {
+                    lb.text = "Đạt ✓"
+                    lb.textAlignment = .center
+                    lb.textColor = mauXanhDat
+                } else if ngayCon == 0 {
+                    lb.text = "-\(conThieuST.chuoiSoLieu)"
+                    lb.textAlignment = .right
+                    lb.textColor = mauDoYeu
+                } else {
+                    lb.text = "\((conThieuST / Double(ngayCon)).chuoiSoLieu)/ng"
+                    lb.textAlignment = .right
+                    lb.textColor = mauCamKha
+                }
+                lb.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .heavy)
+                lb.adjustsFontSizeToFitWidth = true
+                lb.minimumScaleFactor = 0.76
+                dongTong.addSubview(lb)
+            } else if i >= 6 {
+                let idxNgay = i - 6
                 let tongNgay = ds.reduce(0.0) { $0 + ($1.doanhThuTheoNgay[cacNgay[idxNgay].khoaNgay] ?? 0) }
                 let lb = UILabel(frame: rect.insetBy(dx: 5, dy: 2))
                 lb.text = abs(tongNgay) > 0.0001 ? tongNgay.chuoiSoLieu : "–"
@@ -762,6 +834,20 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
         vc.present(nav, animated: true)
     }
 
+    @objc private func bamGuiThongBaoPush() {
+        guard let vc = timViewControllerCha(), let ev = eventDangXem else { return }
+        let pushVC = ManHinhGuiThongBaoEventNV(
+            event: ev,
+            danhSach: danhSach,
+            tongDT: tongDoanhThuSieuThi,
+            tongTarget: tongTargetSieuThi,
+            soNgayConLai: soNgayConLai
+        )
+        let nav = UINavigationController(rootViewController: pushVC)
+        nav.modalPresentationStyle = .pageSheet
+        vc.present(nav, animated: true)
+    }
+
     // MARK: - Cố định cột Nhân viên khi trượt ngang
 
     private func capNhatViTriCotTenCoDinh() {
@@ -804,7 +890,7 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
         let khung = UIView(frame: CGRect(x: 0, y: 0, width: rongBang, height: caoHeader))
         khung.backgroundColor = BangMauBCTD.nenHeaderBang
 
-        var tieuDe: [String] = ["HẠNG", "NHÂN VIÊN", "TARGET", "TỔNG DT\nEVENT", "% HT\nTARGET"]
+        var tieuDe: [String] = ["HẠNG", "NHÂN VIÊN", "TARGET", "TỔNG DT\nEVENT", "% HT\nTARGET", "CẦN CHẠY\n/ NGÀY"]
         for ng in cacNgayEvent {
             tieuDe.append("\(ng.thuNgan)\n\(ng.nhanNgan)")
         }
@@ -840,9 +926,9 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
                 let lb = UILabel(frame: CGRect(x: xHienTai + 3, y: 2, width: w - 6, height: caoHeader - 5))
                 lb.text = chu
                 lb.font = .systemFont(ofSize: 9.5, weight: .bold)
-                lb.textColor = (i == 2 || i == 3 || i == 4) ? BangMauBCTD.vangChuDao : .white
+                lb.textColor = (i >= 2 && i <= 5) ? BangMauBCTD.vangChuDao : .white
                 lb.numberOfLines = 2
-                lb.textAlignment = (i == 0 || i == 4 || i >= 5) ? .center : .right
+                lb.textAlignment = (i == 0 || i == 4 || i >= 6) ? .center : .right
                 lb.adjustsFontSizeToFitWidth = true
                 lb.minimumScaleFactor = 0.78
                 khung.addSubview(lb)
@@ -1033,8 +1119,35 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
                     khung.addSubview(lb)
                 }
 
+            case 5: // Cần chạy / ngày
+                let lb = UILabel(frame: rect.insetBy(dx: 4, dy: 2))
+                if row.targetEvent <= 0.0001 {
+                    lb.text = "–"
+                    lb.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
+                    lb.textColor = BangMauBCTD.chuMo
+                    lb.textAlignment = .center
+                } else if row.conThieu <= 0.0001 {
+                    lb.text = "Đạt ✓"
+                    lb.font = .systemFont(ofSize: 11.5, weight: .heavy)
+                    lb.textColor = BangMauBCTD.xanhDatChu
+                    lb.textAlignment = .center
+                } else if row.soNgayConLai == 0 {
+                    lb.text = "-\(row.conThieu.chuoiSoLieu)"
+                    lb.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)
+                    lb.textColor = BangMauBCTD.doYeuChu
+                    lb.textAlignment = .right
+                } else {
+                    lb.text = "\(row.canChayMoiNgay.chuoiSoLieu)/ng"
+                    lb.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)
+                    lb.textColor = (row.phanTramHT >= 80.0) ? BangMauBCTD.vangKhaChu : BangMauBCTD.doYeuChu
+                    lb.textAlignment = .right
+                }
+                lb.adjustsFontSizeToFitWidth = true
+                lb.minimumScaleFactor = 0.76
+                khung.addSubview(lb)
+
             default: // Doanh thu Realtime từng ngày có số
-                let idxNgay = i - 5
+                let idxNgay = i - 6
                 let lb = UILabel(frame: rect.insetBy(dx: 4, dy: 2))
                 if idxNgay >= 0 && idxNgay < cacNgayEvent.count {
                     let khoa = cacNgayEvent[idxNgay].khoaNgay
@@ -1690,7 +1803,8 @@ final class ManHinhLichSuEventNV: UIViewController, UITableViewDataSource, UITab
         cfg.textProperties.font = .systemFont(ofSize: 15, weight: .bold)
         cfg.textProperties.color = dangChon ? BangMauBCTD.xanhChuDaoDam : BangMauBCTD.chuChinh
 
-        var dongPhu: [String] = ["📅 \(ev.chuoiKhoangNgay) (\(kq.cacNgay.count)/\(ev.soNgay) ngày có số)"]
+        let trangThai = (kq.soNgayConLai > 0) ? "Còn \(kq.soNgayConLai) ngày" : "Đã kết thúc"
+        var dongPhu: [String] = ["📅 \(ev.chuoiKhoangNgay) (\(kq.cacNgay.count)/\(ev.soNgay) ngày có số • \(trangThai))"]
         var dongThongSo: [String] = ["Tổng DT: \(kq.tongDoanhThuSieuThi.chuoiSoLieu) tr"]
         if kq.tongTargetSieuThi > 0.0001 {
             dongThongSo.append("Target: \(kq.tongTargetSieuThi.chuoiSoGonVN) tr")
@@ -1750,5 +1864,354 @@ final class ManHinhLichSuEventNV: UIViewController, UITableViewDataSource, UITab
             done(true)
         }
         return UISwipeActionsConfiguration(actions: [xoa])
+    }
+}
+
+// MARK: - Màn Hình Gửi Thông Báo Push Tiến Độ Event (Qua Web 275)
+
+final class ManHinhGuiThongBaoEventNV: UIViewController, UITextViewDelegate {
+    private let event: DotEventNhanVien
+    private let danhSach: [DongXepHangEventNhanVien]
+    private let tongDT: Double
+    private let tongTarget: Double
+    private let soNgayConLai: Int
+
+    private let cuon = UIScrollView()
+    private let oTieuDe = UITextField()
+    private let oNoiDung = UITextView()
+    private let nhanDemKyTu = UILabel()
+    private let nhanTrangThai = UILabel()
+    private let nutGuiPush = UIButton(type: .system)
+    private let nutCopy = UIButton(type: .system)
+    private let vongQuay = UIActivityIndicatorView(style: .medium)
+
+    init(
+        event: DotEventNhanVien,
+        danhSach: [DongXepHangEventNhanVien],
+        tongDT: Double,
+        tongTarget: Double,
+        soNgayConLai: Int
+    ) {
+        self.event = event
+        self.danhSach = danhSach
+        self.tongDT = tongDT
+        self.tongTarget = tongTarget
+        self.soNgayConLai = soNgayConLai
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = BangMauBCTD.nenTrang
+        title = "Gửi thông báo Push"
+
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+            title: "Đóng",
+            style: .plain,
+            target: self,
+            action: #selector(bamDong)
+        )
+
+        let tapAn = UITapGestureRecognizer(target: self, action: #selector(anBanPhim))
+        tapAn.cancelsTouchesInView = false
+        view.addGestureRecognizer(tapAn)
+
+        thietLapGiaoDien()
+        apDungMauTienDoEvent()
+    }
+
+    private func thietLapGiaoDien() {
+        cuon.alwaysBounceVertical = true
+        cuon.keyboardDismissMode = .interactive
+        cuon.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(cuon)
+
+        func taoNutMau(_ tieuDe: String, action: Selector) -> UIButton {
+            let b = UIButton(type: .system)
+            b.setTitle(tieuDe, for: .normal)
+            b.titleLabel?.font = .systemFont(ofSize: 12, weight: .bold)
+            b.titleLabel?.numberOfLines = 1
+            b.titleLabel?.adjustsFontSizeToFitWidth = true
+            b.titleLabel?.minimumScaleFactor = 0.78
+            b.backgroundColor = BangMauBCTD.tagNen
+            b.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+            b.layer.cornerRadius = 8
+            b.contentEdgeInsets = UIEdgeInsets(top: 7, left: 8, bottom: 7, right: 8)
+            b.addTarget(self, action: action, for: .touchUpInside)
+            return b
+        }
+
+        let hangMau = UIStackView(arrangedSubviews: [
+            taoNutMau("🏆 Tiến độ Event", action: #selector(apDungMauTienDoEvent)),
+            taoNutMau("⏰ Nhắc chốt số", action: #selector(apDungMauNhacChotSo)),
+            taoNutMau("🔥 Nhắc nhóm cuối", action: #selector(apDungMauDocThuc))
+        ])
+        hangMau.axis = .horizontal
+        hangMau.spacing = 6
+        hangMau.distribution = .fillEqually
+
+        let the = UIView()
+        the.backgroundColor = BangMauBCTD.nenThe
+        the.layer.cornerRadius = 14
+        the.layer.borderWidth = 1
+        the.layer.borderColor = BangMauBCTD.vienThe.cgColor
+
+        func taoNhan(_ t: String) -> UILabel {
+            let lb = UILabel()
+            lb.text = t
+            lb.font = .systemFont(ofSize: 12, weight: .bold)
+            lb.textColor = BangMauBCTD.chuPhu
+            return lb
+        }
+
+        oTieuDe.placeholder = "Tiêu đề thông báo..."
+        oTieuDe.font = .systemFont(ofSize: 14.5, weight: .bold)
+        oTieuDe.textColor = BangMauBCTD.chuChinh
+        oTieuDe.backgroundColor = BangMauBCTD.nenONhap
+        oTieuDe.layer.cornerRadius = 10
+        oTieuDe.layer.borderWidth = 1
+        oTieuDe.layer.borderColor = BangMauBCTD.vienDam.cgColor
+        oTieuDe.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 1))
+        oTieuDe.leftViewMode = .always
+        oTieuDe.clearButtonMode = .whileEditing
+        oTieuDe.heightAnchor.constraint(equalToConstant: 42).isActive = true
+
+        oNoiDung.font = .systemFont(ofSize: 14, weight: .regular)
+        oNoiDung.textColor = BangMauBCTD.chuChinh
+        oNoiDung.backgroundColor = BangMauBCTD.nenONhap
+        oNoiDung.layer.cornerRadius = 10
+        oNoiDung.layer.borderWidth = 1
+        oNoiDung.layer.borderColor = BangMauBCTD.vienDam.cgColor
+        oNoiDung.textContainerInset = UIEdgeInsets(top: 10, left: 8, bottom: 10, right: 8)
+        oNoiDung.delegate = self
+        oNoiDung.heightAnchor.constraint(equalToConstant: 150).isActive = true
+
+        nhanDemKyTu.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
+        nhanDemKyTu.textColor = BangMauBCTD.chuPhu
+        nhanDemKyTu.textAlignment = .right
+
+        let nganForm = UIStackView(arrangedSubviews: [
+            taoNhan("CHỌN MẪU SOẠN NHANH"),
+            hangMau,
+            taoNhan("TIÊU ĐỀ THÔNG BÁO"),
+            oTieuDe,
+            taoNhan("NỘI DUNG GỬI ĐẾN CÁC TÀI KHOẢN ĐÃ BẬT THÔNG BÁO (WEB 275)"),
+            oNoiDung,
+            nhanDemKyTu
+        ])
+        nganForm.axis = .vertical
+        nganForm.spacing = 8
+        nganForm.setCustomSpacing(14, after: hangMau)
+        nganForm.setCustomSpacing(12, after: oTieuDe)
+        nganForm.translatesAutoresizingMaskIntoConstraints = false
+        the.addSubview(nganForm)
+        NSLayoutConstraint.activate([
+            nganForm.topAnchor.constraint(equalTo: the.topAnchor, constant: 14),
+            nganForm.leadingAnchor.constraint(equalTo: the.leadingAnchor, constant: 14),
+            nganForm.trailingAnchor.constraint(equalTo: the.trailingAnchor, constant: -14),
+            nganForm.bottomAnchor.constraint(equalTo: the.bottomAnchor, constant: -14)
+        ])
+
+        nhanTrangThai.font = .systemFont(ofSize: 13, weight: .semibold)
+        nhanTrangThai.textAlignment = .center
+        nhanTrangThai.numberOfLines = 0
+        nhanTrangThai.isHidden = true
+
+        nutGuiPush.setImage(UIImage(systemName: "bell.badge.fill"), for: .normal)
+        nutGuiPush.setTitle(" Gửi thông báo Push ngay", for: .normal)
+        nutGuiPush.titleLabel?.font = .systemFont(ofSize: 15, weight: .bold)
+        nutGuiPush.backgroundColor = BangMauBCTD.xanhChuDao
+        nutGuiPush.tintColor = .white
+        nutGuiPush.setTitleColor(.white, for: .normal)
+        nutGuiPush.layer.cornerRadius = 12
+        nutGuiPush.heightAnchor.constraint(equalToConstant: 48).isActive = true
+        nutGuiPush.addTarget(self, action: #selector(bamGuiPush), for: .touchUpInside)
+
+        vongQuay.hidesWhenStopped = true
+        vongQuay.color = .white
+        vongQuay.translatesAutoresizingMaskIntoConstraints = false
+        nutGuiPush.addSubview(vongQuay)
+        NSLayoutConstraint.activate([
+            vongQuay.trailingAnchor.constraint(equalTo: nutGuiPush.trailingAnchor, constant: -16),
+            vongQuay.centerYAnchor.constraint(equalTo: nutGuiPush.centerYAnchor)
+        ])
+
+        nutCopy.setImage(UIImage(systemName: "doc.on.doc"), for: .normal)
+        nutCopy.setTitle(" Copy nội dung (dán Zalo / LINE)", for: .normal)
+        nutCopy.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+        nutCopy.backgroundColor = BangMauBCTD.nenThe
+        nutCopy.tintColor = BangMauBCTD.chuChinh
+        nutCopy.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
+        nutCopy.layer.cornerRadius = 12
+        nutCopy.layer.borderWidth = 1
+        nutCopy.layer.borderColor = BangMauBCTD.vienDam.cgColor
+        nutCopy.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        nutCopy.addTarget(self, action: #selector(bamCopy), for: .touchUpInside)
+
+        let nganChinh = UIStackView(arrangedSubviews: [the, nhanTrangThai, nutGuiPush, nutCopy])
+        nganChinh.axis = .vertical
+        nganChinh.spacing = 12
+        nganChinh.translatesAutoresizingMaskIntoConstraints = false
+        cuon.addSubview(nganChinh)
+
+        NSLayoutConstraint.activate([
+            cuon.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            cuon.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            cuon.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            cuon.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            nganChinh.topAnchor.constraint(equalTo: cuon.contentLayoutGuide.topAnchor, constant: 14),
+            nganChinh.leadingAnchor.constraint(equalTo: cuon.frameLayoutGuide.leadingAnchor, constant: 14),
+            nganChinh.trailingAnchor.constraint(equalTo: cuon.frameLayoutGuide.trailingAnchor, constant: -14),
+            nganChinh.bottomAnchor.constraint(equalTo: cuon.contentLayoutGuide.bottomAnchor, constant: -24)
+        ])
+    }
+
+    private func capNhatDemKyTu() {
+        let n = oNoiDung.text.trimmingCharacters(in: .whitespacesAndNewlines).count
+        nhanDemKyTu.text = "\(n)/500 ký tự"
+        nhanDemKyTu.textColor = (n > 500) ? BangMauBCTD.doYeuChu : BangMauBCTD.chuPhu
+    }
+
+    func textViewDidChange(_ textView: UITextView) {
+        capNhatDemKyTu()
+    }
+
+    private func tenNgan(_ hoTen: String) -> String {
+        let parts = hoTen.split(separator: " ")
+        if parts.count >= 2 {
+            return parts.suffix(2).joined(separator: " ")
+        }
+        return hoTen
+    }
+
+    @objc private func apDungMauTienDoEvent() {
+        oTieuDe.text = "🏆 Tiến độ \(event.tenEvent)"
+        var dong: [String] = []
+        if tongTarget > 0.0001 {
+            let pt = (tongDT / tongTarget) * 100.0
+            dong.append("Siêu thị đạt \(tongDT.chuoiSoLieu)/\(tongTarget.chuoiSoGonVN) tr (\(String(format: "%.1f%%", pt))).")
+            let conThieu = max(0, tongTarget - tongDT)
+            if conThieu > 0.0001 && soNgayConLai > 0 {
+                dong.append("Còn \(soNgayConLai) ngày • Cần chạy \((conThieu / Double(soNgayConLai)).chuoiSoLieu) tr/ngày.")
+            }
+        } else {
+            dong.append("Tổng DT Event hiện tại: \(tongDT.chuoiSoLieu) tr QĐ.")
+        }
+
+        let top3 = danhSach.prefix(3).filter { abs($0.tongDoanhThu) > 0.0001 }
+        if !top3.isEmpty {
+            let medals = ["🥇", "🥈", "🥉"]
+            let chuoiTop = top3.enumerated().map { idx, r in
+                "\(medals[idx]) \(tenNgan(r.nhanVien.hoTen)): \(r.tongDoanhThu.chuoiSoLieu)tr"
+            }.joined(separator: " | ")
+            dong.append("Top 3: \(chuoiTop)")
+        }
+        oNoiDung.text = dong.joined(separator: "\n")
+        capNhatDemKyTu()
+    }
+
+    @objc private func apDungMauNhacChotSo() {
+        oTieuDe.text = "⏰ Nhắc đẩy đơn & chốt số — \(event.tenEvent)"
+        var dong: [String] = ["Anh em tranh thủ chốt đơn Realtime hôm nay cho đợt \(event.tenEvent) nhé!"]
+        if tongTarget > 0.0001 {
+            let pt = (tongDT / tongTarget) * 100.0
+            let conThieu = max(0, tongTarget - tongDT)
+            dong.append("Hiện đạt \(String(format: "%.1f%%", pt)) (\(tongDT.chuoiSoLieu)/\(tongTarget.chuoiSoGonVN) tr).")
+            if conThieu > 0.0001 && soNgayConLai > 0 {
+                dong.append("Còn \(soNgayConLai) ngày, cả nhà cùng giữ nhịp \((conThieu / Double(soNgayConLai)).chuoiSoLieu) tr/ngày để về đích!")
+            }
+        }
+        oNoiDung.text = dong.joined(separator: "\n")
+        capNhatDemKyTu()
+    }
+
+    @objc private func apDungMauDocThuc() {
+        oTieuDe.text = "🔥 Tăng tốc về đích — \(event.tenEvent)"
+        let nhomChuaDat = danhSach
+            .filter { $0.targetEvent > 0.0001 && $0.phanTramHT < 100.0 }
+            .sorted { $0.phanTramHT < $1.phanTramHT }
+            .prefix(5)
+
+        var dong: [String] = []
+        if nhomChuaDat.isEmpty {
+            dong.append("Cả đội đang bám sát mục tiêu \(event.tenEvent), anh em tiếp tục giữ phong độ nhé!")
+        } else {
+            dong.append("Các bạn cần tăng tốc \(event.tenEvent)\(soNgayConLai > 0 ? " (còn \(soNgayConLai) ngày)" : ""):")
+            for r in nhomChuaDat {
+                let canMoiNgay = (soNgayConLai > 0) ? " • cần \(r.canChayMoiNgay.chuoiSoLieu)tr/ng" : ""
+                dong.append("• \(tenNgan(r.nhanVien.hoTen)): \(String(format: "%.0f%%", r.phanTramHT))\(canMoiNgay)")
+            }
+        }
+        oNoiDung.text = dong.joined(separator: "\n")
+        capNhatDemKyTu()
+    }
+
+    @objc private func anBanPhim() {
+        view.endEditing(true)
+    }
+
+    @objc private func bamDong() {
+        dismiss(animated: true)
+    }
+
+    @objc private func bamCopy() {
+        let td = (oTieuDe.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let nd = oNoiDung.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        UIPasteboard.general.string = td.isEmpty ? nd : "\(td)\n\(nd)"
+        nhanTrangThai.isHidden = false
+        nhanTrangThai.textColor = BangMauBCTD.xanhDatChu
+        nhanTrangThai.text = "📋 Đã copy nội dung vào bộ nhớ tạm!"
+    }
+
+    @objc private func bamGuiPush() {
+        view.endEditing(true)
+        let td = (oTieuDe.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let nd = oNoiDung.text.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !nd.isEmpty else {
+            nhanTrangThai.isHidden = false
+            nhanTrangThai.textColor = BangMauBCTD.doYeuChu
+            nhanTrangThai.text = "Vui lòng nhập nội dung thông báo."
+            return
+        }
+        guard nd.count <= 500 else {
+            nhanTrangThai.isHidden = false
+            nhanTrangThai.textColor = BangMauBCTD.doYeuChu
+            nhanTrangThai.text = "Nội dung vượt quá 500 ký tự (\(nd.count)/500). Vui lòng rút gọn bớt."
+            return
+        }
+
+        nutGuiPush.isEnabled = false
+        vongQuay.startAnimating()
+        nhanTrangThai.isHidden = false
+        nhanTrangThai.textColor = BangMauBCTD.chuPhu
+        nhanTrangThai.text = "Đang gửi thông báo Push tới Web 275..."
+
+        DichVuDongBo.dungChung.guiThongBaoPushDMX275(
+            tieuDe: td,
+            noiDung: nd,
+            guiChoChinhMinh: true
+        ) { [weak self] ketQua in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.nutGuiPush.isEnabled = true
+                self.vongQuay.stopAnimating()
+                switch ketQua {
+                case .success(let res):
+                    let thietBi = res.sent_devices ?? 0
+                    let taiKhoan = res.sent_users ?? 0
+                    self.nhanTrangThai.textColor = BangMauBCTD.xanhDatChu
+                    self.nhanTrangThai.text = "✅ Đã gửi thông báo Push tới \(thietBi) thiết bị (\(taiKhoan) tài khoản)!"
+                case .failure(let err):
+                    self.nhanTrangThai.textColor = BangMauBCTD.doYeuChu
+                    self.nhanTrangThai.text = "⚠️ \(err.localizedDescription)"
+                }
+            }
+        }
     }
 }
