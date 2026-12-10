@@ -2947,53 +2947,64 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
            !clip.isEmpty && clip.count < 80000 && !clip.hasPrefix("http") {
             sanCo = clip
         }
+        let kiemTraDan: ([String]) -> String? = { vals in
+            let raw = (vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return raw.isEmpty ? "⚠️ Vui lòng dán bảng phân ca hoặc nhập ít nhất 1 tên nhân viên." : nil
+        }
+        let thucHienDan: (String, String) -> Void = { [weak self] raw, fallbackWeek in
+            guard let self, !raw.isEmpty else { return }
+            self.vongQuay.startAnimating()
+            DichVuDongBo.dungChung.themNVWeb(bulkText: raw, fallbackWeek: fallbackWeek) { [weak self] res in
+                guard let self else { return }
+                self.vongQuay.stopAnimating()
+                switch res {
+                case .success(let ph):
+                    self.coThayDoi = true
+                    self.dsNV = ph.staff ?? self.dsNV
+                    self.weekKeyNV = ph.week_key ?? self.weekKeyNV
+                    self.weekLabelNV = ph.week_label ?? self.weekLabelNV
+                    self.chonTab.setTitle("🧑‍🔧 NV (\(self.dsNV.count))", forSegmentAt: 1)
+                    self.veNoiDungTab()
+                    let cheDo = (ph.mode == "tsv") ? "bảng phân ca Excel" : "danh sách nhân viên"
+                    let nhanTuan = self.weekLabelNV.isEmpty ? "" : " (\(self.weekLabelNV))"
+                    self.hienThongBao(
+                        tieuDe: "✅ Đã đồng bộ Lịch Nhân viên",
+                        noiDung: "Đã cập nhật \(cheDo)\(nhanTuan) với \(self.dsNV.count) nhân viên lên cụm \(self.tenantId.uppercased())."
+                    )
+                case .failure(let loi):
+                    self.hienThongBao(tieuDe: "Chưa đồng bộ được lịch NV", noiDung: loi.localizedDescription)
+                }
+            }
+        }
         hienHopThoaiDMX(
-            tieuDe: "📋 Dán lịch / Danh sách Nhân viên",
-            huongDan: "• Hỗ trợ dán trực tiếp bảng phân ca 6 ca (Excel TSV) từ hệ thống MWG.\n• Hoặc dán danh sách tên NV cách nhau bằng dấu phẩy / xuống dòng (VD: Nguyễn Văn A - Tư vấn).",
+            tieuDe: "📋 Dán lịch làm việc Nhân viên",
+            huongDan: "• Copy trực tiếp bảng phân ca 6 ca (Excel) từ MWG/ĐMX rồi dán vào ô dưới (tự nhận ngày nếu có dòng ngày đầu).\n• Hoặc dán danh sách tên NV (cách nhau dấu phẩy / xuống dòng).\n• Nếu bảng không có ngày tháng, chọn Tuần hiện tại hoặc Tuần tiếp theo.",
             cacTruong: [
                 TruongNhapDMX(
-                    nhan: "Nội dung bảng phân ca hoặc danh sách tên NV",
-                    goiY: "Dán bảng Excel hoặc gõ từng tên NV...",
+                    nhan: "Bảng phân ca Excel hoặc danh sách tên NV",
+                    goiY: "Dán bảng phân ca từ Excel hoặc nhập từng tên NV...",
                     giaTriMacDinh: sanCo,
                     laNhieuDong: true
                 )
             ],
             cacNut: [
-                NutHopThoaiDMX(tieuDe: "Huỷ", kieu: .huy),
                 NutHopThoaiDMX(
-                    tieuDe: "Đồng bộ lên Web",
+                    tieuDe: "📅 Lưu — Tuần hiện tại",
                     kieu: .chinh,
-                    kiemTra: { vals in
-                        let raw = (vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                        return raw.isEmpty ? "⚠️ Vui lòng dán bảng phân ca hoặc nhập ít nhất 1 tên nhân viên." : nil
-                    },
-                    khiBam: { [weak self] vals in
-                        guard let self else { return }
-                        let raw = (vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !raw.isEmpty else { return }
-                        self.vongQuay.startAnimating()
-                        DichVuDongBo.dungChung.themNVWeb(bulkText: raw) { [weak self] res in
-                            guard let self else { return }
-                            self.vongQuay.stopAnimating()
-                            switch res {
-                            case .success(let ph):
-                                self.coThayDoi = true
-                                self.dsNV = ph.staff ?? self.dsNV
-                                self.weekKeyNV = ph.week_key ?? self.weekKeyNV
-                                self.weekLabelNV = ph.week_label ?? self.weekLabelNV
-                                self.chonTab.setTitle("🧑‍🔧 NV (\(self.dsNV.count))", forSegmentAt: 1)
-                                self.veNoiDungTab()
-                                let cheDo = (ph.mode == "tsv") ? "bảng phân ca Excel" : "danh sách nhân viên"
-                                self.hienThongBao(
-                                    tieuDe: "✅ Đã đồng bộ Nhân viên",
-                                    noiDung: "Đã cập nhật \(cheDo) (\(self.dsNV.count) nhân viên) lên Web vệ tinh cụm \(self.tenantId.uppercased())."
-                                )
-                            case .failure(let loi):
-                                self.hienThongBao(tieuDe: "Chưa đồng bộ được NV", noiDung: loi.localizedDescription)
-                            }
-                        }
+                    kiemTra: kiemTraDan,
+                    khiBam: { vals in
+                        thucHienDan((vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines), "current")
                     }
-                )
+                ),
+                NutHopThoaiDMX(
+                    tieuDe: "⏭️ Lưu — Tuần tiếp theo",
+                    kieu: .xanh,
+                    kiemTra: kiemTraDan,
+                    khiBam: { vals in
+                        thucHienDan((vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines), "next")
+                    }
+                ),
+                NutHopThoaiDMX(tieuDe: "Huỷ", kieu: .huy)
             ]
         )
     }

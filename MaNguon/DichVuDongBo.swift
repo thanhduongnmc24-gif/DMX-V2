@@ -1607,10 +1607,11 @@ final class DichVuDongBo {
         boPhan: String? = nil,
         userCode: String? = nil,
         bulkText: String? = nil,
+        fallbackWeek: String = "current",
         items: [[String: String]]? = nil,
         hoanTat: @escaping (Result<PhanHoiNVWebDMX, Error>) -> Void
     ) {
-        var body: [String: Any] = [:]
+        var body: [String: Any] = ["fallback_week": fallbackWeek]
         if let items, !items.isEmpty {
             body["items"] = items
         } else if let bulk = bulkText, !bulk.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

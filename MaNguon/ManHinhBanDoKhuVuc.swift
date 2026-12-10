@@ -1568,7 +1568,10 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     private let nhanQuyenChotTuyen = UILabel()
     private let nutPhatHanhHoacGuiNhap = UIButton(type: .system)
     private let nutMoBanNhapTuyen = UIButton(type: .system)
+    private let nutDanLichNVNhanh = UIButton(type: .system)
     private let nutTaiBanChinhThucTuWeb = UIButton(type: .system)
+    private let hangNutQuyen = UIStackView()
+    private let hangNutQuyenDuoi = UIStackView()
 
     // Nút mở/thu gọn lưới 2x2 cấu hình chia tuyến trong Tab Lịch phát
     private let nutMoCauHinhChiaTuyen = UIButton(type: .system)
@@ -5167,7 +5170,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         nhanQuyenChotTuyen.numberOfLines = 0
         nhanQuyenChotTuyen.lineBreakMode = .byWordWrapping
 
-        for nut in [nutPhatHanhHoacGuiNhap, nutMoBanNhapTuyen, nutTaiBanChinhThucTuWeb] {
+        for nut in [nutPhatHanhHoacGuiNhap, nutMoBanNhapTuyen, nutDanLichNVNhanh, nutTaiBanChinhThucTuWeb] {
             nut.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .heavy)
             nut.titleLabel?.numberOfLines = 1
             nut.titleLabel?.adjustsFontSizeToFitWidth = true
@@ -5180,6 +5183,13 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         nutPhatHanhHoacGuiNhap.addTarget(self, action: #selector(bamPhatHanhHoacGuiBanNhap), for: .touchUpInside)
         nutMoBanNhapTuyen.addTarget(self, action: #selector(bamMoQuanLyWebVeTinh), for: .touchUpInside)
 
+        nutDanLichNVNhanh.setTitle("📋 Dán lịch NV", for: .normal)
+        nutDanLichNVNhanh.setTitleColor(UIColor(red: 0.05, green: 0.14, blue: 0.38, alpha: 1.0), for: .normal)
+        nutDanLichNVNhanh.backgroundColor = BangMauBCTD.vangChuDao
+        nutDanLichNVNhanh.layer.borderWidth = 1.1
+        nutDanLichNVNhanh.layer.borderColor = UIColor(red: 0.85, green: 0.65, blue: 0.0, alpha: 0.9).cgColor
+        nutDanLichNVNhanh.addTarget(self, action: #selector(bamDanLichNhanVienNhanh), for: .touchUpInside)
+
         nutTaiBanChinhThucTuWeb.setTitle("⬇️ Bản web", for: .normal)
         nutTaiBanChinhThucTuWeb.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
         nutTaiBanChinhThucTuWeb.backgroundColor = BangMauBCTD.nenThe
@@ -5188,12 +5198,17 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         nutTaiBanChinhThucTuWeb.isHidden = true
         nutTaiBanChinhThucTuWeb.addTarget(self, action: #selector(bamTaiBanChinhThucTuWeb), for: .touchUpInside)
 
-        let hangNutQuyen = UIStackView(arrangedSubviews: [nutPhatHanhHoacGuiNhap, nutMoBanNhapTuyen, nutTaiBanChinhThucTuWeb])
         hangNutQuyen.axis = .horizontal
         hangNutQuyen.spacing = 6
         hangNutQuyen.distribution = .fillEqually
+        [nutPhatHanhHoacGuiNhap, nutMoBanNhapTuyen].forEach { hangNutQuyen.addArrangedSubview($0) }
 
-        let stackQuyen = UIStackView(arrangedSubviews: [nhanQuyenChotTuyen, hangNutQuyen])
+        hangNutQuyenDuoi.axis = .horizontal
+        hangNutQuyenDuoi.spacing = 6
+        hangNutQuyenDuoi.distribution = .fillEqually
+        [nutDanLichNVNhanh, nutTaiBanChinhThucTuWeb].forEach { hangNutQuyenDuoi.addArrangedSubview($0) }
+
+        let stackQuyen = UIStackView(arrangedSubviews: [nhanQuyenChotTuyen, hangNutQuyen, hangNutQuyenDuoi])
         stackQuyen.axis = .vertical
         stackQuyen.spacing = 7
         stackQuyen.translatesAutoresizingMaskIntoConstraints = false
@@ -5738,8 +5753,11 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         let tenant = DichVuDongBo.dungChung.maCumWebVeTinh.uppercased()
         var muc: [UIAction] = []
         if duocDungWeb {
-            muc.append(UIAction(title: "👥 Quản lý Bộ PG & Tài khoản Web (\(tenant))") { [weak self] _ in
+            muc.append(UIAction(title: "👥 Quản lý Bộ PG / NV & Tài khoản Web (\(tenant))") { [weak self] _ in
                 self?.bamMoQuanLyWebVeTinh()
+            })
+            muc.append(UIAction(title: "📋 Dán lịch làm việc Nhân viên...") { [weak self] _ in
+                self?.bamDanLichNhanVienNhanh()
             })
             muc.append(UIAction(title: "📋 Copy link Web riêng (?w=\(DichVuDongBo.dungChung.maCumWebVeTinh))") { [weak self] _ in
                 UIPasteboard.general.string = portalUrl
@@ -5785,6 +5803,82 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         present(nav, animated: true)
     }
 
+    @objc private func bamDanLichNhanVienNhanh() {
+        guard DichVuDongBo.dungChung.choDungWeb else {
+            hienThongBao(
+                tieuDe: "🔒 Chưa cấp quyền Web vệ tinh",
+                noiDung: "Tài khoản \"\(DichVuDongBo.dungChung.tenDangNhap)\" chưa được Admin bật quyền 🌐 Web vệ tinh trong mục Quản trị tài khoản."
+            )
+            return
+        }
+        let tenant = DichVuDongBo.dungChung.maCumWebVeTinh.uppercased()
+        var sanCo = ""
+        if let clip = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !clip.isEmpty && clip.count < 80000 && !clip.hasPrefix("http") {
+            sanCo = clip
+        }
+        let kiemTraDan: ([String]) -> String? = { vals in
+            let raw = (vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return raw.isEmpty ? "⚠️ Vui lòng dán bảng phân ca hoặc nhập ít nhất 1 tên nhân viên." : nil
+        }
+        let thucHienDan: (String, String) -> Void = { [weak self] raw, fallbackWeek in
+            guard let self, !raw.isEmpty else { return }
+            self.vongQuayDMX275.startAnimating()
+            self.nutDanLichNVNhanh.isEnabled = false
+            self.nhanTrangThaiDongBo.text = "⏳ Đang lưu & đồng bộ lịch Nhân viên lên cụm \(tenant)..."
+            DichVuDongBo.dungChung.themNVWeb(bulkText: raw, fallbackWeek: fallbackWeek) { [weak self] res in
+                guard let self else { return }
+                self.vongQuayDMX275.stopAnimating()
+                self.nutDanLichNVNhanh.isEnabled = true
+                switch res {
+                case .success(let ph):
+                    let soNV = ph.staff?.count ?? 0
+                    let cheDo = (ph.mode == "tsv") ? "bảng phân ca Excel" : "danh sách nhân viên"
+                    let nhanTuan = (ph.week_label ?? "").isEmpty ? "" : " (\(ph.week_label ?? ""))"
+                    self.dongBoToanBoTuDMX275(imLang: true)
+                    self.hienThongBao(
+                        tieuDe: "✅ Đã lưu Lịch Nhân viên",
+                        noiDung: "Đã cập nhật \(cheDo)\(nhanTuan) gồm \(soNV) nhân viên cho cụm \(tenant) và tự động đồng bộ về App & Web.\n\nBấm “⚡ Phân lịch xoay vòng” nếu muốn chia lại ma trận phát tờ rơi theo lịch mới."
+                    )
+                case .failure(let loi):
+                    self.capNhatGiaoDienMaTran()
+                    self.hienThongBao(tieuDe: "Chưa lưu được lịch Nhân viên", noiDung: loi.localizedDescription)
+                }
+            }
+        }
+        hienHopThoaiDMX(
+            tieuDe: "📋 Dán lịch làm việc Nhân viên",
+            huongDan: "• Copy trực tiếp bảng phân ca 6 ca (Excel) từ MWG/ĐMX rồi dán vào ô dưới (tự nhận ngày nếu có dòng ngày đầu).\n• Hoặc dán danh sách tên NV (cách nhau dấu phẩy / xuống dòng).\n• Nếu bảng không có ngày tháng, chọn Tuần hiện tại hoặc Tuần tiếp theo.",
+            cacTruong: [
+                TruongNhapDMX(
+                    nhan: "Bảng phân ca Excel hoặc danh sách tên NV (cụm \(tenant))",
+                    goiY: "Dán bảng phân ca từ Excel hoặc nhập từng tên NV...",
+                    giaTriMacDinh: sanCo,
+                    laNhieuDong: true
+                )
+            ],
+            cacNut: [
+                NutHopThoaiDMX(
+                    tieuDe: "📅 Lưu — Tuần hiện tại",
+                    kieu: .chinh,
+                    kiemTra: kiemTraDan,
+                    khiBam: { vals in
+                        thucHienDan((vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines), "current")
+                    }
+                ),
+                NutHopThoaiDMX(
+                    tieuDe: "⏭️ Lưu — Tuần tiếp theo",
+                    kieu: .xanh,
+                    kiemTra: kiemTraDan,
+                    khiBam: { vals in
+                        thucHienDan((vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines), "next")
+                    }
+                ),
+                NutHopThoaiDMX(tieuDe: "Huỷ", kieu: .huy)
+            ]
+        )
+    }
+
     // MARK: - Cụm Web Vệ Tinh Riêng & Bản Nháp Tuyến
 
     private func capNhatTrangThaiQuyenChotTuyen() {
@@ -5798,6 +5892,8 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             nhanQuyenChotTuyen.textColor = BangMauBCTD.xanhDatChu
             nhanQuyenChotTuyen.text = "🌐 Web riêng: ?w=\(tenant)  •  🛣️ \(soTuyenHienTai) tuyến (tự đồng bộ độc lập)"
 
+            hangNutQuyen.isHidden = false
+            hangNutQuyenDuoi.isHidden = false
             nutPhatHanhHoacGuiNhap.isHidden = false
             nutPhatHanhHoacGuiNhap.setTitle("🚀 Đẩy tuyến Web", for: .normal)
             nutPhatHanhHoacGuiNhap.setTitleColor(.white, for: .normal)
@@ -5809,14 +5905,19 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             nutMoBanNhapTuyen.setTitleColor(.white, for: .normal)
             nutMoBanNhapTuyen.backgroundColor = BangMauBCTD.xanhChuDao
             nutMoBanNhapTuyen.layer.borderWidth = 0
+
+            nutDanLichNVNhanh.isHidden = false
         } else {
             khungQuyenChotTuyen.backgroundColor = BangMauBCTD.nenThePhu
             khungQuyenChotTuyen.layer.borderColor = BangMauBCTD.vienThe.cgColor
             nhanQuyenChotTuyen.textColor = BangMauBCTD.chuPhu
             nhanQuyenChotTuyen.text = "🔒 Chưa cấp quyền Web vệ tinh • Liên hệ Admin bật 🌐 Web vệ tinh để có cụm PG & Check-in riêng"
 
+            hangNutQuyen.isHidden = true
+            hangNutQuyenDuoi.isHidden = true
             nutPhatHanhHoacGuiNhap.isHidden = true
             nutMoBanNhapTuyen.isHidden = true
+            nutDanLichNVNhanh.isHidden = true
         }
 
         if duocDungWeb, let khWeb = keHoachChinhThucTuWeb, !khWeb.cacTuyen.isEmpty {
@@ -6995,12 +7096,32 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         let dsPG = khoiLichPG?.danhSachNguoi ?? []
         let dsNV = khoiLichNV?.danhSachNguoi ?? []
         guard !dsPG.isEmpty || !dsNV.isEmpty else {
-            hienThongBao(tieuDe: "Chưa có dữ liệu lịch ca", noiDung: "Hãy bấm “🔄 Đồng bộ” để tải lịch PG & Nhân viên từ cổng DMX275.")
+            if DichVuDongBo.dungChung.choDungWeb {
+                hienHopXacNhanDMX(
+                    tieuDe: "Chưa có dữ liệu lịch ca",
+                    noiDung: "Cụm \(DichVuDongBo.dungChung.maCumWebVeTinh.uppercased()) chưa có lịch PG hoặc Nhân viên. Bạn có muốn dán bảng lịch Nhân viên ngay bây giờ không?",
+                    nutXacNhan: "📋 Dán lịch NV ngay",
+                    nutHuy: "Để sau"
+                ) { [weak self] in
+                    self?.bamDanLichNhanVienNhanh()
+                }
+            } else {
+                hienThongBao(tieuDe: "Chưa có dữ liệu lịch ca", noiDung: "Hãy bấm “🔄 Đồng bộ” để tải lịch PG & Nhân viên từ cổng DMX275.")
+            }
             return
         }
         let tieuDePG = khoiLichPG.map { "👩‍💼 Lịch PG — \($0.tenTuan) (\($0.danhSachNguoi.count) người)" } ?? "👩‍💼 Lịch PG"
         let tieuDeNV = khoiLichNV.map { "🧑‍🔧 Lịch Nhân viên (\($0.tenSheet)) — \($0.tenTuan) (\($0.danhSachNguoi.count) người)" } ?? "🧑‍🔧 Lịch Nhân viên"
-        let vc = HopXemLichCaDaQuetViewController(dsPG: dsPG, dsNV: dsNV, tieuDePG: tieuDePG, tieuDeNV: tieuDeNV)
+        let onDanNV: (() -> Void)? = DichVuDongBo.dungChung.choDungWeb ? { [weak self] in
+            self?.bamDanLichNhanVienNhanh()
+        } : nil
+        let vc = HopXemLichCaDaQuetViewController(
+            dsPG: dsPG,
+            dsNV: dsNV,
+            tieuDePG: tieuDePG,
+            tieuDeNV: tieuDeNV,
+            khiBamDanLichNV: onDanNV
+        )
         let nav = UINavigationController(rootViewController: vc)
         if let sheet = nav.sheetPresentationController {
             sheet.detents = [.large()]
@@ -7910,12 +8031,20 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
 
 private final class HopXemLichCaDaQuetViewController: UITableViewController {
     private let cacNhom: [(tieuDe: String, danhSach: [LichTuanMotNguoi])]
+    private let khiBamDanLichNV: (() -> Void)?
 
-    init(dsPG: [LichTuanMotNguoi], dsNV: [LichTuanMotNguoi], tieuDePG: String, tieuDeNV: String) {
+    init(
+        dsPG: [LichTuanMotNguoi],
+        dsNV: [LichTuanMotNguoi],
+        tieuDePG: String,
+        tieuDeNV: String,
+        khiBamDanLichNV: (() -> Void)? = nil
+    ) {
         var nhom: [(String, [LichTuanMotNguoi])] = []
         if !dsPG.isEmpty { nhom.append((tieuDePG, dsPG)) }
         if !dsNV.isEmpty { nhom.append((tieuDeNV, dsNV)) }
         self.cacNhom = nhom
+        self.khiBamDanLichNV = khiBamDanLichNV
         super.init(style: .insetGrouped)
     }
 
@@ -7927,9 +8056,24 @@ private final class HopXemLichCaDaQuetViewController: UITableViewController {
         super.viewDidLoad()
         let tong = cacNhom.reduce(0) { $0 + $1.danhSach.count }
         title = "Lịch ca (\(tong) người)"
+        if khiBamDanLichNV != nil {
+            navigationItem.leftBarButtonItem = UIBarButtonItem(
+                title: "📋 Dán lịch NV",
+                style: .plain,
+                target: self,
+                action: #selector(bamDanLichNV)
+            )
+        }
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Đóng", style: .done, target: self, action: #selector(bamDong))
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 104
+    }
+
+    @objc private func bamDanLichNV() {
+        let cb = khiBamDanLichNV
+        dismiss(animated: true) {
+            cb?()
+        }
     }
 
     @objc private func bamDong() {

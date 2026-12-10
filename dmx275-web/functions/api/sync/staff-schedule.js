@@ -261,22 +261,34 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: 'Vui lòng nhập ít nhất 1 nhân viên hoặc dán bảng lịch phân ca hợp lệ.' }, 400);
   }
 
-  // Nạp tuần mới nhất của riêng cụm tenant (hoặc tạo tuần hiện tại)
-  const existingRow = await env.DB.prepare(
-    `SELECT week_key, week_label, has_dates, day_headers_json, rows_json
-     FROM staff_schedules
-     WHERE tenant_id = ?
-     ORDER BY CASE WHEN week_key = 'nodate' THEN '0000-00-00' ELSE week_key END DESC, updated_at DESC
-     LIMIT 1`
-  )
-    .bind(tenantId)
-    .first();
+  // Nạp tuần mục tiêu của riêng cụm tenant (nếu chọn rõ tuần tiếp theo thì dùng đúng tuần sau; ngược lại ghép vào tuần mới nhất hoặc tuần hiện tại)
+  const targetMeta = buildWeekMetaFromMonday(
+    getMondayDateVN(getVNNowDate(), fallbackWeek === 'next' ? 1 : 0)
+  );
+  const existingRow =
+    fallbackWeek === 'next'
+      ? await env.DB.prepare(
+          `SELECT week_key, week_label, has_dates, day_headers_json, rows_json
+           FROM staff_schedules
+           WHERE tenant_id = ? AND week_key = ?
+           LIMIT 1`
+        )
+          .bind(tenantId, targetMeta.week_key)
+          .first()
+      : await env.DB.prepare(
+          `SELECT week_key, week_label, has_dates, day_headers_json, rows_json
+           FROM staff_schedules
+           WHERE tenant_id = ?
+           ORDER BY CASE WHEN week_key = 'nodate' THEN '0000-00-00' ELSE week_key END DESC, updated_at DESC
+           LIMIT 1`
+        )
+          .bind(tenantId)
+          .first();
 
-  const curMeta = buildWeekMetaFromMonday(getMondayDateVN(getVNNowDate(), 0));
-  const weekKey = existingRow?.week_key || curMeta.week_key;
-  const weekLabel = existingRow?.week_label || curMeta.week_label;
+  const weekKey = existingRow?.week_key || targetMeta.week_key;
+  const weekLabel = existingRow?.week_label || targetMeta.week_label;
   const hasDates = existingRow ? existingRow.has_dates : 1;
-  const dayHeadersJson = existingRow?.day_headers_json || JSON.stringify(curMeta.day_headers);
+  const dayHeadersJson = existingRow?.day_headers_json || JSON.stringify(targetMeta.day_headers);
 
   let mergedRows = [];
   if (existingRow?.rows_json) {
