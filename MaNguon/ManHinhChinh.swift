@@ -3173,37 +3173,35 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
     private func xacNhanDangXuatTuMenu() {
         let tenTK = DichVuDongBo.dungChung.tenDangNhap.trimmingCharacters(in: .whitespacesAndNewlines)
-        let tieuDe = tenTK.isEmpty ? "Đăng xuất tài khoản DMX?" : "Đăng xuất \"\(tenTK)\"?"
+        let tieuDe = tenTK.isEmpty ? "🚪 Đăng xuất tài khoản DMX?" : "🚪 Đăng xuất \"\(tenTK)\"?"
         if KhoKeychainFacebookFanpage.dungChung.coKhoaDaLuuCuaTaiKhoanHienTai() {
-            let tb = UIAlertController(
-                title: tieuDe,
-                message: "Tài khoản này đang lưu khóa Fanpage Facebook trong Keychain trên máy (tài khoản khác đăng nhập sẽ không thấy). Bạn muốn giữ lại hay xóa luôn khóa trên máy này?",
-                preferredStyle: .alert
+            hienHopThoaiDMX(
+                tieuDe: tieuDe,
+                noiDung: "Tài khoản này đang lưu khóa Fanpage Facebook trong Keychain trên máy (tài khoản khác đăng nhập sẽ không thấy). Bạn muốn giữ lại hay xóa luôn khóa trên máy này?",
+                cacNut: [
+                    NutHopThoaiDMX(tieuDe: "Đăng xuất (giữ khóa trên máy)", kieu: .chinh, khiBam: { _ in
+                        DichVuDongBo.dungChung.dangXuat()
+                        (UIApplication.shared.delegate as? UyQuyenUngDung)?.hienThiDangNhap()
+                    }),
+                    NutHopThoaiDMX(tieuDe: "Đăng xuất & Xóa khóa FB máy này", kieu: .nguyHiem, khiBam: { _ in
+                        KhoKeychainFacebookFanpage.dungChung.xoaTatCaCuaTaiKhoanHienTai()
+                        DichVuDongBo.dungChung.dangXuat()
+                        (UIApplication.shared.delegate as? UyQuyenUngDung)?.hienThiDangNhap()
+                    }),
+                    NutHopThoaiDMX(tieuDe: "Huỷ", kieu: .huy)
+                ]
             )
-            tb.addAction(UIAlertAction(title: "Đăng xuất (giữ khóa trên máy)", style: .default) { _ in
-                DichVuDongBo.dungChung.dangXuat()
-                (UIApplication.shared.delegate as? UyQuyenUngDung)?.hienThiDangNhap()
-            })
-            tb.addAction(UIAlertAction(title: "Đăng xuất & Xóa khóa FB máy này", style: .destructive) { _ in
-                KhoKeychainFacebookFanpage.dungChung.xoaTatCaCuaTaiKhoanHienTai()
-                DichVuDongBo.dungChung.dangXuat()
-                (UIApplication.shared.delegate as? UyQuyenUngDung)?.hienThiDangNhap()
-            })
-            tb.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
-            present(tb, animated: true)
             return
         }
-        let tb = UIAlertController(
-            title: tieuDe,
-            message: "Bạn có chắc chắn muốn đăng xuất khỏi tài khoản hiện tại không?",
-            preferredStyle: .alert
-        )
-        tb.addAction(UIAlertAction(title: "Đăng xuất", style: .destructive) { _ in
+        hienHopXacNhanDMX(
+            tieuDe: tieuDe,
+            noiDung: "Bạn có chắc chắn muốn đăng xuất khỏi tài khoản hiện tại không?",
+            nutXacNhan: "Đăng xuất",
+            nguyHiem: true
+        ) {
             DichVuDongBo.dungChung.dangXuat()
             (UIApplication.shared.delegate as? UyQuyenUngDung)?.hienThiDangNhap()
-        })
-        tb.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
-        present(tb, animated: true)
+        }
     }
 
     private func taoLopPhuTienTrinh() {

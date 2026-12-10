@@ -3748,28 +3748,24 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
 
         // Nếu đang có danh sách siêu thị đã lưu, hỏi nhanh có muốn thêm thẳng điểm vừa chạm vào danh sách hay chỉ dời ghim
         if dsSieuThiDaLuu.contains(where: { $0.dangChon }) {
-            let ac = UIAlertController(
-                title: "Đã chọn vị trí trên bản đồ",
-                message: "Bạn muốn thêm vị trí này vào danh sách siêu thị đang quét hay chỉ đặt làm 1 tâm duy nhất?",
-                preferredStyle: .actionSheet
+            hienMenuChon(
+                tieuDe: "Đã chọn vị trí trên bản đồ",
+                thongDiep: "Bạn muốn thêm vị trí này vào danh sách siêu thị đang quét hay chỉ đặt làm 1 tâm duy nhất?",
+                cacMuc: [
+                    MucChonDMX(tieuDe: "＋ Thêm vào danh sách siêu thị") { [weak self] in
+                        self?.bamLuuViTriSieuThi()
+                    },
+                    MucChonDMX(tieuDe: "📍 Chỉ quét 1 tâm tại điểm này") { [weak self] in
+                        guard let self = self else { return }
+                        for i in 0..<self.dsSieuThiDaLuu.count { self.dsSieuThiDaLuu[i].dangChon = false }
+                        KhoDiaDiemSieuThi.dungChung.luuDanhSach(self.dsSieuThiDaLuu)
+                        self.dungLaiThanhSieuThiDaLuu()
+                        self.capNhatTamVaVongTronTrenBanDo(diChuyenCamera: false)
+                        self.nhanTrangThaiQuet.text = "Đã dời tâm quét tới vị trí mới. Bấm \"Quét khu vực\" để quét."
+                    },
+                    MucChonDMX(tieuDe: "Huỷ", kieu: .huy)
+                ]
             )
-            ac.addAction(UIAlertAction(title: "＋ Thêm vào danh sách siêu thị", style: .default) { [weak self] _ in
-                self?.bamLuuViTriSieuThi()
-            })
-            ac.addAction(UIAlertAction(title: "Chỉ quét 1 tâm tại điểm này", style: .default) { [weak self] _ in
-                guard let self = self else { return }
-                for i in 0..<self.dsSieuThiDaLuu.count { self.dsSieuThiDaLuu[i].dangChon = false }
-                KhoDiaDiemSieuThi.dungChung.luuDanhSach(self.dsSieuThiDaLuu)
-                self.dungLaiThanhSieuThiDaLuu()
-                self.capNhatTamVaVongTronTrenBanDo(diChuyenCamera: false)
-                self.nhanTrangThaiQuet.text = "Đã dời tâm quét tới vị trí mới. Bấm \"Quét khu vực\" để quét."
-            })
-            ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
-            if let pop = ac.popoverPresentationController {
-                pop.sourceView = banDo
-                pop.sourceRect = CGRect(origin: diem, size: CGSize(width: 2, height: 2))
-            }
-            present(ac, animated: true)
         } else {
             capNhatTamVaVongTronTrenBanDo(diChuyenCamera: false)
             nhanTrangThaiQuet.text = "Đã đặt ghim tại vị trí mới. Bấm \"＋ Lưu siêu thị\" để lưu hoặc bấm \"Quét khu vực\"."
@@ -4481,31 +4477,31 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     }
 
     @objc private func bamCaiDatGoogleKey() {
-        let alert = UIAlertController(
-            title: "Google Places API Key (Tùy chọn)",
-            message: "Ứng dụng đã tự động quét miễn phí qua Bản đồ địa điểm & OpenStreetMap. Nếu bạn có Google Maps Places API Key, nhập vào đây để tăng thêm độ phủ dữ liệu từ Google.",
-            preferredStyle: .alert
+        hienHopThoaiDMX(
+            tieuDe: "🔑 Google Places API Key (Tùy chọn)",
+            huongDan: "Ứng dụng đã tự động quét miễn phí qua Bản đồ địa điểm & OpenStreetMap. Nếu có Google Maps Places API Key, nhập vào đây để tăng độ phủ dữ liệu.",
+            cacTruong: [
+                TruongNhapDMX(
+                    nhan: "Google API Key",
+                    goiY: "AIzaSy...",
+                    giaTriMacDinh: DichVuQuetKhuVuc.dungChung.googleApiKey,
+                    khongVietHoa: true
+                )
+            ],
+            cacNut: [
+                NutHopThoaiDMX(tieuDe: "Lưu Key", kieu: .chinh, khiBam: { vals in
+                    DichVuQuetKhuVuc.dungChung.googleApiKey = vals.first ?? ""
+                }),
+                NutHopThoaiDMX(tieuDe: "Xóa Key", kieu: .nguyHiem, khiBam: { _ in
+                    DichVuQuetKhuVuc.dungChung.googleApiKey = ""
+                }),
+                NutHopThoaiDMX(tieuDe: "Đóng", kieu: .huy)
+            ]
         )
-        alert.addTextField { tf in
-            tf.placeholder = "AIzaSy..."
-            tf.text = DichVuQuetKhuVuc.dungChung.googleApiKey
-            tf.clearButtonMode = .whileEditing
-        }
-        alert.addAction(UIAlertAction(title: "Lưu", style: .default) { _ in
-            let key = alert.textFields?.first?.text ?? ""
-            DichVuQuetKhuVuc.dungChung.googleApiKey = key
-        })
-        alert.addAction(UIAlertAction(title: "Xóa Key", style: .destructive) { _ in
-            DichVuQuetKhuVuc.dungChung.googleApiKey = ""
-        })
-        alert.addAction(UIAlertAction(title: "Đóng", style: .cancel))
-        present(alert, animated: true)
     }
 
     private func hienThongBao(tieuDe: String, noiDung: String) {
-        let ac = UIAlertController(title: tieuDe, message: noiDung, preferredStyle: .alert)
-        ac.addAction(UIAlertAction(title: "OK", style: .default))
-        present(ac, animated: true)
+        hienHopThongBaoDMX(tieuDe: tieuDe, noiDung: noiDung, nutDong: "OK")
     }
 
     // MARK: - UITextFieldDelegate
@@ -5718,16 +5714,13 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
         }
 
         let tenant = DichVuDongBo.dungChung.maCumWebVeTinh.uppercased()
-        let ac = UIAlertController(
-            title: "🚀 Đẩy \(kh.cacTuyen.count) tuyến lên Web riêng (\(tenant))?",
-            message: "Web vệ tinh cụm \(tenant) sẽ cập nhật đúng \(kh.cacTuyen.count) tuyến và \(kh.cacO.count) buổi phân công cho PG/NV check-in (không ảnh hưởng các tài khoản khác).",
-            preferredStyle: .alert
-        )
-        ac.addAction(UIAlertAction(title: "Đẩy lên Web riêng", style: .default) { [weak self] _ in
+        hienHopXacNhanDMX(
+            tieuDe: "🚀 Đẩy \(kh.cacTuyen.count) tuyến lên Web riêng (\(tenant))?",
+            noiDung: "Web vệ tinh cụm \(tenant) sẽ cập nhật đúng \(kh.cacTuyen.count) tuyến và \(kh.cacO.count) buổi phân công cho PG/NV check-in (không ảnh hưởng các tài khoản khác).",
+            nutXacNhan: "Đẩy lên Web riêng"
+        ) { [weak self] in
             self?.dongBoLichLenDMX275Nen(hienKetQua: true)
-        })
-        ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
-        present(ac, animated: true)
+        }
     }
 
     private func moHopGuiBanNhap() {
@@ -5735,45 +5728,41 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             hienThongBao(tieuDe: "Chưa có tuyến để gửi nháp", noiDung: "Hãy chia tuyến trước rồi bấm gửi bản nháp.")
             return
         }
-        let ac = UIAlertController(
-            title: "📝 Gửi bản nháp chia tuyến",
-            message: "Gửi \(kh.cacTuyen.count) tuyến • \(kh.cacO.count) buổi lên hệ thống để “\(nguoiChotTuyenHienTai)” xem trên bản đồ và duyệt áp dụng lên web DMX275.",
-            preferredStyle: .alert
+        let macDinhTD = kh.nhanTuan.isEmpty ? "Bản nháp \(kh.cacTuyen.count) tuyến" : "\(kh.nhanTuan) (\(kh.cacTuyen.count) tuyến)"
+        hienHopThoaiDMX(
+            tieuDe: "📝 Gửi bản nháp chia tuyến",
+            huongDan: "Gửi \(kh.cacTuyen.count) tuyến • \(kh.cacO.count) buổi để “\(nguoiChotTuyenHienTai)” xem trên bản đồ và duyệt áp dụng lên web DMX275.",
+            cacTruong: [
+                TruongNhapDMX(nhan: "Tiêu đề bản nháp", goiY: "VD: Bản nháp chia \(kh.cacTuyen.count) tuyến tuần này", giaTriMacDinh: macDinhTD),
+                TruongNhapDMX(nhan: "Ghi chú thêm (tùy chọn)", goiY: "Ghi chú cho \(nguoiChotTuyenHienTai)")
+            ],
+            cacNut: [
+                NutHopThoaiDMX(tieuDe: "Huỷ", kieu: .huy),
+                NutHopThoaiDMX(tieuDe: "Gửi bản nháp", kieu: .chinh, khiBam: { [weak self] vals in
+                    guard let self else { return }
+                    let tieuDe = (vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let ghiChu = (vals.count > 1 ? vals[1] : "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let dau = self.danhSachTamDangChonDeQuet().first?.toaDo ?? self.tamQuet
+                    self.vongQuayDMX275.startAnimating()
+                    BoDongBoCheckInPWA.dungChung.guiBanNhapLichPhanTuyen(
+                        keHoach: kh,
+                        tamToaDo: dau,
+                        tieuDe: tieuDe.isEmpty ? "Bản nháp \(kh.cacTuyen.count) tuyến" : tieuDe,
+                        ghiChu: ghiChu
+                    ) { [weak self] res in
+                        guard let self else { return }
+                        self.vongQuayDMX275.stopAnimating()
+                        switch res {
+                        case .success(let msg):
+                            self.nhanTrangThaiDongBo.text = "📝 Đã gửi bản nháp (\(kh.cacTuyen.count) tuyến) chờ \(self.nguoiChotTuyenHienTai) duyệt"
+                            self.hienThongBao(tieuDe: "✅ Đã gửi bản nháp", noiDung: msg)
+                        case .failure(let loi):
+                            self.hienThongBao(tieuDe: "Chưa gửi được bản nháp", noiDung: loi.localizedDescription)
+                        }
+                    }
+                })
+            ]
         )
-        ac.addTextField { tf in
-            tf.placeholder = "Tiêu đề (VD: Bản nháp chia \(kh.cacTuyen.count) tuyến tuần này)"
-            tf.text = kh.nhanTuan.isEmpty ? "Bản nháp \(kh.cacTuyen.count) tuyến" : "\(kh.nhanTuan) (\(kh.cacTuyen.count) tuyến)"
-            tf.clearButtonMode = .whileEditing
-        }
-        ac.addTextField { tf in
-            tf.placeholder = "Ghi chú thêm cho \(self.nguoiChotTuyenHienTai) (không bắt buộc)"
-            tf.clearButtonMode = .whileEditing
-        }
-        ac.addAction(UIAlertAction(title: "Gửi bản nháp", style: .default) { [weak self] _ in
-            guard let self else { return }
-            let tieuDe = (ac.textFields?[0].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let ghiChu = (ac.textFields?[1].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let dau = self.danhSachTamDangChonDeQuet().first?.toaDo ?? self.tamQuet
-            self.vongQuayDMX275.startAnimating()
-            BoDongBoCheckInPWA.dungChung.guiBanNhapLichPhanTuyen(
-                keHoach: kh,
-                tamToaDo: dau,
-                tieuDe: tieuDe.isEmpty ? "Bản nháp \(kh.cacTuyen.count) tuyến" : tieuDe,
-                ghiChu: ghiChu
-            ) { [weak self] res in
-                guard let self else { return }
-                self.vongQuayDMX275.stopAnimating()
-                switch res {
-                case .success(let msg):
-                    self.nhanTrangThaiDongBo.text = "📝 Đã gửi bản nháp (\(kh.cacTuyen.count) tuyến) chờ \(self.nguoiChotTuyenHienTai) duyệt"
-                    self.hienThongBao(tieuDe: "✅ Đã gửi bản nháp", noiDung: msg)
-                case .failure(let loi):
-                    self.hienThongBao(tieuDe: "Chưa gửi được bản nháp", noiDung: loi.localizedDescription)
-                }
-            }
-        })
-        ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
-        present(ac, animated: true)
     }
 
     @objc private func bamMoHopBanNhapTuyen() {

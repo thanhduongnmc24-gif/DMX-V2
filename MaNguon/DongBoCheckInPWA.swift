@@ -2363,12 +2363,11 @@ final class HopBanNhapTuyenToRoiViewController: UIViewController {
     }
 
     private func xacNhanDuyet(_ item: DichVuDongBo.BanNhapTuyenToRoiDMX, keHoach: KeHoachMaTranTuan?) {
-        let ac = UIAlertController(
-            title: "✅ Duyệt & Áp dụng chính thức?",
-            message: "Bản nháp “\(item.tieuDe)” (\(item.soTuyen) tuyến • do \(item.nguoiGuiTen) gửi) sẽ được đẩy lên web DMX275 làm tuyến chính thức cho toàn bộ PG/NV.",
-            preferredStyle: .alert
-        )
-        ac.addAction(UIAlertAction(title: "Duyệt & Phát hành", style: .default) { [weak self] _ in
+        hienHopXacNhanDMX(
+            tieuDe: "✅ Duyệt & Áp dụng chính thức?",
+            noiDung: "Bản nháp “\(item.tieuDe)” (\(item.soTuyen) tuyến • do \(item.nguoiGuiTen) gửi) sẽ được đẩy lên web DMX275 làm tuyến chính thức cho toàn bộ PG/NV.",
+            nutXacNhan: "Duyệt & Phát hành"
+        ) { [weak self] in
             guard let self else { return }
             self.vongQuay.startAnimating()
             DichVuDongBo.dungChung.duyetBanNhapToRoi(draftId: item.id) { [weak self] res in
@@ -2379,23 +2378,19 @@ final class HopBanNhapTuyenToRoiViewController: UIViewController {
                     let cb = self.khiDuyetThanhCong
                     self.dismiss(animated: true) { cb(item, keHoach) }
                 case .failure(let loi):
-                    let tb = UIAlertController(title: "Chưa duyệt được", message: loi.localizedDescription, preferredStyle: .alert)
-                    tb.addAction(UIAlertAction(title: "Đóng", style: .default))
-                    self.present(tb, animated: true)
+                    self.hienHopThongBaoDMX(tieuDe: "Chưa duyệt được", noiDung: loi.localizedDescription, nutDong: "Đóng")
                 }
             }
-        })
-        ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
-        present(ac, animated: true)
+        }
     }
 
     private func xacNhanXoa(_ item: DichVuDongBo.BanNhapTuyenToRoiDMX) {
-        let ac = UIAlertController(
-            title: "Xóa bản nháp?",
-            message: "Xóa bản nháp “\(item.tieuDe)” khỏi danh sách lưu?",
-            preferredStyle: .alert
-        )
-        ac.addAction(UIAlertAction(title: "Xóa", style: .destructive) { [weak self] _ in
+        hienHopXacNhanDMX(
+            tieuDe: "🗑️ Xóa bản nháp?",
+            noiDung: "Xóa bản nháp “\(item.tieuDe)” khỏi danh sách lưu?",
+            nutXacNhan: "Xóa",
+            nguyHiem: true
+        ) { [weak self] in
             guard let self else { return }
             self.vongQuay.startAnimating()
             DichVuDongBo.dungChung.xoaBanNhapToRoi(draftId: item.id) { [weak self] res in
@@ -2405,14 +2400,10 @@ final class HopBanNhapTuyenToRoiViewController: UIViewController {
                 case .success:
                     self.taiDanhSach()
                 case .failure(let loi):
-                    let tb = UIAlertController(title: "Không xóa được", message: loi.localizedDescription, preferredStyle: .alert)
-                    tb.addAction(UIAlertAction(title: "Đóng", style: .default))
-                    self.present(tb, animated: true)
+                    self.hienHopThongBaoDMX(tieuDe: "Không xóa được", noiDung: loi.localizedDescription, nutDong: "Đóng")
                 }
             }
-        })
-        ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
-        present(ac, animated: true)
+        }
     }
 }
 
@@ -2826,86 +2817,106 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
     }
 
     @objc private func bamThemMotPG() {
-        let ac = UIAlertController(
-            title: "＋ Thêm PG vào cụm \(tenantId.uppercased())",
-            message: "Nhập tên PG và ngành hàng (không bắt buộc). Tự động đồng bộ lên Web ngay lập tức.",
-            preferredStyle: .alert
+        hienHopThoaiDMX(
+            tieuDe: "＋ Thêm PG vào cụm \(tenantId.uppercased())",
+            huongDan: "Nhập tên PG và ngành hàng (không bắt buộc). Hệ thống tự đồng bộ lên Web vệ tinh ngay lập tức.",
+            cacTruong: [
+                TruongNhapDMX(nhan: "Tên PG", goiY: "VD: LỆ SH, MAI SAMSUNG"),
+                TruongNhapDMX(nhan: "Ngành hàng (tùy chọn)", goiY: "VD: GIA DỤNG, ĐIỆN TỬ, ICT")
+            ],
+            cacNut: [
+                NutHopThoaiDMX(tieuDe: "Huỷ", kieu: .huy),
+                NutHopThoaiDMX(
+                    tieuDe: "Thêm & Đồng bộ",
+                    kieu: .chinh,
+                    kiemTra: { vals in
+                        let ten = (vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        return ten.isEmpty ? "⚠️ Vui lòng nhập tên PG." : nil
+                    },
+                    khiBam: { [weak self] vals in
+                        guard let self else { return }
+                        let ten = (vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let nganh = (vals.count > 1 ? vals[1] : "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !ten.isEmpty else { return }
+                        self.vongQuay.startAnimating()
+                        DichVuDongBo.dungChung.themPGWeb(ten: ten, boPhan: nganh) { [weak self] res in
+                            guard let self else { return }
+                            self.vongQuay.stopAnimating()
+                            switch res {
+                            case .success(let ph):
+                                self.coThayDoi = true
+                                self.dsPG = ph.staff ?? self.dsPG
+                                self.chonTab.setTitle("👥 Bộ PG (\(self.dsPG.count))", forSegmentAt: 0)
+                                self.veNoiDungTab()
+                            case .failure(let loi):
+                                self.hienThongBao(tieuDe: "Chưa thêm được PG", noiDung: loi.localizedDescription)
+                            }
+                        }
+                    }
+                )
+            ]
         )
-        ac.addTextField { tf in
-            tf.placeholder = "Tên PG (VD: LỆ SH, MAI SAMSUNG)"
-        }
-        ac.addTextField { tf in
-            tf.placeholder = "Ngành hàng (VD: GIA DỤNG, ĐIỆN TỬ, ICT)"
-        }
-        ac.addAction(UIAlertAction(title: "Thêm & Đồng bộ Web", style: .default) { [weak self] _ in
-            guard let self else { return }
-            let ten = (ac.textFields?[0].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let nganh = (ac.textFields?[1].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !ten.isEmpty else { return }
-            self.vongQuay.startAnimating()
-            DichVuDongBo.dungChung.themPGWeb(ten: ten, boPhan: nganh) { [weak self] res in
-                guard let self else { return }
-                self.vongQuay.stopAnimating()
-                switch res {
-                case .success(let ph):
-                    self.coThayDoi = true
-                    self.dsPG = ph.staff ?? self.dsPG
-                    self.chonTab.setTitle("👥 Bộ PG (\(self.dsPG.count))", forSegmentAt: 0)
-                    self.veNoiDungTab()
-                case .failure(let loi):
-                    self.hienThongBao(tieuDe: "Chưa thêm được PG", noiDung: loi.localizedDescription)
-                }
-            }
-        })
-        ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
-        present(ac, animated: true)
     }
 
     @objc private func bamDanNhieuPG() {
-        let ac = UIAlertController(
-            title: "📋 Thêm nhanh nhiều PG",
-            message: "Nhập danh sách PG cách nhau bằng dấu phẩy (,) hoặc xuống dòng. Có thể ghi: Tên PG - Ngành.\nVD: Lệ SH - Gia dụng, Mai SS - Điện tử",
-            preferredStyle: .alert
-        )
-        ac.addTextField { tf in
-            tf.placeholder = "Lệ SH - Gia dụng, Mai SS - Điện tử, Tài - ICT..."
-            if let clip = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !clip.isEmpty && clip.count < 1500 && !clip.hasPrefix("http") {
-                tf.text = clip
-            }
+        var sanCo = ""
+        if let clip = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !clip.isEmpty && clip.count < 1500 && !clip.hasPrefix("http") {
+            sanCo = clip
         }
-        ac.addAction(UIAlertAction(title: "Thêm tất cả lên Web", style: .default) { [weak self] _ in
-            guard let self else { return }
-            let raw = (ac.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !raw.isEmpty else { return }
-            let normalized = raw.contains("\n") ? raw : raw.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n")
-            self.vongQuay.startAnimating()
-            DichVuDongBo.dungChung.themPGWeb(bulkText: normalized) { [weak self] res in
-                guard let self else { return }
-                self.vongQuay.stopAnimating()
-                switch res {
-                case .success(let ph):
-                    self.coThayDoi = true
-                    self.dsPG = ph.staff ?? self.dsPG
-                    self.chonTab.setTitle("👥 Bộ PG (\(self.dsPG.count))", forSegmentAt: 0)
-                    self.veNoiDungTab()
-                    self.hienThongBao(tieuDe: "✅ Đã đồng bộ bộ PG", noiDung: "Đã thêm \(ph.added_count ?? 0) PG lên Web vệ tinh cụm \(self.tenantId.uppercased()).")
-                case .failure(let loi):
-                    self.hienThongBao(tieuDe: "Chưa thêm được PG", noiDung: loi.localizedDescription)
-                }
-            }
-        })
-        ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
-        present(ac, animated: true)
+        hienHopThoaiDMX(
+            tieuDe: "📋 Thêm nhanh nhiều PG",
+            huongDan: "Nhập danh sách cách nhau bằng dấu phẩy (,) hoặc mỗi PG 1 dòng.\nCó thể ghi dạng: Tên PG - Ngành (VD: Lệ SH - Gia dụng, Mai SS - Điện tử).",
+            cacTruong: [
+                TruongNhapDMX(
+                    nhan: "Danh sách PG",
+                    goiY: "VD: Lệ SH - Gia dụng, Mai SS - Điện tử, Tài - ICT...",
+                    giaTriMacDinh: sanCo,
+                    laNhieuDong: true
+                )
+            ],
+            cacNut: [
+                NutHopThoaiDMX(tieuDe: "Huỷ", kieu: .huy),
+                NutHopThoaiDMX(
+                    tieuDe: "Thêm tất cả",
+                    kieu: .chinh,
+                    kiemTra: { vals in
+                        let raw = (vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        return raw.isEmpty ? "⚠️ Vui lòng nhập ít nhất 1 tên PG." : nil
+                    },
+                    khiBam: { [weak self] vals in
+                        guard let self else { return }
+                        let raw = (vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !raw.isEmpty else { return }
+                        let normalized = raw.contains("\n") ? raw : raw.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n")
+                        self.vongQuay.startAnimating()
+                        DichVuDongBo.dungChung.themPGWeb(bulkText: normalized) { [weak self] res in
+                            guard let self else { return }
+                            self.vongQuay.stopAnimating()
+                            switch res {
+                            case .success(let ph):
+                                self.coThayDoi = true
+                                self.dsPG = ph.staff ?? self.dsPG
+                                self.chonTab.setTitle("👥 Bộ PG (\(self.dsPG.count))", forSegmentAt: 0)
+                                self.veNoiDungTab()
+                                self.hienThongBao(tieuDe: "✅ Đã đồng bộ bộ PG", noiDung: "Đã thêm \(ph.added_count ?? 0) PG lên Web vệ tinh cụm \(self.tenantId.uppercased()).")
+                            case .failure(let loi):
+                                self.hienThongBao(tieuDe: "Chưa thêm được PG", noiDung: loi.localizedDescription)
+                            }
+                        }
+                    }
+                )
+            ]
+        )
     }
 
     private func xacNhanXoaPG(_ pg: DichVuDongBo.NhanSuPGWebDMX) {
-        let ac = UIAlertController(
-            title: "Xóa PG \"\(pg.ten)\"?",
-            message: "PG này sẽ bị gỡ khỏi danh sách đăng ký & check-in trên Web cụm \(tenantId.uppercased()).",
-            preferredStyle: .alert
-        )
-        ac.addAction(UIAlertAction(title: "Xóa", style: .destructive) { [weak self] _ in
+        hienHopXacNhanDMX(
+            tieuDe: "🗑️ Xóa PG \"\(pg.ten)\"?",
+            noiDung: "PG này sẽ bị gỡ khỏi danh sách đăng ký & check-in trên Web cụm \(tenantId.uppercased()).",
+            nutXacNhan: "Xóa",
+            nguyHiem: true
+        ) { [weak self] in
             guard let self else { return }
             self.vongQuay.startAnimating()
             DichVuDongBo.dungChung.xoaPGWeb(id: pg.id) { [weak self] res in
@@ -2921,17 +2932,10 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
                     self.hienThongBao(tieuDe: "Chưa xóa được PG", noiDung: loi.localizedDescription)
                 }
             }
-        })
-        ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
-        present(ac, animated: true)
+        }
     }
 
     @objc private func bamTaoTaiKhoanWeb() {
-        let sheet = UIAlertController(
-            title: "Chọn loại tài khoản Web muốn tạo",
-            message: "Tài khoản chỉ truy cập đúng cụm \(tenantId.uppercased()).",
-            preferredStyle: .actionSheet
-        )
         let roles: [(String, String)] = [
             ("👤 Khách (PG) — Đăng ký ca PG & Check-in", "guest"),
             ("📋 Quản lý PG — Khóa/mở lịch PG & Check-in", "pg_manager"),
@@ -2939,131 +2943,141 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
             ("🧭 Quản trị viên — Thêm xem Bản đồ khu vực", "manager"),
             ("🛡️ Admin Web — Toàn quyền trên Web cụm này", "admin"),
         ]
-        for (label, roleKey) in roles {
-            sheet.addAction(UIAlertAction(title: label, style: .default) { [weak self] _ in
+        var cacMuc: [MucChonDMX] = roles.map { label, roleKey in
+            MucChonDMX(tieuDe: label) { [weak self] in
                 self?.moHopNhapTaiKhoanWebMoi(role: roleKey, tenVaiTro: label)
-            })
+            }
         }
-        sheet.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
-        if let pop = sheet.popoverPresentationController {
-            pop.sourceView = view
-            pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
-        }
-        present(sheet, animated: true)
+        cacMuc.append(MucChonDMX(tieuDe: "Huỷ", kieu: .huy))
+        hienMenuChon(
+            tieuDe: "Chọn loại tài khoản Web muốn tạo",
+            thongDiep: "Tài khoản chỉ truy cập đúng cụm \(tenantId.uppercased()).",
+            cacMuc: cacMuc
+        )
     }
 
     private func moHopNhapTaiKhoanWebMoi(role: String, tenVaiTro: String) {
-        let ac = UIAlertController(
-            title: "＋ Tạo tài khoản Web",
-            message: "\(tenVaiTro)\nCụm: \(tenantId.uppercased())",
-            preferredStyle: .alert
+        hienHopThoaiDMX(
+            tieuDe: "＋ Tạo tài khoản Web",
+            huongDan: "\(tenVaiTro)\nCụm riêng: \(tenantId.uppercased())",
+            cacTruong: [
+                TruongNhapDMX(nhan: "Tên đăng nhập", goiY: "VD: pg, nv01, \(tenantId)", khongVietHoa: true),
+                TruongNhapDMX(nhan: "Tên hiển thị (tùy chọn)", goiY: "VD: Nhóm PG, Nguyễn Văn A"),
+                TruongNhapDMX(nhan: "Mật khẩu (tối thiểu 6 ký tự)", goiY: "Nhập mật khẩu", laMatKhau: true)
+            ],
+            cacNut: [
+                NutHopThoaiDMX(tieuDe: "Huỷ", kieu: .huy),
+                NutHopThoaiDMX(
+                    tieuDe: "Tạo tài khoản",
+                    kieu: .chinh,
+                    kiemTra: { vals in
+                        let un = (vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let pw = vals.count > 2 ? vals[2] : ""
+                        if un.isEmpty { return "⚠️ Vui lòng nhập tên đăng nhập." }
+                        if pw.count < 6 { return "⚠️ Mật khẩu cần có ít nhất 6 ký tự." }
+                        return nil
+                    },
+                    khiBam: { [weak self] vals in
+                        guard let self else { return }
+                        let un = (vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let dn = (vals.count > 1 ? vals[1] : "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let pw = vals.count > 2 ? vals[2] : ""
+                        self.vongQuay.startAnimating()
+                        DichVuDongBo.dungChung.taoTaiKhoanWeb(
+                            username: un,
+                            displayName: dn.isEmpty ? un : dn,
+                            password: pw,
+                            role: role
+                        ) { [weak self] res in
+                            guard let self else { return }
+                            self.vongQuay.stopAnimating()
+                            switch res {
+                            case .success:
+                                self.coThayDoi = true
+                                self.taiTatCa()
+                                self.hienThongBao(
+                                    tieuDe: "✅ Đã tạo tài khoản Web",
+                                    noiDung: "Tài khoản \"\(un)\" đã sẵn sàng đăng nhập tại:\n\(self.webUrl)"
+                                )
+                            case .failure(let loi):
+                                self.hienThongBao(tieuDe: "Chưa tạo được tài khoản", noiDung: loi.localizedDescription)
+                            }
+                        }
+                    }
+                )
+            ]
         )
-        ac.addTextField { tf in
-            tf.placeholder = "Tên đăng nhập (VD: pg, nv01, \(self.tenantId))"
-            tf.autocapitalizationType = .none
-        }
-        ac.addTextField { tf in
-            tf.placeholder = "Tên hiển thị (VD: Nhóm PG, Nguyễn Văn A)"
-        }
-        ac.addTextField { tf in
-            tf.placeholder = "Mật khẩu (tối thiểu 6 ký tự)"
-            tf.isSecureTextEntry = true
-        }
-        ac.addAction(UIAlertAction(title: "Tạo tài khoản", style: .default) { [weak self] _ in
-            guard let self else { return }
-            let un = (ac.textFields?[0].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let dn = (ac.textFields?[1].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let pw = ac.textFields?[2].text ?? ""
-            guard !un.isEmpty, pw.count >= 6 else {
-                self.hienThongBao(tieuDe: "Thiếu thông tin", noiDung: "Vui lòng nhập tên đăng nhập và mật khẩu tối thiểu 6 ký tự.")
-                return
-            }
-            self.vongQuay.startAnimating()
-            DichVuDongBo.dungChung.taoTaiKhoanWeb(
-                username: un,
-                displayName: dn.isEmpty ? un : dn,
-                password: pw,
-                role: role
-            ) { [weak self] res in
-                guard let self else { return }
-                self.vongQuay.stopAnimating()
-                switch res {
-                case .success:
-                    self.coThayDoi = true
-                    self.taiTatCa()
-                    self.hienThongBao(
-                        tieuDe: "✅ Đã tạo tài khoản Web",
-                        noiDung: "Tài khoản \"\(un)\" đã sẵn sàng đăng nhập tại:\n\(self.webUrl)"
-                    )
-                case .failure(let loi):
-                    self.hienThongBao(tieuDe: "Chưa tạo được tài khoản", noiDung: loi.localizedDescription)
-                }
-            }
-        })
-        ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
-        present(ac, animated: true)
     }
 
     private func moMenuSuaTaiKhoanWeb(_ u: DichVuDongBo.TaiKhoanWebVeTinhDMX) {
-        let sheet = UIAlertController(
-            title: "Tài khoản Web: \(u.username)",
-            message: "Vai trò: \(Self.tenVaiTroWeb(u.role))",
-            preferredStyle: .actionSheet
-        )
-        sheet.addAction(UIAlertAction(title: "🔑 Đặt mật khẩu mới", style: .default) { [weak self] _ in
-            let ac = UIAlertController(title: "🔑 Đổi mật khẩu Web: \(u.username)", message: "Tối thiểu 6 ký tự:", preferredStyle: .alert)
-            ac.addTextField { tf in
-                tf.placeholder = "Mật khẩu mới"
-                tf.isSecureTextEntry = true
-            }
-            ac.addAction(UIAlertAction(title: "Lưu", style: .default) { [weak self] _ in
-                guard let self, let pw = ac.textFields?.first?.text, pw.count >= 6 else { return }
+        let dangMo = (u.is_active ?? 1) == 1
+        let cacMuc: [MucChonDMX] = [
+            MucChonDMX(tieuDe: "🔑 Đặt mật khẩu mới") { [weak self] in
+                guard let self else { return }
+                self.hienHopThoaiDMX(
+                    tieuDe: "🔑 Đổi mật khẩu Web: \(u.username)",
+                    huongDan: "Nhập mật khẩu mới tối thiểu 6 ký tự cho tài khoản Web này.",
+                    cacTruong: [
+                        TruongNhapDMX(nhan: "Mật khẩu mới", goiY: "Tối thiểu 6 ký tự", laMatKhau: true)
+                    ],
+                    cacNut: [
+                        NutHopThoaiDMX(tieuDe: "Huỷ", kieu: .huy),
+                        NutHopThoaiDMX(
+                            tieuDe: "Lưu mật khẩu",
+                            kieu: .chinh,
+                            kiemTra: { vals in
+                                let pw = vals.first ?? ""
+                                return pw.count < 6 ? "⚠️ Mật khẩu cần có ít nhất 6 ký tự." : nil
+                            },
+                            khiBam: { [weak self] vals in
+                                guard let self, let pw = vals.first, pw.count >= 6 else { return }
+                                self.vongQuay.startAnimating()
+                                DichVuDongBo.dungChung.capNhatTaiKhoanWeb(id: u.id, password: pw) { [weak self] res in
+                                    guard let self else { return }
+                                    self.vongQuay.stopAnimating()
+                                    switch res {
+                                    case .success:
+                                        self.hienThongBao(tieuDe: "✅ Đã đổi mật khẩu", noiDung: "Đã cập nhật mật khẩu cho \"\(u.username)\".")
+                                    case .failure(let loi):
+                                        self.hienThongBao(tieuDe: "Lỗi đổi mật khẩu", noiDung: loi.localizedDescription)
+                                    }
+                                }
+                            }
+                        )
+                    ]
+                )
+            },
+            MucChonDMX(tieuDe: dangMo ? "🔒 Khóa tài khoản này" : "🔓 Mở khóa tài khoản này") { [weak self] in
+                guard let self else { return }
                 self.vongQuay.startAnimating()
-                DichVuDongBo.dungChung.capNhatTaiKhoanWeb(id: u.id, password: pw) { [weak self] res in
+                DichVuDongBo.dungChung.capNhatTaiKhoanWeb(id: u.id, isActive: !dangMo) { [weak self] res in
                     guard let self else { return }
                     self.vongQuay.stopAnimating()
                     switch res {
                     case .success:
-                        self.hienThongBao(tieuDe: "✅ Đã đổi mật khẩu", noiDung: "Đã cập nhật mật khẩu cho \"\(u.username)\".")
+                        self.coThayDoi = true
+                        self.taiTatCa()
                     case .failure(let loi):
-                        self.hienThongBao(tieuDe: "Lỗi đổi mật khẩu", noiDung: loi.localizedDescription)
+                        self.hienThongBao(tieuDe: "Lỗi cập nhật", noiDung: loi.localizedDescription)
                     }
                 }
-            })
-            ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
-            self?.present(ac, animated: true)
-        })
-        let dangMo = (u.is_active ?? 1) == 1
-        sheet.addAction(UIAlertAction(title: dangMo ? "🔒 Khóa tài khoản này" : "🔓 Mở khóa tài khoản này", style: .default) { [weak self] _ in
-            guard let self else { return }
-            self.vongQuay.startAnimating()
-            DichVuDongBo.dungChung.capNhatTaiKhoanWeb(id: u.id, isActive: !dangMo) { [weak self] res in
-                guard let self else { return }
-                self.vongQuay.stopAnimating()
-                switch res {
-                case .success:
-                    self.coThayDoi = true
-                    self.taiTatCa()
-                case .failure(let loi):
-                    self.hienThongBao(tieuDe: "Lỗi cập nhật", noiDung: loi.localizedDescription)
-                }
-            }
-        })
-        sheet.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
-        if let pop = sheet.popoverPresentationController {
-            pop.sourceView = view
-            pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
-        }
-        present(sheet, animated: true)
+            },
+            MucChonDMX(tieuDe: "Huỷ", kieu: .huy)
+        ]
+        hienMenuChon(
+            tieuDe: "Tài khoản Web: \(u.username)",
+            thongDiep: "Vai trò: \(Self.tenVaiTroWeb(u.role)) • Trạng thái: \(dangMo ? "Đang mở" : "Đã khóa")",
+            cacMuc: cacMuc
+        )
     }
 
     private func xacNhanXoaTaiKhoanWeb(_ u: DichVuDongBo.TaiKhoanWebVeTinhDMX) {
-        let ac = UIAlertController(
-            title: "Xóa tài khoản Web \"\(u.username)\"?",
-            message: "Tài khoản này sẽ không thể đăng nhập vào cụm Web \(tenantId.uppercased()) nữa.",
-            preferredStyle: .alert
-        )
-        ac.addAction(UIAlertAction(title: "Xóa", style: .destructive) { [weak self] _ in
+        hienHopXacNhanDMX(
+            tieuDe: "🗑️ Xóa tài khoản Web \"\(u.username)\"?",
+            noiDung: "Tài khoản này sẽ không thể đăng nhập vào cụm Web \(tenantId.uppercased()) nữa.",
+            nutXacNhan: "Xóa",
+            nguyHiem: true
+        ) { [weak self] in
             guard let self else { return }
             self.vongQuay.startAnimating()
             DichVuDongBo.dungChung.xoaTaiKhoanWeb(id: u.id) { [weak self] res in
@@ -3077,14 +3091,10 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
                     self.hienThongBao(tieuDe: "Chưa xóa được", noiDung: loi.localizedDescription)
                 }
             }
-        })
-        ac.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
-        present(ac, animated: true)
+        }
     }
 
     private func hienThongBao(tieuDe: String, noiDung: String) {
-        let tb = UIAlertController(title: tieuDe, message: noiDung, preferredStyle: .alert)
-        tb.addAction(UIAlertAction(title: "Đóng", style: .default))
-        present(tb, animated: true)
+        hienHopThongBaoDMX(tieuDe: tieuDe, noiDung: noiDung, nutDong: "Đóng")
     }
 }

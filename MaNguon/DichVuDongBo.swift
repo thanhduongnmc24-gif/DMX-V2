@@ -1887,14 +1887,17 @@ final class DichVuDongBo {
         thuLai: Bool = true,
         hoanTat: @escaping (Result<T, Error>) -> Void
     ) {
+        let traKetQua: (Result<T, Error>) -> Void = { kq in
+            DispatchQueue.main.async { hoanTat(kq) }
+        }
         guard let token = phien?.accessToken, !token.isEmpty else {
-            hoanTat(.failure(NSError.dmx("Hãy đăng nhập tài khoản DMX.")))
+            traKetQua(.failure(NSError.dmx("Hãy đăng nhập tài khoản DMX.")))
             return
         }
         var comps = URLComponents(url: diaChiWorker.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !queryItems.isEmpty { comps.queryItems = queryItems }
         guard let url = comps.url else {
-            hoanTat(.failure(NSError.dmx("URL máy chủ DMX không hợp lệ.")))
+            traKetQua(.failure(NSError.dmx("URL máy chủ DMX không hợp lệ.")))
             return
         }
         var req = URLRequest(url: url)
@@ -1912,7 +1915,7 @@ final class DichVuDongBo {
         }
         phienMang.dataTask(with: req) { [weak self] data, response, error in
             if let error {
-                hoanTat(.failure(error))
+                traKetQua(.failure(error))
                 return
             }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -1920,7 +1923,7 @@ final class DichVuDongBo {
                 self?.lamMoiPhien { ok in
                     guard ok else {
                         self?.thongBaoHetPhienVaDangXuat()
-                        hoanTat(.failure(NSError.dmx("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.")))
+                        traKetQua(.failure(NSError.dmx("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.")))
                         return
                     }
                     self?.guiWorkerDMX(
@@ -1941,14 +1944,14 @@ final class DichVuDongBo {
             guard (200..<300).contains(status) else {
                 let msg = (try? JSONDecoder().decode(LoiMayChu.self, from: duLieu).loi)
                     ?? "Máy chủ DMX từ chối yêu cầu (HTTP \(status))."
-                hoanTat(.failure(NSError.dmx(msg)))
+                traKetQua(.failure(NSError.dmx(msg)))
                 return
             }
             do {
                 let decoded = try JSONDecoder().decode(T.self, from: duLieu)
-                hoanTat(.success(decoded))
+                traKetQua(.success(decoded))
             } catch {
-                hoanTat(.failure(error))
+                traKetQua(.failure(error))
             }
         }.resume()
     }
@@ -1963,14 +1966,17 @@ final class DichVuDongBo {
         thuLai: Bool = true,
         hoanTat: @escaping (Result<Void, Error>) -> Void
     ) {
+        let traKetQua: (Result<Void, Error>) -> Void = { kq in
+            DispatchQueue.main.async { hoanTat(kq) }
+        }
         guard let token = phien?.accessToken, !token.isEmpty else {
-            hoanTat(.failure(NSError.dmx("Hãy đăng nhập tài khoản DMX.")))
+            traKetQua(.failure(NSError.dmx("Hãy đăng nhập tài khoản DMX.")))
             return
         }
         var comps = URLComponents(url: diaChiWorker.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !queryItems.isEmpty { comps.queryItems = queryItems }
         guard let url = comps.url else {
-            hoanTat(.failure(NSError.dmx("URL máy chủ DMX không hợp lệ.")))
+            traKetQua(.failure(NSError.dmx("URL máy chủ DMX không hợp lệ.")))
             return
         }
         var req = URLRequest(url: url)
@@ -1988,7 +1994,7 @@ final class DichVuDongBo {
         }
         phienMang.dataTask(with: req) { [weak self] data, response, error in
             if let error {
-                hoanTat(.failure(error))
+                traKetQua(.failure(error))
                 return
             }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -1996,7 +2002,7 @@ final class DichVuDongBo {
                 self?.lamMoiPhien { ok in
                     guard ok else {
                         self?.thongBaoHetPhienVaDangXuat()
-                        hoanTat(.failure(NSError.dmx("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.")))
+                        traKetQua(.failure(NSError.dmx("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.")))
                         return
                     }
                     self?.guiWorkerDMXKhongCanDuLieu(
@@ -2016,10 +2022,10 @@ final class DichVuDongBo {
                 let duLieu = data ?? Data()
                 let msg = (try? JSONDecoder().decode(LoiMayChu.self, from: duLieu).loi)
                     ?? "Máy chủ DMX từ chối yêu cầu (HTTP \(status))."
-                hoanTat(.failure(NSError.dmx(msg)))
+                traKetQua(.failure(NSError.dmx(msg)))
                 return
             }
-            hoanTat(.success(()))
+            traKetQua(.success(()))
         }.resume()
     }
 
