@@ -1199,8 +1199,12 @@ struct DotEventNhanVien: Codable, Hashable, Identifiable {
     var ngayBatDau: String
     /// Định dạng yyyy-MM-dd
     var ngayKetThuc: String
-    /// Target doanh thu QĐ cho mỗi nhân viên trong đợt Event (đơn vị: triệu)
+    /// Target doanh thu QĐ mặc định/trung bình mỗi nhân viên (đơn vị: triệu)
     var targetDoanhThuNV: Double = 0
+    /// Target tổng doanh thu QĐ toàn siêu thị trong đợt Event (đơn vị: triệu)
+    var targetTongEvent: Double = 0
+    /// Target riêng từng nhân viên theo mã NV [maNV: triệu]
+    var targetTheoNhanVien: [String: Double] = [:]
     var ngayTao: Date = Date()
 
     enum CodingKeys: String, CodingKey {
@@ -1209,6 +1213,8 @@ struct DotEventNhanVien: Codable, Hashable, Identifiable {
         case ngayBatDau
         case ngayKetThuc
         case targetDoanhThuNV
+        case targetTongEvent
+        case targetTheoNhanVien
         case ngayTao
     }
 
@@ -1218,6 +1224,8 @@ struct DotEventNhanVien: Codable, Hashable, Identifiable {
         ngayBatDau: String,
         ngayKetThuc: String,
         targetDoanhThuNV: Double = 0,
+        targetTongEvent: Double = 0,
+        targetTheoNhanVien: [String: Double] = [:],
         ngayTao: Date = Date()
     ) {
         self.id = id
@@ -1225,6 +1233,8 @@ struct DotEventNhanVien: Codable, Hashable, Identifiable {
         self.ngayBatDau = ngayBatDau
         self.ngayKetThuc = ngayKetThuc
         self.targetDoanhThuNV = max(0, targetDoanhThuNV)
+        self.targetTongEvent = max(0, targetTongEvent)
+        self.targetTheoNhanVien = targetTheoNhanVien
         self.ngayTao = ngayTao
     }
 
@@ -1235,7 +1245,20 @@ struct DotEventNhanVien: Codable, Hashable, Identifiable {
         ngayBatDau = (try? c.decode(String.self, forKey: .ngayBatDau)) ?? TienIchNgay.khoa.string(from: Date())
         ngayKetThuc = (try? c.decode(String.self, forKey: .ngayKetThuc)) ?? ngayBatDau
         targetDoanhThuNV = max(0, (try? c.decode(Double.self, forKey: .targetDoanhThuNV)) ?? 0)
+        targetTongEvent = max(0, (try? c.decode(Double.self, forKey: .targetTongEvent)) ?? 0)
+        targetTheoNhanVien = (try? c.decode([String: Double].self, forKey: .targetTheoNhanVien)) ?? [:]
         ngayTao = (try? c.decode(Date.self, forKey: .ngayTao)) ?? Date()
+    }
+
+    func targetCuaNhanVien(maNV: String) -> Double {
+        let maChuan = KhoDuLieu.chuanHoaMaNV(maNV)
+        if let rieng = targetTheoNhanVien[maChuan] {
+            return max(0, rieng)
+        }
+        if let riengGoc = targetTheoNhanVien[maNV] {
+            return max(0, riengGoc)
+        }
+        return max(0, targetDoanhThuNV)
     }
 
     var dateBatDau: Date? { TienIchNgay.khoa.date(from: ngayBatDau) }
@@ -3372,7 +3395,8 @@ final class KhoDuLieu {
     func tongHopXepHangEvent(_ event: DotEventNhanVien) -> (
         cacNgay: [NgayTrongEventNV],
         danhSach: [DongXepHangEventNhanVien],
-        tongDoanhThuSieuThi: Double
+        tongDoanhThuSieuThi: Double,
+        tongTargetSieuThi: Double
     ) {
         khoaTruyCap.lock()
         defer { khoaTruyCap.unlock() }
@@ -3395,16 +3419,16 @@ final class KhoDuLieu {
             )
         }
 
-        // Bản đồ maNV -> [khoaNgay: doanhThuQD]
+        // Bản đồ maNV -> [khoaNgay: doanhThuQD] và tập ngày thực sự có số
         var bangDTTheoNV: [String: [String: Double]] = [:]
         var dsNVBoSung: [String: NhanVienQuanLy] = [:]
+        var tapKhoaNgayCoSo = Set<String>()
 
         for ngayItem in danhSachNgayEvent {
             guard let dlNgay = self.cacNgay[ngayItem.khoaNgay] else { continue }
             let dsRT = Self.locSachDanhSachDTNV(dlNgay.doanhThuNhanVienRealtime)
             guard !dsRT.isEmpty else { continue }
 
-            // Khử trùng mã NV trong cùng 1 ngày (ưu tiên bản ghi có doanhThuQD lớn hơn)
             var mapNgay: [String: Double] = [:]
             for item in dsRT {
                 let maChuan = Self.chuanHoaMaNV(item.maNV)
@@ -3433,12 +3457,22 @@ final class KhoDuLieu {
                 }
             }
 
+            var ngayCoSo = false
             for (ma, dt) in mapNgay {
                 var theoNgay = bangDTTheoNV[ma] ?? [:]
                 theoNgay[ngayItem.khoaNgay] = dt
                 bangDTTheoNV[ma] = theoNgay
+                if abs(dt) > 0.0001 {
+                    ngayCoSo = true
+                }
+            }
+            if ngayCoSo {
+                tapKhoaNgayCoSo.insert(ngayItem.khoaNgay)
             }
         }
+
+        // Chỉ giữ lại các ngày trong khoảng Event thực sự có số liệu Realtime
+        let cacNgayCoSo = danhSachNgayEvent.filter { tapKhoaNgayCoSo.contains($0.khoaNgay) }
 
         var tatCaNV = dsNV
         for nvPhu in dsNVBoSung.values.sorted(by: { $0.hoTen.localizedCaseInsensitiveCompare($1.hoTen) == .orderedAscending }) {
@@ -3449,11 +3483,12 @@ final class KhoDuLieu {
 
         var ketQua: [DongXepHangEventNhanVien] = []
         var tongST: Double = 0
+        var tongTarget: Double = 0
         for nv in tatCaNV {
             let theoNgay = bangDTTheoNV[nv.maNV] ?? [:]
             var tongNV: Double = 0
             var soNgayCoSo = 0
-            for ngayItem in danhSachNgayEvent {
+            for ngayItem in cacNgayCoSo {
                 if let v = theoNgay[ngayItem.khoaNgay] {
                     tongNV += v
                     if abs(v) > 0.0001 {
@@ -3461,13 +3496,15 @@ final class KhoDuLieu {
                     }
                 }
             }
+            let targetNV = event.targetCuaNhanVien(maNV: nv.maNV)
             tongST += tongNV
+            tongTarget += targetNV
             ketQua.append(DongXepHangEventNhanVien(
                 nhanVien: nv,
                 doanhThuTheoNgay: theoNgay,
                 tongDoanhThu: tongNV,
                 soNgayCoSo: soNgayCoSo,
-                targetEvent: event.targetDoanhThuNV
+                targetEvent: targetNV
             ))
         }
 
@@ -3478,7 +3515,7 @@ final class KhoDuLieu {
             return a.nhanVien.hoTen.localizedCaseInsensitiveCompare(b.nhanVien.hoTen) == .orderedAscending
         }
 
-        return (danhSachNgayEvent, ketQua, tongST)
+        return (cacNgayCoSo, ketQua, tongST, tongTarget)
     }
 
     func tongHopNhanVien(
