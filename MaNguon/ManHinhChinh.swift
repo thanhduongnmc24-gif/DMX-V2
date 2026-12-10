@@ -482,11 +482,13 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     // 1. Cụm 8 thẻ Chỉ số chính
     private let cumChiSoChinh = CumChiSoChinhView(coLon: false, anHangNutCheDo: true)
 
-    // 2. Thanh điều khiển gọn 1 hàng cho tab "Nhân viên": [Lũy kế | Realtime] + [Nhập số] + [Xoá]
+    // 2. Thanh điều khiển gọn 1 hàng cho tab "Nhân viên": [Lũy kế | Realtime | Event] + [📷] + [🗑]
     private let khungChonCheDoNV = UIView()
     private let hangChonCheDoNV = UIStackView()
     private let nutNVLuyKe = UIButton(type: .custom)
     private let nutNVRealtime = UIButton(type: .custom)
+    private let nutNVEvent = UIButton(type: .custom)
+    private var dangXemEventNV: Bool = false
     private let vachNganDieuKhienNV = UIView()
 
     // 3. Cụm nút Quét / Thêm ảnh mới & Xoá
@@ -499,6 +501,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     // 4. Các bảng dữ liệu trong phần "1. Xem số"
     private let bangThiDua = BangThiDuaView()
     private let bangNhanVien = BangNhanVienView()
+    private let bangEventNhanVien = BangEventNhanVienView()
     private let bangRealtimeThang = BangTongHopRealtimeThangView()
     private let khungTonKho = KhungLocTonKhoView()
 
@@ -1081,7 +1084,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             self?.bamTheDoanhThu()
         }
 
-        // 2. Thanh điều khiển gọn 1 hàng cho tab "Nhân viên": [Lũy kế | Realtime] + [📷 Nhập số] + [🗑]
+        // 2. Thanh điều khiển gọn 1 hàng cho tab "Nhân viên": [Lũy kế | Realtime | Event] + [📷] + [🗑]
         khungChonCheDoNV.backgroundColor = BangMauBCTD.nenHeaderPhu
         khungChonCheDoNV.layer.cornerRadius = 9
         khungChonCheDoNV.layer.borderWidth = 1
@@ -1089,8 +1092,10 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
         cauHinhNutCheDoNV(nutNVLuyKe, tieuDe: "Lũy kế", tag: LoaiCheDoDoanhThu.luyKe.rawValue)
         cauHinhNutCheDoNV(nutNVRealtime, tieuDe: "Realtime", tag: LoaiCheDoDoanhThu.realtime.rawValue)
+        cauHinhNutCheDoNV(nutNVEvent, tieuDe: "Event", tag: 2)
         hangChonCheDoNV.addArrangedSubview(nutNVLuyKe)
         hangChonCheDoNV.addArrangedSubview(nutNVRealtime)
+        hangChonCheDoNV.addArrangedSubview(nutNVEvent)
         hangChonCheDoNV.axis = .horizontal
         hangChonCheDoNV.spacing = 2
         hangChonCheDoNV.distribution = .fillEqually
@@ -1105,18 +1110,17 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         khungChonCheDoNV.setContentHuggingPriority(.defaultLow, for: .horizontal)
         khungChonCheDoNV.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
-        // 3. Nút Quét & Xoá gọn ngay cùng hàng
-        let cfgCamNV = UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
+        // 3. Nút Quét (chỉ icon) & Xoá gọn ngay cùng hàng
+        let cfgCamNV = UIImage.SymbolConfiguration(pointSize: 13.5, weight: .bold)
         nutThemAnhMoi.setImage(UIImage(systemName: "camera.viewfinder", withConfiguration: cfgCamNV), for: .normal)
-        nutThemAnhMoi.setTitle(" Nhập số", for: .normal)
-        nutThemAnhMoi.titleLabel?.font = .systemFont(ofSize: 12.0, weight: .bold)
-        nutThemAnhMoi.titleLabel?.numberOfLines = 1
-        nutThemAnhMoi.titleLabel?.lineBreakMode = .byTruncatingTail
+        nutThemAnhMoi.setTitle(nil, for: .normal)
+        nutThemAnhMoi.accessibilityLabel = "Nhập số Nhân viên"
         nutThemAnhMoi.backgroundColor = BangMauBCTD.xanhChuDao
         nutThemAnhMoi.tintColor = .white
-        nutThemAnhMoi.setTitleColor(.white, for: .normal)
         nutThemAnhMoi.layer.cornerRadius = 8.5
-        nutThemAnhMoi.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 11)
+        nutThemAnhMoi.contentEdgeInsets = .zero
+        nutThemAnhMoi.translatesAutoresizingMaskIntoConstraints = false
+        nutThemAnhMoi.widthAnchor.constraint(equalToConstant: 34).isActive = true
         nutThemAnhMoi.addTarget(self, action: #selector(bamThemAnhMoi), for: .touchUpInside)
 
         let cfgTrashNV = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
@@ -1270,7 +1274,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         cumChiSoChinh.translatesAutoresizingMaskIntoConstraints = false
         khungCumDoanhThu.addSubview(cumChiSoChinh)
 
-        [vachNganDieuKhienNV, bangThiDua, bangNhanVien, bangRealtimeThang, khungTonKho].forEach {
+        [vachNganDieuKhienNV, bangThiDua, bangNhanVien, bangEventNhanVien, bangRealtimeThang, khungTonKho].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             khungCumDuoi.addSubview($0)
         }
@@ -1402,6 +1406,11 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             bangNhanVien.leadingAnchor.constraint(equalTo: khungCumDuoi.leadingAnchor),
             bangNhanVien.trailingAnchor.constraint(equalTo: khungCumDuoi.trailingAnchor),
             bangNhanVien.bottomAnchor.constraint(equalTo: khungCumDuoi.bottomAnchor, constant: -6),
+
+            bangEventNhanVien.topAnchor.constraint(equalTo: khungCumDuoi.topAnchor, constant: 4),
+            bangEventNhanVien.leadingAnchor.constraint(equalTo: khungCumDuoi.leadingAnchor),
+            bangEventNhanVien.trailingAnchor.constraint(equalTo: khungCumDuoi.trailingAnchor),
+            bangEventNhanVien.bottomAnchor.constraint(equalTo: khungCumDuoi.bottomAnchor, constant: -6),
 
             bangRealtimeThang.topAnchor.constraint(equalTo: khungCumDuoi.topAnchor, constant: 3),
             bangRealtimeThang.leadingAnchor.constraint(equalTo: khungCumDuoi.leadingAnchor, constant: 6),
@@ -2350,7 +2359,17 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     }
 
     @objc private func bamChonCheDoNV(_ sender: UIButton) {
-        guard let moi = LoaiCheDoDoanhThu(rawValue: sender.tag), moi != cheDoDoanhThu else { return }
+        if sender.tag == 2 {
+            if !dangXemEventNV || tabXemSo != .nhanVien {
+                dangXemEventNV = true
+                tabXemSo = .nhanVien
+                napDuLieu()
+            }
+            return
+        }
+        guard let moi = LoaiCheDoDoanhThu(rawValue: sender.tag) else { return }
+        if !dangXemEventNV && moi == cheDoDoanhThu { return }
+        dangXemEventNV = false
         cheDoDoanhThu = moi
         bangRealtimeThang.datCheDoSucKhoe(moi)
         napDuLieu()
@@ -3858,7 +3877,11 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
                 bangRealtimeThang.capNhat(cho: ngayHienTai)
             } else {
                 tabXemSo = .nhanVien
-                bangNhanVien.capNhat(cho: ngayHienTai, cheDo: cheDoDoanhThu)
+                if dangXemEventNV {
+                    bangEventNhanVien.capNhat()
+                } else {
+                    bangNhanVien.capNhat(cho: ngayHienTai, cheDo: cheDoDoanhThu)
+                }
             }
 
         case .tonKho:
@@ -3991,8 +4014,13 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         rangBuocTopTabXemSoTheoDinh?.isActive = !hienThanhNV
         rangBuocTopTabXemSoTheoHangNV?.isActive = hienThanhNV
 
-        for (nut, loai) in [(nutNVLuyKe, LoaiCheDoDoanhThu.luyKe), (nutNVRealtime, LoaiCheDoDoanhThu.realtime)] {
-            if cheDoDoanhThu == loai {
+        let cacNutCheDoNV: [(UIButton, Bool)] = [
+            (nutNVLuyKe, !dangXemEventNV && cheDoDoanhThu == .luyKe),
+            (nutNVRealtime, !dangXemEventNV && cheDoDoanhThu == .realtime),
+            (nutNVEvent, dangXemEventNV)
+        ]
+        for (nut, dangChon) in cacNutCheDoNV {
+            if dangChon {
                 nut.backgroundColor = BangMauBCTD.laToiNeon ? BangMauBCTD.xanhChuDao : .white
                 nut.setTitleColor(BangMauBCTD.laToiNeon ? .white : BangMauBCTD.xanhChuDaoDam, for: .normal)
                 nut.layer.shadowColor = UIColor.black.cgColor
@@ -4009,15 +4037,19 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         let nhanCheDo = cheDoDoanhThu.tieuDe
         if hienThanhNV {
             nutThemAnhMoi.isHidden = false
-            nutThemAnhMoi.setTitle(" Nhập số", for: .normal)
-            nutThemAnhMoi.accessibilityLabel = "Nhập dữ liệu Nhân viên (\(nhanCheDo))"
+            nutThemAnhMoi.setTitle(nil, for: .normal)
+            nutThemAnhMoi.accessibilityLabel = dangXemEventNV
+                ? "Nhập dữ liệu Nhân viên (Realtime)"
+                : "Nhập dữ liệu Nhân viên (\(nhanCheDo))"
         } else {
             nutThemAnhMoi.isHidden = false
             nutThemAnhMoi.setTitle(" Thêm ảnh Thi đua (\(nhanCheDo))", for: .normal)
         }
 
+        let hienEventNV = (mucMenuChinh == .nhanVien && laNhanVien && dangXemEventNV)
         bangThiDua.isHidden = !laThiDua
-        bangNhanVien.isHidden = !laNhanVien
+        bangNhanVien.isHidden = !laNhanVien || hienEventNV
+        bangEventNhanVien.isHidden = !hienEventNV
         bangRealtimeThang.isHidden = !laBieuDo
         khungTonKho.isHidden = !laTonKho
 
