@@ -457,6 +457,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     private var rangBuocTopKhungDuoiTheoVach: NSLayoutConstraint?
     private var rangBuocTopKhungDuoiTheoDinh: NSLayoutConstraint?
     private var rangBuocTopKhungDuoiTheoDinhXemSo: NSLayoutConstraint?
+    private var rangBuocTopKhungDuoiTheoHangNV: NSLayoutConstraint?
     private var rangBuocTopTabXemSoTheoDinh: NSLayoutConstraint?
     private var rangBuocTopTabXemSoTheoHangNV: NSLayoutConstraint?
     private var rangBuocTopBangThiDua: NSLayoutConstraint?
@@ -1295,9 +1296,11 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         let rgTopDuoiTheoVach = khungCumDuoi.topAnchor.constraint(equalTo: khungCumDoanhThu.bottomAnchor, constant: 6)
         let rgTopDuoiTheoDinh = khungCumDuoi.topAnchor.constraint(equalTo: khungThanhTabXemSo.bottomAnchor, constant: 4)
         let rgTopDuoiTheoDinhXemSo = khungCumDuoi.topAnchor.constraint(equalTo: khungXemSo.topAnchor, constant: 2)
+        let rgTopDuoiTheoHangNV = khungCumDuoi.topAnchor.constraint(equalTo: hangNutQuet.bottomAnchor, constant: 6)
         rangBuocTopKhungDuoiTheoVach = rgTopDuoiTheoVach
         rangBuocTopKhungDuoiTheoDinh = rgTopDuoiTheoDinh
         rangBuocTopKhungDuoiTheoDinhXemSo = rgTopDuoiTheoDinhXemSo
+        rangBuocTopKhungDuoiTheoHangNV = rgTopDuoiTheoHangNV
 
         let rgTopTabDinh = khungThanhTabXemSo.topAnchor.constraint(equalTo: khungXemSo.topAnchor, constant: 2)
         let rgTopTabNV = khungThanhTabXemSo.topAnchor.constraint(equalTo: hangNutQuet.bottomAnchor, constant: 6)
@@ -4000,13 +4003,15 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         let laBieuDo = (tabXemSo == .bieuDo)
         let laTonKho = (tabXemSo == .tonKho)
         let anCumDoanhThu = laBieuDo || laNhanVien || laTonKho
+        let hienEventNV = (mucMenuChinh == .nhanVien && laNhanVien && dangXemEventNV)
 
-        khungThanhTabXemSo.isHidden = laTonKho
+        khungThanhTabXemSo.isHidden = laTonKho || hienEventNV
         khungCumDoanhThu.isHidden = anCumDoanhThu
         vachNganHaiCum.isHidden = true
         rangBuocTopKhungDuoiTheoVach?.isActive = !anCumDoanhThu
-        rangBuocTopKhungDuoiTheoDinh?.isActive = (anCumDoanhThu && !laTonKho)
+        rangBuocTopKhungDuoiTheoDinh?.isActive = (anCumDoanhThu && !laTonKho && !hienEventNV)
         rangBuocTopKhungDuoiTheoDinhXemSo?.isActive = laTonKho
+        rangBuocTopKhungDuoiTheoHangNV?.isActive = hienEventNV
 
         let hienThanhNV = (mucMenuChinh == .nhanVien)
         hangNutQuet.isHidden = !hienThanhNV
@@ -4046,7 +4051,6 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             nutThemAnhMoi.setTitle(" Thêm ảnh Thi đua (\(nhanCheDo))", for: .normal)
         }
 
-        let hienEventNV = (mucMenuChinh == .nhanVien && laNhanVien && dangXemEventNV)
         bangThiDua.isHidden = !laThiDua
         bangNhanVien.isHidden = !laNhanVien || hienEventNV
         bangEventNhanVien.isHidden = !hienEventNV
@@ -5734,6 +5738,30 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
                           thongTinDonVi: dl.thongTinDonVi,
                           capNhatLuc: dl.capNhatLuc
                       ) else { return }
+                self.chiaSe([anh])
+            },
+            MucChonDMX(tieuDe: {
+                if let ev = KhoDuLieu.dungChung.eventNhanVienDangChon() {
+                    return "🏆 Bảng xếp hạng Event — \(ev.tenEvent)"
+                }
+                return "🏆 Bảng xếp hạng Event"
+            }()) { [weak self] in
+                guard let self = self else { return }
+                guard let ev = KhoDuLieu.dungChung.eventNhanVienDangChon() else {
+                    let alert = UIAlertController(
+                        title: "Chưa có đợt Event",
+                        message: "Vui lòng vào mục Event để tạo đợt Event trước khi xuất ảnh bảng xếp hạng.",
+                        preferredStyle: .alert
+                    )
+                    alert.addAction(UIAlertAction(title: "OK", style: .default))
+                    self.present(alert, animated: true)
+                    return
+                }
+                guard let anh = self.bangEventNhanVien.taoAnhBaoCaoEvent(
+                    event: ev,
+                    thongTinDonVi: dl.thongTinDonVi,
+                    capNhatLuc: dl.capNhatLuc
+                ) else { return }
                 self.chiaSe([anh])
             },
             MucChonDMX(tieuDe: "❤️‍🩹 Biểu đồ sức khỏe \(dsNV.count) NV & Top 5 yếu") { [weak self] in
