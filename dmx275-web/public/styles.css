@@ -4954,6 +4954,19 @@ html[data-theme='dark-neon'] .stk-file-summary {
   opacity: 0.5;
 }
 
+.stk-cfg-group-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: center;
+  padding-top: 4px;
+}
+
+.stk-cfg-group-row input[type="text"]:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .stk-cfg-checks {
   display: flex;
   flex-wrap: wrap;
@@ -4961,6 +4974,70 @@ html[data-theme='dark-neon'] .stk-file-summary {
   align-items: center;
   padding-top: 6px;
   border-top: 1px solid var(--border);
+}
+
+.stk-cfg-fontsizes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.stk-fs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stk-fs-title {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.btn-xs {
+  padding: 3px 8px;
+  font-size: 0.76rem;
+  line-height: 1.2;
+}
+
+.stk-fs-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.stk-fs-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.stk-fs-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.stk-fs-label strong {
+  color: var(--primary, #2563eb);
+  font-variant-numeric: tabular-nums;
+}
+
+.stk-fs-item input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--primary, #2563eb);
+  cursor: pointer;
 }
 
 .stk-pct-input {
@@ -5061,12 +5138,16 @@ html[data-theme='dark-neon'] .stk-file-summary {
   flex-direction: column;
   justify-content: center;
   align-items: center;
+  transform-origin: center center;
 }
 
 .stk-card-header {
   margin-bottom: 1mm;
   text-align: center;
   width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 
 .stk-group-name {
@@ -5076,13 +5157,16 @@ html[data-theme='dark-neon'] .stk-file-summary {
   line-height: 1.15;
   white-space: nowrap;
   overflow: hidden;
+  max-width: 100%;
 }
 
 .stk-shock-label {
   font-weight: 900;
   color: #dc2626;
   text-transform: uppercase;
-  line-height: 1.15;
+  line-height: 1.12;
+  max-width: 100%;
+  overflow-wrap: break-word;
 }
 
 .stk-original-price {
@@ -5090,6 +5174,8 @@ html[data-theme='dark-neon'] .stk-file-summary {
   color: #64748b;
   text-decoration: line-through;
   line-height: 1.15;
+  white-space: nowrap;
+  max-width: 100%;
 }
 
 .stk-price {
@@ -5101,6 +5187,7 @@ html[data-theme='dark-neon'] .stk-file-summary {
   justify-content: center;
   align-items: baseline;
   white-space: nowrap;
+  width: 100%;
 }
 
 .stk-price-unit {
@@ -5114,7 +5201,7 @@ html[data-theme='dark-neon'] .stk-file-summary {
   color: #334155;
   margin-bottom: 1mm;
   text-align: center;
-  line-height: 1.3;
+  line-height: 1.25;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   overflow: hidden;
@@ -5125,9 +5212,41 @@ html[data-theme='dark-neon'] .stk-file-summary {
 
 .stk-barcode-svg {
   max-width: 85%;
+  width: auto;
   display: block;
   margin-inline: auto;
 }
+
+/* Safe inscribed area for Octagon & Circle so text/barcode never touch borders */
+.stk-card.stk-shape-octagon.stk-text-landscape,
+.stk-card.stk-shape-circle.stk-text-landscape { width: 180mm; height: 180mm; padding: 29mm 21mm; }
+.stk-card.stk-shape-octagon.stk-text-xlarge,
+.stk-card.stk-shape-circle.stk-text-xlarge { width: 130mm; height: 130mm; padding: 21mm 15mm; }
+.stk-card.stk-shape-octagon.stk-text-large,
+.stk-card.stk-shape-circle.stk-text-large { padding: 14mm 10mm; }
+.stk-card.stk-shape-octagon.stk-text-small,
+.stk-card.stk-shape-circle.stk-text-small { padding: 9mm 6.5mm; }
+
+.stk-card.stk-shape-octagon .stk-group-name,
+.stk-card.stk-shape-circle .stk-group-name { max-width: 80%; }
+.stk-card.stk-shape-octagon .stk-shock-label,
+.stk-card.stk-shape-circle .stk-shock-label { max-width: 88%; }
+.stk-card.stk-shape-octagon .stk-original-price,
+.stk-card.stk-shape-circle .stk-original-price { max-width: 88%; }
+.stk-card.stk-shape-octagon .stk-price,
+.stk-card.stk-shape-circle .stk-price { width: 100%; }
+.stk-card.stk-shape-octagon .stk-product-name,
+.stk-card.stk-shape-circle .stk-product-name { max-width: 84%; }
+.stk-card.stk-shape-octagon .stk-barcode-svg,
+.stk-card.stk-shape-circle .stk-barcode-svg { max-width: 74%; }
+.stk-card.stk-shape-octagon.stk-text-landscape .stk-barcode-svg,
+.stk-card.stk-shape-circle.stk-text-landscape .stk-barcode-svg { height: 20mm; }
+.stk-card.stk-shape-octagon.stk-text-xlarge .stk-barcode-svg,
+.stk-card.stk-shape-circle.stk-text-xlarge .stk-barcode-svg { height: 16mm; }
+.stk-card.stk-shape-octagon.stk-text-large .stk-barcode-svg,
+.stk-card.stk-shape-circle.stk-text-large .stk-barcode-svg { height: 10mm; }
+.stk-card.stk-shape-octagon.stk-text-small .stk-barcode-svg,
+.stk-card.stk-shape-circle.stk-text-small .stk-barcode-svg { height: 6.5mm; }
 
 .stk-text-landscape .stk-group-name { font-size: 40pt; }
 .stk-text-landscape .stk-shock-label { font-size: 44pt; }
@@ -5160,8 +5279,12 @@ html[data-theme='dark-neon'] .stk-file-summary {
 @media (max-width: 780px) {
   .stk-sheet-cfg-grid,
   .stk-cfg-row,
-  .stk-cfg-row-2 {
+  .stk-cfg-row-2,
+  .stk-cfg-group-row {
     grid-template-columns: 1fr;
+  }
+  .stk-fs-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .stk-custom-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

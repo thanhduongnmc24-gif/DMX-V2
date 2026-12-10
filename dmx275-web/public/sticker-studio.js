@@ -39,6 +39,19 @@
     circle: 'Hình tròn',
   };
 
+  const BASE_FONT_PT = {
+    landscape: { group: 40, title: 44, orig: 44, price: 160, name: 18 },
+    xlarge: { group: 32, title: 36, orig: 36, price: 130, name: 14 },
+    large: { group: 18, title: 20, orig: 18, price: 60, name: 8 },
+    small: { group: 12, title: 14, orig: 12, price: 32, name: 6 },
+  };
+
+  function clampFontScale(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return 100;
+    return Math.max(50, Math.min(160, Math.round(n)));
+  }
+
   function defaultConfig(mode) {
     return {
       shape: 'square',
@@ -49,6 +62,13 @@
       filterDiscount: false,
       discountThreshold: 10,
       stickerTitle: 'GIÁ SỐC',
+      showGroupName: true,
+      groupNameOverride: '',
+      fontScaleGroup: 100,
+      fontScaleTitle: 100,
+      fontScaleOrig: 100,
+      fontScalePrice: 100,
+      fontScaleName: 100,
       fontFamily: "'Inter', sans-serif",
     };
   }
@@ -1162,6 +1182,14 @@
     const titleEl = $('stk-cfg-title');
     if (titleEl) titleEl.value = cfg.stickerTitle || 'GIÁ SỐC';
 
+    const showGroupEl = $('stk-cfg-showGroup');
+    if (showGroupEl) showGroupEl.checked = cfg.showGroupName !== false;
+    const groupTextEl = $('stk-cfg-groupText');
+    if (groupTextEl) {
+      groupTextEl.value = cfg.groupNameOverride || '';
+      groupTextEl.disabled = cfg.showGroupName === false;
+    }
+
     const fontSel = $('stk-cfg-font');
     if (fontSel) {
       if (!fontSel.options.length) {
@@ -1191,6 +1219,20 @@
     if (filterDiscEl) filterDiscEl.checked = Boolean(cfg.filterDiscount);
     const threshEl = $('stk-cfg-discountThreshold');
     if (threshEl) threshEl.value = String(cfg.discountThreshold ?? 10);
+
+    const fontSliders = [
+      ['stk-cfg-fs-group', 'stk-cfg-fs-group-val', clampFontScale(cfg.fontScaleGroup)],
+      ['stk-cfg-fs-title', 'stk-cfg-fs-title-val', clampFontScale(cfg.fontScaleTitle)],
+      ['stk-cfg-fs-orig', 'stk-cfg-fs-orig-val', clampFontScale(cfg.fontScaleOrig)],
+      ['stk-cfg-fs-price', 'stk-cfg-fs-price-val', clampFontScale(cfg.fontScalePrice)],
+      ['stk-cfg-fs-name', 'stk-cfg-fs-name-val', clampFontScale(cfg.fontScaleName)],
+    ];
+    for (const [inpId, valId, val] of fontSliders) {
+      const inp = $(inpId);
+      const lbl = $(valId);
+      if (inp) inp.value = String(val);
+      if (lbl) lbl.textContent = `${val}%`;
+    }
   }
 
   function buildSingleStickerHtml(product, cfg) {
@@ -1216,11 +1258,21 @@
 
     const rawTitle = (product.title || cfg.stickerTitle || 'GIÁ SỐC').trim();
     const titleText = cfg.printMode === 'reduction' ? `${rawTitle} GIẢM` : rawTitle;
-    const groupText = String(product.nhomHang || '').trim();
+    const showGroup = cfg.showGroupName !== false;
+    const customGroup = String(cfg.groupNameOverride || '').trim();
+    const groupText = showGroup ? (customGroup || String(product.nhomHang || '').trim()) : '';
+
+    const basePt = BASE_FONT_PT[size] || BASE_FONT_PT.large;
+    const pt = (key, scaleVal) => `${((basePt[key] * clampFontScale(scaleVal)) / 100).toFixed(1)}pt`;
+    const fsGroup = pt('group', cfg.fontScaleGroup);
+    const fsTitle = pt('title', cfg.fontScaleTitle);
+    const fsOrig = pt('orig', cfg.fontScaleOrig);
+    const fsPrice = pt('price', cfg.fontScalePrice);
+    const fsName = pt('name', cfg.fontScaleName);
 
     const cardStyles = [`font-family: ${cfg.fontFamily || "'Inter', sans-serif"}`];
     if (isNonSquare && isRectSlot) {
-      cardStyles.push('width: auto', 'height: 100%', 'aspect-ratio: 1 / 1', 'margin-inline: auto');
+      cardStyles.push('margin-inline: auto');
     }
     if (shape !== 'octagon') {
       const bmm = BORDER_MM[size] || 1.2;
@@ -1235,7 +1287,6 @@
            </svg>`
         : '';
 
-    const nameMaxW = shape === 'circle' ? '66%' : shape === 'octagon' ? '72%' : '100%';
     const clampClass = isNonSquare ? 'stk-clamp-3' : 'stk-clamp-2';
     const barcodeHtml =
       product.noBarcode || !product.maSP
@@ -1244,26 +1295,26 @@
 
     return `
       <div class="stk-container stk-slot-${size}">
-        <div class="stk-card stk-text-${size}" style="${cardStyles.join('; ')}">
+        <div class="stk-card stk-text-${size} stk-shape-${shape}" style="${cardStyles.join('; ')}">
           ${octagonSvg}
           <div class="stk-card-inner">
             <div class="stk-card-header">
               ${
                 groupText
-                  ? `<div class="stk-group-name" style="${isNonSquare ? 'width: 80%; margin-inline: auto;' : ''}">${escapeHtml(groupText)}</div>`
+                  ? `<div class="stk-group-name" style="font-size: ${fsGroup};">${escapeHtml(groupText)}</div>`
                   : ''
               }
-              <div class="stk-shock-label">${escapeHtml(titleText)}</div>
+              <div class="stk-shock-label" style="font-size: ${fsTitle};">${escapeHtml(titleText)}</div>
               ${
                 origParts
-                  ? `<div class="stk-original-price">${escapeHtml(origParts.number)}${escapeHtml(origParts.unit)}</div>`
+                  ? `<div class="stk-original-price" style="font-size: ${fsOrig};">${escapeHtml(origParts.number)}${escapeHtml(origParts.unit)}</div>`
                   : ''
               }
             </div>
-            <div class="stk-price" style="width: ${isNonSquare ? '86%' : '100%'}">
+            <div class="stk-price" style="font-size: ${fsPrice};">
               <span class="stk-price-number">${escapeHtml(mainParts.number)}</span><span class="stk-price-unit">${escapeHtml(mainParts.unit)}</span>
             </div>
-            <div class="stk-product-name ${clampClass}" style="max-width: ${nameMaxW}; text-wrap: balance;">
+            <div class="stk-product-name ${clampClass}" style="font-size: ${fsName}; text-wrap: balance;">
               ${escapeHtml(product.tenSP || '')}
             </div>
             ${barcodeHtml}
@@ -1313,15 +1364,33 @@
       });
     }
 
-    // Tự động co font chữ dòng giá & dòng nhóm nếu tràn bề rộng khung
-    rootEl.querySelectorAll('.stk-price, .stk-group-name').forEach((el) => {
-      el.style.fontSize = '';
+    // 1. Tự động co font chữ dòng 1-hàng (giá, chữ đen trên, giá gốc) nếu tràn bề rộng khung an toàn
+    rootEl.querySelectorAll('.stk-price, .stk-group-name, .stk-original-price').forEach((el) => {
       let fs = parseFloat(window.getComputedStyle(el).fontSize) || 16;
       let guard = 0;
-      while (el.scrollWidth > el.clientWidth + 1 && fs > 8 && guard < 180) {
+      while (el.scrollWidth > el.clientWidth + 1 && fs > 6 && guard < 220) {
         fs -= 1;
         el.style.fontSize = `${fs}px`;
         guard++;
+      }
+    });
+
+    // 2. Tự động co tỷ lệ toàn cụm nội dung nếu vượt chiều cao/rộng vùng an toàn (đặc biệt hình bát giác & tròn)
+    rootEl.querySelectorAll('.stk-card').forEach((card) => {
+      const inner = card.querySelector('.stk-card-inner');
+      if (!inner) return;
+      inner.style.transform = '';
+      const cs = window.getComputedStyle(card);
+      const availW = card.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      const availH = card.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+      if (availW <= 0 || availH <= 0) return;
+      const curW = inner.scrollWidth;
+      const curH = inner.scrollHeight;
+      if (curH > availH + 1 || curW > availW + 1) {
+        const ratio = Math.min(availH / curH, availW / curW) * 0.98;
+        const clamped = Math.max(0.32, Math.min(1, ratio));
+        inner.style.transformOrigin = 'center center';
+        inner.style.transform = `scale(${clamped.toFixed(4)})`;
       }
     });
   }
@@ -1409,23 +1478,52 @@
       .stk-card-inner {
         position: relative; z-index: 10; width: 100%;
         display: flex; flex-direction: column; justify-content: center; align-items: center;
+        transform-origin: center center;
       }
-      .stk-card-header { margin-bottom: 1mm; text-align: center; width: 100%; }
-      .stk-group-name { font-weight: 800; color: #1e293b; text-transform: uppercase; line-height: 1.15; white-space: nowrap; overflow: hidden; }
-      .stk-shock-label { font-weight: 900; color: #dc2626; text-transform: uppercase; line-height: 1.15; }
-      .stk-original-price { font-weight: 700; color: #64748b; text-decoration: line-through; line-height: 1.15; }
+      .stk-card-header { margin-bottom: 1mm; text-align: center; width: 100%; display: flex; flex-direction: column; align-items: center; }
+      .stk-group-name { font-weight: 800; color: #1e293b; text-transform: uppercase; line-height: 1.15; white-space: nowrap; overflow: hidden; max-width: 100%; }
+      .stk-shock-label { font-weight: 900; color: #dc2626; text-transform: uppercase; line-height: 1.12; max-width: 100%; overflow-wrap: break-word; }
+      .stk-original-price { font-weight: 700; color: #64748b; text-decoration: line-through; line-height: 1.15; white-space: nowrap; max-width: 100%; }
       .stk-price {
         font-weight: 900; color: #1e293b; line-height: 1; margin-bottom: 1mm;
-        display: flex; justify-content: center; align-items: baseline; white-space: nowrap;
+        display: flex; justify-content: center; align-items: baseline; white-space: nowrap; width: 100%;
       }
       .stk-price-unit { font-size: 50%; font-weight: 800; margin-left: 0.1em; }
       .stk-product-name {
-        font-weight: 500; color: #334155; margin-bottom: 1mm; text-align: center; line-height: 1.3;
+        font-weight: 500; color: #334155; margin-bottom: 1mm; text-align: center; line-height: 1.25;
         display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden;
       }
       .stk-clamp-2 { -webkit-line-clamp: 2; }
       .stk-clamp-3 { -webkit-line-clamp: 3; }
-      .stk-barcode-svg { max-width: 85%; display: block; margin-inline: auto; }
+      .stk-barcode-svg { max-width: 85%; width: auto; display: block; margin-inline: auto; }
+      .stk-card.stk-shape-octagon.stk-text-landscape,
+      .stk-card.stk-shape-circle.stk-text-landscape { width: 180mm; height: 180mm; padding: 29mm 21mm; }
+      .stk-card.stk-shape-octagon.stk-text-xlarge,
+      .stk-card.stk-shape-circle.stk-text-xlarge { width: 130mm; height: 130mm; padding: 21mm 15mm; }
+      .stk-card.stk-shape-octagon.stk-text-large,
+      .stk-card.stk-shape-circle.stk-text-large { padding: 14mm 10mm; }
+      .stk-card.stk-shape-octagon.stk-text-small,
+      .stk-card.stk-shape-circle.stk-text-small { padding: 9mm 6.5mm; }
+      .stk-card.stk-shape-octagon .stk-group-name,
+      .stk-card.stk-shape-circle .stk-group-name { max-width: 80%; }
+      .stk-card.stk-shape-octagon .stk-shock-label,
+      .stk-card.stk-shape-circle .stk-shock-label { max-width: 88%; }
+      .stk-card.stk-shape-octagon .stk-original-price,
+      .stk-card.stk-shape-circle .stk-original-price { max-width: 88%; }
+      .stk-card.stk-shape-octagon .stk-price,
+      .stk-card.stk-shape-circle .stk-price { width: 100%; }
+      .stk-card.stk-shape-octagon .stk-product-name,
+      .stk-card.stk-shape-circle .stk-product-name { max-width: 84%; }
+      .stk-card.stk-shape-octagon .stk-barcode-svg,
+      .stk-card.stk-shape-circle .stk-barcode-svg { max-width: 74%; }
+      .stk-card.stk-shape-octagon.stk-text-landscape .stk-barcode-svg,
+      .stk-card.stk-shape-circle.stk-text-landscape .stk-barcode-svg { height: 20mm; }
+      .stk-card.stk-shape-octagon.stk-text-xlarge .stk-barcode-svg,
+      .stk-card.stk-shape-circle.stk-text-xlarge .stk-barcode-svg { height: 16mm; }
+      .stk-card.stk-shape-octagon.stk-text-large .stk-barcode-svg,
+      .stk-card.stk-shape-circle.stk-text-large .stk-barcode-svg { height: 10mm; }
+      .stk-card.stk-shape-octagon.stk-text-small .stk-barcode-svg,
+      .stk-card.stk-shape-circle.stk-text-small .stk-barcode-svg { height: 6.5mm; }
       .stk-text-landscape .stk-group-name { font-size: 40pt; }
       .stk-text-landscape .stk-shock-label { font-size: 44pt; }
       .stk-text-landscape .stk-original-price { font-size: 44pt; }
@@ -1503,13 +1601,30 @@
   <script>
     (async function () {
       try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) {}
-      document.querySelectorAll('.stk-price, .stk-group-name').forEach(function (el) {
+      document.querySelectorAll('.stk-price, .stk-group-name, .stk-original-price').forEach(function (el) {
         var fs = parseFloat(window.getComputedStyle(el).fontSize) || 16;
         var g = 0;
-        while (el.scrollWidth > el.clientWidth + 1 && fs > 8 && g < 180) {
+        while (el.scrollWidth > el.clientWidth + 1 && fs > 6 && g < 220) {
           fs -= 1;
           el.style.fontSize = fs + 'px';
           g++;
+        }
+      });
+      document.querySelectorAll('.stk-card').forEach(function (card) {
+        var inner = card.querySelector('.stk-card-inner');
+        if (!inner) return;
+        inner.style.transform = '';
+        var cs = window.getComputedStyle(card);
+        var availW = card.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+        var availH = card.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+        if (availW <= 0 || availH <= 0) return;
+        var curW = inner.scrollWidth;
+        var curH = inner.scrollHeight;
+        if (curH > availH + 1 || curW > availW + 1) {
+          var ratio = Math.min(availH / curH, availW / curW) * 0.98;
+          var clamped = Math.max(0.32, Math.min(1, ratio));
+          inner.style.transformOrigin = 'center center';
+          inner.style.transform = 'scale(' + clamped.toFixed(4) + ')';
         }
       });
       setTimeout(function () {
@@ -2178,6 +2293,11 @@
     // --- PRINT MODAL CONTROLS ---
     const onCfgChange = () => {
       stk.printModalConfig.stickerTitle = ($('stk-cfg-title')?.value || '').trim() || 'GIÁ SỐC';
+      stk.printModalConfig.showGroupName = Boolean($('stk-cfg-showGroup')?.checked);
+      stk.printModalConfig.groupNameOverride = ($('stk-cfg-groupText')?.value || '').trim();
+      const groupTextEl = $('stk-cfg-groupText');
+      if (groupTextEl) groupTextEl.disabled = !stk.printModalConfig.showGroupName;
+
       stk.printModalConfig.fontFamily = $('stk-cfg-font')?.value || FONT_OPTIONS[0].value;
       stk.printModalConfig.printMode =
         document.querySelector('input[name="stk-cfg-printMode"]:checked')?.value || 'price';
@@ -2193,12 +2313,38 @@
         0,
         Math.min(99, Number($('stk-cfg-discountThreshold')?.value || 10))
       );
+
+      const fsPairs = [
+        ['fontScaleGroup', 'stk-cfg-fs-group', 'stk-cfg-fs-group-val'],
+        ['fontScaleTitle', 'stk-cfg-fs-title', 'stk-cfg-fs-title-val'],
+        ['fontScaleOrig', 'stk-cfg-fs-orig', 'stk-cfg-fs-orig-val'],
+        ['fontScalePrice', 'stk-cfg-fs-price', 'stk-cfg-fs-price-val'],
+        ['fontScaleName', 'stk-cfg-fs-name', 'stk-cfg-fs-name-val'],
+      ];
+      for (const [key, inpId, valId] of fsPairs) {
+        const v = clampFontScale($(inpId)?.value ?? 100);
+        stk.printModalConfig[key] = v;
+        const lbl = $(valId);
+        if (lbl) lbl.textContent = `${v}%`;
+      }
+
       persistActivePrintConfig();
       renderPrintPreviewPages();
     };
 
     $('stk-print-config-form')?.addEventListener('input', onCfgChange);
     $('stk-print-config-form')?.addEventListener('change', onCfgChange);
+
+    $('btn-stk-reset-fonts')?.addEventListener('click', () => {
+      stk.printModalConfig.fontScaleGroup = 100;
+      stk.printModalConfig.fontScaleTitle = 100;
+      stk.printModalConfig.fontScaleOrig = 100;
+      stk.printModalConfig.fontScalePrice = 100;
+      stk.printModalConfig.fontScaleName = 100;
+      syncPrintModalControls();
+      persistActivePrintConfig();
+      renderPrintPreviewPages();
+    });
 
     $('btn-stk-do-print')?.addEventListener('click', () => {
       persistActivePrintConfig();
