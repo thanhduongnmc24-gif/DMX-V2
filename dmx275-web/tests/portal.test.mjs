@@ -16,6 +16,7 @@ import { signCheckinImageUrl, verifyCheckinImageSignature } from '../functions/_
 import * as syncOpsApi from '../functions/api/sync/ops.js';
 import * as syncFlyerApi from '../functions/api/sync/flyer-plan.js';
 import * as syncPgStaffApi from '../functions/api/sync/pg-staff.js';
+import * as syncStaffScheduleApi from '../functions/api/sync/staff-schedule.js';
 import * as syncWebUsersApi from '../functions/api/sync/web-users.js';
 import * as syncProvisionOwnerApi from '../functions/api/sync/provision-owner.js';
 import * as loginApi from '../functions/api/auth/login.js';
@@ -1226,4 +1227,109 @@ test('Multi-Tenant Satellite Isolation: separate PG staff, Web users, login & fl
   const ownerJson = await ownerLogin.json();
   assert.equal(ownerJson.user.role, 'admin');
   assert.equal(ownerJson.user.tenant_id, 'sieuthi_x');
+});
+
+test('Multi-tenant /api/sync/staff-schedule isolates Nhân viên strictly per tenant (dung vs duongnt)', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const sqlite = new DatabaseSync(':memory:');
+  const wrapStmt = (sql, bound = []) => ({
+    bind(...args) {
+      return wrapStmt(sql, args);
+    },
+    async first() {
+      return sqlite.prepare(sql).get(...bound) ?? null;
+    },
+    async all() {
+      return { results: sqlite.prepare(sql).all(...bound) };
+    },
+    async run() {
+      const info = sqlite.prepare(sql).run(...bound);
+      return { success: true, meta: { changes: Number(info.changes || 0) } };
+    },
+  });
+  const DB = {
+    prepare: (sql) => wrapStmt(sql),
+    async batch(stmts) {
+      const out = [];
+      for (const s of stmts) out.push(await s.run());
+      return out;
+    },
+  };
+  const SYNC_SECRET = 'staff-sync-secret-2026';
+  const env = { DB, DMX_SYNC_SECRET: SYNC_SECRET };
+  const hdr = { Authorization: `Bearer ${SYNC_SECRET}`, 'Content-Type': 'application/json' };
+
+  // 1. Seed legacy staff into tenant 'dung'
+  const rDungAdd = await syncStaffScheduleApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/sync/staff-schedule?tenant=dung', {
+      method: 'POST',
+      headers: hdr,
+      body: JSON.stringify({
+        items: [
+          { ho_ten: 'Nguyễn Văn Dũng', bo_phan: 'Quản lý', user_code: '10001' },
+          { ho_ten: 'Trần Thị Thu', bo_phan: 'Thu ngân', user_code: '10002' },
+        ],
+      }),
+    }),
+    env,
+  });
+  assert.equal(rDungAdd.status, 201);
+  const dungData = await rDungAdd.json();
+  assert.equal(dungData.staff.length, 2);
+
+  // 2. New tenant 'duongnt' starts completely empty (ZERO leak from 'dung')
+  const rDuongInit = await syncStaffScheduleApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/sync/staff-schedule?tenant=duongnt', {
+      headers: { Authorization: `Bearer ${SYNC_SECRET}` },
+    }),
+    env,
+  });
+  assert.equal(rDuongInit.status, 200);
+  const duongInit = await rDuongInit.json();
+  assert.equal(duongInit.staff.length, 0);
+
+  // 3. Add 1 employee + bulk list into 'duongnt'
+  const rDuongOne = await syncStaffScheduleApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/sync/staff-schedule?tenant=duongnt', {
+      method: 'POST',
+      headers: hdr,
+      body: JSON.stringify({ ho_ten: 'Lê Minh Dương', bo_phan: 'Tư vấn', user_code: '65255' }),
+    }),
+    env,
+  });
+  assert.equal(rDuongOne.status, 201);
+  assert.equal((await rDuongOne.json()).staff.length, 1);
+
+  const rDuongBulk = await syncStaffScheduleApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/sync/staff-schedule?tenant=duongnt', {
+      method: 'POST',
+      headers: hdr,
+      body: JSON.stringify({ bulk_text: 'Phạm Thảo - Kho, Võ An - Giao lắp' }),
+    }),
+    env,
+  });
+  assert.equal(rDuongBulk.status, 201);
+  const duongAfterBulk = await rDuongBulk.json();
+  assert.equal(duongAfterBulk.staff.length, 3);
+
+  // 4. Delete 1 employee from 'duongnt' -> 'dung' stays 100% untouched
+  const rDel = await syncStaffScheduleApi.onRequestDelete({
+    request: new Request('https://dmx275.pages.dev/api/sync/staff-schedule?tenant=duongnt&name=' + encodeURIComponent('Phạm Thảo'), {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${SYNC_SECRET}` },
+    }),
+    env,
+  });
+  assert.equal(rDel.status, 200);
+  assert.equal((await rDel.json()).staff.length, 2);
+
+  const rDungCheck = await syncStaffScheduleApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/sync/staff-schedule?tenant=dung', {
+      headers: { Authorization: `Bearer ${SYNC_SECRET}` },
+    }),
+    env,
+  });
+  const dungCheck = await rDungCheck.json();
+  assert.equal(dungCheck.staff.length, 2);
+  assert.equal(dungCheck.staff[0].ho_ten, 'Nguyễn Văn Dũng');
 });

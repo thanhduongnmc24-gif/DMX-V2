@@ -1562,8 +1562,31 @@ final class KhoMaTranPhatToRoi {
     private let khoaCauHinhPhanTuyen = "dmx_cauhinh_phantuyen_toroi_v1"
     private let khoaLinkCongDMX275 = "dmx_link_cong_dmx275_v1"
 
+    private var maTaiKhoanLuu: String {
+        DichVuDongBo.dungChung.maCumWebVeTinh
+    }
+
+    private func khoaRieng(_ goc: String) -> String {
+        "\(goc)_u_\(maTaiKhoanLuu)"
+    }
+
+    /// Đọc dữ liệu đã tách riêng theo tài khoản. Dữ liệu cũ trước khi đa cụm CHỈ chuyển về tài khoản `dung`.
+    private func docDataRieng(_ goc: String) -> Data? {
+        let ud = UserDefaults.standard
+        let kRieng = khoaRieng(goc)
+        if let d = ud.data(forKey: kRieng) {
+            return d
+        }
+        if maTaiKhoanLuu == "dung", let cu = ud.data(forKey: goc) {
+            ud.set(cu, forKey: kRieng)
+            ud.removeObject(forKey: goc)
+            return cu
+        }
+        return nil
+    }
+
     func taiCauHinhPhanTuyen() -> CauHinhPhanTuyenToRoi {
-        guard let data = UserDefaults.standard.data(forKey: khoaCauHinhPhanTuyen),
+        guard let data = docDataRieng(khoaCauHinhPhanTuyen),
               let cfg = try? JSONDecoder().decode(CauHinhPhanTuyenToRoi.self, from: data) else {
             return CauHinhPhanTuyenToRoi()
         }
@@ -1572,7 +1595,7 @@ final class KhoMaTranPhatToRoi {
 
     func luuCauHinhPhanTuyen(_ cfg: CauHinhPhanTuyenToRoi) {
         if let data = try? JSONEncoder().encode(cfg) {
-            UserDefaults.standard.set(data, forKey: khoaCauHinhPhanTuyen)
+            UserDefaults.standard.set(data, forKey: khoaRieng(khoaCauHinhPhanTuyen))
         }
     }
 
@@ -1594,7 +1617,7 @@ final class KhoMaTranPhatToRoi {
     }
 
     func taiDanhSachKhoiNV() -> [KhoiLichTuanExcel] {
-        guard let data = UserDefaults.standard.data(forKey: khoaDanhSachNV),
+        guard let data = docDataRieng(khoaDanhSachNV),
               let ds = try? JSONDecoder().decode([KhoiLichTuanExcel].self, from: data) else {
             return []
         }
@@ -1602,15 +1625,16 @@ final class KhoMaTranPhatToRoi {
     }
 
     func luuDanhSachKhoiNV(_ ds: [KhoiLichTuanExcel]) {
+        let k = khoaRieng(khoaDanhSachNV)
         if ds.isEmpty {
-            UserDefaults.standard.removeObject(forKey: khoaDanhSachNV)
+            UserDefaults.standard.removeObject(forKey: k)
         } else if let data = try? JSONEncoder().encode(ds) {
-            UserDefaults.standard.set(data, forKey: khoaDanhSachNV)
+            UserDefaults.standard.set(data, forKey: k)
         }
     }
 
     func taiDanhSachKhoiPG() -> [KhoiLichTuanExcel] {
-        guard let data = UserDefaults.standard.data(forKey: khoaDanhSachPG),
+        guard let data = docDataRieng(khoaDanhSachPG),
               let ds = try? JSONDecoder().decode([KhoiLichTuanExcel].self, from: data) else {
             return []
         }
@@ -1618,47 +1642,54 @@ final class KhoMaTranPhatToRoi {
     }
 
     func luuDanhSachKhoiPG(_ ds: [KhoiLichTuanExcel]) {
+        let k = khoaRieng(khoaDanhSachPG)
         if ds.isEmpty {
-            UserDefaults.standard.removeObject(forKey: khoaDanhSachPG)
+            UserDefaults.standard.removeObject(forKey: k)
         } else if let data = try? JSONEncoder().encode(ds) {
-            UserDefaults.standard.set(data, forKey: khoaDanhSachPG)
+            UserDefaults.standard.set(data, forKey: k)
         }
     }
 
     func taiKeHoach() -> KeHoachMaTranTuan? {
-        guard let data = UserDefaults.standard.data(forKey: khoaKeHoach) else { return nil }
+        guard let data = docDataRieng(khoaKeHoach) else { return nil }
         return try? JSONDecoder().decode(KeHoachMaTranTuan.self, from: data)
     }
 
     func luuKeHoach(_ kh: KeHoachMaTranTuan) {
         if let data = try? JSONEncoder().encode(kh) {
-            UserDefaults.standard.set(data, forKey: khoaKeHoach)
+            UserDefaults.standard.set(data, forKey: khoaRieng(khoaKeHoach))
         }
     }
 
+    func xoaKeHoach() {
+        UserDefaults.standard.removeObject(forKey: khoaRieng(khoaKeHoach))
+    }
+
     func taiKhoiPG() -> KhoiLichTuanExcel? {
-        guard let data = UserDefaults.standard.data(forKey: khoaLichPG) else { return nil }
+        guard let data = docDataRieng(khoaLichPG) else { return nil }
         return try? JSONDecoder().decode(KhoiLichTuanExcel.self, from: data)
     }
 
     func luuKhoiPG(_ khoi: KhoiLichTuanExcel?) {
-        if let k = khoi, let data = try? JSONEncoder().encode(k) {
-            UserDefaults.standard.set(data, forKey: khoaLichPG)
+        let k = khoaRieng(khoaLichPG)
+        if let kMoi = khoi, let data = try? JSONEncoder().encode(kMoi) {
+            UserDefaults.standard.set(data, forKey: k)
         } else {
-            UserDefaults.standard.removeObject(forKey: khoaLichPG)
+            UserDefaults.standard.removeObject(forKey: k)
         }
     }
 
     func taiKhoiNV() -> KhoiLichTuanExcel? {
-        guard let data = UserDefaults.standard.data(forKey: khoaLichNV) else { return nil }
+        guard let data = docDataRieng(khoaLichNV) else { return nil }
         return try? JSONDecoder().decode(KhoiLichTuanExcel.self, from: data)
     }
 
     func luuKhoiNV(_ khoi: KhoiLichTuanExcel?) {
-        if let k = khoi, let data = try? JSONEncoder().encode(k) {
-            UserDefaults.standard.set(data, forKey: khoaLichNV)
+        let k = khoaRieng(khoaLichNV)
+        if let kMoi = khoi, let data = try? JSONEncoder().encode(kMoi) {
+            UserDefaults.standard.set(data, forKey: k)
         } else {
-            UserDefaults.standard.removeObject(forKey: khoaLichNV)
+            UserDefaults.standard.removeObject(forKey: k)
         }
     }
 
@@ -1725,6 +1756,14 @@ final class KhoSoXoayTuaThang {
 
     private let khoaLuu = "dmx_so_xoay_tua_thang_v1"
 
+    private var maTaiKhoanLuu: String {
+        DichVuDongBo.dungChung.maCumWebVeTinh
+    }
+
+    private var khoaLuuRieng: String {
+        "\(khoaLuu)_u_\(maTaiKhoanLuu)"
+    }
+
     static func khoaThangHienTai(ngay: Date = Date()) -> String {
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM"
@@ -1738,7 +1777,15 @@ final class KhoSoXoayTuaThang {
     }
 
     private func taiTatCa() -> [String: [String: BanGhiXoayTuaThang]] {
-        guard let data = UserDefaults.standard.data(forKey: khoaLuu),
+        let ud = UserDefaults.standard
+        let kRieng = khoaLuuRieng
+        var data = ud.data(forKey: kRieng)
+        if data == nil && maTaiKhoanLuu == "dung", let cu = ud.data(forKey: khoaLuu) {
+            ud.set(cu, forKey: kRieng)
+            ud.removeObject(forKey: khoaLuu)
+            data = cu
+        }
+        guard let data,
               let dict = try? JSONDecoder().decode([String: [String: BanGhiXoayTuaThang]].self, from: data) else {
             return [:]
         }
@@ -1747,7 +1794,7 @@ final class KhoSoXoayTuaThang {
 
     private func luuTatCa(_ dict: [String: [String: BanGhiXoayTuaThang]]) {
         if let data = try? JSONEncoder().encode(dict) {
-            UserDefaults.standard.set(data, forKey: khoaLuu)
+            UserDefaults.standard.set(data, forKey: khoaLuuRieng)
         }
     }
 

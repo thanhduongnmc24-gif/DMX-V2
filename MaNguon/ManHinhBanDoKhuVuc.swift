@@ -1673,6 +1673,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     private var danhSachKhoiNV: [KhoiLichTuanExcel] = []
     private var khoiLichPG: KhoiLichTuanExcel? = nil
     private var khoiLichNV: KhoiLichTuanExcel? = nil
+    private var maCumWebDaNap: String = ""
     private var keHoachMaTran: KeHoachMaTranTuan? = nil
     private var cauHinhPhanTuyen: CauHinhPhanTuyenToRoi = KhoMaTranPhatToRoi.dungChung.taiCauHinhPhanTuyen()
 
@@ -1748,13 +1749,30 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
     }
 
     @objc private func xuLyDoiQuyenTaiKhoan() {
+        dongBoBoNhoTheoTaiKhoanNeuDoi()
         capNhatTrangThaiQuyenChotTuyen()
         dongBoToanBoTuDMX275(imLang: true)
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        dongBoBoNhoTheoTaiKhoanNeuDoi()
         dongBoToanBoTuDMX275(imLang: true)
+    }
+
+    private func dongBoBoNhoTheoTaiKhoanNeuDoi() {
+        let maMoi = DichVuDongBo.dungChung.maCumWebVeTinh
+        guard !maMoi.isEmpty, maMoi != maCumWebDaNap else { return }
+        maCumWebDaNap = maMoi
+        danhSachKhoiPG = KhoMaTranPhatToRoi.dungChung.taiDanhSachKhoiPG()
+        danhSachKhoiNV = KhoMaTranPhatToRoi.dungChung.taiDanhSachKhoiNV()
+        khoiLichPG = KhoMaTranPhatToRoi.dungChung.taiKhoiPG()
+        khoiLichNV = KhoMaTranPhatToRoi.dungChung.taiKhoiNV()
+        keHoachMaTran = KhoMaTranPhatToRoi.dungChung.taiKeHoach()
+        cauHinhPhanTuyen = KhoMaTranPhatToRoi.dungChung.taiCauHinhPhanTuyen()
+        dsCheckInPWA = KhoCheckInPWADongBo.dungChung.taiDanhSachLuu()
+        capNhatNutCheDoTrangThaiPhat()
+        capNhatGiaoDienMaTran()
     }
 
     private func khoiPhucTrangThaiDaLuu() {
@@ -1771,12 +1789,14 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             banKinhMet = bk
         }
         dsSieuThiDaLuu = KhoDiaDiemSieuThi.dungChung.taiDanhSach()
+        maCumWebDaNap = DichVuDongBo.dungChung.maCumWebVeTinh
         danhSachKhoiPG = KhoMaTranPhatToRoi.dungChung.taiDanhSachKhoiPG()
         danhSachKhoiNV = KhoMaTranPhatToRoi.dungChung.taiDanhSachKhoiNV()
         khoiLichPG = KhoMaTranPhatToRoi.dungChung.taiKhoiPG()
         khoiLichNV = KhoMaTranPhatToRoi.dungChung.taiKhoiNV()
         keHoachMaTran = KhoMaTranPhatToRoi.dungChung.taiKeHoach()
         cauHinhPhanTuyen = KhoMaTranPhatToRoi.dungChung.taiCauHinhPhanTuyen()
+        dsCheckInPWA = KhoCheckInPWADongBo.dungChung.taiDanhSachLuu()
         daChinhSuaTuyenThuCong = ud.bool(forKey: Self.khoaDaChinhTuyenThuCong)
 
         // Khôi phục toàn bộ kết quả quét khu vực lần trước (tự áp dụng bộ lọc loại trừ đối thủ mới nhất)
@@ -3589,23 +3609,20 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
                     self.nguoiCapNhatWebGanNhat = tenCapNhat
                 }
 
-                if !kq.dsKhoiPG.isEmpty {
-                    let prevPGId = self.khoiLichPG?.id
-                    self.danhSachKhoiPG = kq.dsKhoiPG
-                    KhoMaTranPhatToRoi.dungChung.luuDanhSachKhoiPG(kq.dsKhoiPG)
-                    let pgChon = kq.dsKhoiPG.first(where: { $0.id == prevPGId }) ?? kq.khoiPGMacDinh
-                    self.khoiLichPG = pgChon
-                    KhoMaTranPhatToRoi.dungChung.luuKhoiPG(pgChon)
-                }
+                // Luôn ghi đè danh sách PG & NV theo đúng cụm Web riêng hiện tại (xóa sạch dữ liệu cũ nếu cụm mới chưa có PG/NV)
+                let prevPGId = self.khoiLichPG?.id
+                self.danhSachKhoiPG = kq.dsKhoiPG
+                KhoMaTranPhatToRoi.dungChung.luuDanhSachKhoiPG(kq.dsKhoiPG)
+                let pgChon = kq.dsKhoiPG.first(where: { $0.id == prevPGId }) ?? kq.khoiPGMacDinh
+                self.khoiLichPG = pgChon
+                KhoMaTranPhatToRoi.dungChung.luuKhoiPG(pgChon)
 
-                if !kq.dsKhoiNV.isEmpty {
-                    self.danhSachKhoiNV = kq.dsKhoiNV
-                    KhoMaTranPhatToRoi.dungChung.luuDanhSachKhoiNV(kq.dsKhoiNV)
-                    let pgKey = (self.khoiLichPG?.id ?? "").replacingOccurrences(of: "cf_pg_", with: "")
-                    let nvChon = kq.dsKhoiNV.first(where: { !pgKey.isEmpty && $0.id == "cf_nv_\(pgKey)" }) ?? kq.khoiNVMacDinh
-                    self.khoiLichNV = nvChon
-                    KhoMaTranPhatToRoi.dungChung.luuKhoiNV(nvChon)
-                }
+                self.danhSachKhoiNV = kq.dsKhoiNV
+                KhoMaTranPhatToRoi.dungChung.luuDanhSachKhoiNV(kq.dsKhoiNV)
+                let pgKey = (self.khoiLichPG?.id ?? "").replacingOccurrences(of: "cf_pg_", with: "")
+                let nvChon = kq.dsKhoiNV.first(where: { !pgKey.isEmpty && $0.id == "cf_nv_\(pgKey)" }) ?? kq.khoiNVMacDinh
+                self.khoiLichNV = nvChon
+                KhoMaTranPhatToRoi.dungChung.luuKhoiNV(nvChon)
 
                 // Nếu máy chưa có kế hoạch chia tuyến và web DMX275 đã có bản chính thức -> tự nạp về máy!
                 if self.keHoachMaTran == nil && self.banNhapDangXemThu == nil, let khWeb = kq.keHoachTrenWeb {
@@ -3666,8 +3683,8 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
                         let mauTen = dsSai.prefix(3).map { "\($0.banGhi.tenSachKhongNgoac) (\($0.ketQua.nhanGhimNgan))" }.joined(separator: ", ")
                         dong.append("• 🚨 Cảnh báo: \(dsSai.count) lượt phát sai tuyến/lệch điểm (\(mauTen))")
                     }
-                    if soPG == 0 && soNV == 0 {
-                        dong.append("\n💡 Bấm “👥 PG & TK Web” để tạo bộ PG riêng và tài khoản Web cho siêu thị của bạn.")
+                    if soPG == 0 || soNV == 0 {
+                        dong.append("\n💡 Bấm “👥 PG/NV & Web” để thêm bộ PG, danh sách/lịch Nhân viên và tài khoản Web riêng cho siêu thị của bạn.")
                     } else {
                         dong.append("\nBấm “⚡ Phân lịch xoay vòng” nếu muốn chia lại ma trận theo lịch mới nhất.")
                     }
@@ -5657,7 +5674,7 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
             nutPhatHanhHoacGuiNhap.layer.borderWidth = 0
 
             nutMoBanNhapTuyen.isHidden = false
-            nutMoBanNhapTuyen.setTitle("👥 PG & TK Web", for: .normal)
+            nutMoBanNhapTuyen.setTitle("👥 PG/NV & Web", for: .normal)
             nutMoBanNhapTuyen.setTitleColor(.white, for: .normal)
             nutMoBanNhapTuyen.backgroundColor = BangMauBCTD.xanhChuDao
             nutMoBanNhapTuyen.layer.borderWidth = 0

@@ -3169,6 +3169,48 @@ async function handleDmxApi(request, env, url, ctx = null) {
       return jsonResponse(data, upstream.status);
     }
 
+    // Quản lý Bộ Nhân viên & Lịch làm việc Nhân viên riêng trên Web vệ tinh của chính tài khoản App
+    if (path === "/api/dmx/ops/staff-schedule" && (method === "GET" || method === "POST" || method === "DELETE")) {
+      if (!user.choDungWeb) {
+        return jsonResponse({
+          loi: `Tài khoản "${user.username}" chưa được Admin cấp quyền dùng Web vệ tinh (DMX275).`,
+          code: "WEB_ACCESS_DISABLED",
+        }, 403);
+      }
+      const syncSecret = String(env.DMX_SYNC_SECRET || "").trim();
+      if (!syncSecret) {
+        return jsonResponse({ loi: "Worker chưa cấu hình khóa DMX_SYNC_SECRET để đồng bộ với cổng DMX275." }, 503);
+      }
+      const tenant = normalizeWebTenantId(user.username);
+      const baseDmx275 = String(env.DMX275_URL || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
+      const qs = new URLSearchParams({ tenant });
+      if (method === "DELETE") {
+        const weekParam = String(url.searchParams.get("week") || "").trim();
+        const nameParam = String(url.searchParams.get("name") || "").trim();
+        if (weekParam) qs.set("week", weekParam);
+        if (nameParam) qs.set("name", nameParam);
+      }
+      const init = {
+        method,
+        headers: {
+          Authorization: `Bearer ${syncSecret}`,
+          "X-DMX-Tenant": tenant,
+          Accept: "application/json",
+        },
+      };
+      if (method === "POST") {
+        init.headers["Content-Type"] = "application/json; charset=utf-8";
+        init.body = await request.text();
+      }
+      const upstream = await fetch(`${baseDmx275}/api/sync/staff-schedule?${qs.toString()}`, init);
+      const data = await upstream.json().catch(() => null);
+      if (!upstream.ok || !data) {
+        const msg = data?.error || data?.loi || `Không thể đồng bộ danh sách/lịch Nhân viên lên Web (HTTP ${upstream.status}).`;
+        return jsonResponse({ loi: msg }, upstream.status >= 400 ? upstream.status : 502);
+      }
+      return jsonResponse(data, upstream.status);
+    }
+
     // Quản lý Tài khoản đăng nhập Web (PG / Quản lý PG / NV / Admin) của chính cụm Web vệ tinh
     if (path === "/api/dmx/ops/web-users" && (method === "GET" || method === "POST" || method === "PATCH" || method === "DELETE")) {
       if (!user.choDungWeb) {

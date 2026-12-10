@@ -2004,6 +2004,9 @@ test("Per-account Web Satellite cho_dung_web permission & isolated tenant proxy 
     if (u.pathname === "/api/sync/pg-staff") {
       return Response.json({ ok: true, tenantId: u.searchParams.get("tenant"), staff: [{ id: 1, ten: "PG 222", boPhan: "ICT" }] }, { status: options.method === "POST" ? 201 : 200 });
     }
+    if (u.pathname === "/api/sync/staff-schedule") {
+      return Response.json({ ok: true, tenantId: u.searchParams.get("tenant"), week_key: "2026-12-07", week_label: "Tuần 07/12 – 13/12/2026", staff: [{ ho_ten: "NV 222", bo_phan: "Tư vấn" }] }, { status: options.method === "POST" ? 201 : 200 });
+    }
     if (u.pathname === "/api/sync/web-users") {
       return Response.json({ ok: true, tenantId: u.searchParams.get("tenant"), users: [{ id: 9, username: "pg222", role: "guest" }] }, { status: options.method === "POST" ? 201 : 200 });
     }
@@ -2030,6 +2033,17 @@ test("Per-account Web Satellite cho_dung_web permission & isolated tenant proxy 
       {}
     );
     assert.equal(addPgSt.status, 201);
+
+    const addNvSt = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/ops/staff-schedule", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${st222.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ ho_ten: "NV 222", bo_phan: "Tư vấn" }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(addNvSt.status, 201);
 
     const addWebUserSt = await worker.fetch(
       new Request("https://dmx-line-bot.example/api/dmx/ops/web-users", {
@@ -2066,6 +2080,7 @@ test("Per-account Web Satellite cho_dung_web permission & isolated tenant proxy 
       [
         "GET /api/sync/ops?tenant=sieuthi222",
         "POST /api/sync/pg-staff?tenant=sieuthi222",
+        "POST /api/sync/staff-schedule?tenant=sieuthi222",
         "POST /api/sync/web-users?tenant=sieuthi222",
         "POST /api/sync/flyer-plan?tenant=sieuthi222",
         "GET /api/sync/ops?tenant=duongnt",

@@ -739,8 +739,22 @@ final class KhoCheckInPWADongBo {
     private let khoaDanhSach = "dmx_checkin_pwa_dongbo_v1"
     private let khoaThoiGianCuoi = "dmx_checkin_pwa_thoigian_v1"
 
+    private var maTaiKhoanLuu: String {
+        DichVuDongBo.dungChung.maCumWebVeTinh
+    }
+
+    private var khoaDanhSachRieng: String { "\(khoaDanhSach)_u_\(maTaiKhoanLuu)" }
+    private var khoaThoiGianRieng: String { "\(khoaThoiGianCuoi)_u_\(maTaiKhoanLuu)" }
+
     func taiDanhSachLuu() -> [BanGhiCheckInPWA] {
-        guard let data = UserDefaults.standard.data(forKey: khoaDanhSach),
+        let ud = UserDefaults.standard
+        var data = ud.data(forKey: khoaDanhSachRieng)
+        if data == nil && maTaiKhoanLuu == "dung", let cu = ud.data(forKey: khoaDanhSach) {
+            ud.set(cu, forKey: khoaDanhSachRieng)
+            ud.removeObject(forKey: khoaDanhSach)
+            data = cu
+        }
+        guard let data,
               let ds = try? JSONDecoder().decode([BanGhiCheckInPWA].self, from: data) else {
             return []
         }
@@ -749,16 +763,23 @@ final class KhoCheckInPWADongBo {
 
     func luuDanhSach(_ ds: [BanGhiCheckInPWA]) {
         if let data = try? JSONEncoder().encode(ds) {
-            UserDefaults.standard.set(data, forKey: khoaDanhSach)
+            UserDefaults.standard.set(data, forKey: khoaDanhSachRieng)
         }
         let df = DateFormatter()
         df.locale = Locale(identifier: "vi_VN")
         df.dateFormat = "HH:mm dd/MM"
-        UserDefaults.standard.set(df.string(from: Date()), forKey: khoaThoiGianCuoi)
+        UserDefaults.standard.set(df.string(from: Date()), forKey: khoaThoiGianRieng)
     }
 
     var lanDongBoCuoi: String {
-        return UserDefaults.standard.string(forKey: khoaThoiGianCuoi) ?? ""
+        let ud = UserDefaults.standard
+        if let s = ud.string(forKey: khoaThoiGianRieng) { return s }
+        if maTaiKhoanLuu == "dung", let cu = ud.string(forKey: khoaThoiGianCuoi) {
+            ud.set(cu, forKey: khoaThoiGianRieng)
+            ud.removeObject(forKey: khoaThoiGianCuoi)
+            return cu
+        }
+        return ""
     }
 
     static func tenChuanHoaKhongCa(_ chuoiNguoi: String) -> String {
@@ -2411,6 +2432,9 @@ final class HopBanNhapTuyenToRoiViewController: UIViewController {
 
 final class HopQuanLyWebVeTinhViewController: UIViewController {
     private var dsPG: [DichVuDongBo.NhanSuPGWebDMX] = []
+    private var dsNV: [DichVuDongBo.NhanSuNVWebDMX] = []
+    private var weekKeyNV: String = ""
+    private var weekLabelNV: String = ""
     private var dsTaiKhoanWeb: [DichVuDongBo.TaiKhoanWebVeTinhDMX] = []
     private var webUrl: String
     private var tenantId: String
@@ -2418,7 +2442,7 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
     private let khiDongCoThayDoi: () -> Void
 
     private let nhanLinkWeb = UILabel()
-    private let chonTab = UISegmentedControl(items: ["👥 Bộ PG riêng", "🔑 Tài khoản Web"])
+    private let chonTab = UISegmentedControl(items: ["👥 PG", "🧑‍🔧 NV", "🔑 TK Web"])
     private let vongQuay = UIActivityIndicatorView(style: .medium)
     private let cuon = UIScrollView()
     private let ngan = UIStackView()
@@ -2590,6 +2614,21 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
         }
 
         nhom.enter()
+        DichVuDongBo.dungChung.taiDanhSachNVWeb { [weak self] res in
+            defer { nhom.leave() }
+            guard let self else { return }
+            switch res {
+            case .success(let ph):
+                self.dsNV = ph.staff ?? []
+                self.weekKeyNV = ph.week_key ?? ""
+                self.weekLabelNV = ph.week_label ?? ""
+                if let t = ph.tenantId, !t.isEmpty { self.tenantId = t }
+            case .failure(let loi):
+                if loiDau == nil { loiDau = loi }
+            }
+        }
+
+        nhom.enter()
         DichVuDongBo.dungChung.taiDanhSachTaiKhoanWeb { [weak self] res in
             defer { nhom.leave() }
             guard let self else { return }
@@ -2607,8 +2646,9 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
             guard let self else { return }
             self.vongQuay.stopAnimating()
             self.nhanLinkWeb.text = "🏢 Cụm riêng: \(self.tenantId.uppercased())\n🔗 \(self.webUrl)"
-            self.chonTab.setTitle("👥 Bộ PG (\(self.dsPG.count))", forSegmentAt: 0)
-            self.chonTab.setTitle("🔑 TK Web (\(self.dsTaiKhoanWeb.count))", forSegmentAt: 1)
+            self.chonTab.setTitle("👥 PG (\(self.dsPG.count))", forSegmentAt: 0)
+            self.chonTab.setTitle("🧑‍🔧 NV (\(self.dsNV.count))", forSegmentAt: 1)
+            self.chonTab.setTitle("🔑 TK (\(self.dsTaiKhoanWeb.count))", forSegmentAt: 2)
             self.veNoiDungTab()
             if let loi = loiDau {
                 self.hienThongBao(tieuDe: "Chưa tải được Web vệ tinh", noiDung: loi.localizedDescription)
@@ -2624,6 +2664,8 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
 
         if chonTab.selectedSegmentIndex == 0 {
             veTabPG()
+        } else if chonTab.selectedSegmentIndex == 1 {
+            veTabNhanVien()
         } else {
             veTabTaiKhoanWeb()
         }
@@ -2713,6 +2755,336 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
                 row.bottomAnchor.constraint(equalTo: the.bottomAnchor, constant: -9)
             ])
             ngan.addArrangedSubview(the)
+        }
+    }
+
+    private func veTabNhanVien() {
+        let nutThem1 = UIButton(type: .system)
+        nutThem1.setTitle("＋ Thêm 1 NV", for: .normal)
+        nutThem1.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .heavy)
+        nutThem1.setTitleColor(.white, for: .normal)
+        nutThem1.backgroundColor = BangMauBCTD.xanhLaDam
+        nutThem1.layer.cornerRadius = 9
+        nutThem1.contentEdgeInsets = UIEdgeInsets(top: 9, left: 8, bottom: 9, right: 8)
+        nutThem1.addTarget(self, action: #selector(bamThemMotNV), for: .touchUpInside)
+
+        let nutDan = UIButton(type: .system)
+        nutDan.setTitle("📋 Dán lịch / DS NV", for: .normal)
+        nutDan.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .heavy)
+        nutDan.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutDan.backgroundColor = BangMauBCTD.nenHeaderPhu
+        nutDan.layer.cornerRadius = 9
+        nutDan.layer.borderWidth = 1
+        nutDan.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+        nutDan.contentEdgeInsets = UIEdgeInsets(top: 9, left: 8, bottom: 9, right: 8)
+        nutDan.addTarget(self, action: #selector(bamDanNhanVien), for: .touchUpInside)
+
+        let hangNut = UIStackView(arrangedSubviews: [nutThem1, nutDan])
+        hangNut.axis = .horizontal
+        hangNut.spacing = 8
+        hangNut.distribution = .fillEqually
+        ngan.addArrangedSubview(hangNut)
+
+        let dsAppNV = NhanVienQuanLy.sapXepAZ(KhoDuLieu.dungChung.caiDat.danhSachNhanVien)
+        if !dsAppNV.isEmpty {
+            let nutLayTuApp = UIButton(type: .system)
+            nutLayTuApp.setTitle("📥 Nhập từ DS Nhân viên trên App (\(dsAppNV.count) người)", for: .normal)
+            nutLayTuApp.titleLabel?.font = .systemFont(ofSize: 12.0, weight: .heavy)
+            nutLayTuApp.setTitleColor(BangMauBCTD.chuTrenNenVang, for: .normal)
+            nutLayTuApp.backgroundColor = BangMauBCTD.vangSang
+            nutLayTuApp.layer.cornerRadius = 9
+            nutLayTuApp.layer.borderWidth = 1.2
+            nutLayTuApp.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+            nutLayTuApp.contentEdgeInsets = UIEdgeInsets(top: 9, left: 10, bottom: 9, right: 10)
+            nutLayTuApp.addTarget(self, action: #selector(bamNhapNVTuApp), for: .touchUpInside)
+            ngan.addArrangedSubview(nutLayTuApp)
+        }
+
+        let goiY = UILabel()
+        goiY.text = "💡 Danh sách & lịch Nhân viên ở đây chỉ thuộc riêng cụm \(tenantId.uppercased()), đồng bộ trực tiếp sang mục Lịch NV, Check-in trên Web và Ma trận phát tờ rơi."
+        goiY.font = .systemFont(ofSize: 11.5, weight: .medium)
+        goiY.textColor = BangMauBCTD.chuPhu
+        goiY.numberOfLines = 0
+        ngan.addArrangedSubview(goiY)
+
+        if dsNV.isEmpty {
+            let lb = UILabel()
+            lb.text = "Cụm \(tenantId.uppercased()) chưa có Nhân viên nào trên Web riêng.\nBấm “＋ Thêm 1 NV”, “📋 Dán lịch / DS NV” (hỗ trợ cả bảng phân ca Excel 6 ca) hoặc “📥 Nhập từ DS Nhân viên trên App”."
+            lb.font = .systemFont(ofSize: 12.0, weight: .medium)
+            lb.textColor = BangMauBCTD.chuMo
+            lb.textAlignment = .center
+            lb.numberOfLines = 0
+            ngan.addArrangedSubview(lb)
+            return
+        }
+
+        if !weekLabelNV.isEmpty {
+            let lbTuan = UILabel()
+            lbTuan.text = "📅 \(weekLabelNV) • \(dsNV.count) nhân viên"
+            lbTuan.font = .systemFont(ofSize: 12.0, weight: .bold)
+            lbTuan.textColor = BangMauBCTD.xanhChuDaoDam
+            lbTuan.numberOfLines = 0
+
+            let nutXoaTuan = UIButton(type: .system)
+            nutXoaTuan.setTitle("🗑️ Xóa tuần", for: .normal)
+            nutXoaTuan.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
+            nutXoaTuan.setTitleColor(BangMauBCTD.doYeuChu, for: .normal)
+            nutXoaTuan.backgroundColor = BangMauBCTD.doYeuPill
+            nutXoaTuan.layer.cornerRadius = 7
+            nutXoaTuan.contentEdgeInsets = UIEdgeInsets(top: 5, left: 8, bottom: 5, right: 8)
+            nutXoaTuan.setContentHuggingPriority(.required, for: .horizontal)
+            nutXoaTuan.addTarget(self, action: #selector(bamXoaCaTuanNV), for: .touchUpInside)
+
+            let hangTuan = UIStackView(arrangedSubviews: [lbTuan, UIView(), nutXoaTuan])
+            hangTuan.axis = .horizontal
+            hangTuan.spacing = 6
+            hangTuan.alignment = .center
+            ngan.addArrangedSubview(hangTuan)
+        }
+
+        for (idx, nv) in dsNV.enumerated() {
+            let the = UIView()
+            the.backgroundColor = BangMauBCTD.nenThe
+            the.layer.cornerRadius = 10
+            the.layer.borderWidth = 1
+            the.layer.borderColor = BangMauBCTD.vienThe.cgColor
+
+            let lbTen = UILabel()
+            lbTen.text = "\(idx + 1). \(nv.ho_ten)"
+            lbTen.font = .systemFont(ofSize: 13.5, weight: .bold)
+            lbTen.textColor = BangMauBCTD.chuChinh
+
+            let bp = (nv.bo_phan ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let ma = (nv.user_code ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            var phu: [String] = []
+            if !bp.isEmpty { phu.append(bp) }
+            if !ma.isEmpty { phu.append("Mã NV: \(ma)") }
+
+            let lbPhu = UILabel()
+            lbPhu.text = phu.isEmpty ? "Nhân viên" : phu.joined(separator: " • ")
+            lbPhu.font = .systemFont(ofSize: 11.5, weight: .semibold)
+            lbPhu.textColor = BangMauBCTD.chuPhu
+
+            let cotChu = UIStackView(arrangedSubviews: [lbTen, lbPhu])
+            cotChu.axis = .vertical
+            cotChu.spacing = 2
+
+            let nutXoa = UIButton(type: .system)
+            nutXoa.setTitle("🗑️", for: .normal)
+            nutXoa.titleLabel?.font = .systemFont(ofSize: 14)
+            nutXoa.backgroundColor = BangMauBCTD.doYeuPill
+            nutXoa.layer.cornerRadius = 7
+            nutXoa.contentEdgeInsets = UIEdgeInsets(top: 6, left: 9, bottom: 6, right: 9)
+            nutXoa.setContentHuggingPriority(.required, for: .horizontal)
+            nutXoa.addAction(UIAction { [weak self] _ in
+                self?.xacNhanXoaNV(nv)
+            }, for: .touchUpInside)
+
+            let row = UIStackView(arrangedSubviews: [cotChu, nutXoa])
+            row.axis = .horizontal
+            row.spacing = 8
+            row.alignment = .center
+            row.translatesAutoresizingMaskIntoConstraints = false
+            the.addSubview(row)
+            NSLayoutConstraint.activate([
+                row.topAnchor.constraint(equalTo: the.topAnchor, constant: 9),
+                row.leadingAnchor.constraint(equalTo: the.leadingAnchor, constant: 11),
+                row.trailingAnchor.constraint(equalTo: the.trailingAnchor, constant: -10),
+                row.bottomAnchor.constraint(equalTo: the.bottomAnchor, constant: -9)
+            ])
+            ngan.addArrangedSubview(the)
+        }
+    }
+
+    @objc private func bamThemMotNV() {
+        hienHopThoaiDMX(
+            tieuDe: "＋ Thêm Nhân viên vào cụm \(tenantId.uppercased())",
+            huongDan: "Nhân viên này chỉ thuộc riêng cụm Web \(tenantId.uppercased()) và tự hiện ở mục Lịch NV, Check-in & Ma trận phát tờ rơi.",
+            cacTruong: [
+                TruongNhapDMX(nhan: "Họ tên Nhân viên", goiY: "VD: Nguyễn Văn A"),
+                TruongNhapDMX(nhan: "Bộ phận (tùy chọn)", goiY: "VD: Tư vấn, Thu ngân, Kho..."),
+                TruongNhapDMX(nhan: "Mã NV (tùy chọn)", goiY: "VD: 65255", khongVietHoa: true)
+            ],
+            cacNut: [
+                NutHopThoaiDMX(tieuDe: "Huỷ", kieu: .huy),
+                NutHopThoaiDMX(
+                    tieuDe: "Thêm & Đồng bộ",
+                    kieu: .chinh,
+                    kiemTra: { vals in
+                        let ten = (vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        return ten.isEmpty ? "⚠️ Vui lòng nhập họ tên nhân viên." : nil
+                    },
+                    khiBam: { [weak self] vals in
+                        guard let self else { return }
+                        let ten = (vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let bp = (vals.count > 1 ? vals[1] : "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let ma = (vals.count > 2 ? vals[2] : "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        self.vongQuay.startAnimating()
+                        DichVuDongBo.dungChung.themNVWeb(ten: ten, boPhan: bp, userCode: ma) { [weak self] res in
+                            guard let self else { return }
+                            self.vongQuay.stopAnimating()
+                            switch res {
+                            case .success(let ph):
+                                self.coThayDoi = true
+                                self.dsNV = ph.staff ?? self.dsNV
+                                self.weekKeyNV = ph.week_key ?? self.weekKeyNV
+                                self.weekLabelNV = ph.week_label ?? self.weekLabelNV
+                                self.chonTab.setTitle("🧑‍🔧 NV (\(self.dsNV.count))", forSegmentAt: 1)
+                                self.veNoiDungTab()
+                            case .failure(let loi):
+                                self.hienThongBao(tieuDe: "Chưa thêm được NV", noiDung: loi.localizedDescription)
+                            }
+                        }
+                    }
+                )
+            ]
+        )
+    }
+
+    @objc private func bamDanNhanVien() {
+        var sanCo = ""
+        if let clip = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !clip.isEmpty && clip.count < 80000 && !clip.hasPrefix("http") {
+            sanCo = clip
+        }
+        hienHopThoaiDMX(
+            tieuDe: "📋 Dán lịch / Danh sách Nhân viên",
+            huongDan: "• Hỗ trợ dán trực tiếp bảng phân ca 6 ca (Excel TSV) từ hệ thống MWG.\n• Hoặc dán danh sách tên NV cách nhau bằng dấu phẩy / xuống dòng (VD: Nguyễn Văn A - Tư vấn).",
+            cacTruong: [
+                TruongNhapDMX(
+                    nhan: "Nội dung bảng phân ca hoặc danh sách tên NV",
+                    goiY: "Dán bảng Excel hoặc gõ từng tên NV...",
+                    giaTriMacDinh: sanCo,
+                    laNhieuDong: true
+                )
+            ],
+            cacNut: [
+                NutHopThoaiDMX(tieuDe: "Huỷ", kieu: .huy),
+                NutHopThoaiDMX(
+                    tieuDe: "Đồng bộ lên Web",
+                    kieu: .chinh,
+                    kiemTra: { vals in
+                        let raw = (vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        return raw.isEmpty ? "⚠️ Vui lòng dán bảng phân ca hoặc nhập ít nhất 1 tên nhân viên." : nil
+                    },
+                    khiBam: { [weak self] vals in
+                        guard let self else { return }
+                        let raw = (vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !raw.isEmpty else { return }
+                        self.vongQuay.startAnimating()
+                        DichVuDongBo.dungChung.themNVWeb(bulkText: raw) { [weak self] res in
+                            guard let self else { return }
+                            self.vongQuay.stopAnimating()
+                            switch res {
+                            case .success(let ph):
+                                self.coThayDoi = true
+                                self.dsNV = ph.staff ?? self.dsNV
+                                self.weekKeyNV = ph.week_key ?? self.weekKeyNV
+                                self.weekLabelNV = ph.week_label ?? self.weekLabelNV
+                                self.chonTab.setTitle("🧑‍🔧 NV (\(self.dsNV.count))", forSegmentAt: 1)
+                                self.veNoiDungTab()
+                                let cheDo = (ph.mode == "tsv") ? "bảng phân ca Excel" : "danh sách nhân viên"
+                                self.hienThongBao(
+                                    tieuDe: "✅ Đã đồng bộ Nhân viên",
+                                    noiDung: "Đã cập nhật \(cheDo) (\(self.dsNV.count) nhân viên) lên Web vệ tinh cụm \(self.tenantId.uppercased())."
+                                )
+                            case .failure(let loi):
+                                self.hienThongBao(tieuDe: "Chưa đồng bộ được NV", noiDung: loi.localizedDescription)
+                            }
+                        }
+                    }
+                )
+            ]
+        )
+    }
+
+    @objc private func bamNhapNVTuApp() {
+        let dsAppNV = NhanVienQuanLy.sapXepAZ(KhoDuLieu.dungChung.caiDat.danhSachNhanVien)
+        guard !dsAppNV.isEmpty else { return }
+        hienHopXacNhanDMX(
+            tieuDe: "📥 Nhập \(dsAppNV.count) Nhân viên từ App?",
+            noiDung: "Chuyển toàn bộ \(dsAppNV.count) nhân viên đang có ở mục Nhân viên của tài khoản bạn lên Web vệ tinh riêng cụm \(tenantId.uppercased()).",
+            nutXacNhan: "Nhập ngay"
+        ) { [weak self] in
+            guard let self else { return }
+            let items: [[String: String]] = dsAppNV.map { nv in
+                ["ho_ten": nv.hoTen, "bo_phan": "Nhân viên", "user_code": nv.maNV]
+            }
+            self.vongQuay.startAnimating()
+            DichVuDongBo.dungChung.themNVWeb(items: items) { [weak self] res in
+                guard let self else { return }
+                self.vongQuay.stopAnimating()
+                switch res {
+                case .success(let ph):
+                    self.coThayDoi = true
+                    self.dsNV = ph.staff ?? self.dsNV
+                    self.weekKeyNV = ph.week_key ?? self.weekKeyNV
+                    self.weekLabelNV = ph.week_label ?? self.weekLabelNV
+                    self.chonTab.setTitle("🧑‍🔧 NV (\(self.dsNV.count))", forSegmentAt: 1)
+                    self.veNoiDungTab()
+                    self.hienThongBao(
+                        tieuDe: "✅ Đã nhập danh sách NV",
+                        noiDung: "Cụm \(self.tenantId.uppercased()) hiện có \(self.dsNV.count) nhân viên trên Web vệ tinh."
+                    )
+                case .failure(let loi):
+                    self.hienThongBao(tieuDe: "Chưa nhập được NV", noiDung: loi.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func xacNhanXoaNV(_ nv: DichVuDongBo.NhanSuNVWebDMX) {
+        hienHopXacNhanDMX(
+            tieuDe: "🗑️ Xóa nhân viên \"\(nv.ho_ten)\"?",
+            noiDung: "Nhân viên này sẽ bị gỡ khỏi danh sách & lịch trên Web cụm \(tenantId.uppercased()).",
+            nutXacNhan: "Xóa",
+            nguyHiem: true
+        ) { [weak self] in
+            guard let self else { return }
+            self.vongQuay.startAnimating()
+            DichVuDongBo.dungChung.xoaNVWeb(ten: nv.ho_ten, weekKey: self.weekKeyNV) { [weak self] res in
+                guard let self else { return }
+                self.vongQuay.stopAnimating()
+                switch res {
+                case .success(let ph):
+                    self.coThayDoi = true
+                    self.dsNV = ph.staff ?? []
+                    self.weekKeyNV = ph.week_key ?? ""
+                    self.weekLabelNV = ph.week_label ?? ""
+                    self.chonTab.setTitle("🧑‍🔧 NV (\(self.dsNV.count))", forSegmentAt: 1)
+                    self.veNoiDungTab()
+                case .failure(let loi):
+                    self.hienThongBao(tieuDe: "Chưa xóa được NV", noiDung: loi.localizedDescription)
+                }
+            }
+        }
+    }
+
+    @objc private func bamXoaCaTuanNV() {
+        guard !weekKeyNV.isEmpty else { return }
+        hienHopXacNhanDMX(
+            tieuDe: "🗑️ Xóa toàn bộ lịch tuần NV?",
+            noiDung: "Xóa toàn bộ \(dsNV.count) nhân viên của \(weekLabelNV) khỏi Web cụm \(tenantId.uppercased())?",
+            nutXacNhan: "Xóa tuần",
+            nguyHiem: true
+        ) { [weak self] in
+            guard let self else { return }
+            self.vongQuay.startAnimating()
+            DichVuDongBo.dungChung.xoaNVWeb(weekKey: self.weekKeyNV) { [weak self] res in
+                guard let self else { return }
+                self.vongQuay.stopAnimating()
+                switch res {
+                case .success(let ph):
+                    self.coThayDoi = true
+                    self.dsNV = ph.staff ?? []
+                    self.weekKeyNV = ph.week_key ?? ""
+                    self.weekLabelNV = ph.week_label ?? ""
+                    self.chonTab.setTitle("🧑‍🔧 NV (\(self.dsNV.count))", forSegmentAt: 1)
+                    self.veNoiDungTab()
+                case .failure(let loi):
+                    self.hienThongBao(tieuDe: "Chưa xóa được tuần NV", noiDung: loi.localizedDescription)
+                }
+            }
         }
     }
 
@@ -2846,7 +3218,7 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
                             case .success(let ph):
                                 self.coThayDoi = true
                                 self.dsPG = ph.staff ?? self.dsPG
-                                self.chonTab.setTitle("👥 Bộ PG (\(self.dsPG.count))", forSegmentAt: 0)
+                                self.chonTab.setTitle("👥 PG (\(self.dsPG.count))", forSegmentAt: 0)
                                 self.veNoiDungTab()
                             case .failure(let loi):
                                 self.hienThongBao(tieuDe: "Chưa thêm được PG", noiDung: loi.localizedDescription)
@@ -2897,7 +3269,7 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
                             case .success(let ph):
                                 self.coThayDoi = true
                                 self.dsPG = ph.staff ?? self.dsPG
-                                self.chonTab.setTitle("👥 Bộ PG (\(self.dsPG.count))", forSegmentAt: 0)
+                                self.chonTab.setTitle("👥 PG (\(self.dsPG.count))", forSegmentAt: 0)
                                 self.veNoiDungTab()
                                 self.hienThongBao(tieuDe: "✅ Đã đồng bộ bộ PG", noiDung: "Đã thêm \(ph.added_count ?? 0) PG lên Web vệ tinh cụm \(self.tenantId.uppercased()).")
                             case .failure(let loi):
@@ -2926,7 +3298,7 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
                 case .success(let ph):
                     self.coThayDoi = true
                     self.dsPG = ph.staff ?? self.dsPG
-                    self.chonTab.setTitle("👥 Bộ PG (\(self.dsPG.count))", forSegmentAt: 0)
+                    self.chonTab.setTitle("👥 PG (\(self.dsPG.count))", forSegmentAt: 0)
                     self.veNoiDungTab()
                 case .failure(let loi):
                     self.hienThongBao(tieuDe: "Chưa xóa được PG", noiDung: loi.localizedDescription)

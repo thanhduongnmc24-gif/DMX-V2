@@ -1522,6 +1522,22 @@ final class DichVuDongBo {
         let staff: [NhanSuPGWebDMX]?
     }
 
+    struct NhanSuNVWebDMX: Decodable {
+        let ho_ten: String
+        let bo_phan: String?
+        let user_code: String?
+    }
+
+    struct PhanHoiNVWebDMX: Decodable {
+        let ok: Bool?
+        let tenantId: String?
+        let mode: String?
+        let added_count: Int?
+        let week_key: String?
+        let week_label: String?
+        let staff: [NhanSuNVWebDMX]?
+    }
+
     struct TaiKhoanWebVeTinhDMX: Decodable {
         let id: Int
         let tenant_id: String?
@@ -1575,6 +1591,55 @@ final class DichVuDongBo {
         guiWorkerDMX(
             path: "/api/dmx/ops/pg-staff",
             queryItems: [URLQueryItem(name: "id", value: "\(id)")],
+            method: "DELETE",
+            hoanTat: hoanTat
+        )
+    }
+
+    func taiDanhSachNVWeb(
+        hoanTat: @escaping (Result<PhanHoiNVWebDMX, Error>) -> Void
+    ) {
+        guiWorkerDMX(path: "/api/dmx/ops/staff-schedule", method: "GET", hoanTat: hoanTat)
+    }
+
+    func themNVWeb(
+        ten: String? = nil,
+        boPhan: String? = nil,
+        userCode: String? = nil,
+        bulkText: String? = nil,
+        items: [[String: String]]? = nil,
+        hoanTat: @escaping (Result<PhanHoiNVWebDMX, Error>) -> Void
+    ) {
+        var body: [String: Any] = [:]
+        if let items, !items.isEmpty {
+            body["items"] = items
+        } else if let bulk = bulkText, !bulk.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["bulk_text"] = bulk
+        } else {
+            body["ho_ten"] = (ten ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            body["bo_phan"] = (boPhan ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if let code = userCode, !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                body["user_code"] = code.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        guiWorkerDMX(path: "/api/dmx/ops/staff-schedule", method: "POST", bodyDict: body, hoanTat: hoanTat)
+    }
+
+    func xoaNVWeb(
+        ten: String? = nil,
+        weekKey: String? = nil,
+        hoanTat: @escaping (Result<PhanHoiNVWebDMX, Error>) -> Void
+    ) {
+        var q: [URLQueryItem] = []
+        if let ten, !ten.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            q.append(URLQueryItem(name: "name", value: ten))
+        }
+        if let weekKey, !weekKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            q.append(URLQueryItem(name: "week", value: weekKey))
+        }
+        guiWorkerDMX(
+            path: "/api/dmx/ops/staff-schedule",
+            queryItems: q,
             method: "DELETE",
             hoanTat: hoanTat
         )
