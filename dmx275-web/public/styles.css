@@ -5456,3 +5456,103 @@ html[data-theme='dark-neon'] .stk-file-summary {
     grid-column: span 1;
   }
 }
+
+
+/* Compact Event Source Bar & Settings Modal */
+.stk-source-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 14px !important;
+  border-left: 4px solid var(--primary, #2563eb);
+}
+
+.stk-source-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.stk-source-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--primary, #2563eb);
+  white-space: nowrap;
+}
+
+.stk-source-badge.is-excel {
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+}
+
+.stk-ev-settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.stk-ev-set-section {
+  background: var(--surface-2, #f8fafc);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stk-ev-set-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stk-dropzone-compact {
+  padding: 16px 14px;
+  cursor: pointer;
+}
+
+.stk-ev-excel-active {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(22, 163, 74, 0.08);
+  border: 1px solid rgba(22, 163, 74, 0.25);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #166534;
+}
+
+.stk-sheet-cfg-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stk-sheet-cfg-stack input[type="url"],
+.stk-sheet-cfg-stack input[type="text"] {
+  width: 100%;
+  height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface, #ffffff);
+  color: var(--text);
+  font-size: 0.9rem;
+  box-sizing: border-box;
+}

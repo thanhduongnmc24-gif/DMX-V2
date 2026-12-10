@@ -185,12 +185,14 @@
     loadedKey: '',
     activeTab: 'event', // 'event' | 'custom' | 'm81'
 
-    // Event config & sheet state
+    // Event config & sheet/excel state
     canEditLink: false,
     sheetUrl: '',
     sheetTitle: '',
     sheetUpdatedBy: '',
     sheetUpdatedAt: 0,
+    eventSourceType: 'sheet', // 'sheet' | 'excel'
+    eventExcelMeta: null, // { fileName, loadedAt, tabCount, itemCount }
     eventLoading: false,
     eventError: '',
     eventTabs: [],
@@ -251,6 +253,13 @@
     stk.eventHistory = loadLS('event_hist_v1', []);
     stk.eventManualPrices = loadLS('event_manual_v1', {});
     stk.eventSelectedQty = {};
+    const savedEvExcel = loadLS('event_excel_v1', null);
+    if (savedEvExcel && Array.isArray(savedEvExcel.items) && savedEvExcel.items.length > 0) {
+      stk.eventSourceType = 'excel';
+      stk.eventExcelMeta = savedEvExcel.meta || null;
+      stk.eventTabs = Array.isArray(savedEvExcel.tabs) ? savedEvExcel.tabs : [];
+      stk.eventItems = savedEvExcel.items;
+    }
 
     const savedCustom = loadLS('custom_rows_v1', null);
     stk.customRows = Array.isArray(savedCustom) && savedCustom.length > 0 ? savedCustom : [createEmptyCustomRow()];
@@ -281,6 +290,465 @@
   }
 
   /* ==================== 1. IN STICKER EVENT ==================== */
+  /* ==================== BỘ PHÂN TÍCH FILE EXCEL BẢNG GIÁ EVENT (CLIENT-SIDE) ==================== */
+  function evNormHeader(str) {
+    return String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function evParsePriceVnd(raw) {
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+      return raw >= 1000 ? Math.round(raw) : 0;
+    }
+    const s = String(raw || '').trim();
+    if (!s) return 0;
+    if (/^\s*\d+(?:[.,]\d+)?\s*%\s*$/.test(s)) return 0;
+    const kMatch = s.match(/^\s*(\d+(?:[.,]\d+)?)\s*k\b/i);
+    if (kMatch) {
+      const num = Number(kMatch[1].replace(/\./g, '').replace(',', '.'));
+      if (Number.isFinite(num) && num > 0) return Math.round(num * 1000);
+    }
+    const cleaned = s.replace(/\s+/g, '').replace(/(vnđ|vnd|đ|₫)$/i, '');
+    if (/^\d{1,3}([.,]\d{3})+$/.test(cleaned)) {
+      const val = Number(cleaned.replace(/[.,]/g, ''));
+      return Number.isFinite(val) && val >= 1000 ? val : 0;
+    }
+    if (/^\d{4,10}$/.test(cleaned)) {
+      const val = Number(cleaned);
+      return Number.isFinite(val) && val >= 1000 ? val : 0;
+    }
+    return 0;
+  }
+
+  function evExtractPricesFromPromoText(rawText, productName = '') {
+    const s = String(rawText || '').trim();
+    if (!s) return { price: 0, isFree: false };
+    const norm = evNormHeader(s);
+    if (/\bmien phi\b|\bfree\b|\b0\s*d\b/.test(norm)) {
+      return { price: 0, isFree: true };
+    }
+    const matches = [];
+    const regex = /(\d{1,3}(?:[.,]\d{3})+)\s*(?:đ|d|vnđ|vnd)?|(\d{2,4})\s*k\b/gi;
+    let m;
+    while ((m = regex.exec(s)) !== null) {
+      let val = 0;
+      if (m[1]) val = Number(m[1].replace(/[.,]/g, ''));
+      else if (m[2]) val = Number(m[2]) * 1000;
+      if (val >= 1000 && val <= 500000000) matches.push({ val, index: m.index });
+    }
+    if (matches.length === 0) return { price: 0, isFree: false };
+    if (matches.length === 1) return { price: matches[0].val, isFree: false };
+    const normProd = evNormHeader(productName);
+    if (normProd) {
+      let bestScore = -1;
+      let bestPrice = matches[0].val;
+      for (let i = 0; i < matches.length; i++) {
+        const start = i === 0 ? 0 : matches[i - 1].index;
+        const seg = evNormHeader(s.slice(start, matches[i].index));
+        const words = seg.split(/\s+/).filter((w) => w.length >= 2 && !['gia', 'soc', 'hoac', 'cai', 'bo', 'suat', 'ngay'].includes(w));
+        let score = 0;
+        for (const w of words) {
+          if (normProd.includes(w)) score++;
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          bestPrice = matches[i].val;
+        }
+      }
+      if (bestScore > 0) return { price: bestPrice, isFree: false };
+    }
+    return { price: matches[0].val, isFree: false };
+  }
+
+  function evCleanCode(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const stripped = s.replace(/\.0$/, '').replace(/[\s.]+/g, '').toUpperCase();
+    if (/^[0-9A-Z_-]{5,24}$/.test(stripped) && /\d{4,}/.test(stripped)) return stripped;
+    return '';
+  }
+
+  function evCleanName(raw) {
+    return String(raw || '').replace(/\r?\n+/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function evIsCodeHeader(h) {
+    return h === 'msp' || h === 'code' || h === 'ma sp' || h === 'ma san pham' || /^ma\s*(sp|san\s*pham)\b/.test(h) || h === 'barcode';
+  }
+
+  function evIsNameHeader(h) {
+    return h === 'ten sp' || h === 'ten san pham' || /^ten\s*(sp|san\s*pham)\b/.test(h);
+  }
+
+  function evDetectHeaderBlocks(row, rowIdx) {
+    const norms = row.map(evNormHeader);
+    const codeCols = [];
+    for (let c = 0; c < norms.length; c++) {
+      if (evIsCodeHeader(norms[c])) {
+        let nameCol = -1;
+        for (let d = 1; d <= 2; d++) {
+          if (c + d < norms.length && evIsNameHeader(norms[c + d])) {
+            nameCol = c + d;
+            break;
+          }
+        }
+        if (nameCol !== -1) codeCols.push({ codeCol: c, nameCol });
+      }
+    }
+    if (!codeCols.length) return [];
+
+    const blocks = [];
+    for (let bIdx = 0; bIdx < codeCols.length; bIdx++) {
+      const { codeCol, nameCol } = codeCols[bIdx];
+      const prevCode = bIdx > 0 ? codeCols[bIdx - 1].codeCol : -1;
+      const nextCode = bIdx + 1 < codeCols.length ? codeCols[bIdx + 1].codeCol : norms.length;
+      const startCol = bIdx === 0 ? Math.max(0, codeCol - 3) : Math.max(prevCode + 2, codeCol - 3, 0);
+      const endCol = bIdx + 1 < codeCols.length ? Math.max(nameCol + 1, nextCode - 2) : norms.length;
+
+      const block = {
+        headerRow: rowIdx,
+        startCol,
+        endCol,
+        codeCol,
+        nameCol,
+        groupCol: -1,
+        promoTypeCol: -1,
+        promoDescCol: -1,
+        origPriceCol: -1,
+        kmPriceCol: -1,
+        eventPriceCol: -1,
+        pctCol: -1,
+        noteCol: -1,
+        hasPriceCols: false,
+      };
+
+      for (let c = startCol; c < codeCol; c++) {
+        const h = norms[c];
+        if (!h) {
+          if (c === codeCol - 1) block.promoDescCol = c;
+        } else if (h.includes('nhom hang') || h === 'nhom' || h.includes('nganh hang')) {
+          block.groupCol = c;
+        } else if (h.includes('loai km') || h.includes('loai san pham') || h.includes('chuong trinh')) {
+          block.promoTypeCol = c;
+        }
+      }
+
+      for (let c = nameCol + 1; c < endCol; c++) {
+        const h = norms[c];
+        if (!h) continue;
+        if (
+          (h.includes('gia') && (h.includes('event') || h.includes('sau cung') || h.includes('giam') || h.includes('soc'))) ||
+          h === 'gia ban event'
+        ) {
+          if (block.eventPriceCol === -1) block.eventPriceCol = c;
+        } else if (h.includes('gia') && (h.includes('km') || h.includes('khuyen mai'))) {
+          if (block.kmPriceCol === -1) block.kmPriceCol = c;
+        } else if (
+          h.includes('gia') &&
+          (h.includes('goc') || h.includes('niem yet') || h.includes('ban') || h.includes('vat') || h.includes('cuoi'))
+        ) {
+          if (block.origPriceCol === -1) block.origPriceCol = c;
+        } else if (h.includes('%') || h.includes('ty le') || h.includes('giam them')) {
+          if (block.pctCol === -1) block.pctCol = c;
+        } else if (
+          h.includes('ghi chu') || h === 'note' || h.includes('luu y') || h.includes('huong xu ly') || h.includes('loai tru')
+        ) {
+          if (block.noteCol === -1) block.noteCol = c;
+        }
+      }
+
+      block.hasPriceCols =
+        block.eventPriceCol !== -1 ||
+        block.origPriceCol !== -1 ||
+        block.kmPriceCol !== -1 ||
+        block.promoDescCol !== -1 ||
+        block.pctCol !== -1;
+
+      blocks.push(block);
+    }
+    return blocks;
+  }
+
+  function worksheetToMatrix(ws) {
+    // Dùng raw:false để giữ nguyên định dạng % và số 0 đầu mã SP, đồng thời xử lý mã số lớn dạng khoa học (E+)
+    const formatted = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false });
+    const rawRows = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true });
+    for (let r = 0; r < formatted.length; r++) {
+      const fRow = formatted[r] || [];
+      const rRow = rawRows[r] || [];
+      for (let c = 0; c < fRow.length; c++) {
+        const fVal = String(fRow[c] ?? '');
+        const rVal = rRow[c];
+        if (typeof rVal === 'number' && Number.isFinite(rVal) && Math.abs(rVal) >= 1e9 && Number.isInteger(rVal) && /e\+/i.test(fVal)) {
+          fRow[c] = String(Math.round(rVal));
+        }
+      }
+    }
+    return formatted;
+  }
+
+  function parseEventMatrixTab(rows, tabMeta) {
+    const tabGid = String(tabMeta.gid || '0');
+    const tabName = String(tabMeta.name || 'Sheet 1').trim();
+    const rawHeaderBlocks = [];
+    for (let r = 0; r < rows.length; r++) {
+      const blocks = evDetectHeaderBlocks(rows[r] || [], r).filter((b) => {
+        if (b.hasPriceCols) return true;
+        const prevRowText = r > 0 ? evNormHeader((rows[r - 1] || []).join(' ')) : '';
+        return !prevRowText.includes('loai tru');
+      });
+      if (blocks.length > 0) {
+        const pricedBlocks = blocks.filter((b) => b.hasPriceCols);
+        for (const b of pricedBlocks.length > 0 ? pricedBlocks : blocks) rawHeaderBlocks.push(b);
+      }
+    }
+
+    const firstHeaderRow = rawHeaderBlocks.length > 0 ? rawHeaderBlocks[0].headerRow : rows.length;
+    const notices = [];
+    const seenNotice = new Set();
+    for (let r = 0; r < Math.min(firstHeaderRow, 12); r++) {
+      const line = (rows[r] || [])
+        .map((cell) => String(cell || '').replace(/\r?\n+/g, ' · ').trim())
+        .filter(Boolean)
+        .join(' — ');
+      if (line.length >= 12 && !seenNotice.has(line)) {
+        seenNotice.add(line);
+        notices.push(line.slice(0, 320));
+      }
+    }
+
+    if (!rawHeaderBlocks.length) {
+      return { gid: tabGid, name: tabName, notices, items: [], count: 0, priced_count: 0 };
+    }
+
+    const items = [];
+    const dedupeMap = new Map();
+
+    for (let bIdx = 0; bIdx < rawHeaderBlocks.length; bIdx++) {
+      const block = rawHeaderBlocks[bIdx];
+      const startHeaderRow = block.headerRow;
+      let nextHeaderRow = rows.length;
+      for (let j = bIdx + 1; j < rawHeaderBlocks.length; j++) {
+        const other = rawHeaderBlocks[j];
+        if (other.headerRow > startHeaderRow && other.codeCol >= block.startCol && other.codeCol < block.endCol) {
+          nextHeaderRow = other.headerRow;
+          break;
+        }
+      }
+
+      let sectionHint = '';
+      if (startHeaderRow > 0) {
+        for (let back = startHeaderRow - 1; back >= Math.max(0, startHeaderRow - 3); back--) {
+          const txt = (rows[back] || []).map((c) => String(c || '').trim()).filter(Boolean).join(' ');
+          if (txt.length >= 6) {
+            const normTxt = evNormHeader(txt);
+            if (normTxt.includes('tu lanh') || normTxt.includes('tu dong')) sectionHint = 'Tủ lạnh - Tủ đông';
+            else if (normTxt.includes('may lanh') || normTxt.includes('nuoc nong')) sectionHint = 'Máy lạnh - Nước nóng';
+            else if (normTxt.includes('may giat') || normTxt.includes('may say')) sectionHint = 'Máy giặt - Máy sấy';
+            else if (normTxt.includes('tivi') || normTxt.includes('dien tu')) sectionHint = 'Điện tử';
+            break;
+          }
+        }
+      }
+
+      let lastPromoType = '';
+      let lastGroup = '';
+      let lastPromoDesc = '';
+
+      for (let r = startHeaderRow + 1; r < nextHeaderRow; r++) {
+        const row = rows[r];
+        if (!row) continue;
+
+        if (block.promoTypeCol !== -1) {
+          const pt = String(row[block.promoTypeCol] || '').replace(/\r?\n+/g, ' ').trim();
+          if (pt) lastPromoType = pt;
+        }
+        if (block.groupCol !== -1) {
+          const gp = String(row[block.groupCol] || '').replace(/\r?\n+/g, ' ').trim();
+          if (gp) lastGroup = gp;
+        }
+        if (block.promoDescCol !== -1) {
+          const pd = String(row[block.promoDescCol] || '').trim();
+          if (pd) lastPromoDesc = pd;
+        }
+
+        const maSP = evCleanCode(row[block.codeCol]);
+        const tenSP = evCleanName(row[block.nameCol]);
+        if (!maSP || !tenSP) continue;
+
+        let giaGoc = block.origPriceCol !== -1 ? evParsePriceVnd(row[block.origPriceCol]) : 0;
+        const giaKM = block.kmPriceCol !== -1 ? evParsePriceVnd(row[block.kmPriceCol]) : 0;
+        const rawEventCell = block.eventPriceCol !== -1 ? String(row[block.eventPriceCol] || '').trim() : '';
+        let giaEvent = rawEventCell ? evParsePriceVnd(rawEventCell) : 0;
+        let giaEventText = '';
+        let isFree = false;
+
+        if (!giaEvent && block.promoDescCol !== -1) {
+          const descSource = String(row[block.promoDescCol] || '').trim() || lastPromoDesc;
+          if (descSource) {
+            const extracted = evExtractPricesFromPromoText(descSource, tenSP);
+            if (extracted.isFree) {
+              isFree = true;
+              giaEventText = 'Miễn phí (0đ)';
+            } else if (extracted.price > 0) {
+              giaEvent = extracted.price;
+            }
+          }
+        }
+
+        if (!giaEvent && !isFree && rawEventCell && !/^[-–—0\s]*$/.test(rawEventCell)) {
+          giaEventText = rawEventCell.replace(/\r?\n+/g, ' ').trim();
+        }
+
+        const pctText = block.pctCol !== -1 ? String(row[block.pctCol] || '').replace(/\r?\n+/g, ' ').trim() : '';
+        if (!giaEvent && !giaEventText && pctText && pctText.includes('%')) {
+          giaEventText = `Giảm thêm ${pctText}`;
+        }
+
+        if (!giaGoc && giaKM > 0) giaGoc = giaKM;
+
+        const noteParts = [];
+        if (block.promoDescCol !== -1) {
+          const pd = String(row[block.promoDescCol] || '').replace(/\r?\n+/g, ' · ').trim();
+          if (pd) noteParts.push(pd);
+        }
+        if (block.noteCol !== -1) {
+          const nt = String(row[block.noteCol] || '').replace(/\r?\n+/g, ' · ').trim();
+          if (nt) noteParts.push(nt);
+        }
+
+        const item = {
+          id: `${tabGid}:${maSP}`,
+          tabGid,
+          tabName,
+          loaiKM: lastPromoType || '',
+          nhomHang: lastGroup || sectionHint || lastPromoType || tabName,
+          maSP,
+          tenSP,
+          giaGoc,
+          giaKM,
+          giaEvent,
+          giaEventText,
+          isFree,
+          pctText,
+          ghiChu: noteParts.join(' | ').slice(0, 260),
+        };
+
+        const dedupeKey = `${tabGid}:${maSP}`;
+        const prev = dedupeMap.get(dedupeKey);
+        if (!prev) {
+          dedupeMap.set(dedupeKey, item);
+          items.push(item);
+        } else {
+          if (prev.giaEvent <= 0 && item.giaEvent > 0) Object.assign(prev, item);
+          else if (prev.giaGoc <= 0 && item.giaGoc > 0) prev.giaGoc = item.giaGoc;
+        }
+      }
+    }
+
+    const pricedCount = items.filter((it) => it.giaEvent > 0 || it.isFree).length;
+    return { gid: tabGid, name: tabName, notices, items, count: items.length, priced_count: pricedCount };
+  }
+
+  async function handleEventExcelFile(file) {
+    if (!file) return;
+    if (typeof window.XLSX === 'undefined') {
+      showToast('Chưa tải được thư viện đọc file Excel.');
+      return;
+    }
+    stk.eventLoading = true;
+    stk.eventError = '';
+    renderEventPanel();
+
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = window.XLSX.read(buf, { type: 'array' });
+      const sheetNames = wb.SheetNames || [];
+      if (!sheetNames.length) {
+        throw new Error('File Excel không có trang tính (sheet) nào.');
+      }
+
+      const tabsSummary = [];
+      const allItems = [];
+      sheetNames.forEach((sName, idx) => {
+        const ws = wb.Sheets[sName];
+        if (!ws) return;
+        const matrix = worksheetToMatrix(ws);
+        const parsed = parseEventMatrixTab(matrix, { gid: `xls_${idx}`, name: sName });
+        if (parsed.count > 0 || parsed.notices.length > 0) {
+          tabsSummary.push({
+            gid: parsed.gid,
+            name: parsed.name,
+            loaded: true,
+            count: parsed.count,
+            priced_count: parsed.priced_count,
+            notices: parsed.notices,
+          });
+          for (const it of parsed.items) allItems.push(it);
+        }
+      });
+
+      if (!allItems.length) {
+        throw new Error('Không tìm thấy cột Mã sản phẩm & Tên sản phẩm hợp lệ trong file Excel.');
+      }
+
+      stk.eventSourceType = 'excel';
+      stk.eventExcelMeta = {
+        fileName: file.name,
+        loadedAt: Date.now(),
+        tabCount: tabsSummary.length,
+        itemCount: allItems.length,
+      };
+      stk.eventTabs = tabsSummary;
+      stk.eventItems = allItems;
+      stk.eventSourceType = 'sheet';
+      stk.eventExcelMeta = null;
+      try { localStorage.removeItem(storagePrefix() + 'event_excel_v1'); } catch {}
+      stk.eventActiveGid = 'ALL';
+      stk.eventLoaiKM = 'ALL';
+      stk.eventNhomHang = 'ALL';
+      stk.eventSelectedQty = {};
+      stk.eventError = '';
+
+      // Lưu bộ nhớ cục bộ (bỏ qua êm ái nếu file quá lớn vượt quota localStorage)
+      saveLS('event_excel_v1', {
+        meta: stk.eventExcelMeta,
+        tabs: stk.eventTabs,
+        items: stk.eventItems,
+      });
+
+      $('sticker-event-settings-modal')?.classList.add('hidden');
+      showToast(`Đã nhập ${allItems.length} sản phẩm (${tabsSummary.length} mục) từ file "${file.name}".`);
+    } catch (err) {
+      stk.eventError = err.message || 'Không đọc được file Excel bảng giá Event.';
+      showToast(stk.eventError);
+    } finally {
+      stk.eventLoading = false;
+      renderEventPanel();
+    }
+  }
+
+  async function clearEventExcelAndUseSheet() {
+    stk.eventSourceType = 'sheet';
+    stk.eventExcelMeta = null;
+    stk.eventTabs = [];
+    stk.eventItems = [];
+    stk.eventActiveGid = 'ALL';
+    stk.eventLoaiKM = 'ALL';
+    stk.eventNhomHang = 'ALL';
+    stk.eventSelectedQty = {};
+    try {
+      localStorage.removeItem(storagePrefix() + 'event_excel_v1');
+    } catch {}
+    await loadEventConfigAndData(true);
+  }
+
   async function loadEventConfigAndData(forceReload = false) {
     stk.eventLoading = true;
     stk.eventError = '';
@@ -295,6 +763,18 @@
       stk.sheetUpdatedBy = cfg.updated_by || '';
       stk.sheetUpdatedAt = Number(cfg.updated_at || 0);
       renderEventConfigBox();
+
+      if (!forceReload && stk.eventSourceType === 'excel' && stk.eventItems.length > 0) {
+        stk.eventLoading = false;
+        renderEventPanel();
+        return;
+      }
+
+      if (forceReload && stk.eventSourceType === 'excel') {
+        stk.eventSourceType = 'sheet';
+        stk.eventExcelMeta = null;
+        try { localStorage.removeItem(storagePrefix() + 'event_excel_v1'); } catch {}
+      }
 
       if (!stk.sheetUrl) {
         stk.eventTabs = [];
@@ -311,6 +791,7 @@
       }
 
       const data = await apiFetch('/api/sticker/event-sheet?gid=ALL');
+      stk.eventSourceType = 'sheet';
       stk.eventTabs = Array.isArray(data.tabs) ? data.tabs : [];
       stk.eventItems = Array.isArray(data.items) ? data.items : [];
       if (stk.eventActiveGid !== 'ALL' && !stk.eventTabs.some((t) => t.gid === stk.eventActiveGid)) {
@@ -434,10 +915,39 @@
   }
 
   function renderEventConfigBox() {
-    const adminBox = $('stk-event-admin-box');
-    const staffBox = $('stk-event-staff-box');
-    if (adminBox) adminBox.classList.toggle('hidden', !stk.canEditLink);
-    if (staffBox) staffBox.classList.toggle('hidden', stk.canEditLink);
+    const badgeEl = $('stk-event-source-badge');
+    const statusEl = $('stk-event-source-status');
+    const isExcel = stk.eventSourceType === 'excel' && stk.eventExcelMeta;
+
+    if (badgeEl) {
+      badgeEl.classList.toggle('is-excel', Boolean(isExcel));
+      badgeEl.textContent = isExcel ? '📊 File Excel' : '🔗 Google Sheet';
+    }
+    if (statusEl) {
+      if (isExcel) {
+        const when = stk.eventExcelMeta.loadedAt ? ` · ${formatTimestampVN(stk.eventExcelMeta.loadedAt)}` : '';
+        statusEl.textContent = `${stk.eventExcelMeta.fileName} (${stk.eventTabs.length} mục · ${stk.eventItems.length} SP)${when}`;
+      } else if (stk.sheetUrl) {
+        const lbl = stk.sheetTitle ? `${stk.sheetTitle} · ` : '';
+        const who = stk.sheetUpdatedBy ? ` · ${stk.sheetUpdatedBy}` : '';
+        statusEl.textContent = `${lbl}${stk.eventTabs.length} mục · ${stk.eventItems.length} SP${who}`;
+      } else {
+        statusEl.textContent = 'Chưa có nguồn bảng giá Event — bấm "Nhập file Excel" hoặc "Cài đặt" để gắn link Google Sheet.';
+      }
+    }
+
+    // Đồng bộ bên trong Modal Cài đặt nguồn
+    const excelRow = $('stk-ev-excel-active-row');
+    const excelMetaEl = $('stk-ev-excel-meta');
+    if (excelRow) excelRow.classList.toggle('hidden', !isExcel);
+    if (excelMetaEl && isExcel) {
+      excelMetaEl.textContent = `✅ Đang dùng file: ${stk.eventExcelMeta.fileName} (${stk.eventTabs.length} mục · ${stk.eventItems.length} SP)`;
+    }
+
+    const adminFields = $('stk-event-admin-fields');
+    const staffReadonly = $('stk-event-staff-readonly');
+    if (adminFields) adminFields.classList.toggle('hidden', !stk.canEditLink);
+    if (staffReadonly) staffReadonly.classList.toggle('hidden', stk.canEditLink);
 
     if (stk.canEditLink) {
       const urlInput = $('stk-event-sheet-url');
@@ -449,21 +959,15 @@
         if (stk.sheetUrl) {
           const who = stk.sheetUpdatedBy ? ` · Cập nhật bởi ${stk.sheetUpdatedBy}` : '';
           const when = stk.sheetUpdatedAt ? ` (${formatTimestampVN(stk.sheetUpdatedAt)})` : '';
-          metaEl.textContent = `✅ Đang liên kết Google Sheet (${stk.eventTabs.length} mục · ${stk.eventItems.length} SP)${who}${when}`;
+          metaEl.textContent = `✅ Đã lưu link Google Sheet${who}${when}`;
         } else {
-          metaEl.textContent = '⚠️ Chưa nhập link Google Sheet bảng giá cho cụm này. Dán link Google Sheet (bật chế độ "Bất kỳ ai có đường liên kết đều xem được") rồi bấm Lưu.';
+          metaEl.textContent = 'Dán link Google Sheet (bật chế độ "Bất kỳ ai có đường liên kết đều xem được") rồi bấm Lưu.';
         }
       }
-    } else {
-      const statusEl = $('stk-event-staff-status');
-      if (statusEl) {
-        if (stk.sheetUrl) {
-          const lbl = stk.sheetTitle ? `${stk.sheetTitle} — ` : '';
-          statusEl.textContent = `🔗 ${lbl}Đã kết nối bảng giá Event (${stk.eventTabs.length} mục · ${stk.eventItems.length} sản phẩm)`;
-        } else {
-          statusEl.textContent = '⚠️ Admin / Quản trị viên chưa cấu hình link Google Sheet bảng giá cho cụm này.';
-        }
-      }
+    } else if (staffReadonly) {
+      staffReadonly.textContent = stk.sheetUrl
+        ? `🔗 Đã liên kết Google Sheet chung của cụm${stk.sheetTitle ? ` (${stk.sheetTitle})` : ''}. Bạn có thể bấm "Tải lại" ở thanh trên hoặc tự nhập file Excel riêng.`
+        : '⚠️ Admin / Quản trị viên chưa gắn link Google Sheet chung. Bạn vẫn có thể nhập trực tiếp file Excel ở mục phía trên.';
     }
   }
 
@@ -593,12 +1097,10 @@
       return;
     }
 
-    if (!stk.sheetUrl) {
+    if (!stk.sheetUrl && stk.eventSourceType !== 'excel') {
       tbody.innerHTML = '';
       if (emptyEl) {
-        emptyEl.textContent = stk.canEditLink
-          ? 'Nhập đường link Google Sheet bảng giá Event ở ô phía trên rồi bấm "Lưu link & Tải giá".'
-          : 'Chưa có bảng giá Event. Vui lòng báo Admin hoặc Quản trị viên nhập link Google Sheet.';
+        emptyEl.textContent = 'Chưa có bảng giá Event. Hãy bấm "📂 Nhập file Excel" hoặc "⚙️ Cài đặt" để nhập link Google Sheet.';
         emptyEl.classList.remove('hidden');
       }
       updateEventPrintButton();
@@ -1167,6 +1669,11 @@
     stk.printModalConfig = { ...defaultConfig(mode), ...baseCfg };
     if (mode === 'event' && overrideTitle) {
       stk.printModalConfig.stickerTitle = overrideTitle;
+    } else if (mode === 'custom') {
+      const firstCustomTitle = stk.printModalProducts.find((x) => x.product?.title)?.product?.title;
+      if (firstCustomTitle) {
+        stk.printModalConfig.stickerTitle = firstCustomTitle;
+      }
     }
 
     syncPrintModalControls();
@@ -1235,13 +1742,12 @@
 
   function syncPrintModalControls() {
     const cfg = stk.printModalConfig;
-    const isCustomMode = stk.printModalMode === 'custom';
     const titleField = $('stk-cfg-title-field');
-    if (titleField) titleField.classList.toggle('hidden', isCustomMode);
+    if (titleField) titleField.classList.remove('hidden');
     const titleEl = $('stk-cfg-title');
     if (titleEl) {
       titleEl.value = cfg.stickerTitle || 'GIÁ SỐC';
-      titleEl.disabled = isCustomMode;
+      titleEl.disabled = false;
     }
 
     const showGroupEl = $('stk-cfg-showGroup');
@@ -1999,9 +2505,45 @@
     });
 
     // --- EVENT TAB EVENTS ---
-    $('btn-stk-save-sheet')?.addEventListener('click', saveEventSheetUrl);
+    $('btn-stk-ev-settings')?.addEventListener('click', () => {
+      renderEventConfigBox();
+      $('sticker-event-settings-modal')?.classList.remove('hidden');
+    });
+    const evExcelInput = $('stk-ev-excel-input');
+    $('btn-stk-ev-import-excel')?.addEventListener('click', () => evExcelInput?.click());
+    evExcelInput?.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (f) handleEventExcelFile(f);
+      e.target.value = '';
+    });
+    const evDrop = $('stk-ev-excel-dropzone');
+    if (evDrop) {
+      evDrop.addEventListener('click', () => evExcelInput?.click());
+      evDrop.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        evDrop.classList.add('dragover');
+      });
+      evDrop.addEventListener('dragleave', () => evDrop.classList.remove('dragover'));
+      evDrop.addEventListener('drop', (e) => {
+        e.preventDefault();
+        evDrop.classList.remove('dragover');
+        const f = e.dataTransfer?.files?.[0];
+        if (f) handleEventExcelFile(f);
+      });
+    }
+    $('btn-stk-ev-clear-excel')?.addEventListener('click', async () => {
+      await clearEventExcelAndUseSheet();
+      showToast('Đã xoá file Excel tạm và chuyển về Google Sheet.');
+    });
+    $('btn-stk-ev-use-sheet')?.addEventListener('click', async () => {
+      $('sticker-event-settings-modal')?.classList.add('hidden');
+      await clearEventExcelAndUseSheet();
+    });
+    $('btn-stk-save-sheet')?.addEventListener('click', async () => {
+      await saveEventSheetUrl();
+      $('sticker-event-settings-modal')?.classList.add('hidden');
+    });
     $('btn-stk-ev-reload')?.addEventListener('click', () => loadEventConfigAndData(true));
-    $('btn-stk-ev-staff-reload')?.addEventListener('click', () => loadEventConfigAndData(true));
     $('btn-stk-ev-export')?.addEventListener('click', exportEventFilteredExcel);
     $('btn-stk-ev-clear-sel')?.addEventListener('click', () => {
       stk.eventSelectedQty = {};
@@ -2373,8 +2915,13 @@
       const nextSize =
         document.querySelector('input[name="stk-cfg-size"]:checked')?.value || 'large';
 
-      if (stk.printModalMode !== 'custom') {
-        stk.printModalConfig.stickerTitle = ($('stk-cfg-title')?.value || '').trim() || 'GIÁ SỐC';
+      const editedTitle = ($('stk-cfg-title')?.value || '').trim();
+      stk.printModalConfig.stickerTitle = editedTitle || 'GIÁ SỐC';
+      if (e?.target?.id === 'stk-cfg-title') {
+        // Khi người dùng sửa trực tiếp ô Tiêu đề chữ đỏ trong cửa sổ in -> áp dụng ngay cho toàn bộ tem đang xem trước
+        for (const entry of stk.printModalProducts) {
+          if (entry && entry.product) entry.product.title = '';
+        }
       }
       stk.printModalConfig.showGroupName = Boolean($('stk-cfg-showGroup')?.checked);
       stk.printModalConfig.groupNameOverride = ($('stk-cfg-groupText')?.value || '').trim();
