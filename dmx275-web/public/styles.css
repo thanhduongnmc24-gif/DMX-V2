@@ -5123,6 +5123,81 @@ html[data-theme='dark-neon'] .stk-file-summary {
   text-align: center;
 }
 
+.stk-cfg-items-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.stk-print-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.stk-print-item-row {
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.stk-print-item-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.stk-print-item-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.stk-print-item-idx {
+  font-weight: 800;
+  color: var(--primary, #2563eb);
+}
+
+.stk-print-item-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
+  background: var(--surface-2, #f1f5f9);
+  padding: 1px 6px;
+  border-radius: 5px;
+  color: var(--text);
+}
+
+.stk-print-item-qty {
+  font-weight: 800;
+  color: #16a34a;
+  white-space: nowrap;
+}
+
+.stk-print-item-name {
+  width: 100%;
+  padding: 6px 9px !important;
+  min-height: 32px !important;
+  font-size: 0.84rem !important;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface, #ffffff);
+  color: var(--text);
+  box-sizing: border-box;
+}
+
 /* Exact A4 sticker preview classes (1:1 match with print window) */
 .stk-a4-page {
   width: 210mm;

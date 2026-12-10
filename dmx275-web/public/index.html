@@ -1928,7 +1928,7 @@
 
         <form id="stk-print-config-form" class="stk-cfg-panel" onsubmit="return false">
           <div class="stk-cfg-section">
-            <div class="field" style="margin:0">
+            <div class="field" id="stk-cfg-title-field" style="margin:0">
               <label for="stk-cfg-title">Tiêu đề tem (chữ đỏ)</label>
               <input id="stk-cfg-title" type="text" value="GIÁ SỐC" placeholder="GIÁ SỐC" />
             </div>
@@ -2037,6 +2037,13 @@
                 </div>
               </label>
             </div>
+          </div>
+
+          <div class="stk-cfg-items-section">
+            <div class="stk-fs-head">
+              <span class="stk-fs-title" id="stk-print-items-title">Danh sách SP lượt in này</span>
+            </div>
+            <div id="stk-print-items-list" class="stk-print-items-list"></div>
           </div>
         </form>
       </div>

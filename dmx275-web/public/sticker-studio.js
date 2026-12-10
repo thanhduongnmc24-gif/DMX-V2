@@ -1158,7 +1158,10 @@
       return;
     }
     stk.printModalMode = mode;
-    stk.printModalProducts = selectedProducts;
+    stk.printModalProducts = selectedProducts.map((entry) => ({
+      product: { ...entry.product },
+      quantity: Number(entry.quantity || 1),
+    }));
     const baseCfg =
       mode === 'event' ? stk.eventConfig : mode === 'm81' ? stk.m81Config : stk.customConfig;
     stk.printModalConfig = { ...defaultConfig(mode), ...baseCfg };
@@ -1186,10 +1189,60 @@
     }
   }
 
+  function renderPrintModalItemsList() {
+    const listEl = $('stk-print-items-list');
+    const titleEl = $('stk-print-items-title');
+    if (!listEl) return;
+    const items = stk.printModalProducts || [];
+    const totalQty = items.reduce((s, x) => s + Number(x.quantity || 0), 0);
+    if (titleEl) {
+      titleEl.textContent = `Danh sách SP lượt in này (${items.length} SP · ${totalQty} tem)`;
+    }
+    if (!items.length) {
+      listEl.innerHTML = '<div class="muted" style="font-size:0.82rem">Chưa có sản phẩm nào.</div>';
+      return;
+    }
+    listEl.innerHTML = items
+      .map((entry, idx) => {
+        const p = entry.product || {};
+        const codeHtml =
+          !p.noBarcode && p.maSP
+            ? `<span class="stk-print-item-code">${escapeHtml(p.maSP)}</span>`
+            : '';
+        const priceTxt = formatVndFull(p.price) || '0₫';
+        return `
+          <div class="stk-print-item-row">
+            <div class="stk-print-item-meta">
+              <span class="stk-print-item-left">
+                <span class="stk-print-item-idx">#${idx + 1}</span>
+                ${codeHtml}
+                <span>${escapeHtml(priceTxt)}</span>
+              </span>
+              <span class="stk-print-item-qty">×${Number(entry.quantity || 1)} tem</span>
+            </div>
+            <input
+              type="text"
+              class="stk-print-item-name"
+              data-pidx="${idx}"
+              value="${escapeHtml(p.tenSP || '')}"
+              placeholder="Nhập tên sản phẩm hiển thị trên tem..."
+            />
+          </div>
+        `;
+      })
+      .join('');
+  }
+
   function syncPrintModalControls() {
     const cfg = stk.printModalConfig;
+    const isCustomMode = stk.printModalMode === 'custom';
+    const titleField = $('stk-cfg-title-field');
+    if (titleField) titleField.classList.toggle('hidden', isCustomMode);
     const titleEl = $('stk-cfg-title');
-    if (titleEl) titleEl.value = cfg.stickerTitle || 'GIÁ SỐC';
+    if (titleEl) {
+      titleEl.value = cfg.stickerTitle || 'GIÁ SỐC';
+      titleEl.disabled = isCustomMode;
+    }
 
     const showGroupEl = $('stk-cfg-showGroup');
     if (showGroupEl) showGroupEl.checked = cfg.showGroupName !== false;
@@ -1241,6 +1294,8 @@
       const inp = $(inpId);
       if (inp) inp.value = String(val);
     }
+
+    renderPrintModalItemsList();
   }
 
   function buildSingleStickerHtml(product, cfg) {
@@ -2298,12 +2353,29 @@
     });
 
     // --- PRINT MODAL CONTROLS ---
+    let printItemNameTimer = null;
+    $('stk-print-items-list')?.addEventListener('input', (e) => {
+      const inp = e.target.closest('.stk-print-item-name[data-pidx]');
+      if (!inp) return;
+      e.stopPropagation();
+      const idx = Number(inp.dataset.pidx);
+      if (!Number.isInteger(idx) || !stk.printModalProducts[idx]) return;
+      stk.printModalProducts[idx].product.tenSP = inp.value;
+      if (printItemNameTimer) clearTimeout(printItemNameTimer);
+      printItemNameTimer = setTimeout(() => {
+        renderPrintPreviewPages();
+      }, 60);
+    });
+
     const onCfgChange = (e) => {
+      if (e?.target?.closest?.('#stk-print-items-list')) return;
       const prevSize = stk.printModalConfig.size || 'large';
       const nextSize =
         document.querySelector('input[name="stk-cfg-size"]:checked')?.value || 'large';
 
-      stk.printModalConfig.stickerTitle = ($('stk-cfg-title')?.value || '').trim() || 'GIÁ SỐC';
+      if (stk.printModalMode !== 'custom') {
+        stk.printModalConfig.stickerTitle = ($('stk-cfg-title')?.value || '').trim() || 'GIÁ SỐC';
+      }
       stk.printModalConfig.showGroupName = Boolean($('stk-cfg-showGroup')?.checked);
       stk.printModalConfig.groupNameOverride = ($('stk-cfg-groupText')?.value || '').trim();
       const groupTextEl = $('stk-cfg-groupText');
