@@ -8,6 +8,7 @@ export const DEFAULT_COUPON_CATEGORIES = [
 ];
 
 export const COUPON_CATEGORIES = DEFAULT_COUPON_CATEGORIES;
+export const MAX_COUPON_CATEGORIES = 20;
 
 export async function ensureCouponsTable(env) {
   await env.DB.prepare(
@@ -55,12 +56,19 @@ export async function getCouponCategories(env, tenantId) {
       .first();
     if (row && row.value) {
       const parsed = JSON.parse(row.value);
-      if (Array.isArray(parsed) && parsed.length === DEFAULT_COUPON_CATEGORIES.length) {
-        const cleaned = parsed.map((c, idx) => {
-          const s = String(c || '').trim().slice(0, 60);
-          return s || DEFAULT_COUPON_CATEGORIES[idx];
-        });
-        return cleaned;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const cleaned = [];
+        const seen = new Set();
+        for (const c of parsed) {
+          const s = String(c || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+          if (!s) continue;
+          const key = s.toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          cleaned.push(s);
+          if (cleaned.length >= MAX_COUPON_CATEGORIES) break;
+        }
+        if (cleaned.length > 0) return cleaned;
       }
     }
   } catch {
@@ -91,20 +99,32 @@ function normalizeVietnamese(str) {
 
 export function detectCouponCategory(modelName, categories = DEFAULT_COUPON_CATEGORIES) {
   const cats =
-    Array.isArray(categories) && categories.length >= 4
+    Array.isArray(categories) && categories.length > 0
       ? categories
       : DEFAULT_COUPON_CATEGORIES;
   const s = normalizeVietnamese(modelName);
+
+  // Ưu tiên khớp tên ngành hàng mới thêm (VD: "Máy lọc nước", "Máy lạnh"...) nếu tên model chứa từ khóa của ngành hàng đó
+  for (let i = 4; i < cats.length; i++) {
+    const tokens = normalizeVietnamese(cats[i])
+      .split(/[\/,\-]+/)
+      .map((t) => t.trim())
+      .filter((t) => t.length >= 3);
+    if (tokens.some((tok) => s.includes(tok))) {
+      return cats[i];
+    }
+  }
+
   if (/(tivi|\btv\b|qned|oled|qled|mini led|soundbar|\bloa\b|karaoke|amply)/.test(s)) {
-    return cats[0];
+    return cats[0] || DEFAULT_COUPON_CATEGORIES[0];
   }
   if (/(tu lanh|tu dong|tu mat|side by side|inverter.*lit)/.test(s)) {
-    return cats[1];
+    return cats[1] || cats[0] || DEFAULT_COUPON_CATEGORIES[1];
   }
   if (/(may giat|may say|giat say|long ngang|long dung)/.test(s)) {
-    return cats[2];
+    return cats[2] || cats[0] || DEFAULT_COUPON_CATEGORIES[2];
   }
-  return cats[3];
+  return cats[3] || cats[cats.length - 1] || DEFAULT_COUPON_CATEGORIES[3];
 }
 
 function pad2(n) {

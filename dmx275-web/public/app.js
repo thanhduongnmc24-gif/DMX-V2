@@ -1714,6 +1714,34 @@ async function loadCouponCategories() {
   }
 }
 
+function createCouponCatRowEl(name = '', oldName = '', idx = 0) {
+  const row = document.createElement('div');
+  row.className = 'field coupon-cat-edit-row';
+  row.style.marginBottom = '10px';
+  row.innerHTML = `
+    <label>Ngành hàng ${idx + 1}${oldName ? '' : ' (mới)'}</label>
+    <div style="display:flex;gap:6px;align-items:center">
+      <input type="text" maxlength="60" data-old-name="${escapeHtml(oldName)}" value="${escapeHtml(name)}" placeholder="VD: Máy lọc nước, Máy lạnh..." style="flex:1" />
+      <button type="button" class="btn btn-danger-outline btn-sm" data-remove-cat-row="1" title="Xóa ngành hàng này" style="padding:8px 10px;flex-shrink:0">&times;</button>
+    </div>
+  `;
+  return row;
+}
+
+function refreshCouponCatRowLabels() {
+  const wrap = $('coupon-cat-inputs');
+  if (!wrap) return;
+  const rows = Array.from(wrap.querySelectorAll('.coupon-cat-edit-row'));
+  rows.forEach((row, idx) => {
+    const inp = row.querySelector('input[type="text"]');
+    const lbl = row.querySelector('label');
+    const delBtn = row.querySelector('button[data-remove-cat-row]');
+    const isNew = !inp || !inp.dataset.oldName;
+    if (lbl) lbl.textContent = `Ngành hàng ${idx + 1}${isNew ? ' (mới)' : ''}`;
+    if (delBtn) delBtn.disabled = rows.length <= 1;
+  });
+}
+
 function openRenameCouponCategoriesModal() {
   const wrap = $('coupon-cat-inputs');
   const msgEl = $('coupon-cat-msg');
@@ -1723,16 +1751,11 @@ function openRenameCouponCategoriesModal() {
     msgEl.classList.remove('alert-error', 'alert-success');
   }
   const cats = couponState.categories.length > 0 ? couponState.categories : DEFAULT_COUPON_CATEGORIES;
-  wrap.innerHTML = cats
-    .map(
-      (name, idx) => `
-      <div class="field" style="margin-bottom:10px">
-        <label for="coupon-cat-input-${idx}">Ngành hàng ${idx + 1}</label>
-        <input id="coupon-cat-input-${idx}" type="text" maxlength="60" data-cat-idx="${idx}" value="${escapeHtml(name)}" placeholder="Nhập tên ngành hàng ${idx + 1}..." />
-      </div>
-    `
-    )
-    .join('');
+  wrap.innerHTML = '';
+  cats.forEach((name, idx) => {
+    wrap.appendChild(createCouponCatRowEl(name, name, idx));
+  });
+  refreshCouponCatRowLabels();
   $('coupon-cat-modal').classList.remove('hidden');
 }
 
@@ -2083,19 +2106,62 @@ $('coupon-cat-tabs').addEventListener('click', (e) => {
   if (el) el.addEventListener('click', openRenameCouponCategoriesModal);
 });
 
+const couponCatInputsWrap = $('coupon-cat-inputs');
+if (couponCatInputsWrap) {
+  couponCatInputsWrap.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-remove-cat-row]');
+    if (!btn) return;
+    const rows = couponCatInputsWrap.querySelectorAll('.coupon-cat-edit-row');
+    if (rows.length <= 1) return;
+    const row = btn.closest('.coupon-cat-edit-row');
+    if (row) row.remove();
+    refreshCouponCatRowLabels();
+  });
+}
+
+const btnAddCouponCatRow = $('btn-add-coupon-cat-row');
+if (btnAddCouponCatRow) {
+  btnAddCouponCatRow.addEventListener('click', () => {
+    const wrap = $('coupon-cat-inputs');
+    if (!wrap) return;
+    const rows = wrap.querySelectorAll('.coupon-cat-edit-row');
+    if (rows.length >= 20) {
+      showToast('Tối đa 20 ngành hàng.');
+      return;
+    }
+    const newRow = createCouponCatRowEl('', '', rows.length);
+    wrap.appendChild(newRow);
+    refreshCouponCatRowLabels();
+    const inp = newRow.querySelector('input[type="text"]');
+    if (inp) inp.focus();
+  });
+}
+
 const btnSaveCouponCats = $('btn-save-coupon-cats');
 if (btnSaveCouponCats) {
   btnSaveCouponCats.addEventListener('click', async () => {
-    const inputs = Array.from(document.querySelectorAll('#coupon-cat-inputs input[data-cat-idx]'));
-    const nextCats = inputs.map((inp) => String(inp.value || '').trim().replace(/\s+/g, ' '));
+    const inputs = Array.from(document.querySelectorAll('#coupon-cat-inputs input[type="text"]'));
+    const items = inputs.map((inp) => ({
+      old_name: inp.dataset.oldName || null,
+      name: String(inp.value || '').trim().replace(/\s+/g, ' '),
+    }));
     const msgEl = $('coupon-cat-msg');
     if (msgEl) {
       msgEl.classList.add('hidden');
       msgEl.classList.remove('alert-error', 'alert-success');
     }
 
-    for (let i = 0; i < nextCats.length; i++) {
-      if (!nextCats[i]) {
+    if (items.length === 0) {
+      if (msgEl) {
+        msgEl.textContent = 'Cần có ít nhất 1 ngành hàng.';
+        msgEl.classList.add('alert-error');
+        msgEl.classList.remove('hidden');
+      }
+      return;
+    }
+
+    for (let i = 0; i < items.length; i++) {
+      if (!items[i].name) {
         if (msgEl) {
           msgEl.textContent = `Tên ngành hàng ${i + 1} không được để trống.`;
           msgEl.classList.add('alert-error');
@@ -2105,12 +2171,13 @@ if (btnSaveCouponCats) {
       }
     }
 
-    const oldCats = [...couponState.categories];
-    const oldSelectedIdx = oldCats.indexOf(couponState.selectedCategory);
+    const renameMap = new Map();
+    for (const it of items) {
+      if (it.old_name) renameMap.set(it.old_name, it.name);
+    }
+    const oldSelected = couponState.selectedCategory;
     const oldHistVal = $('ch-category') ? $('ch-category').value : 'ALL';
-    const oldHistIdx = oldCats.indexOf(oldHistVal);
     const oldImportVal = $('coupon-import-cat') ? $('coupon-import-cat').value : 'AUTO';
-    const oldImportIdx = oldCats.indexOf(oldImportVal);
 
     btnSaveCouponCats.disabled = true;
     btnSaveCouponCats.textContent = 'Đang lưu...';
@@ -2118,24 +2185,26 @@ if (btnSaveCouponCats) {
       const res = await apiFetch('/api/coupons/categories', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ categories: nextCats }),
+        body: JSON.stringify({ items }),
       });
-      const updatedCats = Array.isArray(res.categories) ? res.categories : nextCats;
+      const updatedCats = Array.isArray(res.categories)
+        ? res.categories
+        : items.map((it) => it.name);
 
-      if (oldSelectedIdx >= 0 && updatedCats[oldSelectedIdx]) {
-        couponState.selectedCategory = updatedCats[oldSelectedIdx];
+      if (renameMap.has(oldSelected)) {
+        couponState.selectedCategory = renameMap.get(oldSelected);
       }
       syncCouponCategoryUI(updatedCats);
 
-      if (oldHistIdx >= 0 && updatedCats[oldHistIdx] && $('ch-category')) {
-        $('ch-category').value = updatedCats[oldHistIdx];
+      if (renameMap.has(oldHistVal) && $('ch-category')) {
+        $('ch-category').value = renameMap.get(oldHistVal);
       }
-      if (oldImportIdx >= 0 && updatedCats[oldImportIdx] && $('coupon-import-cat')) {
-        $('coupon-import-cat').value = updatedCats[oldImportIdx];
+      if (renameMap.has(oldImportVal) && $('coupon-import-cat')) {
+        $('coupon-import-cat').value = renameMap.get(oldImportVal);
       }
 
       $('coupon-cat-modal').classList.add('hidden');
-      showToast('Đã cập nhật tên ngành hàng!');
+      showToast('Đã lưu danh sách ngành hàng!');
 
       if (couponState.adminTab === 'history') {
         await loadCouponHistory();
@@ -2144,7 +2213,7 @@ if (btnSaveCouponCats) {
       }
     } catch (err) {
       if (msgEl) {
-        msgEl.textContent = err.message || 'Không thể lưu tên ngành hàng.';
+        msgEl.textContent = err.message || 'Không thể lưu ngành hàng.';
         msgEl.classList.add('alert-error');
         msgEl.classList.remove('hidden');
       } else {
@@ -2152,7 +2221,7 @@ if (btnSaveCouponCats) {
       }
     } finally {
       btnSaveCouponCats.disabled = false;
-      btnSaveCouponCats.textContent = 'Lưu tên ngành hàng';
+      btnSaveCouponCats.textContent = 'Lưu ngành hàng';
     }
   });
 }
