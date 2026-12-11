@@ -1,11 +1,13 @@
-// Thư viện quản lý mã Coupon (tự tạo bảng D1, phân tích văn bản dán từ clipboard, phân loại 4 ngành hàng)
+// Thư viện quản lý mã Coupon (tự tạo bảng D1, phân tích văn bản dán từ clipboard, phân loại ngành hàng theo tenant)
 
-export const COUPON_CATEGORIES = [
+export const DEFAULT_COUPON_CATEGORIES = [
   'Tivi / Loa',
   'Tủ lạnh',
   'Máy giặt / Máy sấy',
   'Gia dụng',
 ];
+
+export const COUPON_CATEGORIES = DEFAULT_COUPON_CATEGORIES;
 
 export async function ensureCouponsTable(env) {
   await env.DB.prepare(
@@ -31,6 +33,54 @@ export async function ensureCouponsTable(env) {
   ).run();
 }
 
+export async function ensureCouponSettingsTable(env) {
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS app_settings (
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      key TEXT NOT NULL,
+      value TEXT NOT NULL DEFAULT '',
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (tenant_id, key)
+    )`
+  ).run();
+}
+
+export async function getCouponCategories(env, tenantId) {
+  try {
+    await ensureCouponSettingsTable(env);
+    const row = await env.DB.prepare(
+      "SELECT value FROM app_settings WHERE tenant_id = ? AND key = 'coupon_categories'"
+    )
+      .bind(tenantId)
+      .first();
+    if (row && row.value) {
+      const parsed = JSON.parse(row.value);
+      if (Array.isArray(parsed) && parsed.length === DEFAULT_COUPON_CATEGORIES.length) {
+        const cleaned = parsed.map((c, idx) => {
+          const s = String(c || '').trim().slice(0, 60);
+          return s || DEFAULT_COUPON_CATEGORIES[idx];
+        });
+        return cleaned;
+      }
+    }
+  } catch {
+    // fallback to defaults
+  }
+  return [...DEFAULT_COUPON_CATEGORIES];
+}
+
+export async function saveCouponCategories(env, tenantId, categories) {
+  await ensureCouponSettingsTable(env);
+  const now = Date.now();
+  await env.DB.prepare(
+    `INSERT INTO app_settings (tenant_id, key, value, updated_at)
+     VALUES (?, 'coupon_categories', ?, ?)
+     ON CONFLICT(tenant_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  )
+    .bind(tenantId, JSON.stringify(categories), now)
+    .run();
+}
+
 function normalizeVietnamese(str) {
   return String(str || '')
     .toLowerCase()
@@ -39,18 +89,22 @@ function normalizeVietnamese(str) {
     .replace(/đ/g, 'd');
 }
 
-export function detectCouponCategory(modelName) {
+export function detectCouponCategory(modelName, categories = DEFAULT_COUPON_CATEGORIES) {
+  const cats =
+    Array.isArray(categories) && categories.length >= 4
+      ? categories
+      : DEFAULT_COUPON_CATEGORIES;
   const s = normalizeVietnamese(modelName);
   if (/(tivi|\btv\b|qned|oled|qled|mini led|soundbar|\bloa\b|karaoke|amply)/.test(s)) {
-    return 'Tivi / Loa';
+    return cats[0];
   }
   if (/(tu lanh|tu dong|tu mat|side by side|inverter.*lit)/.test(s)) {
-    return 'Tủ lạnh';
+    return cats[1];
   }
   if (/(may giat|may say|giat say|long ngang|long dung)/.test(s)) {
-    return 'Máy giặt / Máy sấy';
+    return cats[2];
   }
-  return 'Gia dụng';
+  return cats[3];
 }
 
 function pad2(n) {
@@ -67,7 +121,15 @@ function normalizeDateStr(raw) {
  * Phân tích văn bản dán từ clipboard, ví dụ:
  * Ngày 27/11/2026 : Mã Coupon 1 - dùng cho Tivi Mini LED Samsung UA65M8XHA: DMX442F8FTMH6VG
  */
-export function parseCouponClipboardText(rawText, forcedCategory = 'AUTO') {
+export function parseCouponClipboardText(
+  rawText,
+  forcedCategory = 'AUTO',
+  categories = DEFAULT_COUPON_CATEGORIES
+) {
+  const cats =
+    Array.isArray(categories) && categories.length > 0
+      ? categories
+      : DEFAULT_COUPON_CATEGORIES;
   const lines = String(rawText || '').split(/\r?\n/);
   const items = [];
   const seenCodes = new Set();
@@ -96,9 +158,9 @@ export function parseCouponClipboardText(rawText, forcedCategory = 'AUTO') {
     seenCodes.add(code);
 
     const category =
-      forcedCategory && COUPON_CATEGORIES.includes(forcedCategory)
+      forcedCategory && forcedCategory !== 'AUTO' && cats.includes(forcedCategory)
         ? forcedCategory
-        : detectCouponCategory(model);
+        : detectCouponCategory(model, cats);
 
     items.push({
       category,

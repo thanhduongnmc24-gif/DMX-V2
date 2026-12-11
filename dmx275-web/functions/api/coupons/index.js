@@ -1,7 +1,7 @@
 import { jsonResponse, requireAdmin, requireStaff } from '../../_lib/auth.js';
 import {
-  COUPON_CATEGORIES,
   ensureCouponsTable,
+  getCouponCategories,
   parseCouponClipboardText,
 } from '../../_lib/coupons.js';
 import { getUserTenantId } from '../../_lib/tenant.js';
@@ -50,7 +50,10 @@ export async function onRequestGet(context) {
   const category = (url.searchParams.get('category') || '').trim();
   const couponDate = (url.searchParams.get('date') || '').trim();
 
-  const showExpired = await getShowExpiredSetting(env, tenantId);
+  const [showExpired, categories] = await Promise.all([
+    getShowExpiredSetting(env, tenantId),
+    getCouponCategories(env, tenantId),
+  ]);
   const todayKey = getTodayKeyVN();
   const isDateAllowed = (dateStr) => {
     if (showExpired) return true;
@@ -73,14 +76,21 @@ export async function onRequestGet(context) {
   const visibleGroups = (allGroups || []).filter((g) => isDateAllowed(g.coupon_date));
 
   const categoryCounts = {};
-  for (const c of COUPON_CATEGORIES) categoryCounts[c] = 0;
+  for (const c of categories) categoryCounts[c] = 0;
   for (const g of visibleGroups) {
     categoryCounts[g.category] = (categoryCounts[g.category] || 0) + Number(g.available_count || 0);
   }
 
+  const effectiveCategory =
+    category && category !== 'ALL' && categories.includes(category)
+      ? category
+      : category === 'ALL'
+        ? 'ALL'
+        : categories[0];
+
   const byCat =
-    category && category !== 'ALL'
-      ? visibleGroups.filter((g) => g.category === category)
+    effectiveCategory && effectiveCategory !== 'ALL'
+      ? visibleGroups.filter((g) => g.category === effectiveCategory)
       : visibleGroups;
 
   const dateSet = new Set(byCat.map((g) => g.coupon_date));
@@ -103,7 +113,8 @@ export async function onRequestGet(context) {
     .all();
 
   return jsonResponse({
-    categories: COUPON_CATEGORIES,
+    categories,
+    selected_category: effectiveCategory,
     category_counts: categoryCounts,
     dates: availableDates,
     models,
@@ -128,7 +139,8 @@ export async function onRequestPost(context) {
   const rawText = String(body?.raw_text || '');
   const forcedCategory = String(body?.category || 'AUTO').trim();
 
-  const { items: parsed, duplicateInText } = parseCouponClipboardText(rawText, forcedCategory);
+  const categories = await getCouponCategories(env, tenantId);
+  const { items: parsed, duplicateInText } = parseCouponClipboardText(rawText, forcedCategory, categories);
   if (parsed.length === 0) {
     return jsonResponse(
       {

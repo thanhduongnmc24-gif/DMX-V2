@@ -1,5 +1,5 @@
 import { jsonResponse, requireAdmin } from '../../_lib/auth.js';
-import { COUPON_CATEGORIES, ensureCouponsTable } from '../../_lib/coupons.js';
+import { ensureCouponsTable, getCouponCategories } from '../../_lib/coupons.js';
 import { getUserTenantId } from '../../_lib/tenant.js';
 
 /**
@@ -42,7 +42,8 @@ export async function onRequestGet(context) {
 
   const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
 
-  const [itemsRes, statsRes, datesRes] = await Promise.all([
+  const [categories, itemsRes, statsRes, datesRes] = await Promise.all([
+    getCouponCategories(env, tenantId),
     env.DB.prepare(
       `SELECT id, category, coupon_date, model, code, status, claimed_by, claimed_by_name, claimed_at, created_at
        FROM coupons
@@ -68,7 +69,7 @@ export async function onRequestGet(context) {
   ]);
 
   return jsonResponse({
-    categories: COUPON_CATEGORIES,
+    categories,
     dates: (datesRes.results || []).map((r) => r.coupon_date),
     stats: {
       total: Number(statsRes?.total || 0),
