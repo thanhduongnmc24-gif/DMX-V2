@@ -10,6 +10,7 @@ final class ManHinhChiaNhomThiDua: UIViewController {
     var khiThayDoi: (() -> Void)?
 
     private let cacMon: [MucMon]
+    private let banDoLoaiMon: [String: LoaiChiTieuThiDua]
     private var dsNhom: [NhomMonThiDua]
     private var banDoNhom: [String: String]
     private var tapMonSao: Set<String>
@@ -23,6 +24,11 @@ final class ManHinhChiaNhomThiDua: UIViewController {
 
     init(cacMon: [MucMon]) {
         self.cacMon = cacMon
+        var mapLoai: [String: LoaiChiTieuThiDua] = [:]
+        for m in KhoDuLieu.dungChung.danhSachMonThiDuaCoSan() {
+            mapLoai[m.khoaMon] = m.loaiChiTieu
+        }
+        self.banDoLoaiMon = mapLoai
         let cd = KhoDuLieu.dungChung.caiDat
         self.dsNhom = cd.nhomMonThiDua.isEmpty ? NhomMonThiDua.macDinh : cd.nhomMonThiDua
         self.banDoNhom = cd.phanNhomMonThiDua
@@ -513,9 +519,33 @@ final class ManHinhChiaNhomThiDua: UIViewController {
             self.veLaiNoiDung()
         }, for: .touchUpInside)
 
-        let hangTenVaSao = UIStackView(arrangedSubviews: [lbTen, nutSao])
+        let khoaLienMach = KhoDuLieu.chuanHoaKhoaLienMachThiDua(mon.ten)
+        let dangTheoDoi = KhoDuLieu.dungChung.dotThiDuaDangChon()?.danhSachMon.contains(where: { $0.khoaMon == khoaLienMach }) ?? false
+        let nutThemTheoDoi = UIButton(type: .system)
+        nutThemTheoDoi.setTitle(dangTheoDoi ? "✓ Theo dõi" : "+ Theo dõi", for: .normal)
+        nutThemTheoDoi.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
+        nutThemTheoDoi.backgroundColor = dangTheoDoi
+            ? BangMauBCTD.xanhDatChu
+            : BangMauBCTD.xanhChuDao.withAlphaComponent(0.10)
+        nutThemTheoDoi.setTitleColor(dangTheoDoi ? .white : BangMauBCTD.xanhChuDao, for: .normal)
+        nutThemTheoDoi.layer.cornerRadius = 8
+        nutThemTheoDoi.layer.borderWidth = 1
+        nutThemTheoDoi.layer.borderColor = (dangTheoDoi
+            ? BangMauBCTD.xanhDatChu
+            : BangMauBCTD.xanhChuDao.withAlphaComponent(0.45)).cgColor
+        nutThemTheoDoi.contentEdgeInsets = UIEdgeInsets(top: 4, left: 7, bottom: 4, right: 7)
+        nutThemTheoDoi.setContentHuggingPriority(.required, for: .horizontal)
+        nutThemTheoDoi.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nutThemTheoDoi.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.batTatMonTrongDotTheoDoi(tenMon: mon.ten, khoaLienMach: khoaLienMach)
+            self.khiThayDoi?()
+            self.veLaiNoiDung()
+        }, for: .touchUpInside)
+
+        let hangTenVaSao = UIStackView(arrangedSubviews: [lbTen, nutThemTheoDoi, nutSao])
         hangTenVaSao.axis = .horizontal
-        hangTenVaSao.spacing = 8
+        hangTenVaSao.spacing = 6
         hangTenVaSao.alignment = .center
 
         let cuonNut = UIScrollView()
@@ -596,6 +626,42 @@ final class ManHinhChiaNhomThiDua: UIViewController {
             ngan.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -10)
         ])
         return card
+    }
+
+    private func batTatMonTrongDotTheoDoi(tenMon: String, khoaLienMach: String) {
+        let loai = banDoLoaiMon[khoaLienMach] ?? .soLuong
+        if var dot = KhoDuLieu.dungChung.dotThiDuaDangChon() {
+            if let idx = dot.danhSachMon.firstIndex(where: { $0.khoaMon == khoaLienMach }) {
+                dot.danhSachMon.remove(at: idx)
+            } else {
+                dot.danhSachMon.append(MonTheoDoiThiDua(
+                    khoaMon: khoaLienMach,
+                    tenMon: tenMon,
+                    loaiChiTieu: loai,
+                    targetRieng: 0
+                ))
+            }
+            KhoDuLieu.dungChung.luuDotThiDua(dot, chonLamHienTai: true)
+        } else {
+            let homNay = Date()
+            let denNgay = Calendar.current.date(byAdding: .day, value: 6, to: homNay) ?? homNay
+            let dotMoi = DotThiDuaKhoangNgay(
+                id: UUID().uuidString,
+                tenDot: "Đợt thi đua",
+                ngayBatDau: TienIchNgay.khoa.string(from: homNay),
+                ngayKetThuc: TienIchNgay.khoa.string(from: denNgay),
+                danhSachMon: [
+                    MonTheoDoiThiDua(
+                        khoaMon: khoaLienMach,
+                        tenMon: tenMon,
+                        loaiChiTieu: loai,
+                        targetRieng: 0
+                    )
+                ],
+                ngayTao: homNay
+            )
+            KhoDuLieu.dungChung.luuDotThiDua(dotMoi, chonLamHienTai: true)
+        }
     }
 
     // MARK: - Hành động Quản lý Nhóm

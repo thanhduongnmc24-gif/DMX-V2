@@ -3554,7 +3554,7 @@ final class KhoDuLieu {
             .filter { $0.hasPrefix(tienToThang) }
             .sorted(by: >)
 
-        var nguonDong: [ChiTieuThiDua] = []
+        var nguonDong: [DongThiDua] = []
         if let khoaLuyKeMoiNhat = khoaTrongThang.first(where: { !(banSaoCacNgay[$0]?.danhSachThiDua.isEmpty ?? true) }),
            let dlLK = banSaoCacNgay[khoaLuyKeMoiNhat] {
             nguonDong.append(contentsOf: dlLK.danhSachThiDua)
