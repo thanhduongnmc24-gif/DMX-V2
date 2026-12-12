@@ -1082,6 +1082,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
     private let chonBoLoc = UISegmentedControl(items: ["Tất cả", "Đạt", "Chưa đạt"])
     private let nutChonMonTheoDoi = UIButton(type: .system)
     private let nutPhanTramDuKien = UIButton(type: .system)
+    private let nutTheoDoiDot = UIButton(type: .system)
     private let nutChiaNhom = UIButton(type: .system)
     private let nutSapXep = UIButton(type: .system)
     private let nutSoCot = UIButton(type: .system)
@@ -1156,10 +1157,14 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         nutChonMonTheoDoi.widthAnchor.constraint(equalToConstant: 108).isActive = true
         capNhatMenuMonTheoDoi()
 
-        nutPhanTramDuKien.setTitle("% dự kiến", for: .normal)
-        cauHinhNutDieuKhien(nutPhanTramDuKien)
-        nutPhanTramDuKien.addTarget(self, action: #selector(doiCheDoXemDuKien), for: .touchUpInside)
-        capNhatGiaoDienNutDuKien()
+        nutPhanTramDuKien.isHidden = true
+        nutTheoDoiDot.setTitle("🎯 Theo dõi đợt", for: .normal)
+        cauHinhNutDieuKhien(nutTheoDoiDot)
+        nutTheoDoiDot.backgroundColor = mauNenNutDongBo
+        nutTheoDoiDot.setTitleColor(mauChuNutDongBo, for: .normal)
+        nutTheoDoiDot.tintColor = mauChuNutDongBo
+        nutTheoDoiDot.layer.borderColor = mauVienNutDongBo.cgColor
+        nutTheoDoiDot.addTarget(self, action: #selector(moTheoDoiDotThiDua), for: .touchUpInside)
 
         cauHinhNutDieuKhien(nutChiaNhom)
         nutChiaNhom.addTarget(self, action: #selector(moBangChiaNhomMon), for: .touchUpInside)
@@ -1181,7 +1186,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         nutSoCot.layer.borderColor = mauVienNutDongBo.cgColor
         nutSoCot.addTarget(self, action: #selector(doiSoCot), for: .touchUpInside)
 
-        let hangNutPhu = UIStackView(arrangedSubviews: [nutPhanTramDuKien, nutChiaNhom, nutSapXep, nutSoCot])
+        let hangNutPhu = UIStackView(arrangedSubviews: [nutTheoDoiDot, nutChiaNhom, nutSapXep, nutSoCot])
         hangNutPhu.axis = .horizontal
         hangNutPhu.spacing = 6
         hangNutPhu.distribution = .fillEqually
@@ -1291,8 +1296,16 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         capNhatDanhSach()
     }
 
+    @objc private func moTheoDoiDotThiDua() {
+        guard let vc = timViewControllerCha() else { return }
+        let mh = ManHinhThiDuaKhoangNgayViewController()
+        let nav = UINavigationController(rootViewController: mh)
+        vc.present(nav, animated: true)
+    }
+
     private func capNhatGiaoDienNutDuKien() {
-        nutPhanTramDuKien.isHidden = (cheDoDoanhThu != .luyKe)
+        nutPhanTramDuKien.isHidden = true
+        dangXemDuKien = false
         if hieuLucXemDuKien {
             nutPhanTramDuKien.backgroundColor = mauNavyDongBo
             nutPhanTramDuKien.setTitleColor(mauVangDongBo, for: .normal)

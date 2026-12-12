@@ -1192,6 +1192,123 @@ struct NhomMonThiDua: Codable, Hashable, Identifiable {
 }
 
 
+struct MonTheoDoiThiDua: Codable, Hashable, Identifiable {
+    var id: String { khoaMon }
+    /// Khóa chuẩn hóa ngành hàng (KhoDuLieu.chuanHoaKhoaLienMachThiDua)
+    var khoaMon: String
+    /// Tên hiển thị của môn thi đua
+    var tenMon: String
+    /// Loại chỉ tiêu: SL hoặc DT
+    var loaiChiTieu: LoaiChiTieuThiDua = .soLuong
+    /// Target riêng của môn trong đợt theo dõi (khác target tháng)
+    var targetRieng: Double = 0
+
+    enum CodingKeys: String, CodingKey {
+        case khoaMon
+        case tenMon
+        case loaiChiTieu
+        case targetRieng
+    }
+
+    init(
+        khoaMon: String,
+        tenMon: String,
+        loaiChiTieu: LoaiChiTieuThiDua = .soLuong,
+        targetRieng: Double = 0
+    ) {
+        self.khoaMon = khoaMon
+        self.tenMon = tenMon
+        self.loaiChiTieu = loaiChiTieu
+        self.targetRieng = max(0, targetRieng)
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        khoaMon = (try? c.decode(String.self, forKey: .khoaMon)) ?? ""
+        tenMon = (try? c.decode(String.self, forKey: .tenMon)) ?? ""
+        loaiChiTieu = (try? c.decode(LoaiChiTieuThiDua.self, forKey: .loaiChiTieu)) ?? .soLuong
+        targetRieng = max(0, (try? c.decode(Double.self, forKey: .targetRieng)) ?? 0)
+    }
+}
+
+struct DotThiDuaKhoangNgay: Codable, Hashable, Identifiable {
+    var id: String = UUID().uuidString
+    var tenDot: String
+    /// Định dạng yyyy-MM-dd
+    var ngayBatDau: String
+    /// Định dạng yyyy-MM-dd
+    var ngayKetThuc: String
+    /// Danh sách các môn theo dõi kèm target riêng từng môn
+    var danhSachMon: [MonTheoDoiThiDua] = []
+    var ngayTao: Date = Date()
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case tenDot
+        case ngayBatDau
+        case ngayKetThuc
+        case danhSachMon
+        case ngayTao
+    }
+
+    init(
+        id: String = UUID().uuidString,
+        tenDot: String,
+        ngayBatDau: String,
+        ngayKetThuc: String,
+        danhSachMon: [MonTheoDoiThiDua] = [],
+        ngayTao: Date = Date()
+    ) {
+        self.id = id
+        self.tenDot = tenDot
+        self.ngayBatDau = ngayBatDau
+        self.ngayKetThuc = ngayKetThuc
+        self.danhSachMon = danhSachMon
+        self.ngayTao = ngayTao
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        tenDot = (try? c.decode(String.self, forKey: .tenDot)) ?? "Đợt thi đua"
+        ngayBatDau = (try? c.decode(String.self, forKey: .ngayBatDau)) ?? TienIchNgay.khoa.string(from: Date())
+        ngayKetThuc = (try? c.decode(String.self, forKey: .ngayKetThuc)) ?? ngayBatDau
+        danhSachMon = (try? c.decode([MonTheoDoiThiDua].self, forKey: .danhSachMon)) ?? []
+        ngayTao = (try? c.decode(Date.self, forKey: .ngayTao)) ?? Date()
+    }
+}
+
+struct DongKetQuaThiDuaKhoangNgay {
+    let mon: MonTheoDoiThiDua
+    let daDat: Double
+    let target: Double
+    let conThieu: Double
+    let phanTramHT: Double
+    let canChayMoiNgay: Double
+    let soNgayConLai: Int
+    let soNgayCoSo: Int
+    let daKetThuc: Bool
+}
+
+struct KetQuaThiDuaKhoangNgay {
+    let dot: DotThiDuaKhoangNgay
+    let tongSoNgay: Int
+    let soNgayCoSoRealtime: Int
+    let soNgayConLai: Int
+    let daKetThuc: Bool
+    let cacDong: [DongKetQuaThiDuaKhoangNgay]
+
+    var soMonDat: Int {
+        cacDong.filter { $0.target > 0 && $0.daDat >= $0.target - 0.0001 }.count
+    }
+
+    var tbPhanTramHT: Double {
+        let coTarget = cacDong.filter { $0.target > 0 }
+        guard !coTarget.isEmpty else { return 0 }
+        return coTarget.map(\.phanTramHT).reduce(0, +) / Double(coTarget.count)
+    }
+}
+
 struct DotEventNhanVien: Codable, Hashable, Identifiable {
     var id: String = UUID().uuidString
     var tenEvent: String
@@ -1368,6 +1485,8 @@ struct CaiDatDMX: Codable {
     var giaoDienHienThi: String = "sang"
     var danhSachEventNhanVien: [DotEventNhanVien] = []
     var idEventNhanVienDangChon: String? = nil
+    var danhSachDotThiDua: [DotThiDuaKhoangNgay] = []
+    var idDotThiDuaDangChon: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case kieuHienThi
@@ -1395,6 +1514,8 @@ struct CaiDatDMX: Codable {
         case giaoDienHienThi
         case danhSachEventNhanVien
         case idEventNhanVienDangChon
+        case danhSachDotThiDua
+        case idDotThiDuaDangChon
     }
 
     static let nhanVienMau: [NhanVienQuanLy] = [
@@ -1442,7 +1563,9 @@ struct CaiDatDMX: Codable {
         kieuSapXepThiDua: Int = 0,
         giaoDienHienThi: String = "sang",
         danhSachEventNhanVien: [DotEventNhanVien] = [],
-        idEventNhanVienDangChon: String? = nil
+        idEventNhanVienDangChon: String? = nil,
+        danhSachDotThiDua: [DotThiDuaKhoangNgay] = [],
+        idDotThiDuaDangChon: String? = nil
     ) {
         self.kieuHienThi = kieuHienThi
         self.phuongPhapQuetThiDua = phuongPhapQuetThiDua
@@ -1478,6 +1601,8 @@ struct CaiDatDMX: Codable {
         self.giaoDienHienThi = giaoDienHienThi
         self.danhSachEventNhanVien = danhSachEventNhanVien
         self.idEventNhanVienDangChon = idEventNhanVienDangChon
+        self.danhSachDotThiDua = danhSachDotThiDua
+        self.idDotThiDuaDangChon = idDotThiDuaDangChon
     }
 
     init(from decoder: Decoder) throws {
@@ -1555,6 +1680,8 @@ struct CaiDatDMX: Codable {
         }
         danhSachEventNhanVien = (try? c.decode([DotEventNhanVien].self, forKey: .danhSachEventNhanVien)) ?? []
         idEventNhanVienDangChon = try? c.decodeIfPresent(String.self, forKey: .idEventNhanVienDangChon)
+        danhSachDotThiDua = (try? c.decode([DotThiDuaKhoangNgay].self, forKey: .danhSachDotThiDua)) ?? []
+        idDotThiDuaDangChon = try? c.decodeIfPresent(String.self, forKey: .idDotThiDuaDangChon)
     }
 
     /// Danh sách các Key do người dùng tự nhập ở 3 ô (nếu nhập 1 có 1, nhập 2 có 2, nhập 3 có 3)
@@ -3360,6 +3487,179 @@ final class KhoDuLieu {
             if a.ngayBatDau != b.ngayBatDau { return a.ngayBatDau > b.ngayBatDau }
             return a.ngayTao > b.ngayTao
         }
+    }
+
+    // MARK: - Theo dõi Thi đua theo khoảng ngày (Realtime X → Y, target riêng từng môn)
+
+    func danhSachDotThiDua() -> [DotThiDuaKhoangNgay] {
+        khoaTruyCap.lock()
+        let ds = caiDat.danhSachDotThiDua
+        khoaTruyCap.unlock()
+        return ds.sorted { a, b in
+            if a.ngayBatDau != b.ngayBatDau { return a.ngayBatDau > b.ngayBatDau }
+            return a.ngayTao > b.ngayTao
+        }
+    }
+
+    func dotThiDuaDangChon() -> DotThiDuaKhoangNgay? {
+        khoaTruyCap.lock()
+        let idChon = caiDat.idDotThiDuaDangChon
+        let ds = caiDat.danhSachDotThiDua
+        khoaTruyCap.unlock()
+        if let idChon, let khop = ds.first(where: { $0.id == idChon }) {
+            return khop
+        }
+        return danhSachDotThiDua().first
+    }
+
+    func luuDotThiDua(_ dot: DotThiDuaKhoangNgay, chonLamHienTai: Bool = true) {
+        var cd = caiDat
+        if let idx = cd.danhSachDotThiDua.firstIndex(where: { $0.id == dot.id }) {
+            cd.danhSachDotThiDua[idx] = dot
+        } else {
+            cd.danhSachDotThiDua.append(dot)
+        }
+        if chonLamHienTai || cd.idDotThiDuaDangChon == nil {
+            cd.idDotThiDuaDangChon = dot.id
+        }
+        luuCaiDat(cd)
+    }
+
+    func chonDotThiDua(id: String) {
+        var cd = caiDat
+        cd.idDotThiDuaDangChon = id
+        luuCaiDat(cd)
+    }
+
+    func xoaDotThiDua(id: String) {
+        var cd = caiDat
+        cd.danhSachDotThiDua.removeAll { $0.id == id }
+        if cd.idDotThiDuaDangChon == id {
+            cd.idDotThiDuaDangChon = cd.danhSachDotThiDua.first?.id
+        }
+        luuCaiDat(cd)
+    }
+
+    /// Gom danh sách tất cả các môn thi đua đang có trong dữ liệu Realtime & Lũy kế để người dùng chọn theo dõi
+    func danhSachMonThiDuaCoSan(den ngay: Date = Date()) -> [MonTheoDoiThiDua] {
+        khoaTruyCap.lock()
+        let banSaoCacNgay = cacNgay
+        khoaTruyCap.unlock()
+
+        var map: [String: MonTheoDoiThiDua] = [:]
+        let khoaSapXep = banSaoCacNgay.keys.sorted(by: >)
+        for k in khoaSapXep {
+            guard let dl = banSaoCacNgay[k] else { continue }
+            for dong in dl.danhSachThiDuaRealtime + dl.danhSachThiDua {
+                let tenGoc = dong.tenNganhHangGoc.isEmpty ? dong.tenNganhHang : dong.tenNganhHangGoc
+                let khoa = Self.chuanHoaKhoaLienMachThiDua(tenGoc)
+                guard !khoa.isEmpty else { continue }
+                if map[khoa] == nil {
+                    map[khoa] = MonTheoDoiThiDua(
+                        khoaMon: khoa,
+                        tenMon: dong.tenNganhHang.isEmpty ? tenGoc : dong.tenNganhHang,
+                        loaiChiTieu: dong.loaiChiTieu,
+                        targetRieng: 0
+                    )
+                }
+            }
+        }
+        return map.values.sorted {
+            $0.tenMon.localizedCaseInsensitiveCompare($1.tenMon) == .orderedAscending
+        }
+    }
+
+    /// Tổng hợp thực hiện Realtime của từng môn trong khoảng từ ngayBatDau đến ngayKetThuc
+    func tongHopThiDuaKhoangNgay(_ dot: DotThiDuaKhoangNgay, ngayThamChieu: Date = Date()) -> KetQuaThiDuaKhoangNgay {
+        let cal = Calendar.current
+        let bd = TienIchNgay.khoa.date(from: dot.ngayBatDau) ?? cal.startOfDay(for: ngayThamChieu)
+        let ktRaw = TienIchNgay.khoa.date(from: dot.ngayKetThuc) ?? bd
+        let ngayBD = cal.startOfDay(for: min(bd, ktRaw))
+        let ngayKT = cal.startOfDay(for: max(bd, ktRaw))
+
+        var cacKhoaNgay: [String] = []
+        var cur = ngayBD
+        while cur <= ngayKT && cacKhoaNgay.count < 366 {
+            cacKhoaNgay.append(TienIchNgay.khoa.string(from: cur))
+            guard let tiep = cal.date(byAdding: .day, value: 1, to: cur) else { break }
+            cur = tiep
+        }
+
+        let tongSoNgay = max(1, cacKhoaNgay.count)
+        let homNay = cal.startOfDay(for: ngayThamChieu)
+        let daKetThuc = homNay > ngayKT
+        let soNgayConLai: Int
+        if homNay < ngayBD {
+            soNgayConLai = tongSoNgay
+        } else if homNay <= ngayKT {
+            soNgayConLai = max(1, (cal.dateComponents([.day], from: homNay, to: ngayKT).day ?? 0) + 1)
+        } else {
+            soNgayConLai = 0
+        }
+
+        khoaTruyCap.lock()
+        let banSaoCacNgay = cacNgay
+        khoaTruyCap.unlock()
+
+        var soNgayCoSoChung = 0
+        var tongTheoKhoa: [String: Double] = [:]
+        var ngayCoSoTheoKhoa: [String: Int] = [:]
+        var loaiMoiNhatTheoKhoa: [String: LoaiChiTieuThiDua] = [:]
+
+        for khoaNgay in cacKhoaNgay {
+            guard let dl = banSaoCacNgay[khoaNgay], !dl.danhSachThiDuaRealtime.isEmpty else { continue }
+            soNgayCoSoChung += 1
+            var daCongTrongNgay = Set<String>()
+            for dong in dl.danhSachThiDuaRealtime {
+                let tenGoc = dong.tenNganhHangGoc.isEmpty ? dong.tenNganhHang : dong.tenNganhHangGoc
+                let k1 = Self.chuanHoaKhoaLienMachThiDua(tenGoc)
+                let k2 = Self.chuanHoaKhoaSoSanh(dong.tenNganhHang)
+                for mon in dot.danhSachMon {
+                    let khop = (mon.khoaMon == k1) || (!k2.isEmpty && Self.chuanHoaKhoaSoSanh(mon.tenMon) == k2)
+                    if khop {
+                        tongTheoKhoa[mon.khoaMon, default: 0] += dong.thucHien
+                        loaiMoiNhatTheoKhoa[mon.khoaMon] = dong.loaiChiTieu
+                        if !daCongTrongNgay.contains(mon.khoaMon) {
+                            daCongTrongNgay.insert(mon.khoaMon)
+                            ngayCoSoTheoKhoa[mon.khoaMon, default: 0] += 1
+                        }
+                        break
+                    }
+                }
+            }
+        }
+
+        let cacDong: [DongKetQuaThiDuaKhoangNgay] = dot.danhSachMon.map { mon in
+            let daDat = tongTheoKhoa[mon.khoaMon] ?? 0
+            let target = max(0, mon.targetRieng)
+            let conThieu = max(0, target - daDat)
+            let phanTramHT = target > 0 ? (daDat / target) * 100.0 : (daDat > 0 ? 100.0 : 0)
+            let canChay: Double = (conThieu > 0 && soNgayConLai > 0) ? (conThieu / Double(soNgayConLai)) : 0
+            var monCapNhat = mon
+            if let loaiMoi = loaiMoiNhatTheoKhoa[mon.khoaMon] {
+                monCapNhat.loaiChiTieu = loaiMoi
+            }
+            return DongKetQuaThiDuaKhoangNgay(
+                mon: monCapNhat,
+                daDat: daDat,
+                target: target,
+                conThieu: conThieu,
+                phanTramHT: phanTramHT,
+                canChayMoiNgay: canChay,
+                soNgayConLai: soNgayConLai,
+                soNgayCoSo: ngayCoSoTheoKhoa[mon.khoaMon] ?? 0,
+                daKetThuc: daKetThuc
+            )
+        }
+
+        return KetQuaThiDuaKhoangNgay(
+            dot: dot,
+            tongSoNgay: tongSoNgay,
+            soNgayCoSoRealtime: soNgayCoSoChung,
+            soNgayConLai: soNgayConLai,
+            daKetThuc: daKetThuc,
+            cacDong: cacDong
+        )
     }
 
     func eventNhanVienDangChon() -> DotEventNhanVien? {

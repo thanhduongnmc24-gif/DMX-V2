@@ -5931,6 +5931,44 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
                 self.chiaSe([anh])
             })
         })
+        let dotThiDuaHienTai = KhoDuLieu.dungChung.dotThiDuaDangChon()
+        let tieuDeDot = dotThiDuaHienTai.map { "🎯 Thi đua theo đợt — \($0.tenDot)" } ?? "🎯 Thi đua theo đợt (Ngày X → Y)"
+        cacNut.append((
+            tieuDe: tieuDeDot,
+            hanhDong: { [weak self] in
+                guard let self else { return }
+                guard let dot = KhoDuLieu.dungChung.dotThiDuaDangChon() else {
+                    let ac = UIAlertController(
+                        title: "Chưa có đợt theo dõi thi đua",
+                        message: "Bạn chưa tạo đợt theo dõi nào. Mở màn hình tạo đợt ngay bây giờ?",
+                        preferredStyle: .alert
+                    )
+                    ac.addAction(UIAlertAction(title: "Đóng", style: .cancel))
+                    ac.addAction(UIAlertAction(title: "Tạo đợt ngay", style: .default) { [weak self] _ in
+                        let mh = ManHinhThiDuaKhoangNgayViewController()
+                        self?.present(UINavigationController(rootViewController: mh), animated: true)
+                    })
+                    self.present(ac, animated: true)
+                    return
+                }
+                let dl = KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai)
+                guard let anh = BangThiDuaKhoangNgayRenderer.taoAnhBaoCao(
+                    dot: dot,
+                    thongTinDonVi: dl.thongTinDonVi,
+                    capNhatLuc: dl.capNhatLuc
+                ) else {
+                    let ac = UIAlertController(
+                        title: "Chưa có môn nào trong đợt",
+                        message: "Hãy chọn ít nhất 1 môn thi đua trong đợt \"\(dot.tenDot)\" trước khi xuất ảnh.",
+                        preferredStyle: .alert
+                    )
+                    ac.addAction(UIAlertAction(title: "OK", style: .default))
+                    self.present(ac, animated: true)
+                    return
+                }
+                self.chiaSe([anh])
+            }
+        ))
         cacNut.append((
             tieuDe: "👤 Chọn 1 nhân viên để xuất ảnh (\(cheDoNV.tieuDe))",
             hanhDong: { [weak self] in
