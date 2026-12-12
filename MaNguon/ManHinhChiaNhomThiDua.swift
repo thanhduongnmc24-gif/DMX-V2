@@ -98,9 +98,9 @@ final class ManHinhChiaNhomThiDua: UIViewController {
         hangCongTac.spacing = 8
         hangCongTac.alignment = .center
 
-        // Hàng nút nhanh: Quản lý nhóm (Thêm / Sửa / Xóa) / Tự chia / Xóa gán
-        let nutThemNhom = taoNutHeader("+ Thêm nhóm", nen: BangMauBCTD.vangSang, mauChu: BangMauBCTD.chuTrenNenVang)
-        nutThemNhom.addAction(UIAction { [weak self] _ in self?.moMenuQuanLyNhom(nguon: nutThemNhom) }, for: .touchUpInside)
+        // Hàng nút nhanh: Quản lý nhóm / Tự chia / Xóa gán
+        let nutThemNhom = taoNutHeader("⚙️ Quản lý nhóm", nen: BangMauBCTD.vangSang, mauChu: BangMauBCTD.chuTrenNenVang)
+        nutThemNhom.addAction(UIAction { [weak self] _ in self?.moPopupQuanLyNhom() }, for: .touchUpInside)
 
         let nutTuChia = taoNutHeader("✨ Tự chia", nen: .white, mauChu: BangMauBCTD.xanhChuDaoDam)
         nutTuChia.addAction(UIAction { [weak self] _ in self?.tuDongChiaNhom() }, for: .touchUpInside)
@@ -666,153 +666,48 @@ final class ManHinhChiaNhomThiDua: UIViewController {
 
     // MARK: - Hành động Quản lý Nhóm
 
-    private func moMenuQuanLyNhom(nguon: UIView?) {
-        let sheet = UIAlertController(
-            title: "Quản lý nhóm thi đua",
-            message: "Chọn thao tác thêm, sửa tên hoặc xóa nhóm",
-            preferredStyle: .actionSheet
+    private func moPopupQuanLyNhom() {
+        let popup = ManHinhQuanLyNhomPopup(
+            dsNhom: dsNhom,
+            soMonTheoNhom: { [weak self] nhomId in
+                guard let self else { return 0 }
+                let tapKhoa = Set(self.cacMon.map(\.khoa))
+                return self.banDoNhom.filter { tapKhoa.contains($0.key) && $0.value == nhomId }.count
+            }
         )
-        sheet.addAction(UIAlertAction(title: "➕ Thêm nhóm mới", style: .default) { [weak self] _ in
-            self?.moHopThemNhom()
-        })
-        if !dsNhom.isEmpty {
-            sheet.addAction(UIAlertAction(title: "✏️ Sửa tên / màu nhóm", style: .default) { [weak self] _ in
-                self?.moChonNhomDeSua(nguon: nguon)
-            })
-            sheet.addAction(UIAlertAction(title: "🗑️ Xóa nhóm", style: .destructive) { [weak self] _ in
-                self?.moChonNhomDeXoa(nguon: nguon)
-            })
+        popup.khiCapNhat = { [weak self] dsMoi, idDaXoa in
+            guard let self else { return }
+            self.dsNhom = dsMoi
+            if let idXoa = idDaXoa {
+                self.banDoNhom = self.banDoNhom.filter { $0.value != idXoa }
+                if self.boLocNhomID == idXoa { self.boLocNhomID = nil }
+            }
+            self.luuVaThongBao()
+            self.veLaiNoiDung()
         }
-        sheet.addAction(UIAlertAction(title: "Đóng", style: .cancel))
-        if let pop = sheet.popoverPresentationController {
-            pop.sourceView = nguon ?? view
-            pop.sourceRect = nguon?.bounds ?? CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
-        }
-        present(sheet, animated: true)
-    }
-
-    private func moChonNhomDeSua(nguon: UIView?) {
-        let sheet = UIAlertController(
-            title: "Chọn nhóm cần sửa",
-            message: "Chạm vào nhóm để đổi tên hoặc đổi màu",
-            preferredStyle: .actionSheet
-        )
-        for nhom in dsNhom {
-            sheet.addAction(UIAlertAction(title: "✏️ \(nhom.ten)", style: .default) { [weak self] _ in
-                self?.moHopSuaNhom(nhom)
-            })
-        }
-        sheet.addAction(UIAlertAction(title: "Hủy", style: .cancel))
-        if let pop = sheet.popoverPresentationController {
-            pop.sourceView = nguon ?? view
-            pop.sourceRect = nguon?.bounds ?? CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
-        }
-        present(sheet, animated: true)
-    }
-
-    private func moChonNhomDeXoa(nguon: UIView?) {
-        guard dsNhom.count > 1 else {
-            let tb = UIAlertController(
-                title: "Không thể xóa nhóm cuối",
-                message: "Cần giữ lại ít nhất 1 nhóm. Anh hai có thể thêm nhóm mới trước hoặc đổi tên nhóm hiện tại.",
-                preferredStyle: .alert
-            )
-            tb.addAction(UIAlertAction(title: "OK", style: .default))
-            present(tb, animated: true)
-            return
-        }
-        let sheet = UIAlertController(
-            title: "Chọn nhóm cần xóa",
-            message: "Các môn thuộc nhóm bị xóa sẽ chuyển về Chưa phân nhóm",
-            preferredStyle: .actionSheet
-        )
-        for nhom in dsNhom {
-            sheet.addAction(UIAlertAction(title: "🗑️ \(nhom.ten)", style: .destructive) { [weak self] _ in
-                self?.xacNhanXoaNhom(nhom)
-            })
-        }
-        sheet.addAction(UIAlertAction(title: "Hủy", style: .cancel))
-        if let pop = sheet.popoverPresentationController {
-            pop.sourceView = nguon ?? view
-            pop.sourceRect = nguon?.bounds ?? CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
-        }
-        present(sheet, animated: true)
+        present(popup, animated: true)
     }
 
     private func moHopThemNhom() {
-        let alert = UIAlertController(title: "Thêm nhóm thi đua", message: "Nhập tên nhóm mới (ví dụ: NHÓM GIA DỤNG)", preferredStyle: .alert)
-        alert.addTextField { tf in
-            tf.placeholder = "Tên nhóm..."
-            tf.autocapitalizationType = .allCharacters
-        }
-        alert.addAction(UIAlertAction(title: "Hủy", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Tiếp chọn màu", style: .default) { [weak self] _ in
+        let popup = HopThoaiTenVaMauNhom(nhomSua: nil) { [weak self] ten, mau in
             guard let self else { return }
-            let ten = (alert.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !ten.isEmpty else { return }
-            self.moChonMauNhom(tieuDe: "Chọn màu cho \"\(ten)\"") { mau in
-                let moi = NhomMonThiDua(id: "nhom_\(UUID().uuidString.prefix(8))", ten: ten, maMau: mau)
-                self.dsNhom.append(moi)
-                self.luuVaThongBao()
-                self.veLaiNoiDung()
-            }
-        })
-        present(alert, animated: true)
+            let moi = NhomMonThiDua(id: "nhom_\(UUID().uuidString.prefix(8))", ten: ten, maMau: mau)
+            self.dsNhom.append(moi)
+            self.luuVaThongBao()
+            self.veLaiNoiDung()
+        }
+        present(popup, animated: true)
     }
 
     private func moHopSuaNhom(_ nhom: NhomMonThiDua) {
-        let sheet = UIAlertController(title: nhom.ten, message: "Chọn thao tác chỉnh sửa nhóm", preferredStyle: .actionSheet)
-        sheet.addAction(UIAlertAction(title: "✏️ Đổi tên nhóm", style: .default) { [weak self] _ in
-            guard let self else { return }
-            let alert = UIAlertController(title: "Đổi tên nhóm", message: nil, preferredStyle: .alert)
-            alert.addTextField { tf in
-                tf.text = nhom.ten
-                tf.autocapitalizationType = .allCharacters
-            }
-            alert.addAction(UIAlertAction(title: "Hủy", style: .cancel))
-            alert.addAction(UIAlertAction(title: "Lưu", style: .default) { [weak self] _ in
-                guard let self else { return }
-                let tenMoi = (alert.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !tenMoi.isEmpty, let i = self.dsNhom.firstIndex(where: { $0.id == nhom.id }) else { return }
-                self.dsNhom[i].ten = tenMoi
-                self.luuVaThongBao()
-                self.veLaiNoiDung()
-            })
-            self.present(alert, animated: true)
-        })
-        sheet.addAction(UIAlertAction(title: "🎨 Đổi màu nhóm (\(nhom.maMau.tenHienThi))", style: .default) { [weak self] _ in
-            guard let self else { return }
-            self.moChonMauNhom(tieuDe: "Đổi màu cho \"\(nhom.ten)\"") { mauMoi in
-                guard let i = self.dsNhom.firstIndex(where: { $0.id == nhom.id }) else { return }
-                self.dsNhom[i].maMau = mauMoi
-                self.luuVaThongBao()
-                self.veLaiNoiDung()
-            }
-        })
-        sheet.addAction(UIAlertAction(title: "🗑️ Xóa nhóm này", style: .destructive) { [weak self] _ in
-            self?.xacNhanXoaNhom(nhom)
-        })
-        sheet.addAction(UIAlertAction(title: "Đóng", style: .cancel))
-        if let pop = sheet.popoverPresentationController {
-            pop.sourceView = view
-            pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        let popup = HopThoaiTenVaMauNhom(nhomSua: nhom) { [weak self] tenMoi, mauMoi in
+            guard let self, let i = self.dsNhom.firstIndex(where: { $0.id == nhom.id }) else { return }
+            self.dsNhom[i].ten = tenMoi
+            self.dsNhom[i].maMau = mauMoi
+            self.luuVaThongBao()
+            self.veLaiNoiDung()
         }
-        present(sheet, animated: true)
-    }
-
-    private func moChonMauNhom(tieuDe: String, chon: @escaping (MauNhomThiDua) -> Void) {
-        let sheet = UIAlertController(title: tieuDe, message: nil, preferredStyle: .actionSheet)
-        for mau in MauNhomThiDua.danhSachChon {
-            sheet.addAction(UIAlertAction(title: mau.tenHienThi, style: .default) { _ in
-                chon(mau)
-            })
-        }
-        sheet.addAction(UIAlertAction(title: "Hủy", style: .cancel))
-        if let pop = sheet.popoverPresentationController {
-            pop.sourceView = view
-            pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
-        }
-        present(sheet, animated: true)
+        present(popup, animated: true)
     }
 
     private func xacNhanXoaNhom(_ nhom: NhomMonThiDua) {
@@ -883,5 +778,487 @@ final class ManHinhChiaNhomThiDua: UIViewController {
             self.veLaiNoiDung()
         })
         present(alert, animated: true)
+    }
+}
+
+
+// MARK: - Popup Quản lý nhóm (Đồng bộ nền xanh navy + viền vàng ĐMX, danh sách nhóm + nút + thêm mới phía dưới)
+
+private final class ManHinhQuanLyNhomPopup: UIViewController {
+    private var dsNhom: [NhomMonThiDua]
+    private let soMonTheoNhom: (String) -> Int
+    var khiCapNhat: (([NhomMonThiDua], String?) -> Void)?
+
+    private let nganDanhSach = UIStackView()
+
+    init(dsNhom: [NhomMonThiDua], soMonTheoNhom: @escaping (String) -> Int) {
+        self.dsNhom = dsNhom
+        self.soMonTheoNhom = soMonTheoNhom
+        super.init(nibName: nil, bundle: nil)
+        modalPresentationStyle = .overFullScreen
+        modalTransitionStyle = .crossDissolve
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Khong ho tro coder")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+
+        let nenBamDong = UIControl()
+        nenBamDong.translatesAutoresizingMaskIntoConstraints = false
+        nenBamDong.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
+        view.addSubview(nenBamDong)
+
+        let khung = UIView()
+        khung.backgroundColor = BangMauBCTD.laToiNeon ? BangMauBCTD.nenMenuToi : UIColor(red: 0.05, green: 0.17, blue: 0.42, alpha: 1.0)
+        khung.layer.cornerRadius = 18
+        khung.layer.borderWidth = 2.2
+        khung.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+        khung.clipsToBounds = true
+        khung.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(khung)
+
+        let vachTrai = UIView()
+        vachTrai.backgroundColor = BangMauBCTD.vangSang
+        vachTrai.translatesAutoresizingMaskIntoConstraints = false
+        khung.addSubview(vachTrai)
+
+        let tieuDe = UILabel()
+        tieuDe.text = "⚙️ QUẢN LÝ NHÓM THI ĐUA"
+        tieuDe.font = .systemFont(ofSize: 15, weight: .heavy)
+        tieuDe.textColor = BangMauBCTD.vangSang
+
+        let nutXong = UIButton(type: .system)
+        nutXong.setTitle("Xong", for: .normal)
+        nutXong.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .heavy)
+        nutXong.backgroundColor = BangMauBCTD.vangSang
+        nutXong.setTitleColor(BangMauBCTD.chuTrenNenVang, for: .normal)
+        nutXong.layer.cornerRadius = 9
+        nutXong.contentEdgeInsets = UIEdgeInsets(top: 6, left: 12, bottom: 6, right: 12)
+        nutXong.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
+
+        let hangDau = UIStackView(arrangedSubviews: [tieuDe, nutXong])
+        hangDau.axis = .horizontal
+        hangDau.spacing = 8
+        hangDau.alignment = .center
+        hangDau.translatesAutoresizingMaskIntoConstraints = false
+        khung.addSubview(hangDau)
+
+        let khungCuon = UIView()
+        khungCuon.backgroundColor = BangMauBCTD.nenTrang
+        khungCuon.layer.cornerRadius = 12
+        khungCuon.layer.borderWidth = 1.5
+        khungCuon.layer.borderColor = BangMauBCTD.vangSang.cgColor
+        khungCuon.clipsToBounds = true
+        khungCuon.translatesAutoresizingMaskIntoConstraints = false
+        khung.addSubview(khungCuon)
+
+        let cuon = UIScrollView()
+        cuon.alwaysBounceVertical = true
+        cuon.translatesAutoresizingMaskIntoConstraints = false
+        khungCuon.addSubview(cuon)
+
+        nganDanhSach.axis = .vertical
+        nganDanhSach.spacing = 8
+        nganDanhSach.translatesAutoresizingMaskIntoConstraints = false
+        cuon.addSubview(nganDanhSach)
+
+        let nutThemMoi = UIButton(type: .system)
+        nutThemMoi.setTitle("＋ Thêm nhóm mới", for: .normal)
+        nutThemMoi.titleLabel?.font = .systemFont(ofSize: 14, weight: .heavy)
+        nutThemMoi.backgroundColor = BangMauBCTD.vangSang
+        nutThemMoi.setTitleColor(BangMauBCTD.chuTrenNenVang, for: .normal)
+        nutThemMoi.layer.cornerRadius = 11
+        nutThemMoi.layer.borderWidth = 1.4
+        nutThemMoi.layer.borderColor = UIColor.white.withAlphaComponent(0.35).cgColor
+        nutThemMoi.contentEdgeInsets = UIEdgeInsets(top: 10, left: 14, bottom: 10, right: 14)
+        nutThemMoi.translatesAutoresizingMaskIntoConstraints = false
+        nutThemMoi.addAction(UIAction { [weak self] _ in
+            self?.moThemNhom()
+        }, for: .touchUpInside)
+        khung.addSubview(nutThemMoi)
+
+        NSLayoutConstraint.activate([
+            nenBamDong.topAnchor.constraint(equalTo: view.topAnchor),
+            nenBamDong.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            nenBamDong.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            nenBamDong.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+
+            khung.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            khung.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            khung.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            khung.heightAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.heightAnchor, multiplier: 0.78),
+            khung.heightAnchor.constraint(greaterThanOrEqualToConstant: 320),
+
+            vachTrai.topAnchor.constraint(equalTo: khung.topAnchor),
+            vachTrai.bottomAnchor.constraint(equalTo: khung.bottomAnchor),
+            vachTrai.leadingAnchor.constraint(equalTo: khung.leadingAnchor),
+            vachTrai.widthAnchor.constraint(equalToConstant: 5),
+
+            hangDau.topAnchor.constraint(equalTo: khung.topAnchor, constant: 12),
+            hangDau.leadingAnchor.constraint(equalTo: vachTrai.trailingAnchor, constant: 12),
+            hangDau.trailingAnchor.constraint(equalTo: khung.trailingAnchor, constant: -12),
+
+            khungCuon.topAnchor.constraint(equalTo: hangDau.bottomAnchor, constant: 10),
+            khungCuon.leadingAnchor.constraint(equalTo: vachTrai.trailingAnchor, constant: 10),
+            khungCuon.trailingAnchor.constraint(equalTo: khung.trailingAnchor, constant: -10),
+
+            cuon.topAnchor.constraint(equalTo: khungCuon.topAnchor),
+            cuon.bottomAnchor.constraint(equalTo: khungCuon.bottomAnchor),
+            cuon.leadingAnchor.constraint(equalTo: khungCuon.leadingAnchor),
+            cuon.trailingAnchor.constraint(equalTo: khungCuon.trailingAnchor),
+
+            nganDanhSach.topAnchor.constraint(equalTo: cuon.contentLayoutGuide.topAnchor, constant: 10),
+            nganDanhSach.bottomAnchor.constraint(equalTo: cuon.contentLayoutGuide.bottomAnchor, constant: -10),
+            nganDanhSach.leadingAnchor.constraint(equalTo: cuon.frameLayoutGuide.leadingAnchor, constant: 10),
+            nganDanhSach.trailingAnchor.constraint(equalTo: cuon.frameLayoutGuide.trailingAnchor, constant: -10),
+
+            nutThemMoi.topAnchor.constraint(equalTo: khungCuon.bottomAnchor, constant: 10),
+            nutThemMoi.leadingAnchor.constraint(equalTo: vachTrai.trailingAnchor, constant: 10),
+            nutThemMoi.trailingAnchor.constraint(equalTo: khung.trailingAnchor, constant: -10),
+            nutThemMoi.bottomAnchor.constraint(equalTo: khung.bottomAnchor, constant: -12),
+            nutThemMoi.heightAnchor.constraint(equalToConstant: 42),
+        ])
+
+        veLaiDanhSach()
+    }
+
+    private func veLaiDanhSach() {
+        nganDanhSach.arrangedSubviews.forEach {
+            nganDanhSach.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+        for (idx, nhom) in dsNhom.enumerated() {
+            nganDanhSach.addArrangedSubview(taoTheNhomPopup(nhom: nhom, viTri: idx))
+        }
+    }
+
+    private func taoTheNhomPopup(nhom: NhomMonThiDua, viTri: Int) -> UIView {
+        let card = UIView()
+        card.backgroundColor = nhom.maMau.mauNenDong(choXuatAnh: false)
+        card.layer.cornerRadius = 10
+        card.layer.borderWidth = 1.2
+        card.layer.borderColor = nhom.maMau.mauVien(choXuatAnh: false).cgColor
+        card.clipsToBounds = true
+
+        let vachMau = UIView()
+        vachMau.backgroundColor = nhom.maMau.mauHeader(choXuatAnh: false)
+        vachMau.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(vachMau)
+
+        let soMon = soMonTheoNhom(nhom.id)
+        let lbTen = UILabel()
+        lbTen.text = "\(nhom.ten) (\(soMon) môn)"
+        lbTen.font = .systemFont(ofSize: 12.5, weight: .bold)
+        lbTen.textColor = BangMauBCTD.chuChinh
+        lbTen.numberOfLines = 0
+        lbTen.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        lbTen.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        func taoNut(_ icon: String, mauChu: UIColor = BangMauBCTD.chuChinh, enabled: Bool = true, action: @escaping () -> Void) -> UIButton {
+            let b = UIButton(type: .system)
+            b.setTitle(icon, for: .normal)
+            b.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
+            b.setTitleColor(enabled ? mauChu : BangMauBCTD.chuMo.withAlphaComponent(0.35), for: .normal)
+            b.backgroundColor = BangMauBCTD.nenThe
+            b.layer.cornerRadius = 7
+            b.layer.borderWidth = 0.8
+            b.layer.borderColor = BangMauBCTD.vienThe.cgColor
+            b.widthAnchor.constraint(equalToConstant: 30).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 30).isActive = true
+            b.isEnabled = enabled
+            b.addAction(UIAction { _ in action() }, for: .touchUpInside)
+            return b
+        }
+
+        let bLen = taoNut("↑", enabled: viTri > 0) { [weak self] in
+            guard let self, viTri > 0 else { return }
+            self.dsNhom.swapAt(viTri, viTri - 1)
+            self.khiCapNhat?(self.dsNhom, nil)
+            self.veLaiDanhSach()
+        }
+        let bXuong = taoNut("↓", enabled: viTri < dsNhom.count - 1) { [weak self] in
+            guard let self, viTri < self.dsNhom.count - 1 else { return }
+            self.dsNhom.swapAt(viTri, viTri + 1)
+            self.khiCapNhat?(self.dsNhom, nil)
+            self.veLaiDanhSach()
+        }
+        let bSua = taoNut("✏️") { [weak self] in
+            self?.moSuaNhom(nhom)
+        }
+        let bXoa = taoNut("🗑", mauChu: BangMauBCTD.doYeuChu) { [weak self] in
+            self?.xacNhanXoa(nhom)
+        }
+
+        let cum = UIStackView(arrangedSubviews: [bLen, bXuong, bSua, bXoa])
+        cum.axis = .horizontal
+        cum.spacing = 4
+        cum.setContentHuggingPriority(.required, for: .horizontal)
+        cum.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let hang = UIStackView(arrangedSubviews: [lbTen, cum])
+        hang.axis = .horizontal
+        hang.spacing = 8
+        hang.alignment = .center
+        hang.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(hang)
+
+        NSLayoutConstraint.activate([
+            vachMau.topAnchor.constraint(equalTo: card.topAnchor),
+            vachMau.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+            vachMau.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+            vachMau.widthAnchor.constraint(equalToConstant: 6),
+
+            hang.topAnchor.constraint(equalTo: card.topAnchor, constant: 9),
+            hang.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -9),
+            hang.leadingAnchor.constraint(equalTo: vachMau.trailingAnchor, constant: 10),
+            hang.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -8),
+        ])
+        return card
+    }
+
+    private func moThemNhom() {
+        let hop = HopThoaiTenVaMauNhom(nhomSua: nil) { [weak self] ten, mau in
+            guard let self else { return }
+            let moi = NhomMonThiDua(id: "nhom_\(UUID().uuidString.prefix(8))", ten: ten, maMau: mau)
+            self.dsNhom.append(moi)
+            self.khiCapNhat?(self.dsNhom, nil)
+            self.veLaiDanhSach()
+        }
+        present(hop, animated: true)
+    }
+
+    private func moSuaNhom(_ nhom: NhomMonThiDua) {
+        let hop = HopThoaiTenVaMauNhom(nhomSua: nhom) { [weak self] tenMoi, mauMoi in
+            guard let self, let i = self.dsNhom.firstIndex(where: { $0.id == nhom.id }) else { return }
+            self.dsNhom[i].ten = tenMoi
+            self.dsNhom[i].maMau = mauMoi
+            self.khiCapNhat?(self.dsNhom, nil)
+            self.veLaiDanhSach()
+        }
+        present(hop, animated: true)
+    }
+
+    private func xacNhanXoa(_ nhom: NhomMonThiDua) {
+        guard dsNhom.count > 1 else {
+            let tb = UIAlertController(
+                title: "Không thể xóa nhóm cuối",
+                message: "Cần giữ lại ít nhất 1 nhóm. Hãy thêm nhóm mới trước hoặc đổi tên nhóm hiện tại.",
+                preferredStyle: .alert
+            )
+            tb.addAction(UIAlertAction(title: "OK", style: .default))
+            present(tb, animated: true)
+            return
+        }
+        let ac = UIAlertController(
+            title: "Xóa nhóm \"\(nhom.ten)\"?",
+            message: "Các môn thuộc nhóm này sẽ chuyển về Chưa phân nhóm.",
+            preferredStyle: .alert
+        )
+        ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        ac.addAction(UIAlertAction(title: "Xóa", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            self.dsNhom.removeAll { $0.id == nhom.id }
+            self.khiCapNhat?(self.dsNhom, nhom.id)
+            self.veLaiDanhSach()
+        })
+        present(ac, animated: true)
+    }
+}
+
+// MARK: - Hộp thoại Thêm / Sửa Nhóm (Tên & Màu nằm chung 1 popup nền xanh viền vàng)
+
+private final class HopThoaiTenVaMauNhom: UIViewController {
+    private let nhomSua: NhomMonThiDua?
+    private let khiLuu: (String, MauNhomThiDua) -> Void
+
+    private let oTen = UITextField()
+    private var mauDangChon: MauNhomThiDua
+    private var cacNutMau: [(MauNhomThiDua, UIButton)] = []
+
+    init(nhomSua: NhomMonThiDua?, khiLuu: @escaping (String, MauNhomThiDua) -> Void) {
+        self.nhomSua = nhomSua
+        self.khiLuu = khiLuu
+        self.mauDangChon = nhomSua?.maMau ?? (MauNhomThiDua.danhSachChon.first ?? .xanhDuong)
+        super.init(nibName: nil, bundle: nil)
+        modalPresentationStyle = .overFullScreen
+        modalTransitionStyle = .crossDissolve
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Khong ho tro coder")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = UIColor.black.withAlphaComponent(0.58)
+
+        let nen = UIControl()
+        nen.translatesAutoresizingMaskIntoConstraints = false
+        nen.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
+        view.addSubview(nen)
+
+        let khung = UIView()
+        khung.backgroundColor = BangMauBCTD.laToiNeon ? BangMauBCTD.nenMenuToi : UIColor(red: 0.05, green: 0.17, blue: 0.42, alpha: 1.0)
+        khung.layer.cornerRadius = 18
+        khung.layer.borderWidth = 2.2
+        khung.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+        khung.clipsToBounds = true
+        khung.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(khung)
+
+        let vachTrai = UIView()
+        vachTrai.backgroundColor = BangMauBCTD.vangSang
+        vachTrai.translatesAutoresizingMaskIntoConstraints = false
+        khung.addSubview(vachTrai)
+
+        let lbTieuDe = UILabel()
+        lbTieuDe.text = nhomSua == nil ? "➕ THÊM NHÓM MỚI" : "✏️ SỬA NHÓM THI ĐUA"
+        lbTieuDe.font = .systemFont(ofSize: 15, weight: .heavy)
+        lbTieuDe.textColor = BangMauBCTD.vangSang
+
+        let lbTen = UILabel()
+        lbTen.text = "Tên nhóm"
+        lbTen.font = .systemFont(ofSize: 12, weight: .bold)
+        lbTen.textColor = UIColor.white.withAlphaComponent(0.9)
+
+        oTen.text = nhomSua?.ten ?? ""
+        oTen.placeholder = "VD: NHÓM GIA DỤNG, ICT..."
+        oTen.autocapitalizationType = .allCharacters
+        oTen.font = .systemFont(ofSize: 14, weight: .bold)
+        oTen.textColor = BangMauBCTD.chuChinh
+        oTen.backgroundColor = BangMauBCTD.nenThe
+        oTen.layer.cornerRadius = 10
+        oTen.layer.borderWidth = 1.4
+        oTen.layer.borderColor = BangMauBCTD.vangSang.cgColor
+        oTen.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 1))
+        oTen.leftViewMode = .always
+        oTen.clearButtonMode = .whileEditing
+        oTen.heightAnchor.constraint(equalToConstant: 42).isActive = true
+
+        let lbMau = UILabel()
+        lbMau.text = "Chọn màu nhóm"
+        lbMau.font = .systemFont(ofSize: 12, weight: .bold)
+        lbMau.textColor = UIColor.white.withAlphaComponent(0.9)
+
+        // Lưới chọn màu 2 cột để chọn nhanh ngay trong cùng 1 popup
+        let luoiMau = UIStackView()
+        luoiMau.axis = .vertical
+        luoiMau.spacing = 6
+
+        let dsMau = MauNhomThiDua.danhSachChon
+        var idx = 0
+        while idx < dsMau.count {
+            let hang = UIStackView()
+            hang.axis = .horizontal
+            hang.spacing = 6
+            hang.distribution = .fillEqually
+            for offset in 0..<2 {
+                if idx + offset < dsMau.count {
+                    let mau = dsMau[idx + offset]
+                    let btn = UIButton(type: .system)
+                    btn.titleLabel?.font = .systemFont(ofSize: 12, weight: .bold)
+                    btn.layer.cornerRadius = 9
+                    btn.contentEdgeInsets = UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
+                    btn.addAction(UIAction { [weak self] _ in
+                        self?.mauDangChon = mau
+                        self?.capNhatNutMau()
+                    }, for: .touchUpInside)
+                    cacNutMau.append((mau, btn))
+                    hang.addArrangedSubview(btn)
+                } else {
+                    hang.addArrangedSubview(UIView())
+                }
+            }
+            luoiMau.addArrangedSubview(hang)
+            idx += 2
+        }
+
+        let nutHuy = UIButton(type: .system)
+        nutHuy.setTitle("Hủy", for: .normal)
+        nutHuy.titleLabel?.font = .systemFont(ofSize: 13.5, weight: .bold)
+        nutHuy.backgroundColor = UIColor.white.withAlphaComponent(0.14)
+        nutHuy.setTitleColor(.white, for: .normal)
+        nutHuy.layer.cornerRadius = 10
+        nutHuy.layer.borderWidth = 1
+        nutHuy.layer.borderColor = UIColor.white.withAlphaComponent(0.28).cgColor
+        nutHuy.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        nutHuy.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
+
+        let nutLuu = UIButton(type: .system)
+        nutLuu.setTitle("Lưu nhóm", for: .normal)
+        nutLuu.titleLabel?.font = .systemFont(ofSize: 13.5, weight: .heavy)
+        nutLuu.backgroundColor = BangMauBCTD.vangSang
+        nutLuu.setTitleColor(BangMauBCTD.chuTrenNenVang, for: .normal)
+        nutLuu.layer.cornerRadius = 10
+        nutLuu.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        nutLuu.addAction(UIAction { [weak self] _ in self?.bamLuu() }, for: .touchUpInside)
+
+        let hangNut = UIStackView(arrangedSubviews: [nutHuy, nutLuu])
+        hangNut.axis = .horizontal
+        hangNut.spacing = 8
+        hangNut.distribution = .fillEqually
+
+        let ngan = UIStackView(arrangedSubviews: [lbTieuDe, lbTen, oTen, lbMau, luoiMau, hangNut])
+        ngan.axis = .vertical
+        ngan.spacing = 10
+        ngan.translatesAutoresizingMaskIntoConstraints = false
+        khung.addSubview(ngan)
+
+        NSLayoutConstraint.activate([
+            nen.topAnchor.constraint(equalTo: view.topAnchor),
+            nen.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            nen.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            nen.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+
+            khung.centerYAnchor.constraint(equalTo: view.centerYAnchor, constant: -24),
+            khung.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            khung.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+
+            vachTrai.topAnchor.constraint(equalTo: khung.topAnchor),
+            vachTrai.bottomAnchor.constraint(equalTo: khung.bottomAnchor),
+            vachTrai.leadingAnchor.constraint(equalTo: khung.leadingAnchor),
+            vachTrai.widthAnchor.constraint(equalToConstant: 5),
+
+            ngan.topAnchor.constraint(equalTo: khung.topAnchor, constant: 14),
+            ngan.bottomAnchor.constraint(equalTo: khung.bottomAnchor, constant: -14),
+            ngan.leadingAnchor.constraint(equalTo: vachTrai.trailingAnchor, constant: 14),
+            ngan.trailingAnchor.constraint(equalTo: khung.trailingAnchor, constant: -14),
+        ])
+
+        capNhatNutMau()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.oTen.becomeFirstResponder()
+        }
+    }
+
+    private func capNhatNutMau() {
+        for (mau, btn) in cacNutMau {
+            let dangChon = (mau == mauDangChon)
+            let mauNen = mau.mauHeader(choXuatAnh: false)
+            btn.setTitle(dangChon ? "✓ \(mau.tenHienThi)" : mau.tenHienThi, for: .normal)
+            btn.backgroundColor = dangChon ? mauNen : mauNen.withAlphaComponent(0.28)
+            btn.setTitleColor(.white, for: .normal)
+            btn.layer.borderWidth = dangChon ? 2.2 : 1
+            btn.layer.borderColor = (dangChon ? BangMauBCTD.vangSang : UIColor.white.withAlphaComponent(0.3)).cgColor
+        }
+    }
+
+    private func bamLuu() {
+        let ten = (oTen.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !ten.isEmpty else {
+            let ac = UIAlertController(title: "Thiếu tên nhóm", message: "Vui lòng nhập tên nhóm.", preferredStyle: .alert)
+            ac.addAction(UIAlertAction(title: "OK", style: .default))
+            present(ac, animated: true)
+            return
+        }
+        let mau = mauDangChon
+        let callback = khiLuu
+        dismiss(animated: true) {
+            callback(ten, mau)
+        }
     }
 }

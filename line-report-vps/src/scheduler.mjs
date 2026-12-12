@@ -24,6 +24,7 @@ import {
   listEmployeeHealthTypes,
   mergeMonthDataset,
   normalizeReportType,
+  renderMultiReportJpegs,
   renderReportJpeg,
 } from "./renderer.mjs";
 import {
@@ -967,6 +968,40 @@ async function runSingleTick() {
           }
           if (dataset.empty) {
             throw new Error("Chưa có dữ liệu DMX trên Cloudflare D1 để dựng ảnh báo cáo trên VPS.");
+          }
+
+          if (type === "cac_event_dang_chay" || type === "cac_nhom_theo_doi") {
+            const multiList = await renderMultiReportJpegs(type, dataset);
+            for (const rendered of multiList) {
+              if (!await stillActive(schedule.id)) { success = false; break; }
+              const itemType = rendered.reportType;
+              const itemVer = [itemType, rendered.date, buildDatasetFingerprint(dataset)].join("|");
+              const canGuiItem = await kiemTraAnhMoi(
+                schedule.line_group_id,
+                schedule.nguoi_dung_id,
+                schedule.sieu_thi_id,
+                itemType,
+                itemVer
+              );
+              if (!canGuiItem) continue;
+              const imageBlob = new Blob([rendered.buffer], { type: "image/jpeg" });
+              try {
+                await base.obs.uploadMediaByE2EE({
+                  data: imageBlob, oType: "image", to: chat.mid, filename: `${itemType}.jpg`,
+                });
+              } catch (error) {
+                if (error?.data?.code !== "E2EE_RETRY_PLAIN") throw error;
+                await base.obs.uploadObjTalk(chat.mid, "image", imageBlob, undefined, `${itemType}.jpg`);
+              }
+              await danhDauAnhDaGui(
+                schedule.line_group_id,
+                schedule.nguoi_dung_id,
+                schedule.sieu_thi_id,
+                itemType,
+                itemVer
+              );
+            }
+            continue;
           }
 
           const version = [type, dataset.ngay, buildDatasetFingerprint(dataset)].join("|");

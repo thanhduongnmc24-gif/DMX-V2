@@ -55,7 +55,9 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
         ("xep_hang_nv_realtime", "Bảng xếp hạng nhân viên realtime"),
         ("xep_hang_nv_luyke", "Bảng xếp hạng nhân viên lũy kế"),
         ("bieu_do_realtime_thang", "Biểu đồ realtime tháng"),
-        ("bieu_do_suc_khoe_nv", "Biểu đồ sức khỏe nhân viên")
+        ("bieu_do_suc_khoe_nv", "Biểu đồ sức khỏe nhân viên"),
+        ("cac_event_dang_chay", "🏆 Các Event (đang diễn ra hôm nay)"),
+        ("cac_nhom_theo_doi", "🎯 Các nhóm theo dõi (đang diễn ra hôm nay)")
     ]
 
     override init(frame: CGRect) {

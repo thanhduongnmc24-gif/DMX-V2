@@ -37,6 +37,8 @@ const CAC_LOAI_BAO_CAO_BOT = [
   "xep_hang_nv_luyke",
   "bieu_do_realtime_thang",
   "bieu_do_suc_khoe_nv",
+  "cac_event_dang_chay",
+  "cac_nhom_theo_doi",
   "chi_tiet_nhan_vien",
   "tongquan",
   "doanhthu",

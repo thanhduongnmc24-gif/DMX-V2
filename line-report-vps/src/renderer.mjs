@@ -33,6 +33,8 @@ const TITLE_MAP = {
   xep_hang_nv_realtime: "DOANH THU NHÂN VIÊN REALTIME",
   bieu_do_realtime_thang: "BIỂU ĐỒ REALTIME THÁNG",
   bieu_do_suc_khoe_nv: "BÁO CÁO SỨC KHỎE ĐỘI NGŨ",
+  cac_event_dang_chay: "CÁC EVENT ĐANG DIỄN RA",
+  cac_nhom_theo_doi: "CÁC NHÓM THEO DÕI ĐANG DIỄN RA",
 };
 
 // --- Font discovery (Linux VPS Noto Sans / DejaVu Sans, Windows Segoe UI / Arial) ---
@@ -549,6 +551,7 @@ export function mergeMonthDataset(dayRows = [], storeRow = {}, { targetMonth = "
     caiDat,
     duLieu: mergedDl,
     monthDays,
+    allDayRows: rows,
   };
 }
 
@@ -3257,4 +3260,387 @@ export async function renderReportJpeg(rawType, dataset, { scale = 1.25, quality
     date: dataset.ngay,
     updatedAt: dataset.updatedAt,
   };
+}
+
+
+// ============================================================================
+// RENDER ẢNH CÁC EVENT & CÁC NHÓM THEO DÕI ĐANG DIỄN RA TRONG NGÀY HIỆN TẠI
+// ============================================================================
+
+function vnTodayYMD() {
+  const now = new Date(Date.now() + 7 * 3600 * 1000);
+  return now.toISOString().slice(0, 10);
+}
+
+function escapeXmlSimple(v) {
+  return String(v ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function daysBetweenInclusive(startYmd, endYmd) {
+  const a = Date.parse(`${startYmd}T00:00:00Z`);
+  const b = Date.parse(`${endYmd}T00:00:00Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 1;
+  return Math.max(1, Math.round((b - a) / 86400000) + 1);
+}
+
+function fmtShortNumVN(val, isQty = false) {
+  const n = Number(val) || 0;
+  if (Math.abs(n - Math.round(n)) < 0.005) return String(Math.round(n));
+  return n.toFixed(isQty ? 1 : 2).replace(".", ",");
+}
+
+function fmtYmdVN(ymd) {
+  const parts = String(ymd || "").split("-");
+  return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : String(ymd || "");
+}
+
+function normKeySimple(raw) {
+  return String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+function renderEventSvgForBot(dataset, ev, todayStr, family) {
+  const bd = String(ev.ngayBatDau || "");
+  const kt = String(ev.ngayKetThuc || "");
+  const allRows = Array.isArray(dataset.allDayRows) ? dataset.allDayRows : [];
+  const inRange = allRows.filter((r) => String(r.ngay) >= bd && String(r.ngay) <= kt);
+
+  const tongSoNgay = daysBetweenInclusive(bd, kt);
+  const soNgayConLai = todayStr > kt ? 0 : daysBetweenInclusive(todayStr < bd ? bd : todayStr, kt);
+
+  const dsNVQuanLy = Array.isArray(dataset.caiDat?.danhSachNhanVien) ? dataset.caiDat.danhSachNhanVien : [];
+  const targetRieng = (ev.targetTheoNhanVien && typeof ev.targetTheoNhanVien === "object") ? ev.targetTheoNhanVien : {};
+  const targetMacDinh = Number(ev.targetDoanhThuNV) || 0;
+
+  const byMa = new Map();
+  for (const nv of dsNVQuanLy) {
+    const ma = String(nv?.maNV || "").trim();
+    if (!ma) continue;
+    byMa.set(ma, {
+      maNV: ma,
+      hoTen: String(nv?.hoTen || ma).trim(),
+      daDat: 0,
+      target: Number(targetRieng[ma]) || targetMacDinh,
+    });
+  }
+
+  let soNgayCoSo = 0;
+  for (const row of inRange) {
+    const listRT = Array.isArray(row?.du_lieu?.doanhThuNhanVienRealtime) ? row.du_lieu.doanhThuNhanVienRealtime : [];
+    if (listRT.length > 0) soNgayCoSo += 1;
+    for (const item of listRT) {
+      const ma = String(item?.maNV || "").trim();
+      if (!ma) continue;
+      const val = Number(item?.doanhThuQuyDoi ?? item?.doanhThuThuc ?? 0) || 0;
+      if (!byMa.has(ma)) {
+        byMa.set(ma, {
+          maNV: ma,
+          hoTen: String(item?.hoTen || ma).trim(),
+          daDat: 0,
+          target: Number(targetRieng[ma]) || targetMacDinh,
+        });
+      }
+      byMa.get(ma).daDat += val;
+    }
+  }
+
+  const rows = [...byMa.values()]
+    .map((r) => {
+      const pt = r.target > 0 ? (r.daDat / r.target) * 100 : 0;
+      const thieu = Math.max(0, r.target - r.daDat);
+      const canNgay = (r.target > 0 && thieu > 0.0001 && soNgayConLai > 0) ? thieu / soNgayConLai : 0;
+      return { ...r, pt, thieu, canNgay };
+    })
+    .sort((a, b) => (b.pt - a.pt) || (b.daDat - a.daDat));
+
+  if (!rows.length) return null;
+
+  const tongDaDat = rows.reduce((s, r) => s + r.daDat, 0);
+  const tongTarget = Number(ev.targetTongEvent) > 0
+    ? Number(ev.targetTongEvent)
+    : rows.reduce((s, r) => s + r.target, 0);
+  const tongPT = tongTarget > 0 ? (tongDaDat / tongTarget) * 100 : 0;
+  const soDat = rows.filter((r) => r.target > 0 && r.pt >= 100).length;
+
+  const W = 720;
+  const pad = 14;
+  const cardW = W - pad * 2;
+  const bannerH = 82;
+  const topCardH = bannerH + 76;
+  const headerH = 44;
+  const rowH = 46;
+  const tableH = headerH + rows.length * rowH;
+  const H = pad + topCardH + 12 + tableH + pad;
+  const ten = String(ev.tenEvent || "EVENT NHÂN VIÊN").toUpperCase();
+  const trangThai = soNgayConLai === 0 ? "Đã kết thúc" : `Còn ${soNgayConLai} ngày`;
+  const sub = `📅 ${fmtYmdVN(bd)} → ${fmtYmdVN(kt)} • ${trangThai} • Có số Realtime ${soNgayCoSo}/${tongSoNgay} ngày`;
+
+  const kpiW = (cardW - 32 - 20) / 3;
+  const kpis = [
+    ["TỔNG ĐÃ ĐẠT", `${fmtShortNumVN(tongDaDat)} tr`, "#0F172A"],
+    ["ĐẠT MỤC TIÊU", `${soDat}/${rows.length} NV`, "#15803D"],
+    ["% HOÀN THÀNH", `${tongPT.toFixed(1)}%`, "#1D4ED8"],
+  ];
+
+  const kpiSvg = kpis.map((k, i) => {
+    const x = pad + 16 + i * (kpiW + 10);
+    const y = pad + bannerH + 10;
+    return `
+      <rect x="${x}" y="${y}" width="${kpiW}" height="56" rx="10" fill="#F8FAFC" stroke="#DCE3EE" stroke-width="1"/>
+      <text x="${x + kpiW / 2}" y="${y + 20}" text-anchor="middle" font-size="11" font-weight="700" fill="#64748B">${escapeXmlSimple(k[0])}</text>
+      <text x="${x + kpiW / 2}" y="${y + 44}" text-anchor="middle" font-size="18" font-weight="800" fill="${k[2]}">${escapeXmlSimple(k[1])}</text>
+    `;
+  }).join("");
+
+  const tblY = pad + topCardH + 12;
+  const cols = [
+    { x: 24, w: 38, align: "middle" },
+    { x: 66, w: 256, align: "start" },
+    { x: 326, w: 86, align: "end" },
+    { x: 416, w: 82, align: "end" },
+    { x: 502, w: 72, align: "end" },
+    { x: 578, w: 118, align: "end" },
+  ];
+  const anchorX = (c) => c.align === "start" ? c.x : (c.align === "middle" ? c.x + c.w / 2 : c.x + c.w);
+
+  const rowSvgs = rows.map((r, idx) => {
+    const ry = tblY + headerH + idx * rowH;
+    const bg = idx % 2 === 0 ? "#FFFFFF" : "#F8FAFC";
+    const ptStr = r.target > 0 ? `${Math.round(r.pt)}%` : "--";
+    const ptColor = r.target <= 0 ? "#64748B" : (r.pt >= 100 ? "#15803D" : (r.pt >= 80 ? "#B45309" : "#B91C1C"));
+    const canStr = r.target <= 0 ? "--" : (r.thieu <= 0.0001 ? "Đạt ✓" : (soNgayConLai > 0 ? `${fmtShortNumVN(r.canNgay)}/ng` : `Thiếu ${fmtShortNumVN(r.thieu)}`));
+    const canColor = r.target <= 0 ? "#64748B" : (r.thieu <= 0.0001 ? "#15803D" : (r.pt >= 80 ? "#B45309" : "#B91C1C"));
+    return `
+      <rect x="${pad}" y="${ry}" width="${cardW}" height="${rowH}" fill="${bg}"/>
+      <line x1="${pad}" y1="${ry + rowH}" x2="${pad + cardW}" y2="${ry + rowH}" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="${anchorX(cols[0])}" y="${ry + 28}" text-anchor="${cols[0].align}" font-size="13.5" font-weight="700" fill="#64748B">${idx + 1}</text>
+      <text x="${anchorX(cols[1])}" y="${ry + 28}" text-anchor="${cols[1].align}" font-size="14" font-weight="600" fill="#0F172A">${escapeXmlSimple(r.hoTen)}</text>
+      <text x="${anchorX(cols[2])}" y="${ry + 28}" text-anchor="${cols[2].align}" font-size="14.5" font-weight="800" fill="#0F172A">${escapeXmlSimple(fmtShortNumVN(r.daDat))}</text>
+      <text x="${anchorX(cols[3])}" y="${ry + 28}" text-anchor="${cols[3].align}" font-size="14" font-weight="600" fill="#475569">${escapeXmlSimple(r.target > 0 ? fmtShortNumVN(r.target) : "--")}</text>
+      <text x="${anchorX(cols[4])}" y="${ry + 28}" text-anchor="${cols[4].align}" font-size="14.5" font-weight="800" fill="${ptColor}">${escapeXmlSimple(ptStr)}</text>
+      <text x="${anchorX(cols[5])}" y="${ry + 28}" text-anchor="${cols[5].align}" font-size="14.5" font-weight="800" fill="${canColor}">${escapeXmlSimple(canStr)}</text>
+    `;
+  }).join("");
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="${escapeXmlSimple(family)}, sans-serif">
+    <rect width="${W}" height="${H}" fill="#F4F6FA"/>
+    <clipPath id="clipTop"><rect x="${pad}" y="${pad}" width="${cardW}" height="${topCardH}" rx="14"/></clipPath>
+    <g clip-path="url(#clipTop)">
+      <rect x="${pad}" y="${pad}" width="${cardW}" height="${topCardH}" fill="#FFFFFF"/>
+      <rect x="${pad}" y="${pad}" width="${cardW}" height="${bannerH}" fill="#0D2B6B"/>
+      <rect x="${pad}" y="${pad + bannerH - 4}" width="${cardW}" height="4" fill="#FFD914"/>
+      <text x="${pad + 16}" y="${pad + 36}" font-size="21" font-weight="800" fill="#FFD914">🏆 ${escapeXmlSimple(ten)}</text>
+      <text x="${pad + 16}" y="${pad + 64}" font-size="13" font-weight="600" fill="#E2E8F0">${escapeXmlSimple(sub)}</text>
+    </g>
+    <rect x="${pad}" y="${pad}" width="${cardW}" height="${topCardH}" rx="14" fill="none" stroke="#DCE3EE" stroke-width="1"/>
+    ${kpiSvg}
+    <clipPath id="clipTbl"><rect x="${pad}" y="${tblY}" width="${cardW}" height="${tableH}" rx="14"/></clipPath>
+    <g clip-path="url(#clipTbl)">
+      <rect x="${pad}" y="${tblY}" width="${cardW}" height="${headerH}" fill="#0D2B6B"/>
+      <text x="${anchorX(cols[0])}" y="${tblY + 27}" text-anchor="${cols[0].align}" font-size="13" font-weight="700" fill="#FFFFFF">#</text>
+      <text x="${anchorX(cols[1])}" y="${tblY + 27}" text-anchor="${cols[1].align}" font-size="13" font-weight="700" fill="#FFFFFF">Nhân viên</text>
+      <text x="${anchorX(cols[2])}" y="${tblY + 27}" text-anchor="${cols[2].align}" font-size="13" font-weight="700" fill="#FFFFFF">Đã đạt</text>
+      <text x="${anchorX(cols[3])}" y="${tblY + 27}" text-anchor="${cols[3].align}" font-size="13" font-weight="700" fill="#FFFFFF">Target</text>
+      <text x="${anchorX(cols[4])}" y="${tblY + 27}" text-anchor="${cols[4].align}" font-size="13" font-weight="700" fill="#FFFFFF">% HT</text>
+      <text x="${anchorX(cols[5])}" y="${tblY + 27}" text-anchor="${cols[5].align}" font-size="13" font-weight="700" fill="#FFFFFF">Cần/ngày</text>
+      ${rowSvgs}
+    </g>
+    <rect x="${pad}" y="${tblY}" width="${cardW}" height="${tableH}" rx="14" fill="none" stroke="#DCE3EE" stroke-width="1"/>
+  </svg>`;
+}
+
+function renderDotTheoDoiSvgForBot(dataset, dot, todayStr, family) {
+  const bd = String(dot.ngayBatDau || "");
+  const kt = String(dot.ngayKetThuc || "");
+  const dsMon = Array.isArray(dot.danhSachMon) ? dot.danhSachMon : [];
+  if (!dsMon.length) return null;
+
+  const allRows = Array.isArray(dataset.allDayRows) ? dataset.allDayRows : [];
+  const inRange = allRows.filter((r) => String(r.ngay) >= bd && String(r.ngay) <= kt);
+
+  const tongSoNgay = daysBetweenInclusive(bd, kt);
+  const soNgayConLai = todayStr > kt ? 0 : daysBetweenInclusive(todayStr < bd ? bd : todayStr, kt);
+
+  const tongTheoKhoa = new Map();
+  let soNgayCoSo = 0;
+  for (const row of inRange) {
+    const listRT = Array.isArray(row?.du_lieu?.danhSachThiDuaRealtime) ? row.du_lieu.danhSachThiDuaRealtime : [];
+    if (listRT.length > 0) soNgayCoSo += 1;
+    for (const item of listRT) {
+      const k1 = normKeySimple(item?.tenNganhHangGoc || item?.tenNganhHang || "");
+      const k2 = normKeySimple(item?.tenNganhHang || "");
+      const val = Number(item?.thucHien ?? 0) || 0;
+      if (k1) tongTheoKhoa.set(k1, (tongTheoKhoa.get(k1) || 0) + val);
+      if (k2 && k2 !== k1) tongTheoKhoa.set(k2, (tongTheoKhoa.get(k2) || 0) + val);
+    }
+  }
+
+  const rows = dsMon.map((m) => {
+    const k = normKeySimple(m.khoaMon || m.tenMon);
+    const daDat = tongTheoKhoa.get(k) || 0;
+    const target = Number(m.targetRieng) || 0;
+    const pt = target > 0 ? (daDat / target) * 100 : 0;
+    const thieu = Math.max(0, target - daDat);
+    const canNgay = (target > 0 && thieu > 0.0001 && soNgayConLai > 0) ? thieu / soNgayConLai : 0;
+    const isDT = String(m.loaiChiTieu || "").toLowerCase().includes("doanhthu") || String(m.loaiChiTieu || "").toUpperCase() === "DT";
+    return {
+      ten: `${String(m.tenMon || "").trim()} (${isDT ? "DT" : "SL"})`,
+      isQty: !isDT,
+      daDat,
+      target,
+      pt,
+      thieu,
+      canNgay,
+    };
+  });
+
+  const soDat = rows.filter((r) => r.target > 0 && r.pt >= 100).length;
+  const coTarget = rows.filter((r) => r.target > 0);
+  const tbPT = coTarget.length ? coTarget.reduce((s, r) => s + r.pt, 0) / coTarget.length : 0;
+
+  const W = 720;
+  const pad = 14;
+  const cardW = W - pad * 2;
+  const bannerH = 82;
+  const topCardH = bannerH + 76;
+  const headerH = 44;
+  const rowH = 50;
+  const tableH = headerH + rows.length * rowH;
+  const H = pad + topCardH + 12 + tableH + pad;
+  const ten = String(dot.tenDot || "ĐỢT THI ĐUA").toUpperCase();
+  const trangThai = soNgayConLai === 0 ? "Đã kết thúc" : `Còn ${soNgayConLai} ngày`;
+  const sub = `📅 ${fmtYmdVN(bd)} → ${fmtYmdVN(kt)} • ${trangThai} • Có số Realtime ${soNgayCoSo}/${tongSoNgay} ngày`;
+
+  const kpiW = (cardW - 32 - 20) / 3;
+  const kpis = [
+    ["MÔN THEO DÕI", `${rows.length} môn`, "#0F172A"],
+    ["ĐẠT MỤC TIÊU", `${soDat}/${rows.length}`, "#15803D"],
+    ["TB % HT", `${tbPT.toFixed(1)}%`, "#1D4ED8"],
+  ];
+
+  const kpiSvg = kpis.map((k, i) => {
+    const x = pad + 16 + i * (kpiW + 10);
+    const y = pad + bannerH + 10;
+    return `
+      <rect x="${x}" y="${y}" width="${kpiW}" height="56" rx="10" fill="#F8FAFC" stroke="#DCE3EE" stroke-width="1"/>
+      <text x="${x + kpiW / 2}" y="${y + 20}" text-anchor="middle" font-size="11" font-weight="700" fill="#64748B">${escapeXmlSimple(k[0])}</text>
+      <text x="${x + kpiW / 2}" y="${y + 44}" text-anchor="middle" font-size="18" font-weight="800" fill="${k[2]}">${escapeXmlSimple(k[1])}</text>
+    `;
+  }).join("");
+
+  const tblY = pad + topCardH + 12;
+  const cols = [
+    { x: 24, w: 38, align: "middle" },
+    { x: 66, w: 256, align: "start" },
+    { x: 326, w: 86, align: "end" },
+    { x: 416, w: 82, align: "end" },
+    { x: 502, w: 72, align: "end" },
+    { x: 578, w: 118, align: "end" },
+  ];
+  const anchorX = (c) => c.align === "start" ? c.x : (c.align === "middle" ? c.x + c.w / 2 : c.x + c.w);
+
+  const rowSvgs = rows.map((r, idx) => {
+    const ry = tblY + headerH + idx * rowH;
+    const bg = idx % 2 === 0 ? "#FFFFFF" : "#F8FAFC";
+    const ptStr = r.target > 0 ? `${Math.round(r.pt)}%` : "--";
+    const ptColor = r.target <= 0 ? "#64748B" : (r.pt >= 100 ? "#15803D" : (r.pt >= 80 ? "#B45309" : "#B91C1C"));
+    const canStr = r.target <= 0 ? "--" : (r.thieu <= 0.0001 ? "Đạt ✓" : (soNgayConLai > 0 ? `${fmtShortNumVN(r.canNgay, r.isQty)}/ng` : `Thiếu ${fmtShortNumVN(r.thieu, r.isQty)}`));
+    const canColor = r.target <= 0 ? "#64748B" : (r.thieu <= 0.0001 ? "#15803D" : (r.pt >= 80 ? "#B45309" : "#B91C1C"));
+    return `
+      <rect x="${pad}" y="${ry}" width="${cardW}" height="${rowH}" fill="${bg}"/>
+      <line x1="${pad}" y1="${ry + rowH}" x2="${pad + cardW}" y2="${ry + rowH}" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="${anchorX(cols[0])}" y="${ry + 30}" text-anchor="${cols[0].align}" font-size="13.5" font-weight="700" fill="#64748B">${idx + 1}</text>
+      <text x="${anchorX(cols[1])}" y="${ry + 30}" text-anchor="${cols[1].align}" font-size="14" font-weight="600" fill="#0F172A">${escapeXmlSimple(r.ten)}</text>
+      <text x="${anchorX(cols[2])}" y="${ry + 30}" text-anchor="${cols[2].align}" font-size="14.5" font-weight="800" fill="#0F172A">${escapeXmlSimple(fmtShortNumVN(r.daDat, r.isQty))}</text>
+      <text x="${anchorX(cols[3])}" y="${ry + 30}" text-anchor="${cols[3].align}" font-size="14" font-weight="600" fill="#475569">${escapeXmlSimple(r.target > 0 ? fmtShortNumVN(r.target, r.isQty) : "--")}</text>
+      <text x="${anchorX(cols[4])}" y="${ry + 30}" text-anchor="${cols[4].align}" font-size="14.5" font-weight="800" fill="${ptColor}">${escapeXmlSimple(ptStr)}</text>
+      <text x="${anchorX(cols[5])}" y="${ry + 30}" text-anchor="${cols[5].align}" font-size="14.5" font-weight="800" fill="${canColor}">${escapeXmlSimple(canStr)}</text>
+    `;
+  }).join("");
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="${escapeXmlSimple(family)}, sans-serif">
+    <rect width="${W}" height="${H}" fill="#F4F6FA"/>
+    <clipPath id="clipTopD"><rect x="${pad}" y="${pad}" width="${cardW}" height="${topCardH}" rx="14"/></clipPath>
+    <g clip-path="url(#clipTopD)">
+      <rect x="${pad}" y="${pad}" width="${cardW}" height="${topCardH}" fill="#FFFFFF"/>
+      <rect x="${pad}" y="${pad}" width="${cardW}" height="${bannerH}" fill="#0D2B6B"/>
+      <rect x="${pad}" y="${pad + bannerH - 4}" width="${cardW}" height="4" fill="#FFD914"/>
+      <text x="${pad + 16}" y="${pad + 36}" font-size="21" font-weight="800" fill="#FFD914">🎯 ${escapeXmlSimple(ten)}</text>
+      <text x="${pad + 16}" y="${pad + 64}" font-size="13" font-weight="600" fill="#E2E8F0">${escapeXmlSimple(sub)}</text>
+    </g>
+    <rect x="${pad}" y="${pad}" width="${cardW}" height="${topCardH}" rx="14" fill="none" stroke="#DCE3EE" stroke-width="1"/>
+    ${kpiSvg}
+    <clipPath id="clipTblD"><rect x="${pad}" y="${tblY}" width="${cardW}" height="${tableH}" rx="14"/></clipPath>
+    <g clip-path="url(#clipTblD)">
+      <rect x="${pad}" y="${tblY}" width="${cardW}" height="${headerH}" fill="#0D2B6B"/>
+      <text x="${anchorX(cols[0])}" y="${tblY + 27}" text-anchor="${cols[0].align}" font-size="13" font-weight="700" fill="#FFFFFF">#</text>
+      <text x="${anchorX(cols[1])}" y="${tblY + 27}" text-anchor="${cols[1].align}" font-size="13" font-weight="700" fill="#FFFFFF">Môn thi đua</text>
+      <text x="${anchorX(cols[2])}" y="${tblY + 27}" text-anchor="${cols[2].align}" font-size="13" font-weight="700" fill="#FFFFFF">Đã đạt</text>
+      <text x="${anchorX(cols[3])}" y="${tblY + 27}" text-anchor="${cols[3].align}" font-size="13" font-weight="700" fill="#FFFFFF">Target</text>
+      <text x="${anchorX(cols[4])}" y="${tblY + 27}" text-anchor="${cols[4].align}" font-size="13" font-weight="700" fill="#FFFFFF">% HT</text>
+      <text x="${anchorX(cols[5])}" y="${tblY + 27}" text-anchor="${cols[5].align}" font-size="13" font-weight="700" fill="#FFFFFF">Cần/ngày</text>
+      ${rowSvgs}
+    </g>
+    <rect x="${pad}" y="${tblY}" width="${cardW}" height="${tableH}" rx="14" fill="none" stroke="#DCE3EE" stroke-width="1"/>
+  </svg>`;
+}
+
+export async function renderMultiReportJpegs(rawType, dataset, { todayStr = vnTodayYMD(), scale = 1.5, quality = 86 } = {}) {
+  const type = normalizeReportType(rawType);
+  const { files, family } = resolveFontConfig();
+  const items = [];
+
+  if (type === "cac_event_dang_chay") {
+    const events = Array.isArray(dataset?.caiDat?.danhSachEventNhanVien) ? dataset.caiDat.danhSachEventNhanVien : [];
+    for (const ev of events) {
+      const bd = String(ev?.ngayBatDau || "");
+      const kt = String(ev?.ngayKetThuc || "");
+      if (!bd || !kt || todayStr < bd || todayStr > kt) continue;
+      const svg = renderEventSvgForBot(dataset, ev, todayStr, family);
+      if (svg) items.push({ key: `event_${ev.id || normKeySimple(ev.tenEvent)}`, title: ev.tenEvent || "Event", svg });
+    }
+  } else if (type === "cac_nhom_theo_doi") {
+    const dots = Array.isArray(dataset?.caiDat?.danhSachDotThiDua) ? dataset.caiDat.danhSachDotThiDua : [];
+    for (const dot of dots) {
+      const bd = String(dot?.ngayBatDau || "");
+      const kt = String(dot?.ngayKetThuc || "");
+      if (!bd || !kt || todayStr < bd || todayStr > kt) continue;
+      const svg = renderDotTheoDoiSvgForBot(dataset, dot, todayStr, family);
+      if (svg) items.push({ key: `dot_${dot.id || normKeySimple(dot.tenDot)}`, title: dot.tenDot || "Theo dõi", svg });
+    }
+  }
+
+  const results = [];
+  for (const item of items) {
+    const resvg = new Resvg(item.svg, {
+      fitTo: { mode: "zoom", value: scale },
+      font: {
+        fontFiles: files,
+        loadSystemFonts: files.length === 0,
+        defaultFontFamily: family,
+      },
+    });
+    const rendered = resvg.render();
+    const jpegBuffer = await sharp(rendered.asPng()).jpeg({ quality }).toBuffer();
+    results.push({
+      buffer: jpegBuffer,
+      width: rendered.width,
+      height: rendered.height,
+      reportType: item.key,
+      title: item.title,
+      date: todayStr,
+      updatedAt: dataset.updatedAt,
+    });
+  }
+  return results;
 }
