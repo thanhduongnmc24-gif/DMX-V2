@@ -916,6 +916,7 @@ test("daemon mode uses single /api/vps/poll per tick, caches unchanged schedules
       export async function renderReportJpeg(type, dataset) {
         return { reportType: type, date: dataset.ngay, buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0]), text: "" };
       }
+      export async function renderMultiReportJpegs() { return []; }
     `);
     await writeFile(join(folder, "api.mjs"), `
       import { appendFileSync } from "node:fs";

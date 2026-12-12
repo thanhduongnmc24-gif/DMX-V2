@@ -19,14 +19,15 @@ import {
   formatPendingSummaryDM,
   formatUnrepliedPrivateReport,
 } from "./mentions.mjs";
-import {
+import * as rendererMod from "./renderer.mjs";
+const {
   CORE_REPORT_TYPES,
   listEmployeeHealthTypes,
   mergeMonthDataset,
   normalizeReportType,
-  renderMultiReportJpegs,
   renderReportJpeg,
-} from "./renderer.mjs";
+} = rendererMod;
+const renderMultiReportJpegs = rendererMod.renderMultiReportJpegs || (async () => []);
 import {
   getBinderForGroup,
   loadBotState,
