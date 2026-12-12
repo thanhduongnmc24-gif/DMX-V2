@@ -1296,7 +1296,8 @@ enum BoVeAnhThiDuaTinh {
         cheDo: CheDoDuLieuVTB,
         thoiGian: String,
         sieuThi: [DongSieuThiTinh],
-        coCotDK111: Bool
+        coCotDK111: Bool,
+        tenKenhLoc: String = ""
     ) -> UIImage {
         let width: CGFloat = 960
         let pad: CGFloat = 24
@@ -1340,18 +1341,21 @@ enum BoVeAnhThiDuaTinh {
             UIColor(red: 1.0, green: 0.83, blue: 0.0, alpha: 1.0).setFill()
             ctx.fill(CGRect(x: 0, y: headerH - 6, width: width, height: 6))
 
-            let tieuDe = "XẾP HẠNG SIÊU THỊ — \(tinh.uppercased()) (\(cheDo.tenHienThi.uppercased()))"
+            let nhanKenh = tenKenhLoc.isEmpty
+                ? (cacKenh.count == 1 ? "Kênh \(cacKenh[0])" : "Tất cả kênh")
+                : tenKenhLoc
+            let tieuDe = "XẾP HẠNG DOANH THU — \(nhanKenh.uppercased()) • \(tinh.uppercased()) (\(cheDo.tenHienThi.uppercased()))"
             veChu(
                 tieuDe,
                 trong: CGRect(x: pad, y: 18, width: width - pad * 2, height: 36),
-                font: .systemFont(ofSize: 24, weight: .heavy),
+                font: .systemFont(ofSize: 22, weight: .heavy),
                 mau: UIColor(red: 1.0, green: 0.88, blue: 0.15, alpha: 1.0)
             )
-            let phuDe = "Full \(sieuThi.count) siêu thị theo kênh (Top 35% / Bot 35%)  •  Cập nhật: \(thoiGian.isEmpty ? "Mới nhất" : thoiGian)"
+            let phuDe = "Phạm vi: \(tinh)  •  \(nhanKenh)  •  \(sieuThi.count) siêu thị (Top 35% / Bot 35%)  •  Cập nhật: \(thoiGian.isEmpty ? "Mới nhất" : thoiGian)"
             veChu(
                 phuDe,
                 trong: CGRect(x: pad, y: 58, width: width - pad * 2, height: 28),
-                font: .systemFont(ofSize: 15, weight: .semibold),
+                font: .systemFont(ofSize: 14.5, weight: .semibold),
                 mau: .white
             )
 
@@ -1521,7 +1525,7 @@ enum BoVeAnhThiDuaTinh {
 
             // Footer
             veChu(
-                "Báo cáo tự động lọc theo Tỉnh • DMX V2",
+                "Xếp hạng doanh thu siêu thị • \(nhanKenh) • \(tinh) • DMX V2",
                 trong: CGRect(x: pad, y: tongChieuCao - footerH, width: width - pad * 2, height: 24),
                 font: .systemFont(ofSize: 12.5, weight: .semibold),
                 mau: UIColor(red: 0.45, green: 0.52, blue: 0.62, alpha: 1.0),
@@ -2008,10 +2012,14 @@ enum BoVeAnhThiDuaTinh {
         tinh: String,
         cot3Header: String,
         cot4Header: String,
-        cacDong: [(maKho: String, tenST: String, kenh: String, cot3: String, cot4: String, cot3Bang0: Bool, cot4Bang0: Bool, cot4Bang1: Bool)]
+        cacDong: [(maKho: String, tenST: String, kenh: String, cot3: String, cot4: String, cot3Bang0: Bool, cot4Bang0: Bool, cot4Bang1: Bool)],
+        tenKenhLoc: String = "",
+        cheDo: CheDoDuLieuVTB? = nil,
+        thoiGian: String = ""
     ) -> UIImage {
-        let width: CGFloat = 860
+        let width: CGFloat = 920
         let pad: CGFloat = 24
+        let headerH: CGFloat = 108
         let cardHeaderH: CGFloat = 46
         let colHeaderH: CGFloat = 34
         let rowH: CGFloat = 44
@@ -2019,8 +2027,11 @@ enum BoVeAnhThiDuaTinh {
 
         let nhomTheoKenh = Dictionary(grouping: cacDong, by: { $0.kenh.isEmpty ? "KHÁC" : $0.kenh })
         let cacKenh = sapXepTenKenh(Array(nhomTheoKenh.keys))
+        let nhanKenh = tenKenhLoc.isEmpty
+            ? (cacKenh.count == 1 ? "Kênh \(cacKenh[0])" : "Tất cả kênh")
+            : tenKenhLoc
 
-        var tongH: CGFloat = pad
+        var tongH: CGFloat = headerH + 18
         for kenh in cacKenh {
             let ds = nhomTheoKenh[kenh] ?? []
             tongH += cardHeaderH + colHeaderH + CGFloat(ds.count) * rowH + 18
@@ -2043,7 +2054,30 @@ enum BoVeAnhThiDuaTinh {
             UIColor(red: 0.95, green: 0.97, blue: 1.0, alpha: 1.0).setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: width, height: tongH))
 
-            var y: CGFloat = pad
+            // Header Xanh ĐMX + Vạch Vàng đồng bộ
+            UIColor(red: 0.0, green: 0.25, blue: 0.66, alpha: 1.0).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: headerH))
+            UIColor(red: 1.0, green: 0.83, blue: 0.0, alpha: 1.0).setFill()
+            ctx.fill(CGRect(x: 0, y: headerH - 6, width: width, height: 6))
+
+            let cheDoText = cheDo.map { " (\($0.tenHienThi.uppercased()))" } ?? ""
+            let tieuDe = "XẾP HẠNG THI ĐUA — \(nhanKenh.uppercased()) • \(tinh.uppercased())\(cheDoText)"
+            veChu(
+                tieuDe,
+                trong: CGRect(x: pad, y: 16, width: width - pad * 2, height: 36),
+                font: .systemFont(ofSize: 21.5, weight: .heavy),
+                mau: UIColor(red: 1.0, green: 0.88, blue: 0.15, alpha: 1.0)
+            )
+            let capNhatText = thoiGian.isEmpty ? "" : "  •  Cập nhật: \(thoiGian)"
+            let phuDe = "Phạm vi: \(tinh)  •  \(nhanKenh)  •  \(cacDong.count) siêu thị\(capNhatText)"
+            veChu(
+                phuDe,
+                trong: CGRect(x: pad, y: 56, width: width - pad * 2, height: 28),
+                font: .systemFont(ofSize: 14.5, weight: .semibold),
+                mau: .white
+            )
+
+            var y: CGFloat = headerH + 18
             let innerW = width - pad * 2
 
             for kenh in cacKenh {
@@ -2144,7 +2178,7 @@ enum BoVeAnhThiDuaTinh {
             }
 
             veChu(
-                "Bảng xếp hạng thi đua theo kênh • \(tinh) • DMX V2",
+                "Bảng xếp hạng thi đua siêu thị • \(nhanKenh) • \(tinh) • DMX V2",
                 trong: CGRect(x: pad, y: tongH - footerH + 4, width: innerW, height: 22),
                 font: .systemFont(ofSize: 12, weight: .semibold),
                 mau: UIColor(red: 0.45, green: 0.52, blue: 0.62, alpha: 1.0),
@@ -3567,6 +3601,19 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         return chuanTenKenhMon(kenh) == kenhSieuThiDangChon
     }
 
+    private func nhanKenhSieuThiHienTai(cacKenhThucTe: [String]) -> String {
+        if kenhSieuThiDangChon == "ALL" {
+            if cacKenhThucTe.count == 1, let k = cacKenhThucTe.first {
+                return "Kênh \(k)"
+            }
+            return "Tất cả kênh"
+        }
+        if kenhSieuThiDangChon == "DIEN_MAY" {
+            return "Kênh Điện máy"
+        }
+        return "Kênh \(kenhSieuThiDangChon)"
+    }
+
     private func taoNutComboKenhSieuThi(cacKenh: [String]) -> UIButton {
         let nut = UIButton(type: .system)
         nut.backgroundColor = BangMauBCTD.nenThe
@@ -3909,13 +3956,17 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         case .top35: dsLoc = dsFull.filter { $0.loaiXepHang == .top }
         case .bot35: dsLoc = dsFull.filter { $0.loaiXepHang == .bottom }
         }
-        let tenTinhChuan = dsFull.first?.tinh ?? tuKhoaTinhHienTai
+        let tenTinhChuan = dangChonTatCaTinh ? "Tất cả tỉnh" : (dsFull.first?.tinh ?? tuKhoaTinhHienTai)
+        let dsVe = dsLoc.isEmpty ? dsFull : dsLoc
+        let cacKenhVe = BoVeAnhThiDuaTinh.sapXepTenKenh(Array(Set(dsVe.map { $0.kenhXepHang })))
+        let tenKenh = nhanKenhSieuThiHienTai(cacKenhThucTe: cacKenhVe)
         let anh = BoVeAnhThiDuaTinh.veAnhSieuThiTheoKenh(
             tinh: tenTinhChuan,
             cheDo: dl.cheDo,
             thoiGian: dl.thoiGianBaoCao,
-            sieuThi: dsLoc.isEmpty ? dsFull : dsLoc,
-            coCotDK111: dl.coCotDK111
+            sieuThi: dsVe,
+            coCotDK111: dl.coCotDK111,
+            tenKenhLoc: tenKenh
         )
         anhSieuThiHienTai = anh
         return anh
@@ -4889,7 +4940,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         // Ưu tiên dùng DATA_THIDUA (Realtime: đúng 4 cột Mã Kho | Tên Siêu Thị | % Hoàn thành Realtime | DK % HT)
         let dsRT = dangChonTatCaTinh ? dl.xhSieuThiRT : dl.xhSieuThiRT.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoa) }
         if !dsRT.isEmpty {
-            let tenTinh = dsRT.first?.tinh ?? tuKhoa
+            let tenTinh = dangChonTatCaTinh ? "Tất cả tỉnh" : (dsRT.first?.tinh ?? tuKhoa)
             let sorted = dsRT.sorted { a, b in
                 let na = BoVeAnhThiDuaTinh.nhomKenhBangXH(a.kenh)
                 let nb = BoVeAnhThiDuaTinh.nhomKenhBangXH(b.kenh)
@@ -4915,7 +4966,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
 
         // Nếu đang xem file Lũy kế -> dùng sheet BOSS (Mã ST | Tên Siêu Thị | Số NH Đạt | Tỷ lệ Đạt)
         let dsBoss = dangChonTatCaTinh ? dl.thiDuaSieuThi : dl.thiDuaSieuThi.filter { BoPhanTichExcelThiDuaTinh.khopTinh($0.tinh, tuKhoa: tuKhoa) }
-        let tenTinh = dsBoss.first?.tinh ?? tuKhoa
+        let tenTinh = dangChonTatCaTinh ? "Tất cả tỉnh" : (dsBoss.first?.tinh ?? tuKhoa)
         let sorted = dsBoss.sorted { a, b in
             let na = BoVeAnhThiDuaTinh.nhomKenhBangXH(a.kenh)
             let nb = BoVeAnhThiDuaTinh.nhomKenhBangXH(b.kenh)
@@ -5146,19 +5197,31 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
         moManHinhTimSieuThi(chonTruocTenST: tenST)
     }
 
-    @objc private func bamLuuAnhBangXHST() {
-        guard let dl = duLieuDangXem else { return }
+    private func taoAnhBangXHSTHienTai() -> UIImage? {
+        guard let dl = duLieuDangXem else { return nil }
         let data = layDuLieuBangXHSTTinh(dl)
-        guard !data.cacDong.isEmpty else { return }
-        let img = BoVeAnhThiDuaTinh.veAnhBangXHSieuThiTinh(tinh: data.tinh, cot3Header: data.cot3Header, cot4Header: data.cot4Header, cacDong: data.cacDong)
+        let loc = data.cacDong.filter { khopBoLocKenhST($0.kenh) }
+        guard !loc.isEmpty else { return nil }
+        let cacKenhVe = BoVeAnhThiDuaTinh.sapXepTenKenh(Array(Set(loc.map { $0.kenh.isEmpty ? "KHÁC" : $0.kenh })))
+        let tenKenh = nhanKenhSieuThiHienTai(cacKenhThucTe: cacKenhVe)
+        return BoVeAnhThiDuaTinh.veAnhBangXHSieuThiTinh(
+            tinh: dangChonTatCaTinh ? "Tất cả tỉnh" : data.tinh,
+            cot3Header: data.cot3Header,
+            cot4Header: data.cot4Header,
+            cacDong: loc,
+            tenKenhLoc: tenKenh,
+            cheDo: dl.cheDo,
+            thoiGian: dl.thoiGianBaoCao
+        )
+    }
+
+    @objc private func bamLuuAnhBangXHST() {
+        guard let img = taoAnhBangXHSTHienTai() else { return }
         UIImageWriteToSavedPhotosAlbum(img, self, #selector(ketQuaLuuAnh(_:didFinishSavingWithError:contextInfo:)), nil)
     }
 
     @objc private func bamChiaSeAnhBangXHST() {
-        guard let dl = duLieuDangXem else { return }
-        let data = layDuLieuBangXHSTTinh(dl)
-        guard !data.cacDong.isEmpty else { return }
-        let img = BoVeAnhThiDuaTinh.veAnhBangXHSieuThiTinh(tinh: data.tinh, cot3Header: data.cot3Header, cot4Header: data.cot4Header, cacDong: data.cacDong)
+        guard let img = taoAnhBangXHSTHienTai() else { return }
         chiaSeAnh(img)
     }
 
@@ -5261,15 +5324,7 @@ final class ManHinhThiDuaTinh: UIViewController, UIDocumentPickerDelegate, UITex
                     thoiGian: dl.thoiGianBaoCao
                 )
             case .xepHangThiDua:
-                let data = layDuLieuBangXHSTTinh(dl)
-                let loc = data.cacDong.filter { khopBoLocKenhST($0.kenh) }
-                guard !loc.isEmpty else { return nil }
-                return BoVeAnhThiDuaTinh.veAnhBangXHSieuThiTinh(
-                    tinh: dangChonTatCaTinh ? "Tất cả tỉnh" : data.tinh,
-                    cot3Header: data.cot3Header,
-                    cot4Header: data.cot4Header,
-                    cacDong: loc
-                )
+                return taoAnhBangXHSTHienTai()
             case .xepHangDoanhThu:
                 return taoAnhSieuThiHienTai()
             case .locTheoMon:
