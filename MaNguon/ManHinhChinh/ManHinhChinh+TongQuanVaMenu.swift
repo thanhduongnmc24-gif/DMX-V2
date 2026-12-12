@@ -1,0 +1,1941 @@
+import UIKit
+import PhotosUI
+import UniformTypeIdentifiers
+import ImageIO
+
+extension ManHinhChinh {
+    // MARK: - Khung nội dung Tổng quan, Báo cáo AI, Cài đặt, Quản trị và các mục mở rộng
+
+    func taoKhungTongQuan() {
+        khungTongQuan.backgroundColor = BangMauBCTD.nenTrang
+        khungTongQuan.isHidden = true
+        khungTongQuan.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(khungTongQuan)
+
+        let cuon = UIScrollView()
+        cuon.alwaysBounceVertical = true
+        cuon.translatesAutoresizingMaskIntoConstraints = false
+        khungTongQuan.addSubview(cuon)
+
+        let ngan = UIStackView()
+        ngan.axis = .vertical
+        ngan.spacing = 10
+        ngan.translatesAutoresizingMaskIntoConstraints = false
+        cuon.addSubview(ngan)
+
+        let theChao = UIView()
+        theChao.backgroundColor = BangMauBCTD.nenMenuToi
+        theChao.layer.cornerRadius = 12
+        theChao.layer.borderWidth = 1
+        theChao.layer.borderColor = BangMauBCTD.vienDam.cgColor
+        theChao.clipsToBounds = true
+
+        let vachVangChao = UIView()
+        vachVangChao.backgroundColor = BangMauBCTD.vangSang
+        vachVangChao.translatesAutoresizingMaskIntoConstraints = false
+        theChao.addSubview(vachVangChao)
+
+        let lbKickerChao = UILabel()
+        lbKickerChao.text = "BÁO CÁO THI ĐUA · TỔNG QUAN SIÊU THỊ"
+        lbKickerChao.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        lbKickerChao.textColor = BangMauBCTD.vangSang
+        lbKickerChao.numberOfLines = 0
+        lbKickerChao.lineBreakMode = .byWordWrapping
+        lbKickerChao.adjustsFontSizeToFitWidth = false
+        lbKickerChao.translatesAutoresizingMaskIntoConstraints = false
+        theChao.addSubview(lbKickerChao)
+
+        nutChonCaTongQuan.titleLabel?.font = .systemFont(ofSize: 12.0, weight: .bold)
+        nutChonCaTongQuan.titleLabel?.numberOfLines = 0
+        nutChonCaTongQuan.titleLabel?.lineBreakMode = .byWordWrapping
+        nutChonCaTongQuan.titleLabel?.adjustsFontSizeToFitWidth = false
+        nutChonCaTongQuan.backgroundColor = BangMauBCTD.vangSang
+        nutChonCaTongQuan.tintColor = BangMauBCTD.chuTrenNenVang
+        nutChonCaTongQuan.setTitleColor(BangMauBCTD.chuTrenNenVang, for: .normal)
+        nutChonCaTongQuan.setTitleColor(BangMauBCTD.chuTrenNenVang, for: .highlighted)
+        nutChonCaTongQuan.layer.cornerRadius = 8
+        nutChonCaTongQuan.layer.borderWidth = 1
+        nutChonCaTongQuan.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+        nutChonCaTongQuan.contentEdgeInsets = UIEdgeInsets(top: 6, left: 9, bottom: 6, right: 9)
+        nutChonCaTongQuan.setContentHuggingPriority(.required, for: .horizontal)
+        nutChonCaTongQuan.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nutChonCaTongQuan.showsMenuAsPrimaryAction = true
+
+        nutChonNVTongQuan.titleLabel?.font = .systemFont(ofSize: 12.0, weight: .bold)
+        nutChonNVTongQuan.titleLabel?.numberOfLines = 0
+        nutChonNVTongQuan.titleLabel?.lineBreakMode = .byWordWrapping
+        nutChonNVTongQuan.titleLabel?.adjustsFontSizeToFitWidth = false
+        nutChonNVTongQuan.backgroundColor = BangMauBCTD.nenThe
+        nutChonNVTongQuan.tintColor = BangMauBCTD.xanhChuDaoDam
+        nutChonNVTongQuan.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutChonNVTongQuan.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .highlighted)
+        nutChonNVTongQuan.layer.cornerRadius = 8
+        nutChonNVTongQuan.layer.borderWidth = 1
+        nutChonNVTongQuan.layer.borderColor = BangMauBCTD.vangSang.cgColor
+        nutChonNVTongQuan.contentEdgeInsets = UIEdgeInsets(top: 6, left: 9, bottom: 6, right: 9)
+        nutChonNVTongQuan.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        nutChonNVTongQuan.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        nutChonNVTongQuan.addTarget(self, action: #selector(moBangChonNhanVienTrongCaTongQuan), for: .touchUpInside)
+
+        let hangCbbTongQuan = UIStackView(arrangedSubviews: [nutChonCaTongQuan, nutChonNVTongQuan])
+        hangCbbTongQuan.axis = .horizontal
+        hangCbbTongQuan.spacing = 8
+        hangCbbTongQuan.alignment = .center
+        hangCbbTongQuan.distribution = .fill
+        hangCbbTongQuan.translatesAutoresizingMaskIntoConstraints = false
+        theChao.addSubview(hangCbbTongQuan)
+        capNhatMenuCaTongQuan()
+        capNhatMenuNVTongQuan()
+
+        nhanTomTatTongQuan.font = .systemFont(ofSize: 14, weight: .medium)
+        nhanTomTatTongQuan.textColor = BangMauBCTD.chuChinh
+        nhanTomTatTongQuan.backgroundColor = BangMauBCTD.nenThe
+        nhanTomTatTongQuan.layer.cornerRadius = 10
+        nhanTomTatTongQuan.isEditable = false
+        nhanTomTatTongQuan.isScrollEnabled = true
+        nhanTomTatTongQuan.showsVerticalScrollIndicator = true
+        nhanTomTatTongQuan.textContainerInset = UIEdgeInsets(top: 8, left: 4, bottom: 8, right: 4)
+        nhanTomTatTongQuan.translatesAutoresizingMaskIntoConstraints = false
+        theChao.addSubview(nhanTomTatTongQuan)
+
+        let nhanHuongDan = UILabel()
+        nhanHuongDan.text = "TRUY CẬP NHANH BÁO CÁO AI · XEM SỐ · NHẬP SỐ · XUẤT ẢNH & CÀI ĐẶT"
+        nhanHuongDan.font = .systemFont(ofSize: 11.5, weight: .bold)
+        nhanHuongDan.textColor = BangMauBCTD.chuPhu
+        nhanHuongDan.numberOfLines = 0
+        nhanHuongDan.lineBreakMode = .byWordWrapping
+        nhanHuongDan.adjustsFontSizeToFitWidth = false
+
+        let nutMoBaoCao = taoNutLoiTatTongQuan(
+            tieuDe: "📰 Báo cáo",
+            moTa: "Chọn nội dung, nhóm hàng và nhân viên cần nhắc; xuất ảnh và tự động copy nội dung",
+            mau: BangMauBCTD.vangChuDao,
+            tag: 100
+        )
+        let nutMoXemSo = taoNutLoiTatTongQuan(
+            tieuDe: "👁️ 1. Xem số (Lũy kế · Realtime · Biểu đồ · Nhân viên)",
+            moTa: "Xem bảng thi đua Lũy kế, Realtime, Biểu đồ sức khỏe 16 NV & Bảng xếp hạng NV",
+            mau: BangMauBCTD.xanhChuDao,
+            tag: 101
+        )
+        let nutMoNhapSo = taoNutLoiTatTongQuan(
+            tieuDe: "📥 2. Nhập số (Nhập tất cả Lũy kế & Nhập tất cả Realtime)",
+            moTa: "Mở bảng nhập dữ liệu nhanh: quét tất cả ảnh Lũy kế, tất cả ảnh Realtime hoặc nhập tay",
+            mau: BangMauBCTD.xanhDatVach,
+            tag: 102
+        )
+        let nutMoXuatAnh = taoNutLoiTatTongQuan(
+            tieuDe: "🖼️ 3. Xuất ảnh & Copy JSON tạo file",
+            moTa: "Chọn loại ảnh cần xuất, xem/sửa ô Text báo cáo, tự động Copy nội dung kèm ảnh gửi LINE",
+            mau: BangMauBCTD.xanhBienChuDao,
+            tag: 103
+        )
+        let nutMoCaiDat = taoNutLoiTatTongQuan(
+            tieuDe: "⚙️ Cài đặt",
+            moTa: "Chia target mặt hàng, quản lý danh sách nhân viên và chọn kiểu hiển thị",
+            mau: BangMauBCTD.indigoDam,
+            tag: 105
+        )
+
+        ngan.addArrangedSubview(theChao)
+
+        NSLayoutConstraint.activate([
+            khungTongQuan.topAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor),
+            khungTongQuan.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            khungTongQuan.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            khungTongQuan.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+
+            cuon.topAnchor.constraint(equalTo: khungTongQuan.topAnchor),
+            cuon.leadingAnchor.constraint(equalTo: khungTongQuan.leadingAnchor),
+            cuon.trailingAnchor.constraint(equalTo: khungTongQuan.trailingAnchor),
+            cuon.bottomAnchor.constraint(equalTo: khungTongQuan.bottomAnchor),
+
+            ngan.topAnchor.constraint(equalTo: cuon.contentLayoutGuide.topAnchor, constant: 12),
+            ngan.leadingAnchor.constraint(equalTo: cuon.contentLayoutGuide.leadingAnchor, constant: 12),
+            ngan.trailingAnchor.constraint(equalTo: cuon.contentLayoutGuide.trailingAnchor, constant: -12),
+            ngan.bottomAnchor.constraint(equalTo: cuon.contentLayoutGuide.bottomAnchor, constant: -16),
+            ngan.widthAnchor.constraint(equalTo: cuon.frameLayoutGuide.widthAnchor, constant: -24),
+
+            vachVangChao.topAnchor.constraint(equalTo: theChao.topAnchor),
+            vachVangChao.bottomAnchor.constraint(equalTo: theChao.bottomAnchor),
+            vachVangChao.leadingAnchor.constraint(equalTo: theChao.leadingAnchor),
+            vachVangChao.widthAnchor.constraint(equalToConstant: 5),
+
+            lbKickerChao.topAnchor.constraint(equalTo: theChao.topAnchor, constant: 10),
+            lbKickerChao.leadingAnchor.constraint(equalTo: vachVangChao.trailingAnchor, constant: 12),
+            lbKickerChao.trailingAnchor.constraint(equalTo: theChao.trailingAnchor, constant: -14),
+
+            hangCbbTongQuan.topAnchor.constraint(equalTo: lbKickerChao.bottomAnchor, constant: 8),
+            hangCbbTongQuan.leadingAnchor.constraint(equalTo: vachVangChao.trailingAnchor, constant: 12),
+            hangCbbTongQuan.trailingAnchor.constraint(lessThanOrEqualTo: theChao.trailingAnchor, constant: -14),
+
+            nhanTomTatTongQuan.topAnchor.constraint(equalTo: hangCbbTongQuan.bottomAnchor, constant: 8),
+            nhanTomTatTongQuan.leadingAnchor.constraint(equalTo: vachVangChao.trailingAnchor, constant: 12),
+            nhanTomTatTongQuan.trailingAnchor.constraint(equalTo: theChao.trailingAnchor, constant: -14),
+            nhanTomTatTongQuan.bottomAnchor.constraint(equalTo: theChao.bottomAnchor, constant: -14),
+            nhanTomTatTongQuan.heightAnchor.constraint(equalToConstant: max(420, UIScreen.main.bounds.height * 0.75))
+        ])
+    }
+
+    func taoNutLoiTatTongQuan(tieuDe: String, moTa: String, mau: UIColor, tag: Int) -> UIControl {
+        let the = UIControl()
+        the.tag = tag
+        the.backgroundColor = BangMauBCTD.nenThe
+        the.layer.cornerRadius = 11
+        the.layer.borderWidth = 1
+        the.layer.borderColor = BangMauBCTD.vienThe.cgColor
+        the.clipsToBounds = true
+        the.addTarget(self, action: #selector(bamLoiTatTongQuan(_:)), for: .touchUpInside)
+
+        let vachTrai = UIView()
+        vachTrai.backgroundColor = mau
+        vachTrai.isUserInteractionEnabled = false
+        vachTrai.translatesAutoresizingMaskIntoConstraints = false
+        the.addSubview(vachTrai)
+
+        let lbChinh = UILabel()
+        lbChinh.text = tieuDe
+        lbChinh.font = .systemFont(ofSize: 14.5, weight: .bold)
+        lbChinh.textColor = BangMauBCTD.chuChinh
+        lbChinh.numberOfLines = 0
+        lbChinh.lineBreakMode = .byWordWrapping
+        lbChinh.adjustsFontSizeToFitWidth = false
+        lbChinh.isUserInteractionEnabled = false
+        lbChinh.translatesAutoresizingMaskIntoConstraints = false
+
+        let lbPhu = UILabel()
+        lbPhu.text = moTa
+        lbPhu.font = .systemFont(ofSize: 12.5, weight: .medium)
+        lbPhu.textColor = BangMauBCTD.chuMo
+        lbPhu.numberOfLines = 0
+        lbPhu.lineBreakMode = .byWordWrapping
+        lbPhu.adjustsFontSizeToFitWidth = false
+        lbPhu.isUserInteractionEnabled = false
+        lbPhu.translatesAutoresizingMaskIntoConstraints = false
+
+        the.addSubview(lbChinh)
+        the.addSubview(lbPhu)
+
+        NSLayoutConstraint.activate([
+            vachTrai.topAnchor.constraint(equalTo: the.topAnchor),
+            vachTrai.bottomAnchor.constraint(equalTo: the.bottomAnchor),
+            vachTrai.leadingAnchor.constraint(equalTo: the.leadingAnchor),
+            vachTrai.widthAnchor.constraint(equalToConstant: 4.5),
+
+            lbChinh.topAnchor.constraint(equalTo: the.topAnchor, constant: 12),
+            lbChinh.leadingAnchor.constraint(equalTo: vachTrai.trailingAnchor, constant: 12),
+            lbChinh.trailingAnchor.constraint(equalTo: the.trailingAnchor, constant: -14),
+
+            lbPhu.topAnchor.constraint(equalTo: lbChinh.bottomAnchor, constant: 4),
+            lbPhu.leadingAnchor.constraint(equalTo: vachTrai.trailingAnchor, constant: 12),
+            lbPhu.trailingAnchor.constraint(equalTo: the.trailingAnchor, constant: -14),
+            lbPhu.bottomAnchor.constraint(equalTo: the.bottomAnchor, constant: -12)
+        ])
+        return the
+    }
+
+    @objc func bamLoiTatTongQuan(_ sender: UIControl) {
+        switch sender.tag {
+        case 100:
+            mucMenuChinh = .baoCao
+        case 101:
+            mucMenuChinh = .doSoXemSo
+            mucConDoSo = .xemSo
+        case 102:
+            mucMenuChinh = .doSoXemSo
+            mucConDoSo = .nhapSo
+        case 103:
+            mucMenuChinh = .doSoXemSo
+            mucConDoSo = .xuatAnh
+        case 105:
+            mucMenuChinh = .caiDat
+        default:
+            break
+        }
+        napDuLieu()
+    }
+
+    func capNhatMenuCaTongQuan() {
+        nutChonCaTongQuan.setTitle("Ca: \(caTongQuanDangChon.tieuDe) ▾", for: .normal)
+        let cacMuc = CaBaoCaoTongQuan.allCases.map { ca in
+            UIAction(title: ca.tieuDe, state: ca == caTongQuanDangChon ? .on : .off) { [weak self] _ in
+                guard let self else { return }
+                self.caTongQuanDangChon = ca
+                self.capNhatMenuCaTongQuan()
+                self.napDuLieu()
+            }
+        }
+        nutChonCaTongQuan.menu = UIMenu(title: "Chọn ca báo cáo", children: cacMuc)
+    }
+
+    func layTapMaNVChonTongQuan() -> Set<String> {
+        let tatCaMa = Set(KhoDuLieu.dungChung.caiDat.danhSachNhanVien.map(\.maNV))
+        guard let daLuu = maNVChonTongQuan else { return tatCaMa }
+        return daLuu.intersection(tatCaMa)
+    }
+
+    func luuMaNVChonTongQuan(_ tap: Set<String>?) {
+        maNVChonTongQuan = tap
+        if let tap = tap {
+            UserDefaults.standard.set(Array(tap), forKey: "dmx_ma_nv_chon_tong_quan_v1")
+        } else {
+            UserDefaults.standard.removeObject(forKey: "dmx_ma_nv_chon_tong_quan_v1")
+        }
+    }
+
+    func capNhatMenuNVTongQuan() {
+        let dsNV = NhanVienQuanLy.sapXepAZ(KhoDuLieu.dungChung.caiDat.danhSachNhanVien)
+        let tapDangChon = layTapMaNVChonTongQuan()
+        let tongNV = dsNV.count
+        let soChon = tapDangChon.count
+
+        if tongNV == 0 {
+            nutChonNVTongQuan.setTitle("👥 NV trong ca: 0 NV ▾", for: .normal)
+        } else if soChon >= tongNV {
+            nutChonNVTongQuan.setTitle("👥 NV trong ca: Tất cả (\(tongNV)) ▾", for: .normal)
+        } else {
+            nutChonNVTongQuan.setTitle("👥 NV trong ca: \(soChon)/\(tongNV) NV ▾", for: .normal)
+        }
+    }
+
+    @objc func moBangChonNhanVienTrongCaTongQuan() {
+        let dsNV = NhanVienQuanLy.sapXepAZ(KhoDuLieu.dungChung.caiDat.danhSachNhanVien)
+        guard !dsNV.isEmpty else { return }
+
+        let hop = UIViewController()
+        hop.view.backgroundColor = UIColor.black.withAlphaComponent(0.12)
+
+        // Khung thẻ chính mang phong cách thương hiệu Điện Máy Xanh (Nền Xanh chủ đạo + Viền Vàng đậm + Vạch Vàng trái)
+        let khungDMX = UIView()
+        khungDMX.backgroundColor = BangMauBCTD.xanhChuDao
+        khungDMX.layer.cornerRadius = 18
+        khungDMX.layer.borderWidth = 2.5
+        khungDMX.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+        khungDMX.clipsToBounds = true
+        khungDMX.translatesAutoresizingMaskIntoConstraints = false
+        hop.view.addSubview(khungDMX)
+
+        let vachVangTrai = UIView()
+        vachVangTrai.backgroundColor = BangMauBCTD.vangSang
+        vachVangTrai.translatesAutoresizingMaskIntoConstraints = false
+        khungDMX.addSubview(vachVangTrai)
+
+        let lbTieuDe = UILabel()
+        lbTieuDe.text = "👥 CHỌN NHÂN VIÊN TRONG CA"
+        lbTieuDe.font = .systemFont(ofSize: 15.0, weight: .heavy)
+        lbTieuDe.textColor = BangMauBCTD.vangSang
+        lbTieuDe.numberOfLines = 0
+        lbTieuDe.lineBreakMode = .byWordWrapping
+        lbTieuDe.adjustsFontSizeToFitWidth = false
+
+        let nutXong = UIButton(type: .system, primaryAction: UIAction { [weak hop] _ in
+            hop?.dismiss(animated: true)
+        })
+        nutXong.setTitle("Xong", for: .normal)
+        nutXong.titleLabel?.font = .systemFont(ofSize: 13.5, weight: .heavy)
+        nutXong.titleLabel?.numberOfLines = 0
+        nutXong.titleLabel?.lineBreakMode = .byWordWrapping
+        nutXong.titleLabel?.adjustsFontSizeToFitWidth = false
+        nutXong.backgroundColor = BangMauBCTD.vangSang
+        nutXong.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
+        nutXong.layer.cornerRadius = 9
+        nutXong.layer.borderWidth = 1.2
+        nutXong.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+        nutXong.contentEdgeInsets = UIEdgeInsets(top: 6, left: 14, bottom: 6, right: 14)
+        nutXong.setContentHuggingPriority(.required, for: .horizontal)
+        nutXong.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let hangDau = UIStackView(arrangedSubviews: [lbTieuDe, nutXong])
+        hangDau.axis = .horizontal
+        hangDau.spacing = 8
+        hangDau.alignment = .center
+
+        let nhanMoTa = UILabel()
+        nhanMoTa.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        nhanMoTa.textColor = .white
+        nhanMoTa.numberOfLines = 0
+        nhanMoTa.lineBreakMode = .byWordWrapping
+        nhanMoTa.adjustsFontSizeToFitWidth = false
+
+        let nutAll = UIButton(type: .system)
+        nutAll.setTitle("✅ Chọn tất cả (\(dsNV.count))", for: .normal)
+        nutAll.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .heavy)
+        nutAll.titleLabel?.numberOfLines = 0
+        nutAll.titleLabel?.lineBreakMode = .byWordWrapping
+        nutAll.titleLabel?.adjustsFontSizeToFitWidth = false
+        nutAll.backgroundColor = BangMauBCTD.vangSang
+        nutAll.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
+        nutAll.layer.cornerRadius = 9
+        nutAll.layer.borderWidth = 1.5
+        nutAll.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+        nutAll.contentEdgeInsets = UIEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
+
+        let nutNone = UIButton(type: .system)
+        nutNone.setTitle("⬜ Bỏ chọn tất cả", for: .normal)
+        nutNone.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .bold)
+        nutNone.titleLabel?.numberOfLines = 0
+        nutNone.titleLabel?.lineBreakMode = .byWordWrapping
+        nutNone.titleLabel?.adjustsFontSizeToFitWidth = false
+        nutNone.backgroundColor = BangMauBCTD.nenThePhu
+        nutNone.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutNone.layer.cornerRadius = 9
+        nutNone.layer.borderWidth = 1.5
+        nutNone.layer.borderColor = BangMauBCTD.vangSang.cgColor
+        nutNone.contentEdgeInsets = UIEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
+
+        let hangNut = UIStackView(arrangedSubviews: [nutAll, nutNone])
+        hangNut.axis = .horizontal
+        hangNut.spacing = 8
+        hangNut.distribution = .fillEqually
+
+        // Khung trắng bên trong viền vàng chứa danh sách nhân viên
+        let khungDanhSach = UIView()
+        khungDanhSach.backgroundColor = BangMauBCTD.nenThe
+        khungDanhSach.layer.cornerRadius = 12
+        khungDanhSach.layer.borderWidth = 1.8
+        khungDanhSach.layer.borderColor = BangMauBCTD.vangSang.cgColor
+        khungDanhSach.clipsToBounds = true
+
+        let cuon = UIScrollView()
+        cuon.alwaysBounceVertical = true
+        cuon.translatesAutoresizingMaskIntoConstraints = false
+        khungDanhSach.addSubview(cuon)
+
+        let nganDS = UIStackView()
+        nganDS.axis = .vertical
+        nganDS.spacing = 7
+        nganDS.translatesAutoresizingMaskIntoConstraints = false
+        cuon.addSubview(nganDS)
+
+        var cacNutHang: [(nv: NhanVienQuanLy, nut: UIButton, vachVang: UIView)] = []
+
+        func capNhatTrangThaiBang() {
+            let tap = self.layTapMaNVChonTongQuan()
+            nhanMoTa.text = "Đang chọn \(tap.count)/\(dsNV.count) nhân viên làm trong ca • Báo cáo Tổng quan chỉ phân tích các nhân viên được tích chọn:"
+            for (nv, nut, vachVang) in cacNutHang {
+                let chon = tap.contains(nv.maNV)
+                let icon = chon ? "☑️" : "⬜"
+                nut.setTitle("\(icon)  \(nv.hoTen) — Mã NV: \(nv.maNV)", for: .normal)
+                if chon {
+                    nut.backgroundColor = BangMauBCTD.vangNhatNen
+                    nut.layer.borderWidth = 1.8
+                    nut.layer.borderColor = BangMauBCTD.xanhChuDao.cgColor
+                    nut.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+                    vachVang.backgroundColor = BangMauBCTD.vangChuDao
+                    vachVang.isHidden = false
+                } else {
+                    nut.backgroundColor = BangMauBCTD.nenThe
+                    nut.layer.borderWidth = 1.0
+                    nut.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+                    nut.setTitleColor(BangMauBCTD.chuPhu, for: .normal)
+                    vachVang.isHidden = true
+                }
+            }
+        }
+
+        for nv in dsNV {
+            let nut = UIButton(type: .system, primaryAction: UIAction { [weak self] _ in
+                guard let self else { return }
+                var tap = self.layTapMaNVChonTongQuan()
+                if tap.contains(nv.maNV) {
+                    tap.remove(nv.maNV)
+                } else {
+                    tap.insert(nv.maNV)
+                }
+                let tatCa = Set(dsNV.map(\.maNV))
+                self.luuMaNVChonTongQuan(tap == tatCa ? nil : tap)
+                capNhatTrangThaiBang()
+                self.capNhatMenuNVTongQuan()
+                self.napDuLieu()
+            })
+            nut.titleLabel?.font = .systemFont(ofSize: 14.0, weight: .bold)
+            nut.titleLabel?.numberOfLines = 0
+            nut.titleLabel?.lineBreakMode = .byWordWrapping
+            nut.titleLabel?.adjustsFontSizeToFitWidth = false
+            nut.contentHorizontalAlignment = .left
+            nut.contentEdgeInsets = UIEdgeInsets(top: 11, left: 14, bottom: 11, right: 12)
+            nut.layer.cornerRadius = 10
+            nut.clipsToBounds = true
+
+            let vachVang = UIView()
+            vachVang.backgroundColor = BangMauBCTD.vangChuDao
+            vachVang.isUserInteractionEnabled = false
+            vachVang.translatesAutoresizingMaskIntoConstraints = false
+            nut.addSubview(vachVang)
+            NSLayoutConstraint.activate([
+                vachVang.topAnchor.constraint(equalTo: nut.topAnchor),
+                vachVang.bottomAnchor.constraint(equalTo: nut.bottomAnchor),
+                vachVang.leadingAnchor.constraint(equalTo: nut.leadingAnchor),
+                vachVang.widthAnchor.constraint(equalToConstant: 5)
+            ])
+
+            cacNutHang.append((nv, nut, vachVang))
+            nganDS.addArrangedSubview(nut)
+        }
+
+        nutAll.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.luuMaNVChonTongQuan(nil)
+            capNhatTrangThaiBang()
+            self.capNhatMenuNVTongQuan()
+            self.napDuLieu()
+        }, for: .touchUpInside)
+
+        nutNone.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.luuMaNVChonTongQuan([])
+            capNhatTrangThaiBang()
+            self.capNhatMenuNVTongQuan()
+            self.napDuLieu()
+        }, for: .touchUpInside)
+
+        capNhatTrangThaiBang()
+
+        [hangDau, nhanMoTa, hangNut, khungDanhSach].forEach {
+            $0.translatesAutoresizingMaskIntoConstraints = false
+            khungDMX.addSubview($0)
+        }
+
+        NSLayoutConstraint.activate([
+            khungDMX.topAnchor.constraint(equalTo: hop.view.safeAreaLayoutGuide.topAnchor, constant: 8),
+            khungDMX.leadingAnchor.constraint(equalTo: hop.view.leadingAnchor, constant: 8),
+            khungDMX.trailingAnchor.constraint(equalTo: hop.view.trailingAnchor, constant: -8),
+            khungDMX.bottomAnchor.constraint(equalTo: hop.view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
+
+            vachVangTrai.topAnchor.constraint(equalTo: khungDMX.topAnchor),
+            vachVangTrai.bottomAnchor.constraint(equalTo: khungDMX.bottomAnchor),
+            vachVangTrai.leadingAnchor.constraint(equalTo: khungDMX.leadingAnchor),
+            vachVangTrai.widthAnchor.constraint(equalToConstant: 5),
+
+            hangDau.topAnchor.constraint(equalTo: khungDMX.topAnchor, constant: 12),
+            hangDau.leadingAnchor.constraint(equalTo: vachVangTrai.trailingAnchor, constant: 12),
+            hangDau.trailingAnchor.constraint(equalTo: khungDMX.trailingAnchor, constant: -12),
+
+            nhanMoTa.topAnchor.constraint(equalTo: hangDau.bottomAnchor, constant: 6),
+            nhanMoTa.leadingAnchor.constraint(equalTo: vachVangTrai.trailingAnchor, constant: 12),
+            nhanMoTa.trailingAnchor.constraint(equalTo: khungDMX.trailingAnchor, constant: -12),
+
+            hangNut.topAnchor.constraint(equalTo: nhanMoTa.bottomAnchor, constant: 10),
+            hangNut.leadingAnchor.constraint(equalTo: vachVangTrai.trailingAnchor, constant: 12),
+            hangNut.trailingAnchor.constraint(equalTo: khungDMX.trailingAnchor, constant: -12),
+
+            khungDanhSach.topAnchor.constraint(equalTo: hangNut.bottomAnchor, constant: 10),
+            khungDanhSach.leadingAnchor.constraint(equalTo: vachVangTrai.trailingAnchor, constant: 10),
+            khungDanhSach.trailingAnchor.constraint(equalTo: khungDMX.trailingAnchor, constant: -10),
+            khungDanhSach.bottomAnchor.constraint(equalTo: khungDMX.bottomAnchor, constant: -10),
+
+            cuon.topAnchor.constraint(equalTo: khungDanhSach.topAnchor),
+            cuon.leadingAnchor.constraint(equalTo: khungDanhSach.leadingAnchor),
+            cuon.trailingAnchor.constraint(equalTo: khungDanhSach.trailingAnchor),
+            cuon.bottomAnchor.constraint(equalTo: khungDanhSach.bottomAnchor),
+
+            nganDS.topAnchor.constraint(equalTo: cuon.contentLayoutGuide.topAnchor, constant: 10),
+            nganDS.leadingAnchor.constraint(equalTo: cuon.frameLayoutGuide.leadingAnchor, constant: 10),
+            nganDS.trailingAnchor.constraint(equalTo: cuon.frameLayoutGuide.trailingAnchor, constant: -10),
+            nganDS.bottomAnchor.constraint(equalTo: cuon.contentLayoutGuide.bottomAnchor, constant: -14)
+        ])
+
+        hop.modalPresentationStyle = .pageSheet
+        if let sheet = hop.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+            sheet.prefersGrabberVisible = true
+        }
+        present(hop, animated: true)
+    }
+
+    @objc func saoChepTongQuan() {
+        UIPasteboard.general.string = nhanTomTatTongQuan.text
+        let tb = UIAlertController(title: "Đã sao chép", message: "Thông tin tổng quan đã được lưu vào clipboard.", preferredStyle: .alert)
+        tb.addAction(UIAlertAction(title: "Đóng", style: .default))
+        present(tb, animated: true)
+    }
+
+    func dongNhomHangTongQuan(
+        _ ds: [DongThiDua],
+        rong: String,
+        doiChieu: [DongThiDua] = [],
+        nhanDoiChieu: String = ""
+    ) -> [String] {
+        guard !ds.isEmpty else { return ["• \(rong)"] }
+        return ds.prefix(5).enumerated().map { viTri, dong in
+            let thucHien = dong.thucHien.chuoiSoGonVN
+            let target = dong.target.chuoiSoGonVN
+            let tyLe = dong.phanTramHT.chuoiPhanTram
+            let khoa = KhoDuLieu.chuanHoaKhoaSoSanh(dong.tenNganhHang)
+            let cungNganh = doiChieu.first {
+                $0.loaiChiTieu == dong.loaiChiTieu && KhoDuLieu.chuanHoaKhoaSoSanh($0.tenNganhHang) == khoa
+            }
+            let soSanh = cungNganh.map { " · \(nhanDoiChieu) \($0.phanTramHT.chuoiPhanTram)" } ?? ""
+            return "\(viTri + 1). \(dong.tenNganhHang): \(thucHien)/\(target) (\(tyLe))\(soSanh)"
+        }
+    }
+
+    func ganKhungChuaCoBan(_ khung: UIView) {
+        khung.backgroundColor = BangMauBCTD.nenTrang
+        khung.isHidden = true
+        khung.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(khung)
+        NSLayoutConstraint.activate([
+            khung.topAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor),
+            khung.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            khung.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            khung.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+        ])
+    }
+
+    func nhungManHinhCon(_ vc: UIViewController, vao khung: UIView) {
+        addChild(vc)
+        vc.view.translatesAutoresizingMaskIntoConstraints = false
+        khung.addSubview(vc.view)
+        vc.didMove(toParent: self)
+        NSLayoutConstraint.activate([
+            vc.view.topAnchor.constraint(equalTo: khung.topAnchor),
+            vc.view.leadingAnchor.constraint(equalTo: khung.leadingAnchor),
+            vc.view.trailingAnchor.constraint(equalTo: khung.trailingAnchor),
+            vc.view.bottomAnchor.constraint(equalTo: khung.bottomAnchor)
+        ])
+    }
+
+    /// Chỉ khởi tạo các màn hình nặng (WKWebView, MKMapView, Cài đặt, Quản trị...) đúng lúc người dùng mở mục đó
+    /// thay vì tạo toàn bộ trong viewDidLoad, giúp tốc độ mở app giảm từ ~5 giây xuống gần như tức thời.
+    func damBaoDaNhungManHinhCon(cho muc: MucMenuChinh) {
+        switch muc {
+        case .baoCao:
+            guard !daNhungBaoCao else { return }
+            daNhungBaoCao = true
+            nhungManHinhCon(manHinhBanTinNhung, vao: khungBaoCao)
+        case .caiDat, .taiKhoanHopThu:
+            guard !daNhungCaiDat else { return }
+            daNhungCaiDat = true
+            nhungManHinhCon(manHinhCaiDatNhung, vao: khungTaiKhoanHopThu)
+            manHinhCaiDatNhung.khiThayDoiCaiDat = { [weak self] in
+                self?.dsThiDuaDaNapUI = nil
+                self?.napDuLieu()
+            }
+        case .quanTri:
+            guard !daNhungQuanTri else { return }
+            daNhungQuanTri = true
+            nhungManHinhCon(manHinhQuanTriNhung, vao: khungQuanTri)
+        case .trinhDuyet:
+            guard !daNhungTrinhDuyet else { return }
+            daNhungTrinhDuyet = true
+            nhungManHinhCon(manHinhTrinhDuyetNhung, vao: khungTrinhDuyet)
+        case .truyenThong:
+            guard !daNhungTruyenThong else { return }
+            daNhungTruyenThong = true
+            nhungManHinhCon(manHinhTruyenThongNhung, vao: khungTruyenThong)
+        case .banDoKhuVuc:
+            guard !daNhungBanDoKhuVuc else { return }
+            daNhungBanDoKhuVuc = true
+            nhungManHinhCon(manHinhBanDoKhuVucNhung, vao: khungBanDoKhuVuc)
+        case .thiDuaTinh:
+            guard DichVuDongBo.dungChung.choXemThiDuaTinh, !daNhungThiDuaTinh else { return }
+            daNhungThiDuaTinh = true
+            nhungManHinhCon(manHinhThiDuaTinhNhung, vao: khungThiDuaTinh)
+        case .donHangDiaChi:
+            guard DichVuDongBo.dungChung.choXemDonHangXa, !daNhungDonHangDiaChi else { return }
+            daNhungDonHangDiaChi = true
+            nhungManHinhCon(manHinhDonHangDiaChiNhung, vao: khungDonHangDiaChi)
+        default:
+            break
+        }
+    }
+
+    func taoKhungBaoCao() {
+        ganKhungChuaCoBan(khungBaoCao)
+    }
+
+    func taoKhungTaiKhoanHopThu() {
+        ganKhungChuaCoBan(khungTaiKhoanHopThu)
+    }
+
+    func taoKhungQuanTri() {
+        ganKhungChuaCoBan(khungQuanTri)
+    }
+
+    func taoKhungTrinhDuyet() {
+        ganKhungChuaCoBan(khungTrinhDuyet)
+    }
+
+    func taoKhungTruyenThong() {
+        ganKhungChuaCoBan(khungTruyenThong)
+    }
+
+    func taoKhungBanDoKhuVuc() {
+        ganKhungChuaCoBan(khungBanDoKhuVuc)
+    }
+
+    func taoKhungThiDuaTinh() {
+        ganKhungChuaCoBan(khungThiDuaTinh)
+    }
+
+    func taoKhungDonHangDiaChi() {
+        ganKhungChuaCoBan(khungDonHangDiaChi)
+    }
+
+    func taoKhungMucMoRong() {
+        khungMucMoRong.backgroundColor = BangMauBCTD.nenTrang
+        khungMucMoRong.isHidden = true
+        khungMucMoRong.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(khungMucMoRong)
+
+        let cuon = cuonMucMoRong
+        cuon.keyboardDismissMode = .interactive
+        cuon.alwaysBounceVertical = true
+        cuon.translatesAutoresizingMaskIntoConstraints = false
+        khungMucMoRong.addSubview(cuon)
+
+        let the = UIView()
+        the.backgroundColor = BangMauBCTD.nenThe
+        the.layer.cornerRadius = 14
+        the.layer.borderWidth = 1
+        the.layer.borderColor = BangMauBCTD.vienThe.cgColor
+        the.translatesAutoresizingMaskIntoConstraints = false
+        cuon.addSubview(the)
+
+        bieuTuongMucMoRong.tintColor = BangMauBCTD.xanhChuDao
+        bieuTuongMucMoRong.contentMode = .scaleAspectFit
+        bieuTuongMucMoRong.translatesAutoresizingMaskIntoConstraints = false
+
+        nhanTieuDeMucMoRong.font = .systemFont(ofSize: 18, weight: .heavy)
+        nhanTieuDeMucMoRong.textColor = BangMauBCTD.chuChinh
+        nhanTieuDeMucMoRong.textAlignment = .center
+        nhanTieuDeMucMoRong.numberOfLines = 0
+        nhanTieuDeMucMoRong.lineBreakMode = .byWordWrapping
+        nhanTieuDeMucMoRong.adjustsFontSizeToFitWidth = false
+
+        nhanMoTaMucMoRong.font = .systemFont(ofSize: 14, weight: .medium)
+        nhanMoTaMucMoRong.textColor = BangMauBCTD.chuPhu
+        nhanMoTaMucMoRong.textAlignment = .center
+        nhanMoTaMucMoRong.numberOfLines = 0
+        nhanMoTaMucMoRong.lineBreakMode = .byWordWrapping
+        nhanMoTaMucMoRong.adjustsFontSizeToFitWidth = false
+
+        nganHanhDongMucMoRong.axis = .vertical
+        nganHanhDongMucMoRong.spacing = 10
+
+        let ngan = UIStackView(arrangedSubviews: [bieuTuongMucMoRong, nhanTieuDeMucMoRong, nhanMoTaMucMoRong, nganHanhDongMucMoRong])
+        ngan.axis = .vertical
+        ngan.spacing = 12
+        ngan.alignment = .fill
+        ngan.translatesAutoresizingMaskIntoConstraints = false
+        the.addSubview(ngan)
+
+        NSLayoutConstraint.activate([
+            khungMucMoRong.topAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor),
+            khungMucMoRong.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            khungMucMoRong.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            khungMucMoRong.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+
+            cuon.topAnchor.constraint(equalTo: khungMucMoRong.topAnchor),
+            cuon.leadingAnchor.constraint(equalTo: khungMucMoRong.leadingAnchor),
+            cuon.trailingAnchor.constraint(equalTo: khungMucMoRong.trailingAnchor),
+            cuon.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+
+            the.topAnchor.constraint(equalTo: cuon.contentLayoutGuide.topAnchor, constant: 10),
+            the.leadingAnchor.constraint(equalTo: cuon.contentLayoutGuide.leadingAnchor, constant: 10),
+            the.trailingAnchor.constraint(equalTo: cuon.contentLayoutGuide.trailingAnchor, constant: -10),
+            the.bottomAnchor.constraint(equalTo: cuon.contentLayoutGuide.bottomAnchor, constant: -18),
+            the.widthAnchor.constraint(equalTo: cuon.frameLayoutGuide.widthAnchor, constant: -20),
+
+            ngan.topAnchor.constraint(equalTo: the.topAnchor, constant: 14),
+            ngan.leadingAnchor.constraint(equalTo: the.leadingAnchor, constant: 12),
+            ngan.trailingAnchor.constraint(equalTo: the.trailingAnchor, constant: -12),
+            ngan.bottomAnchor.constraint(equalTo: the.bottomAnchor, constant: -14)
+        ])
+    }
+
+    @objc func anBanPhimXuatFile() {
+        view.endEditing(true)
+    }
+
+    func taoMenuTruotBenTrai() {
+        lopNenMoMenu.backgroundColor = UIColor.black.withAlphaComponent(0.35)
+        lopNenMoMenu.alpha = 0
+        lopNenMoMenu.isHidden = true
+        lopNenMoMenu.translatesAutoresizingMaskIntoConstraints = false
+        lopNenMoMenu.addTarget(self, action: #selector(anMenu), for: .touchUpInside)
+        view.addSubview(lopNenMoMenu)
+
+        menuBenTrai.isHidden = true
+        menuBenTrai.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(menuBenTrai)
+
+        let rgTrai = menuBenTrai.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: -chieuRongMenu)
+        rangBuocTraiMenu = rgTrai
+
+        NSLayoutConstraint.activate([
+            lopNenMoMenu.topAnchor.constraint(equalTo: view.topAnchor),
+            lopNenMoMenu.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            lopNenMoMenu.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            lopNenMoMenu.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            menuBenTrai.topAnchor.constraint(equalTo: view.topAnchor),
+            menuBenTrai.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            menuBenTrai.widthAnchor.constraint(equalToConstant: chieuRongMenu),
+            rgTrai
+        ])
+
+        menuBenTrai.khiChonMucChinh = { [weak self] muc in
+            guard let self = self else { return }
+            guard DichVuDongBo.dungChung.coQuyenMoMuc(muc) else {
+                self.anMenu(animated: true)
+                return
+            }
+            self.mucMenuChinh = muc
+            if muc == .doSoXemSo {
+                self.mucConDoSo = .xemSo
+                self.tabXemSo = .luyKe
+                self.cheDoDoanhThu = .luyKe
+            }
+            if muc == .nhanVien { self.mucConDoSo = .xemSo; self.tabXemSo = .nhanVien }
+            if muc == .tonKho { self.mucConDoSo = .xemSo; self.tabXemSo = .tonKho }
+            self.anMenu(animated: true)
+            self.napDuLieu()
+        }
+
+        menuBenTrai.khiChonMucConDoSo = { [weak self] mucCon in
+            guard let self = self else { return }
+            self.mucMenuChinh = .doSoXemSo
+            self.mucConDoSo = mucCon
+            self.anMenu(animated: true)
+            self.napDuLieu()
+        }
+
+        menuBenTrai.khiBamDangXuat = { [weak self] in
+            guard let self = self else { return }
+            self.anMenu(animated: true)
+            self.xacNhanDangXuatTuMenu()
+        }
+
+        let vuotMoMenu = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(xuLyVuotMepTrai(_:)))
+        vuotMoMenu.edges = .left
+        view.addGestureRecognizer(vuotMoMenu)
+    }
+
+    @objc func xuLyVuotMepTrai(_ gesture: UIScreenEdgePanGestureRecognizer) {
+        if gesture.state == .began && !dangMoMenu {
+            hienMenu(animated: true)
+        }
+    }
+
+    func xacNhanDangXuatTuMenu() {
+        let tenTK = DichVuDongBo.dungChung.tenDangNhap.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tieuDe = tenTK.isEmpty ? "🚪 Đăng xuất tài khoản DMX?" : "🚪 Đăng xuất \"\(tenTK)\"?"
+        if KhoKeychainFacebookFanpage.dungChung.coKhoaDaLuuCuaTaiKhoanHienTai() {
+            hienHopThoaiDMX(
+                tieuDe: tieuDe,
+                noiDung: "Tài khoản này đang lưu khóa Fanpage Facebook trong Keychain trên máy (tài khoản khác đăng nhập sẽ không thấy). Bạn muốn giữ lại hay xóa luôn khóa trên máy này?",
+                cacNut: [
+                    NutHopThoaiDMX(tieuDe: "Đăng xuất (giữ khóa trên máy)", kieu: .chinh, khiBam: { _ in
+                        DichVuDongBo.dungChung.dangXuat()
+                        (UIApplication.shared.delegate as? UyQuyenUngDung)?.hienThiDangNhap()
+                    }),
+                    NutHopThoaiDMX(tieuDe: "Đăng xuất & Xóa khóa FB máy này", kieu: .nguyHiem, khiBam: { _ in
+                        KhoKeychainFacebookFanpage.dungChung.xoaTatCaCuaTaiKhoanHienTai()
+                        DichVuDongBo.dungChung.dangXuat()
+                        (UIApplication.shared.delegate as? UyQuyenUngDung)?.hienThiDangNhap()
+                    }),
+                    NutHopThoaiDMX(tieuDe: "Huỷ", kieu: .huy)
+                ]
+            )
+            return
+        }
+        hienHopXacNhanDMX(
+            tieuDe: tieuDe,
+            noiDung: "Bạn có chắc chắn muốn đăng xuất khỏi tài khoản hiện tại không?",
+            nutXacNhan: "Đăng xuất",
+            nguyHiem: true
+        ) {
+            DichVuDongBo.dungChung.dangXuat()
+            (UIApplication.shared.delegate as? UyQuyenUngDung)?.hienThiDangNhap()
+        }
+    }
+
+    func taoLopPhuTienTrinh() {
+        lopPhuTai.backgroundColor = UIColor.black.withAlphaComponent(0.35)
+        lopPhuTai.isHidden = true
+        lopPhuTai.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(lopPhuTai)
+
+        let hop = UIView()
+        hop.backgroundColor = BangMauBCTD.nenThe
+        hop.layer.cornerRadius = 16
+        hop.translatesAutoresizingMaskIntoConstraints = false
+        lopPhuTai.addSubview(hop)
+
+        vongQuay.color = BangMauBCTD.xanhChuDao
+        vongQuay.translatesAutoresizingMaskIntoConstraints = false
+
+        nhanTienTrinh.font = .systemFont(ofSize: 14, weight: .semibold)
+        nhanTienTrinh.textColor = BangMauBCTD.chuChinh
+        nhanTienTrinh.textAlignment = .center
+        nhanTienTrinh.numberOfLines = 0
+        nhanTienTrinh.lineBreakMode = .byWordWrapping
+        nhanTienTrinh.adjustsFontSizeToFitWidth = false
+        nhanTienTrinh.translatesAutoresizingMaskIntoConstraints = false
+
+        hop.addSubview(vongQuay)
+        hop.addSubview(nhanTienTrinh)
+
+        NSLayoutConstraint.activate([
+            lopPhuTai.topAnchor.constraint(equalTo: view.topAnchor),
+            lopPhuTai.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            lopPhuTai.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            lopPhuTai.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            hop.centerXAnchor.constraint(equalTo: lopPhuTai.centerXAnchor),
+            hop.centerYAnchor.constraint(equalTo: lopPhuTai.centerYAnchor),
+            hop.widthAnchor.constraint(equalToConstant: 250),
+
+            vongQuay.topAnchor.constraint(equalTo: hop.topAnchor, constant: 18),
+            vongQuay.centerXAnchor.constraint(equalTo: hop.centerXAnchor),
+
+            nhanTienTrinh.topAnchor.constraint(equalTo: vongQuay.bottomAnchor, constant: 12),
+            nhanTienTrinh.leadingAnchor.constraint(equalTo: hop.leadingAnchor, constant: 14),
+            nhanTienTrinh.trailingAnchor.constraint(equalTo: hop.trailingAnchor, constant: -14),
+            nhanTienTrinh.bottomAnchor.constraint(equalTo: hop.bottomAnchor, constant: -18)
+        ])
+    }
+
+    // MARK: - Nạp dữ liệu & Chuyển đổi mượt mà giữa các mục trong Menu
+
+    func doanhThuHienThi(_ doanhThu: ThongTinDoanhThu, cheDo: LoaiCheDoDoanhThu) -> ThongTinDoanhThu {
+        doanhThu.apDungPhanTramTarget(
+            KhoDuLieu.dungChung.caiDat.phanTramTarget(cho: cheDo),
+            cheDo: cheDo
+        )
+    }
+
+    func napDuLieu() {
+        // Notification và callback mạng có thể đến từ luồng nền. Mọi thay đổi UIKit
+        // phải được gom về main thread để tránh crash ngẫu nhiên khi đổi mục nhanh.
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.napDuLieu() }
+            return
+        }
+        // Chống nạp lồng nhau (reload bảng có thể kích hoạt callback đồng bộ).
+        // Nếu có yêu cầu mới, chỉ chạy thêm đúng một lượt ở nhịp giao diện kế tiếp.
+        guard !dangNapDuLieu else {
+            canNapDuLieuLai = true
+            return
+        }
+        dangNapDuLieu = true
+        defer {
+            dangNapDuLieu = false
+            if canNapDuLieuLai {
+                canNapDuLieuLai = false
+                DispatchQueue.main.async { [weak self] in self?.napDuLieu() }
+            }
+        }
+
+        let laThangHienTai = KhoDuLieu.laThangHienTai(ngayHienTai)
+        let chuoiNgay = "\(laThangHienTai ? "📅" : "📂") \(TienIchNgay.hienThiNgay.string(from: ngayHienTai)) ▾"
+        if nutNgay.title(for: .normal) != chuoiNgay {
+            nutNgay.setTitle(chuoiNgay, for: .normal)
+            nutNgay.sizeToFit()
+        }
+        if laThangHienTai {
+            nutNgay.backgroundColor = BangMauBCTD.nenThe
+            nutNgay.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
+            nutNgay.layer.borderColor = BangMauBCTD.vienDam.cgColor
+        } else {
+            nutNgay.backgroundColor = UIColor(red: 1.0, green: 0.95, blue: 0.82, alpha: 1.0)
+            nutNgay.setTitleColor(UIColor(red: 0.57, green: 0.31, blue: 0.03, alpha: 1.0), for: .normal)
+            nutNgay.layer.borderColor = BangMauBCTD.vangKhaVach.cgColor
+        }
+
+        let kho = KhoDuLieu.dungChung
+        let dl = kho.duLieu(cho: ngayHienTai)
+        let dsThiDuaDangChon = dl.danhSachThiDua(theo: cheDoDoanhThu)
+
+        // Chỉ cập nhật cụm 8 thẻ doanh thu khi đang ở tab Lũy kế hoặc Realtime của mục Xem số (tránh tính toán thừa khi ẩn)
+        let canHienCumDoanhThu = (mucMenuChinh == .doSoXemSo && mucConDoSo == .xemSo && (tabXemSo == .luyKe || tabXemSo == .realtime))
+        if canHienCumDoanhThu {
+            let xemDK = (cheDoDoanhThu == .luyKe && bangThiDua.dangXemDuKien)
+            let khoaCum = "\(dl.khoaNgay)|\(kho.phienBanDuLieu)|\(cheDoDoanhThu.rawValue)|\(xemDK)"
+            if khoaCumChiSoDaNapUI != khoaCum {
+                khoaCumChiSoDaNapUI = khoaCum
+                let soDat = dsThiDuaDangChon.filter { xemDK ? $0.daHoanThanhDuBao : $0.daDat }.count
+                let dtGoc = (cheDoDoanhThu == .luyKe) ? dl.doanhThu : dl.doanhThuRealtime
+                let dtDangChon = doanhThuHienThi(dtGoc, cheDo: cheDoDoanhThu)
+                cumChiSoChinh.capNhat(
+                    doanhThu: dtDangChon,
+                    soNganhDat: soDat,
+                    tongSoNganh: dsThiDuaDangChon.count,
+                    ngay: ngayHienTai,
+                    cheDo: cheDoDoanhThu,
+                    dangXemBieuDo: false
+                )
+            }
+        }
+
+        capNhatTrangThaiMuc()
+        capNhatNoiDungTheoMucDangChon(dl: dl, dsThiDuaDangChon: dsThiDuaDangChon)
+    }
+
+    /// Ảnh báo cáo cho Bot LINE hiện được dựng tự động trực tiếp trên VPS từ dữ liệu đã đồng bộ trên Supabase,
+    /// không còn dựng và tải hàng loạt ảnh từ điện thoại nữa để tiết kiệm RAM, pin và tốc độ đồng bộ.
+    func lenLichCapNhatAnhBaoCaoBot(dl: DuLieuNgayDMX, ngay: Date) {
+        congViecTaoAnhBot?.cancel()
+        congViecTaoAnhBot = nil
+        return
+    }
+
+    func taoVaTaiAnhBaoCaoBot(
+        cacLoai: Set<String>,
+        dl: DuLieuNgayDMX,
+        ngayBaoCao: Date,
+        maLanTao: UUID,
+        hoanTat: @escaping (Bool) -> Void
+    ) {
+        let ngay = dl.khoaNgay
+        let doanhThuLuyKeHienThi = doanhThuHienThi(dl.doanhThu, cheDo: .luyKe)
+        let doanhThuRealtimeHienThi = doanhThuHienThi(dl.doanhThuRealtime, cheDo: .realtime)
+        // Dùng các view riêng để dựng ảnh. Không thay đổi bảng đang hiển thị khi
+        // người dùng chuyển mục trong lúc ảnh báo cáo được tạo ngầm.
+        let bangThiDuaXuat = BangThiDuaView()
+        let bangNhanVienXuat = BangNhanVienView()
+        let bangRealtimeXuat = BangTongHopRealtimeThangView()
+        let anhLuyKeThuong: () -> UIImage? = {
+            return bangThiDuaXuat.taoAnhBaoCao(
+                ngay: ngayBaoCao, doanhThu: doanhThuLuyKeHienThi, danhSach: dl.danhSachThiDua,
+                cheDoDoanhThu: .luyKe, xemDuKien: false,
+                thongTinDonVi: dl.thongTinDonVi, capNhatLuc: dl.capNhatLuc
+            )
+        }
+        let anhLuyKeDuKien: () -> UIImage? = {
+            return bangThiDuaXuat.taoAnhBaoCao(
+                ngay: ngayBaoCao, doanhThu: doanhThuLuyKeHienThi, danhSach: dl.danhSachThiDua,
+                cheDoDoanhThu: .luyKe, xemDuKien: true,
+                thongTinDonVi: dl.thongTinDonVi, capNhatLuc: dl.capNhatLuc
+            )
+        }
+
+        let danhSachLoai = Array(cacLoai).sorted()
+        func taoAnh(_ loai: String) -> UIImage? {
+            switch loai {
+            case "luyke_du_kien":
+                return anhLuyKeDuKien()
+            case "doanhthu_thidua_luyke":
+                return anhLuyKeThuong()
+            case "doanhthu_thidua_realtime":
+                return bangThiDuaXuat.taoAnhBaoCao(
+                    ngay: ngayBaoCao, doanhThu: doanhThuRealtimeHienThi, danhSach: dl.danhSachThiDuaRealtime,
+                    cheDoDoanhThu: .realtime, xemDuKien: false,
+                    thongTinDonVi: dl.thongTinDonVi, capNhatLuc: dl.capNhatLuc
+                )
+            case "xep_hang_nv_luyke":
+                bangNhanVienXuat.capNhat(cho: ngayBaoCao, cheDo: .luyKe)
+                return bangNhanVienXuat.taoAnhBaoCaoNhanVien(
+                    ngay: ngayBaoCao, cheDo: .luyKe,
+                    thongTinDonVi: dl.thongTinDonVi, capNhatLuc: dl.capNhatLuc
+                )
+            case "xep_hang_nv_realtime":
+                bangNhanVienXuat.capNhat(cho: ngayBaoCao, cheDo: .realtime)
+                return bangNhanVienXuat.taoAnhBaoCaoNhanVien(
+                    ngay: ngayBaoCao, cheDo: .realtime,
+                    thongTinDonVi: dl.thongTinDonVi, capNhatLuc: dl.capNhatLuc
+                )
+            case "bieu_do_suc_khoe_nv":
+                bangRealtimeXuat.capNhat(cho: ngayBaoCao)
+                return bangRealtimeXuat.taoAnhBaoCaoSucKhoeNhanVien(
+                    ngay: ngayBaoCao, thongTinDonVi: dl.thongTinDonVi, capNhatLuc: dl.capNhatLuc
+                )
+            case "bieu_do_realtime_thang":
+                bangRealtimeXuat.capNhat(cho: ngayBaoCao)
+                return bangRealtimeXuat.taoAnhBaoCaoRealtimeThang(
+                    ngay: ngayBaoCao, thongTinDonVi: dl.thongTinDonVi, capNhatLuc: dl.capNhatLuc
+                )
+            case "chi_tiet_nhan_vien":
+                return ManHinhChiTietNhanVien.taoAnhGopTatCaSucKhoe(cho: ngayBaoCao, cheDo: .luyKe)
+            default:
+                if loai.hasPrefix("sk_") {
+                    let maNV = String(loai.dropFirst(3)).lowercased()
+                    let dsNV = KhoDuLieu.dungChung.tongHopNhanVien(den: ngayBaoCao, sapXep: .tenAZ, cheDo: .luyKe)
+                    if let chon = dsNV.first(where: { $0.nhanVien.maNV.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == maNV }) {
+                        return BangThongSoSucKhoeNhanVienView.taoAnhBaoCao(cho: chon, ngay: ngayBaoCao, cheDo: .luyKe)
+                    }
+                }
+                return nil
+            }
+        }
+
+        // Chỉ giữ một ảnh lớn trong RAM: vẽ -> nén/tải -> giải phóng -> ảnh kế tiếp.
+        // Cách cũ gom đủ 8 UIImage rồi mới tải, rất dễ bị iOS đóng app do áp lực bộ nhớ
+        // đúng lúc người dùng chuyển nhanh giữa các bảng và biểu đồ.
+        func taoTiep(_ viTri: Int) {
+            guard self.maLanTaoAnhBot == maLanTao else { return }
+            guard viTri < danhSachLoai.count else { hoanTat(true); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
+                guard let self, self.maLanTaoAnhBot == maLanTao else { return }
+                let loai = danhSachLoai[viTri]
+                let anh = autoreleasepool { taoAnh(loai) }
+                guard let anh else {
+                    taoTiep(viTri + 1)
+                    return
+                }
+                DichVuAnhBaoCaoBot.dungChung.taiAnh(anh, loai: loai, ngay: ngay) { [weak self] ketQua in
+                    guard let self, self.maLanTaoAnhBot == maLanTao else { return }
+                    guard case .success = ketQua else { hoanTat(false); return }
+                    taoTiep(viTri + 1)
+                }
+            }
+        }
+        taoTiep(0)
+    }
+
+    @objc func bamXuatTatCaAnhLenServerSupabase() {
+        xuatTatCaAnhLenServerSupabase()
+    }
+
+    @objc func bamTaiRiengAnhNhanVienLenServer() {
+        xuatTatCaAnhLenServerSupabase(chiAnhNhanVien: true)
+    }
+
+    /// Tách ảnh báo cáo chung và ảnh từng nhân viên thành hai đợt tải độc lập.
+    func xuatTatCaAnhLenServerSupabase(chiAnhNhanVien: Bool = false) {
+        guard DichVuDongBo.dungChung.daDangNhap else {
+            let tb = UIAlertController(
+                title: "Chưa đăng nhập Server",
+                message: "Vui lòng đăng nhập tài khoản đồng bộ trước khi xuất tất cả ảnh lên Server (Supabase).",
+                preferredStyle: .alert
+            )
+            tb.addAction(UIAlertAction(title: "Đóng", style: .default))
+            present(tb, animated: true)
+            return
+        }
+
+        congViecTaoAnhBot?.cancel()
+        maLanTaoAnhBot = UUID()
+        let maLanXuat = maLanTaoAnhBot
+
+        let dl = KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
+        let ngayBaoCao = ngayHienTai
+        let ngay = dl.khoaNgay
+        let doanhThuLuyKeHienThi = doanhThuHienThi(dl.doanhThu, cheDo: .luyKe)
+        let doanhThuRealtimeHienThi = doanhThuHienThi(dl.doanhThuRealtime, cheDo: .realtime)
+
+        let bangThiDuaXuat = BangThiDuaView()
+        let bangNhanVienXuat = BangNhanVienView()
+        let bangRealtimeXuat = BangTongHopRealtimeThangView()
+
+        var danhSachMuc: [(ma: String, ten: String)] = []
+        if chiAnhNhanVien {
+            let dsNVQuanLy = KhoDuLieu.dungChung
+                .tongHopNhanVien(den: ngayBaoCao, sapXep: .tenAZ, cheDo: .luyKe)
+                .prefix(50)
+            for itemNV in dsNVQuanLy {
+                let maSach = itemNV.nhanVien.maNV.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if !maSach.isEmpty {
+                    danhSachMuc.append(("sk_\(maSach)", "Sức khỏe NV \(itemNV.nhanVien.hoTen) (\(itemNV.nhanVien.maNV))"))
+                }
+            }
+        } else {
+            danhSachMuc = [
+                ("doanhthu_thidua_luyke", "Bảng Thi đua Lũy kế"),
+                ("luyke_du_kien", "Bảng Thi đua Lũy kế (% Dự kiến)"),
+                ("doanhthu_thidua_realtime", "Bảng Thi đua Realtime"),
+                ("xep_hang_nv_luyke", "Bảng Xếp hạng NV Lũy kế"),
+                ("xep_hang_nv_realtime", "Bảng Xếp hạng NV Realtime"),
+                ("bieu_do_suc_khoe_nv", "Biểu đồ Sức khỏe NV"),
+                ("bieu_do_realtime_thang", "Biểu đồ Realtime Tháng")
+            ]
+        }
+
+        guard !danhSachMuc.isEmpty else {
+            let tb = UIAlertController(
+                title: "Không có ảnh để tải",
+                message: chiAnhNhanVien ? "Chưa có nhân viên hợp lệ để tạo ảnh." : "Chưa có dữ liệu báo cáo để tạo ảnh.",
+                preferredStyle: .alert
+            )
+            tb.addAction(UIAlertAction(title: "Đóng", style: .default))
+            present(tb, animated: true)
+            return
+        }
+
+        func taoAnh(_ loai: String) -> UIImage? {
+            switch loai {
+            case "doanhthu_thidua_luyke":
+                return bangThiDuaXuat.taoAnhBaoCao(
+                    ngay: ngayBaoCao, doanhThu: doanhThuLuyKeHienThi, danhSach: dl.danhSachThiDua,
+                    cheDoDoanhThu: .luyKe, xemDuKien: false,
+                    thongTinDonVi: dl.thongTinDonVi, capNhatLuc: dl.capNhatLuc
+                )
+            case "luyke_du_kien":
+                return bangThiDuaXuat.taoAnhBaoCao(
+                    ngay: ngayBaoCao, doanhThu: doanhThuLuyKeHienThi, danhSach: dl.danhSachThiDua,
+                    cheDoDoanhThu: .luyKe, xemDuKien: true,
+                    thongTinDonVi: dl.thongTinDonVi, capNhatLuc: dl.capNhatLuc
+                )
+            case "doanhthu_thidua_realtime":
+                return bangThiDuaXuat.taoAnhBaoCao(
+                    ngay: ngayBaoCao, doanhThu: doanhThuRealtimeHienThi, danhSach: dl.danhSachThiDuaRealtime,
+                    cheDoDoanhThu: .realtime, xemDuKien: false,
+                    thongTinDonVi: dl.thongTinDonVi, capNhatLuc: dl.capNhatLuc
+                )
+            case "xep_hang_nv_luyke":
+                bangNhanVienXuat.capNhat(cho: ngayBaoCao, cheDo: .luyKe)
+                return bangNhanVienXuat.taoAnhBaoCaoNhanVien(
+                    ngay: ngayBaoCao, cheDo: .luyKe,
+                    thongTinDonVi: dl.thongTinDonVi, capNhatLuc: dl.capNhatLuc
+                )
+            case "xep_hang_nv_realtime":
+                bangNhanVienXuat.capNhat(cho: ngayBaoCao, cheDo: .realtime)
+                return bangNhanVienXuat.taoAnhBaoCaoNhanVien(
+                    ngay: ngayBaoCao, cheDo: .realtime,
+                    thongTinDonVi: dl.thongTinDonVi, capNhatLuc: dl.capNhatLuc
+                )
+            case "bieu_do_suc_khoe_nv":
+                bangRealtimeXuat.capNhat(cho: ngayBaoCao)
+                return bangRealtimeXuat.taoAnhBaoCaoSucKhoeNhanVien(
+                    ngay: ngayBaoCao, thongTinDonVi: dl.thongTinDonVi, capNhatLuc: dl.capNhatLuc
+                )
+            case "bieu_do_realtime_thang":
+                bangRealtimeXuat.capNhat(cho: ngayBaoCao)
+                return bangRealtimeXuat.taoAnhBaoCaoRealtimeThang(
+                    ngay: ngayBaoCao, thongTinDonVi: dl.thongTinDonVi, capNhatLuc: dl.capNhatLuc
+                )
+            case "chi_tiet_nhan_vien":
+                return ManHinhChiTietNhanVien.taoAnhGopTatCaSucKhoe(cho: ngayBaoCao, cheDo: .luyKe)
+            default:
+                if loai.hasPrefix("sk_") {
+                    let maNV = String(loai.dropFirst(3)).lowercased()
+                    let dsNV = KhoDuLieu.dungChung.tongHopNhanVien(den: ngayBaoCao, sapXep: .tenAZ, cheDo: .luyKe)
+                    if let chon = dsNV.first(where: { $0.nhanVien.maNV.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == maNV }) {
+                        return BangThongSoSucKhoeNhanVienView.taoAnhBaoCao(cho: chon, ngay: ngayBaoCao, cheDo: .luyKe)
+                    }
+                }
+                return nil
+            }
+        }
+
+        let cauHinhKho = DichVuAnhBaoCaoBot.dungChung.cauHinh
+        let tenKhoUuTien = cauHinhKho.tenKhoHieuLuc
+
+        lopPhuTai.isHidden = false
+        vongQuay.startAnimating()
+        let tenNhomAnh = chiAnhNhanVien ? "ảnh từng nhân viên" : "ảnh báo cáo chung"
+        nhanTienTrinh.text = "Đang chuẩn bị tải \(danhSachMuc.count) \(tenNhomAnh) lên \(tenKhoUuTien)..."
+
+        var soThanhCong = 0
+        var soLoi = 0
+        var soDangTai = 0
+        var soDaXuLy = 0
+        var viTriTiepTheo = 0
+        var thongBaoLoiCuoi: String?
+        var soAnhTheoKho: [String: Int] = [:]
+        let soLuongTaiDongThoi = 3
+
+        func ketThucNeuDaXong() -> Bool {
+            guard soDaXuLy >= danhSachMuc.count else { return false }
+            guard self.maLanTaoAnhBot == maLanXuat else { return true }
+            self.vongQuay.stopAnimating()
+            self.lopPhuTai.isHidden = true
+            let tieuDe: String
+            let thongDiep: String
+            let moTaKho = soAnhTheoKho
+                .sorted { $0.key < $1.key }
+                .map { "\($0.value) ảnh \($0.key)" }
+                .joined(separator: ", ")
+            if soThanhCong > 0 && soLoi == 0 {
+                tieuDe = "Đã tải ảnh lên Server"
+                thongDiep = "Đã tải và cập nhật thành công \(soThanhCong) \(tenNhomAnh) (\(moTaKho)); ảnh mới đã thay thế ảnh cũ."
+            } else if soThanhCong > 0 {
+                let chiTietLoi = thongBaoLoiCuoi ?? ""
+                tieuDe = "Đã tải \(soThanhCong) ảnh lên Server"
+                thongDiep = "Đã cập nhật \(soThanhCong) ảnh (\(moTaKho)); \(soLoi) ảnh lỗi: \(chiTietLoi)."
+            } else {
+                tieuDe = "Chưa tải được ảnh lên Server"
+                thongDiep = thongBaoLoiCuoi ?? "Chưa có dữ liệu báo cáo để tạo ảnh hoặc kết nối máy chủ gặp sự cố."
+            }
+            let tb = UIAlertController(title: tieuDe, message: thongDiep, preferredStyle: .alert)
+            tb.addAction(UIAlertAction(title: "Đóng", style: .default))
+            self.present(tb, animated: true)
+            return true
+        }
+
+        func capNhatTienTrinh() {
+            self.nhanTienTrinh.text = "Đang tải \(tenNhomAnh) lên \(tenKhoUuTien): \(soDaXuLy)/\(danhSachMuc.count) hoàn tất, \(soDangTai) đang tải..."
+        }
+
+        func batDauThemAnhNeuCan() {
+            guard self.maLanTaoAnhBot == maLanXuat else { return }
+            if ketThucNeuDaXong() { return }
+
+            while soDangTai < soLuongTaiDongThoi && viTriTiepTheo < danhSachMuc.count {
+                let viTri = viTriTiepTheo
+                let muc = danhSachMuc[viTri]
+                viTriTiepTheo += 1
+                soDangTai += 1
+                capNhatTienTrinh()
+
+                // Tạo ảnh vẫn thực hiện tuần tự trên main thread để UIKit ổn định,
+                // nhưng upload mạng chạy đồng thời tối đa 3 ảnh.
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.maLanTaoAnhBot == maLanXuat else { return }
+                    let anh = autoreleasepool { taoAnh(muc.ma) }
+                    guard let anh else {
+                        soDangTai -= 1
+                        soDaXuLy += 1
+                        soLoi += 1
+                        thongBaoLoiCuoi = "Không tạo được ảnh \(muc.ten)."
+                        capNhatTienTrinh()
+                        batDauThemAnhNeuCan()
+                        return
+                    }
+                    DichVuAnhBaoCaoBot.dungChung.taiAnh(
+                        anh, loai: muc.ma, ngay: ngay
+                    ) { [weak self] ketQua in
+                        guard let self, self.maLanTaoAnhBot == maLanXuat else { return }
+                        soDangTai -= 1
+                        soDaXuLy += 1
+                        switch ketQua {
+                        case .success(let khoDaDung):
+                            soThanhCong += 1
+                            soAnhTheoKho[khoDaDung, default: 0] += 1
+                        case .failure(let err):
+                            soLoi += 1
+                            thongBaoLoiCuoi = "\(muc.ten): \(err.localizedDescription)"
+                        }
+                        capNhatTienTrinh()
+                        batDauThemAnhNeuCan()
+                    }
+                }
+            }
+        }
+
+        batDauThemAnhNeuCan()
+    }
+
+    func capNhatNoiDungTheoMucDangChon(dl: DuLieuNgayDMX? = nil, dsThiDuaDangChon: [DongThiDua]? = nil) {
+        var duLieu = dl ?? KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
+        duLieu.doanhThu = doanhThuHienThi(duLieu.doanhThu, cheDo: .luyKe)
+        duLieu.doanhThuRealtime = doanhThuHienThi(duLieu.doanhThuRealtime, cheDo: .realtime)
+
+        switch mucMenuChinh {
+        case .tongQuan:
+            capNhatMenuCaTongQuan()
+            capNhatMenuNVTongQuan()
+            let tapMaNVChon = layTapMaNVChonTongQuan()
+            let ngayStr = TienIchNgay.hienThiNgay.string(from: ngayHienTai)
+            let kho = KhoDuLieu.dungChung
+            let khoaNgay = duLieu.khoaNgay
+            let thang = String(khoaNgay.prefix(7))
+            let lichSu = kho.layBanSaoAnToan().cacNgay
+            let khoaLuyKe = lichSu.keys.filter { khoa in
+                khoa.hasPrefix(thang) && khoa <= khoaNgay && lichSu[khoa]?.danhSachThiDua.isEmpty == false
+            }.max()
+            let ngayLuyKe = khoaLuyKe.flatMap { TienIchNgay.khoa.date(from: $0) }
+            let danhSachLuyKe = ngayLuyKe.map { kho.duLieu(cho: $0).danhSachThiDua } ?? []
+            let nganhLuyKe = danhSachLuyKe.filter { $0.target > 0 }
+            let nganhRealtime = duLieu.danhSachThiDuaRealtime.filter { $0.target > 0 }
+            let nhomTotLuyKe = nganhLuyKe.filter { $0.thucHien > 0 }.sorted { $0.phanTramHT > $1.phanTramHT }
+            let nhomTotRealtime = nganhRealtime.filter { $0.thucHien > 0 }.sorted { $0.phanTramHT > $1.phanTramHT }
+            let nhomKemLuyKe = nganhLuyKe.filter { $0.phanTramHT < 100 }.sorted { $0.phanTramHT < $1.phanTramHT }
+            let khongCoNhomKem = nganhLuyKe.isEmpty ? "Chưa có target lũy kế" : "Tất cả nhóm có target đều đã đạt"
+
+            var cacDongTongQuan: [String] = []
+            if caTongQuanDangChon == .dauCa {
+                let tatCaNV = KhoDuLieu.dungChung.tongHopNhanVien(den: ngayHienTai, sapXep: .doanhThuQD, cheDo: .luyKe)
+                    .filter { tapMaNVChon.contains($0.nhanVien.maNV) }
+                let huyHieuTop = ["🥇 TOP 1", "🥈 TOP 2", "🥉 TOP 3", "🏅 TOP 4", "🏅 TOP 5"]
+                let topNV = tatCaNV.prefix(5).enumerated().map { viTri, item in
+                    let nhanTop = viTri < huyHieuTop.count ? huyHieuTop[viTri] : "🏅 TOP \(viTri + 1)"
+                    return "\(nhanTop): \(item.nhanVien.hoTen) – \(item.doanhThuQD.chuoiSoGonVN) QĐ · \(item.soLuongDon.chuoiSoGonVN) SL"
+                }
+
+                cacDongTongQuan = [
+                    "📊 BÁO CÁO KINH DOANH NGÀY \(ngayStr)",
+                    "━━━━━━━━━━━━━━━━━━",
+                    "1. 💰 TÌNH HÌNH DOANH THU",
+                    "",
+                    "🔹 A. LŨY KẾ",
+                    "• DT quy đổi: \(duLieu.doanhThu.doanhThuQuyDoi.chuoiSoGonVN) / Target: \(duLieu.doanhThu.targetQuyDoi.chuoiSoGonVN)",
+                    "• Dự kiến cuối tháng: \(duLieu.doanhThu.duKienQuyDoi.chuoiSoGonVN) (\(duLieu.doanhThu.phanTramHTQDDuKienHienThi.chuoiPhanTram) Target)",
+                    "",
+                    "📌 Chỉ số chung:",
+                    "• Trả góp: \(duLieu.doanhThu.phanTramTraGop.chuoiPhanTram)",
+                    "• Khách hàng: \(duLieu.doanhThu.luotKhach.chuoiSoGonVN)",
+                    "• Tổng Bill: \(duLieu.doanhThu.soBill.chuoiSoGonVN)",
+                    "━━━━━━━━━━━━━━━━━━",
+                    "2. 🔥 NHÓM HÀNG BÁN TỐT",
+                    "(Xếp hạng theo % Target)",
+                    "",
+                    "📍 LŨY KẾ:",
+                    ""
+                ]
+                cacDongTongQuan.append(contentsOf: dongNhomHangTongQuan(
+                    nhomTotLuyKe, rong: "Chưa có nhóm hàng có số bán và target",
+                    doiChieu: nganhRealtime, nhanDoiChieu: "Realtime"
+                ))
+                cacDongTongQuan.append(contentsOf: [
+                    "━━━━━━━━━━━━━━━━━━",
+                    "3. ⚠️ NHÓM HÀNG BÁN KÉM",
+                    "(Lũy kế dưới Target)",
+                    ""
+                ])
+                cacDongTongQuan.append(contentsOf: dongNhomHangTongQuan(nhomKemLuyKe, rong: khongCoNhomKem))
+                cacDongTongQuan.append(contentsOf: [
+                    "━━━━━━━━━━━━━━━━━━",
+                    "4. 🏆 TOP 5 NHÂN VIÊN BÁN TỐT",
+                    ""
+                ])
+                cacDongTongQuan.append(contentsOf: topNV.isEmpty ? ["• Chưa có dữ liệu"] : topNV)
+                cacDongTongQuan.append(contentsOf: [
+                    "",
+                    "━━━━━━━━━━━━━━━━━━",
+                    "🔥 MỤC TIÊU: TĂNG TỐC DOANH THU – ĐẨY MẠNH NHÓM HÀNG – HOÀN THÀNH 100% TARGET!"
+                ])
+            } else {
+                let dsNVRT = KhoDuLieu.dungChung.tongHopNhanVien(den: ngayHienTai, sapXep: .doanhThuQD, cheDo: .realtime)
+                    .filter { tapMaNVChon.contains($0.nhanVien.maNV) }
+                let coDuLieuNVRT = dsNVRT.contains { $0.doanhThuQD != 0 || $0.soLuongDon != 0 || $0.soMonDat > 0 }
+                let nguonNV = coDuLieuNVRT
+                    ? dsNVRT
+                    : KhoDuLieu.dungChung.tongHopNhanVien(den: ngayHienTai, sapXep: .doanhThuQD, cheDo: .luyKe)
+                        .filter { tapMaNVChon.contains($0.nhanVien.maNV) }
+                let kemNV = nguonNV.suffix(5).reversed().enumerated().map { viTri, item in
+                    "✖️ TOP \(viTri + 1): \(item.nhanVien.hoTen) – \(item.doanhThuQD.chuoiSoGonVN) QĐ · \(item.soLuongDon.chuoiSoGonVN) SL"
+                }
+                let traGopRT = duLieu.doanhThuRealtime.phanTramTraGop > 0
+                    ? duLieu.doanhThuRealtime.phanTramTraGop.chuoiPhanTram
+                    : "0"
+
+                cacDongTongQuan = [
+                    "📊 BÁO CÁO KINH DOANH NGÀY \(ngayStr)",
+                    "━━━━━━━━━━━━━━━━━━",
+                    "",
+                    "1. 💰 TÌNH HÌNH DOANH THU",
+                    "",
+                    "🔹  REALTIME",
+                    "• DT quy đổi: \(duLieu.doanhThuRealtime.doanhThuQuyDoi.chuoiSoGonVN)",
+                    "• Trả góp: \(traGopRT)",
+                    "• Khách hàng: \(duLieu.doanhThuRealtime.luotKhach.chuoiSoGonVN)",
+                    "• Tổng Bill: \(duLieu.doanhThuRealtime.soBill.chuoiSoGonVN)",
+                    "📌 Chỉ số chung:",
+                    "• Trả góp: \(duLieu.doanhThu.phanTramTraGop.chuoiPhanTram)",
+                    "• Khách hàng: \(duLieu.doanhThu.luotKhach.chuoiSoGonVN)",
+                    "• Tổng Bill: \(duLieu.doanhThu.soBill.chuoiSoGonVN)",
+                    "━━━━━━━━━━━━━━━━━━",
+                    "2. 🔥 NHÓM HÀNG BÁN TỐT",
+                    "(Xếp hạng theo % Target)",
+                    "",
+                    "📍 REALTIME:"
+                ]
+                cacDongTongQuan.append(contentsOf: dongNhomHangTongQuan(
+                    nhomTotRealtime, rong: "Chưa có nhóm hàng có số bán và target",
+                    doiChieu: nganhLuyKe, nhanDoiChieu: "Lũy kế"
+                ))
+                cacDongTongQuan.append(contentsOf: [
+                    "━━━━━━━━━━━━━━━━━━",
+                    "3. ⚠️ NHÓM HÀNG BÁN KÉM",
+                    "(Lũy kế dưới Target)",
+                    ""
+                ])
+                cacDongTongQuan.append(contentsOf: dongNhomHangTongQuan(nhomKemLuyKe, rong: khongCoNhomKem))
+                cacDongTongQuan.append(contentsOf: [
+                    "━━━━━━━━━━━━━━━━━━",
+                    "4. 🆘 TOP 5 NHÂN VIÊN YẾU",
+                    ""
+                ])
+                cacDongTongQuan.append(contentsOf: kemNV.isEmpty ? ["• Chưa có dữ liệu"] : kemNV)
+                cacDongTongQuan.append(contentsOf: [
+                    "",
+                    "━━━━━━━━━━━━━━━━━━",
+                    "🔥 MỤC TIÊU: TĂNG TỐC DOANH THU – ĐẨY MẠNH NHÓM HÀNG – HOÀN THÀNH min 120% TARGET!"
+                ])
+            }
+            nhanTomTatTongQuan.text = cacDongTongQuan.joined(separator: "\n")
+
+        case .baoCao:
+            manHinhBanTinNhung.capNhatNgay(ngayHienTai)
+
+        case .doSoXemSo:
+            switch mucConDoSo {
+            case .xemSo:
+                switch tabXemSo {
+                case .luyKe, .realtime:
+                    let ds = dsThiDuaDangChon ?? duLieu.danhSachThiDua(theo: cheDoDoanhThu)
+                    let kho = KhoDuLieu.dungChung
+                    let kieuHienTai = kho.caiDat.kieuHienThi
+                    if phienBanThiDuaDaNapUI != kho.phienBanDuLieu ||
+                       khoaNgayThiDuaDaNapUI != duLieu.khoaNgay ||
+                       cheDoThiDuaDaNapUI != cheDoDoanhThu ||
+                       kieuHienThiDaNapUI != kieuHienTai {
+                        phienBanThiDuaDaNapUI = kho.phienBanDuLieu
+                        khoaNgayThiDuaDaNapUI = duLieu.khoaNgay
+                        dsThiDuaDaNapUI = ds
+                        cheDoThiDuaDaNapUI = cheDoDoanhThu
+                        kieuHienThiDaNapUI = kieuHienTai
+                        bangThiDua.ganDanhSach(ds, cheDo: cheDoDoanhThu)
+                    }
+                case .nhanVien:
+                    bangNhanVien.capNhat(cho: ngayHienTai, cheDo: cheDoDoanhThu)
+                case .bieuDo:
+                    bangRealtimeThang.hienThiBieuDoRealtime()
+                    bangRealtimeThang.capNhat(cho: ngayHienTai)
+                case .theoDoiDot:
+                    bangThiDuaKhoangNgay.napDuLieu(ngay: ngayHienTai)
+                case .tonKho:
+                    khungTonKho.kichHoatNeuCan()
+                }
+
+            case .nhapSo:
+                let ngayStr = TienIchNgay.hienThiNgay.string(from: ngayHienTai)
+                let ttLK = duLieu.doanhThu.coDuLieu ? "Đã có (\(duLieu.doanhThu.doanhThuQuyDoi.chuoiSoGonVN) tr QĐ)" : "Chưa nhập"
+                let ttRT = duLieu.doanhThuRealtime.coDuLieu ? "Đã có (\(duLieu.doanhThuRealtime.doanhThuQuyDoi.chuoiSoGonVN) tr QĐ)" : "Chưa nhập"
+                nhanTrangThaiNhapSo.text = [
+                    "📅 TRẠNG THÁI DỮ LIỆU NGÀY \(ngayStr):",
+                    "• Lũy kế: Doanh thu [\(ttLK)] · Thi đua [\(duLieu.danhSachThiDua.count) ngành] · Doanh thu NV [\(duLieu.doanhThuNhanVien.count) NV]",
+                    "• Realtime: Doanh thu [\(ttRT)] · Thi đua [\(duLieu.danhSachThiDuaRealtime.count) ngành] · Doanh thu NV [\(duLieu.doanhThuNhanVienRealtime.count) NV]"
+                ].joined(separator: "\n")
+
+            case .xuatAnh:
+                capNhatGiaoDienKhungXuatAnh(taoMoiVanBan: false)
+            }
+
+        case .caiDat, .taiKhoanHopThu:
+            manHinhCaiDatNhung.capNhatNgay(ngayHienTai)
+
+        case .quanTri:
+            break
+
+        case .nhanVien:
+            if tabXemSo == .bieuDo {
+                bangRealtimeThang.hienThiRieng(.sucKhoeNhanVien)
+                bangRealtimeThang.datCheDoSucKhoe(cheDoDoanhThu)
+                bangRealtimeThang.capNhat(cho: ngayHienTai)
+            } else {
+                tabXemSo = .nhanVien
+                if dangXemEventNV {
+                    bangEventNhanVien.capNhat()
+                } else {
+                    bangNhanVien.capNhat(cho: ngayHienTai, cheDo: cheDoDoanhThu)
+                }
+            }
+
+        case .tonKho:
+            tabXemSo = .tonKho
+            khungTonKho.kichHoatNeuCan()
+
+        case .trinhDuyet:
+            manHinhTrinhDuyetNhung.capNhatNgay(ngayHienTai)
+
+        case .truyenThong:
+            break
+
+        case .banDoKhuVuc:
+            break
+
+        case .thiDuaTinh:
+            break
+
+        case .donHangDiaChi:
+            break
+
+        default:
+            capNhatNoiDungMucMoRong(mucMenuChinh)
+        }
+    }
+
+    func capNhatTrangThaiMuc() {
+        if !DichVuDongBo.dungChung.coQuyenMoMuc(mucMenuChinh) {
+            mucMenuChinh = .doSoXemSo
+            mucConDoSo = .xemSo
+        }
+        if mucMenuChinh == .doSoXemSo || mucMenuChinh == .nhanVien || mucMenuChinh == .tonKho { mucConDoSo = .xemSo }
+        damBaoDaNhungManHinhCon(cho: mucMenuChinh)
+        menuBenTrai.capNhatTrangThai(mucChinh: mucMenuChinh, mucCon: mucConDoSo)
+
+        let tieuDeNutMenu: String
+        tieuDeNutMenu = " \(mucMenuChinh.tieuDe)"
+        nutMoMenu.setTitle(tieuDeNutMenu, for: .normal)
+
+        let hienNutTrenNav = (mucMenuChinh == .doSoXemSo || mucMenuChinh == .tongQuan || mucMenuChinh == .nhanVien || mucMenuChinh == .baoCao || mucMenuChinh == .lichDoSo)
+        nutNgay.isHidden = !hienNutTrenNav
+        nutNhapTatCa.isHidden = (mucMenuChinh != .doSoXemSo)
+        nutXuatNav.isHidden = (mucMenuChinh != .doSoXemSo && mucMenuChinh != .nhanVien && mucMenuChinh != .thiDuaTinh && mucMenuChinh != .donHangDiaChi)
+        nutNguonDonHangXaNav.isHidden = (mucMenuChinh != .donHangDiaChi)
+        // Tab Nhân viên đã có nút xoá riêng theo đúng ngữ cảnh dữ liệu,
+        // không hiện thêm nút xoá tổng trên thanh điều hướng.
+        nutXoaNav.isHidden = (mucMenuChinh != .doSoXemSo)
+        nutCopyTongQuanNav.isHidden = (mucMenuChinh != .tongQuan)
+        nutQuanLyNhanVienNav.isHidden = (mucMenuChinh != .nhanVien)
+        nutXuatAnhTonKhoNav.isHidden = (mucMenuChinh != .tonKho)
+
+        let laCaiDat = (mucMenuChinh == .caiDat || mucMenuChinh == .taiKhoanHopThu)
+        let laManHinhNhanVien = (mucMenuChinh == .nhanVien)
+        let laManHinhTonKho = (mucMenuChinh == .tonKho)
+        khungDoSoXemSo.isHidden = (mucMenuChinh != .doSoXemSo && !laManHinhNhanVien && !laManHinhTonKho)
+        khungTongQuan.isHidden = (mucMenuChinh != .tongQuan)
+        khungBaoCao.isHidden = (mucMenuChinh != .baoCao)
+        khungTaiKhoanHopThu.isHidden = !laCaiDat
+        khungQuanTri.isHidden = (mucMenuChinh != .quanTri)
+        khungTrinhDuyet.isHidden = (mucMenuChinh != .trinhDuyet)
+        khungTruyenThong.isHidden = (mucMenuChinh != .truyenThong)
+        khungBanDoKhuVuc.isHidden = (mucMenuChinh != .banDoKhuVuc)
+        khungThiDuaTinh.isHidden = (mucMenuChinh != .thiDuaTinh)
+        khungDonHangDiaChi.isHidden = (mucMenuChinh != .donHangDiaChi)
+        khungMucMoRong.isHidden = (mucMenuChinh == .doSoXemSo || laManHinhNhanVien || laManHinhTonKho || mucMenuChinh == .tongQuan || mucMenuChinh == .baoCao || laCaiDat || mucMenuChinh == .quanTri || mucMenuChinh == .trinhDuyet || mucMenuChinh == .truyenThong || mucMenuChinh == .banDoKhuVuc || mucMenuChinh == .thiDuaTinh || mucMenuChinh == .donHangDiaChi)
+
+        guard mucMenuChinh == .doSoXemSo || laManHinhNhanVien || laManHinhTonKho else { return }
+
+        capNhatNutTabXemSo(choNhanVien: laManHinhNhanVien)
+
+        // Highlight 3 nút mục con: 1. Xem số | 2. Nhập số | 3. Xuất ảnh
+        for nut in cacNutMucConDoSo {
+            let dangChon = (nut.tag == mucConDoSo.rawValue)
+            if dangChon {
+                nut.backgroundColor = BangMauBCTD.vangSang
+                nut.setTitleColor(BangMauBCTD.chuTrenNenVang, for: .normal)
+                nut.layer.borderWidth = 1.2
+                nut.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+            } else {
+                nut.backgroundColor = .clear
+                nut.setTitleColor(BangMauBCTD.chuPhu, for: .normal)
+                nut.layer.borderWidth = 0
+                nut.layer.borderColor = UIColor.clear.cgColor
+            }
+        }
+
+        khungXemSo.isHidden = (mucConDoSo != .xemSo)
+        khungNhapSo.isHidden = (mucConDoSo != .nhapSo)
+        khungXuatAnh.isHidden = (mucConDoSo != .xuatAnh)
+
+        guard mucConDoSo == .xemSo else { return }
+
+        // Highlight 4 tab bên trong "1. Xem số": Lũy kế | Realtime | Biểu đồ | Nhân viên
+        for nut in cacNutTabXemSo {
+            let dangChon = (nut.tag == tabXemSo.rawValue)
+            if dangChon {
+                nut.backgroundColor = BangMauBCTD.xanhChuDao
+                nut.setTitleColor(.white, for: .normal)
+                nut.layer.shadowColor = BangMauBCTD.xanhChuDaoDam.cgColor
+                nut.layer.shadowOpacity = 0.28
+                nut.layer.shadowRadius = 4
+                nut.layer.shadowOffset = CGSize(width: 0, height: 2)
+            } else {
+                nut.backgroundColor = .clear
+                nut.setTitleColor(BangMauBCTD.chuPhu, for: .normal)
+                nut.layer.shadowOpacity = 0
+            }
+        }
+
+        nhanTieuDeCumDoanhThu.text = (cheDoDoanhThu == .luyKe)
+            ? "CHỈ SỐ KINH DOANH · LŨY KẾ THÁNG"
+            : "CHỈ SỐ KINH DOANH · REALTIME HÔM NAY"
+
+        let laThiDua = (tabXemSo == .luyKe || tabXemSo == .realtime)
+        let laTheoDoiDot = (tabXemSo == .theoDoiDot)
+        let laNhanVien = (tabXemSo == .nhanVien)
+        let laBieuDo = (tabXemSo == .bieuDo)
+        let laTonKho = (tabXemSo == .tonKho)
+        let anCumDoanhThu = laBieuDo || laNhanVien || laTonKho || laTheoDoiDot
+        let hienEventNV = (mucMenuChinh == .nhanVien && laNhanVien && dangXemEventNV)
+
+        khungThanhTabXemSo.isHidden = laTonKho || hienEventNV
+        khungCumDoanhThu.isHidden = anCumDoanhThu
+        vachNganHaiCum.isHidden = true
+        rangBuocTopKhungDuoiTheoVach?.isActive = !anCumDoanhThu
+        rangBuocTopKhungDuoiTheoDinh?.isActive = (anCumDoanhThu && !laTonKho && !hienEventNV)
+        rangBuocTopKhungDuoiTheoDinhXemSo?.isActive = laTonKho
+        rangBuocTopKhungDuoiTheoHangNV?.isActive = hienEventNV
+
+        let hienThanhNV = (mucMenuChinh == .nhanVien)
+        hangNutQuet.isHidden = !hienThanhNV
+        vachNganDieuKhienNV.isHidden = true
+        rangBuocTopTabXemSoTheoDinh?.isActive = !hienThanhNV
+        rangBuocTopTabXemSoTheoHangNV?.isActive = hienThanhNV
+
+        let cacNutCheDoNV: [(UIButton, Bool)] = [
+            (nutNVLuyKe, !dangXemEventNV && cheDoDoanhThu == .luyKe),
+            (nutNVRealtime, !dangXemEventNV && cheDoDoanhThu == .realtime),
+            (nutNVEvent, dangXemEventNV)
+        ]
+        for (nut, dangChon) in cacNutCheDoNV {
+            if dangChon {
+                nut.backgroundColor = BangMauBCTD.laToiNeon ? BangMauBCTD.xanhChuDao : .white
+                nut.setTitleColor(BangMauBCTD.laToiNeon ? .white : BangMauBCTD.xanhChuDaoDam, for: .normal)
+                nut.layer.shadowColor = UIColor.black.cgColor
+                nut.layer.shadowOpacity = BangMauBCTD.laToiNeon ? 0.25 : 0.10
+                nut.layer.shadowRadius = 2.5
+                nut.layer.shadowOffset = CGSize(width: 0, height: 1)
+            } else {
+                nut.backgroundColor = .clear
+                nut.setTitleColor(BangMauBCTD.chuPhu, for: .normal)
+                nut.layer.shadowOpacity = 0
+            }
+        }
+
+        let nhanCheDo = cheDoDoanhThu.tieuDe
+        if hienThanhNV {
+            nutThemAnhMoi.isHidden = false
+            nutThemAnhMoi.setTitle(nil, for: .normal)
+            nutThemAnhMoi.accessibilityLabel = dangXemEventNV
+                ? "Nhập dữ liệu Nhân viên (Realtime)"
+                : "Nhập dữ liệu Nhân viên (\(nhanCheDo))"
+        } else {
+            nutThemAnhMoi.isHidden = false
+            nutThemAnhMoi.setTitle(" Thêm ảnh Thi đua (\(nhanCheDo))", for: .normal)
+        }
+
+        bangThiDua.isHidden = !laThiDua
+        bangThiDuaKhoangNgay.isHidden = !laTheoDoiDot
+        bangNhanVien.isHidden = !laNhanVien || hienEventNV
+        bangEventNhanVien.isHidden = !hienEventNV
+        bangRealtimeThang.isHidden = !laBieuDo
+        khungTonKho.isHidden = !laTonKho
+
+        nutThemThuCong.isHidden = !laThiDua
+        nutThemThuCong.setTitle(" Nhập/Mẫu", for: .normal)
+    }
+
+    func capNhatNoiDungMucMoRong(_ muc: MucMenuChinh) {
+        let laXuatFile = (muc == .xuatFileBaoCao)
+        let laGuiBaoCao = (muc == .guiBaoCao)
+        bieuTuongMucMoRong.isHidden = laXuatFile || laGuiBaoCao
+        nhanTieuDeMucMoRong.isHidden = laXuatFile || laGuiBaoCao
+        nhanMoTaMucMoRong.isHidden = laGuiBaoCao
+        // Giữ nội dung đang sửa, trạng thái mở/ẩn và vị trí cuộn khi dữ liệu nền vừa đồng bộ.
+        if laXuatFile, oCauLenhXuatFile.superview === nganHanhDongMucMoRong { return }
+        if laGuiBaoCao, bangGuiBaoCao.superview === nganHanhDongMucMoRong {
+            bangGuiBaoCao.napDuLieu()
+            return
+        }
+        let cfg = UIImage.SymbolConfiguration(pointSize: 34, weight: .bold)
+        bieuTuongMucMoRong.image = UIImage(systemName: muc.bieuTuongSF, withConfiguration: cfg)
+        nhanTieuDeMucMoRong.text = muc.tieuDe.uppercased()
+
+        nganHanhDongMucMoRong.arrangedSubviews.forEach {
+            nganHanhDongMucMoRong.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+
+        switch muc {
+        case .guiBaoCao:
+            nhanMoTaMucMoRong.text = nil
+            nganHanhDongMucMoRong.addArrangedSubview(bangGuiBaoCao)
+            bangGuiBaoCao.napDuLieu()
+
+        case .lichDoSo:
+            let ngayStr = TienIchNgay.hienThiNgay.string(from: ngayHienTai)
+            nhanMoTaMucMoRong.text = "Quản lý lịch sử ngày đổ số và theo dõi tiến độ dữ liệu theo từng ngày trong tháng.\nNgày đang chọn: \(ngayStr)."
+            nganHanhDongMucMoRong.addArrangedSubview(taoNutHanhDongMoRong("📅 Chọn ngày xem / đổ số báo cáo", action: #selector(moLichSuNgay)))
+            nganHanhDongMucMoRong.addArrangedSubview(taoNutHanhDongMoRong("📈 Mở Biểu đồ & Tổng hợp Realtime tháng", action: #selector(moNhanhBieuDoTuMucMoRong)))
+
+        case .xuatFileBaoCao:
+            nhanMoTaMucMoRong.text = "Chọn nội dung và loại file. Ứng dụng sẽ tự sinh câu lệnh, copy vào clipboard và xuất đúng ảnh dữ liệu để gửi sang ứng dụng AI khác."
+            cauHinhKhuVucXuatFileBaoCao()
+            nganHanhDongMucMoRong.addArrangedSubview(nutChonNoiDungXuatFile)
+            nganHanhDongMucMoRong.addArrangedSubview(nutChonDinhDangFile)
+            nganHanhDongMucMoRong.addArrangedSubview(oCauLenhXuatFile)
+            nganHanhDongMucMoRong.addArrangedSubview(taoNutHanhDongMoRong("📋 Copy câu lệnh & Xuất ảnh dữ liệu", action: #selector(bamCopyVaXuatAnhTaoFile)))
+
+        case .nhanVien:
+            break
+
+        case .ketNoi:
+            let tk = DichVuDongBo.dungChung.tenDangNhap.isEmpty ? "Chưa đăng nhập" : DichVuDongBo.dungChung.tenDangNhap
+            nhanMoTaMucMoRong.text = "Trạng thái kết nối đồng bộ đám mây trực tiếp qua Supabase & Cloudflare Bot.\nTài khoản hiện tại: \(tk)."
+            nganHanhDongMucMoRong.addArrangedSubview(taoNutHanhDongMoRong("🔄 Đồng bộ dữ liệu đám mây ngay", action: #selector(dongBoDamMayTuMucMoRong)))
+
+        default:
+            nhanMoTaMucMoRong.text = "Mục \"\(muc.tieuDe)\" đã sẵn sàng phục vụ quản lý siêu thị."
+            nganHanhDongMucMoRong.addArrangedSubview(taoNutHanhDongMoRong("📊 Quay lại Đổ số - Xem số", action: #selector(quayLaiDoSoXemSo)))
+        }
+    }
+
+    func taoNutHanhDongMoRong(_ tieuDe: String, action: Selector) -> UIButton {
+        let nut = UIButton(type: .system)
+        nut.setTitle(tieuDe, for: .normal)
+        nut.titleLabel?.font = .systemFont(ofSize: 14, weight: .bold)
+        nut.titleLabel?.numberOfLines = 0
+        nut.titleLabel?.lineBreakMode = .byWordWrapping
+        nut.titleLabel?.textAlignment = .center
+        nut.titleLabel?.adjustsFontSizeToFitWidth = false
+        nut.backgroundColor = BangMauBCTD.xanhChuDao
+        nut.tintColor = .white
+        nut.setTitleColor(.white, for: .normal)
+        nut.layer.cornerRadius = 10
+        nut.contentEdgeInsets = UIEdgeInsets(top: 11, left: 14, bottom: 11, right: 14)
+        nut.addTarget(self, action: action, for: .touchUpInside)
+        return nut
+    }
+
+    func cauHinhKhuVucXuatFileBaoCao() {
+        func cauHinhCombo(_ nut: UIButton) {
+            nut.titleLabel?.font = .systemFont(ofSize: 14, weight: .bold)
+            nut.titleLabel?.numberOfLines = 0
+            nut.contentHorizontalAlignment = .left
+            nut.backgroundColor = BangMauBCTD.nenThePhu
+            nut.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
+            nut.layer.cornerRadius = 10
+            nut.layer.borderWidth = 1
+            nut.layer.borderColor = BangMauBCTD.vienDam.cgColor
+            nut.contentEdgeInsets = UIEdgeInsets(top: 11, left: 12, bottom: 11, right: 12)
+            nut.showsMenuAsPrimaryAction = true
+        }
+        cauHinhCombo(nutChonNoiDungXuatFile)
+        cauHinhCombo(nutChonDinhDangFile)
+
+        let cacNoiDung = LoaiBaoCaoXuatAnh.allCases.map { loai in
+            UIAction(title: loai.tieuDeNgan, state: loai == noiDungXuatFileDangChon ? .on : .off) { [weak self] _ in
+                self?.noiDungXuatFileDangChon = loai
+                self?.cauHinhKhuVucXuatFileBaoCao()
+            }
+        }
+        nutChonNoiDungXuatFile.menu = UIMenu(title: "Nội dung xuất báo cáo", children: cacNoiDung)
+        nutChonNoiDungXuatFile.setTitle("Nội dung: \(noiDungXuatFileDangChon.tieuDeNgan) ▾", for: .normal)
+
+        let cacDinhDang = DinhDangFileBaoCao.allCases.map { dinhDang in
+            UIAction(title: dinhDang.rawValue, state: dinhDang == dinhDangFileDangChon ? .on : .off) { [weak self] _ in
+                self?.dinhDangFileDangChon = dinhDang
+                self?.cauHinhKhuVucXuatFileBaoCao()
+            }
+        }
+        nutChonDinhDangFile.menu = UIMenu(title: "Loại file cần tạo", children: cacDinhDang)
+        nutChonDinhDangFile.setTitle("Loại file: \(dinhDangFileDangChon.rawValue) ▾", for: .normal)
+
+        oCauLenhXuatFile.font = .systemFont(ofSize: 13.5)
+        oCauLenhXuatFile.textColor = BangMauBCTD.chuChinh
+        oCauLenhXuatFile.backgroundColor = BangMauBCTD.nenThePhu
+        oCauLenhXuatFile.layer.cornerRadius = 10
+        oCauLenhXuatFile.layer.borderWidth = 1
+        oCauLenhXuatFile.layer.borderColor = BangMauBCTD.vienDam.cgColor
+        oCauLenhXuatFile.isScrollEnabled = false
+        oCauLenhXuatFile.delegate = self
+        if oCauLenhXuatFile.inputAccessoryView == nil {
+            let thanh = UIToolbar()
+            thanh.sizeToFit()
+            thanh.items = [
+                UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil),
+                UIBarButtonItem(title: "Xong", style: .done, target: self, action: #selector(anBanPhimXuatFile))
+            ]
+            oCauLenhXuatFile.inputAccessoryView = thanh
+        }
+        if rangBuocCaoOCauLenhXuatFile == nil {
+            let rangBuoc = oCauLenhXuatFile.heightAnchor.constraint(greaterThanOrEqualToConstant: 150)
+            rangBuoc.isActive = true
+            rangBuocCaoOCauLenhXuatFile = rangBuoc
+        }
+        oCauLenhXuatFile.text = taoCauLenhXuatFile()
+    }
+
+    func taoCauLenhXuatFile() -> String {
+        let yeuCauDinhDang: String
+        switch dinhDangFileDangChon {
+        case .excel:
+            yeuCauDinhDang = "Hãy tạo file Excel (.xlsx) có bảng dữ liệu rõ ràng, định dạng số/phần trăm đúng, bộ lọc, tổng hợp và biểu đồ phù hợp."
+        case .powerPoint:
+            yeuCauDinhDang = "Hãy tạo file PowerPoint (.pptx) trình bày chuyên nghiệp, chữ dễ đọc, có bảng hoặc biểu đồ phù hợp và trang kết luận hành động."
+        }
+        return """
+        Tôi gửi kèm một ảnh báo cáo: \(noiDungXuatFileDangChon.tieuDeNgan).
+        \(yeuCauDinhDang)
+        Hãy đọc toàn bộ số liệu trực tiếp từ ảnh, giữ nguyên tên ngành hàng/nhân viên, số âm, số 0, số thập phân và phần trăm. Không tự bịa hoặc thay đổi số liệu. Nếu ô nào không đọc rõ, hãy đánh dấu cần kiểm tra thay vì suy đoán. Khi hoàn tất, cung cấp file \(dinhDangFileDangChon.rawValue) để tải xuống.
+        """
+    }
+
+    @objc func bamCopyVaXuatAnhTaoFile() {
+        anBanPhimXuatFile()
+        let cauLenh = oCauLenhXuatFile.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        UIPasteboard.general.string = cauLenh.isEmpty ? taoCauLenhXuatFile() : cauLenh
+        guard let anh = taoAnhTheoLoaiBaoCao(noiDungXuatFileDangChon) else {
+            let tb = UIAlertController(title: "Chưa xuất được ảnh", message: "Không có đủ dữ liệu để tạo ảnh đã chọn. Câu lệnh vẫn được copy vào clipboard.", preferredStyle: .alert)
+            tb.addAction(UIAlertAction(title: "Đóng", style: .default))
+            present(tb, animated: true)
+            return
+        }
+        chiaSe([anh])
+    }
+
+    @objc func moNhanhBieuDoTuMucMoRong() {
+        mucMenuChinh = .doSoXemSo
+        mucConDoSo = .xemSo
+        tabXemSo = .bieuDo
+        napDuLieu()
+    }
+
+    @objc func moNhanVienTuMenu() {
+        mucMenuChinh = .doSoXemSo
+        mucConDoSo = .xemSo
+        tabXemSo = .nhanVien
+        napDuLieu()
+    }
+
+    @objc func moSucKhoeNhanVienTuMenu() {
+        mucMenuChinh = .doSoXemSo
+        mucConDoSo = .xemSo
+        tabXemSo = .bieuDo
+        napDuLieu()
+        bangRealtimeThang.hienThiRieng(.sucKhoeNhanVien)
+    }
+
+    /// Mở mục Báo cáo & Phân tích AI Gemini
+    @objc func moBanTin() {
+        mucMenuChinh = .baoCao
+        napDuLieu()
+    }
+
+    func taoAnhBangChoBanTin(khung: KhungBanTin, soLieu: SoLieuBanTin) -> [UIImage] {
+        let anh: UIImage?
+        switch khung {
+        case .dauCa:
+            guard soLieu.coSoLieuLuyKe else { return [] }
+            anh = bangThiDua.taoAnhBaoCao(
+                ngay: soLieu.ngay,
+                doanhThu: doanhThuHienThi(soLieu.luyKe, cheDo: .luyKe),
+                danhSach: soLieu.dsLuyKe,
+                cheDoDoanhThu: .luyKe,
+                xemDuKien: true,
+                thongTinDonVi: soLieu.tenDonVi,
+                capNhatLuc: soLieu.capNhatLuc
+            )
+        case .hienTai, .ketCa:
+            if soLieu.coSoLieuHomNay {
+                anh = bangThiDua.taoAnhBaoCao(
+                    ngay: soLieu.ngay,
+                    doanhThu: doanhThuHienThi(soLieu.homNay, cheDo: .realtime),
+                    danhSach: soLieu.dsHomNay,
+                    cheDoDoanhThu: .realtime,
+                    xemDuKien: false,
+                    thongTinDonVi: soLieu.tenDonVi,
+                    capNhatLuc: soLieu.capNhatLuc
+                )
+            } else if soLieu.coSoLieuLuyKe {
+                anh = bangThiDua.taoAnhBaoCao(
+                    ngay: soLieu.ngay,
+                    doanhThu: doanhThuHienThi(soLieu.luyKe, cheDo: .luyKe),
+                    danhSach: soLieu.dsLuyKe,
+                    cheDoDoanhThu: .luyKe,
+                    xemDuKien: false,
+                    thongTinDonVi: soLieu.tenDonVi,
+                    capNhatLuc: soLieu.capNhatLuc
+                )
+            } else {
+                anh = nil
+            }
+        }
+        if let anh = anh { return [anh] }
+        return []
+    }
+
+    @objc func moNhanhChiaTarget() {
+        navigationController?.pushViewController(ManHinhChiaTarget(ngay: ngayHienTai), animated: true)
+    }
+
+    @objc func moNhanhQuanLyNV() {
+        navigationController?.pushViewController(ManHinhQuanLyNhanVien(), animated: true)
+    }
+
+    @objc func dongBoDamMayTuMucMoRong() {
+        DichVuDongBo.dungChung.taiDuLieu()
+    }
+
+    @objc func quayLaiDoSoXemSo() {
+        mucMenuChinh = .doSoXemSo
+        mucConDoSo = .xemSo
+        napDuLieu()
+    }
+}

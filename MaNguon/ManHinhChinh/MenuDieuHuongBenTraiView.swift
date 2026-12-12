@@ -1,0 +1,371 @@
+import UIKit
+import PhotosUI
+import UniformTypeIdentifiers
+import ImageIO
+
+// MARK: - Menu Điều Hướng Trượt Bên Trái (Giao diện Sáng Tươi Chuẩn ĐMX & BaoCaoThiDua)
+// Dưới "Tổng quan" có nút "Báo cáo"; trong "Đổ số - Xem số" có 3 mục: 1. Xem số | 2. Nhập số | 3. Xuất ảnh; có nút "Cài đặt"
+
+final class MenuDieuHuongBenTraiView: UIView {
+    var khiChonMucChinh: ((MucMenuChinh) -> Void)?
+    var khiChonMucConDoSo: ((MucConDoSo) -> Void)?
+    var khiDongMenu: (() -> Void)?
+    var khiBamDangXuat: (() -> Void)?
+
+    private let nhanTenTaiKhoan = UILabel()
+    private let khungHuyHieu = UIView()
+    private let nhanHuyHieu = UILabel()
+    private let cuonMenu = UIScrollView()
+    private let nganDanhSach = UIStackView()
+
+    private var dangMoMenuConDoSo: Bool = true
+    private var mucChinhDangChon: MucMenuChinh = .doSoXemSo
+    private var mucConDangChon: MucConDoSo = .xemSo
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        taoGiaoDien()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Khong ho tro coder")
+    }
+
+    private func taoGiaoDien() {
+        backgroundColor = BangMauBCTD.nenSidebarSang
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.18
+        layer.shadowRadius = 16
+        layer.shadowOffset = CGSize(width: 4, height: 0)
+
+        let khungDau = UIView()
+        khungDau.backgroundColor = BangMauBCTD.xanhChuDao
+        khungDau.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(khungDau)
+
+        nhanTenTaiKhoan.font = .systemFont(ofSize: 18, weight: .heavy)
+        nhanTenTaiKhoan.textColor = .white
+        nhanTenTaiKhoan.numberOfLines = 0
+        nhanTenTaiKhoan.lineBreakMode = .byWordWrapping
+        nhanTenTaiKhoan.adjustsFontSizeToFitWidth = false
+        nhanTenTaiKhoan.translatesAutoresizingMaskIntoConstraints = false
+        khungDau.addSubview(nhanTenTaiKhoan)
+
+        khungHuyHieu.backgroundColor = BangMauBCTD.vangSang
+        khungHuyHieu.layer.cornerRadius = 5
+        khungHuyHieu.translatesAutoresizingMaskIntoConstraints = false
+        khungDau.addSubview(khungHuyHieu)
+
+        nhanHuyHieu.text = ""
+        khungHuyHieu.isHidden = true
+        nhanHuyHieu.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        nhanHuyHieu.textColor = BangMauBCTD.chuChinh
+        nhanHuyHieu.numberOfLines = 0
+        nhanHuyHieu.lineBreakMode = .byWordWrapping
+        nhanHuyHieu.adjustsFontSizeToFitWidth = false
+        nhanHuyHieu.translatesAutoresizingMaskIntoConstraints = false
+        khungHuyHieu.addSubview(nhanHuyHieu)
+
+        let vachVangDau = UIView()
+        vachVangDau.backgroundColor = BangMauBCTD.vangSang
+        vachVangDau.translatesAutoresizingMaskIntoConstraints = false
+        khungDau.addSubview(vachVangDau)
+
+        cuonMenu.showsVerticalScrollIndicator = false
+        cuonMenu.alwaysBounceVertical = true
+        cuonMenu.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(cuonMenu)
+
+        nganDanhSach.axis = .vertical
+        nganDanhSach.spacing = 2
+        nganDanhSach.translatesAutoresizingMaskIntoConstraints = false
+        cuonMenu.addSubview(nganDanhSach)
+
+        let khungChanMenu = UIView()
+        khungChanMenu.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(khungChanMenu)
+
+        let vachChanMenu = UIView()
+        vachChanMenu.backgroundColor = BangMauBCTD.vienThe
+        vachChanMenu.translatesAutoresizingMaskIntoConstraints = false
+        khungChanMenu.addSubview(vachChanMenu)
+
+        let nhanPhienBanMenu = UILabel()
+        nhanPhienBanMenu.text = "Phiên bản \(BangMauBCTD.phienBanApp)"
+        nhanPhienBanMenu.font = .systemFont(ofSize: 11.5, weight: .semibold)
+        nhanPhienBanMenu.textColor = BangMauBCTD.chuMo
+        nhanPhienBanMenu.textAlignment = .left
+        nhanPhienBanMenu.translatesAutoresizingMaskIntoConstraints = false
+        khungChanMenu.addSubview(nhanPhienBanMenu)
+
+        let nutDangXuatMenu = UIButton(type: .system)
+        let cfgLogout = UIImage.SymbolConfiguration(pointSize: 14.5, weight: .bold)
+        nutDangXuatMenu.setImage(UIImage(systemName: "rectangle.portrait.and.arrow.right", withConfiguration: cfgLogout), for: .normal)
+        nutDangXuatMenu.setTitle("  Đăng xuất", for: .normal)
+        nutDangXuatMenu.titleLabel?.font = .systemFont(ofSize: 14.5, weight: .bold)
+        nutDangXuatMenu.tintColor = BangMauBCTD.doYeuChu
+        nutDangXuatMenu.setTitleColor(BangMauBCTD.doYeuChu, for: .normal)
+        nutDangXuatMenu.backgroundColor = BangMauBCTD.doYeuNenDong
+        nutDangXuatMenu.layer.cornerRadius = 10
+        nutDangXuatMenu.layer.borderWidth = 1.0
+        nutDangXuatMenu.layer.borderColor = BangMauBCTD.doYeuVach.withAlphaComponent(0.35).cgColor
+        nutDangXuatMenu.contentEdgeInsets = UIEdgeInsets(top: 10, left: 14, bottom: 10, right: 14)
+        nutDangXuatMenu.translatesAutoresizingMaskIntoConstraints = false
+        nutDangXuatMenu.addTarget(self, action: #selector(bamDangXuatMenu), for: .touchUpInside)
+        khungChanMenu.addSubview(nutDangXuatMenu)
+
+        NSLayoutConstraint.activate([
+            khungDau.topAnchor.constraint(equalTo: topAnchor),
+            khungDau.leadingAnchor.constraint(equalTo: leadingAnchor),
+            khungDau.trailingAnchor.constraint(equalTo: trailingAnchor),
+
+            nhanTenTaiKhoan.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 12),
+            nhanTenTaiKhoan.leadingAnchor.constraint(equalTo: khungDau.leadingAnchor, constant: 20),
+            nhanTenTaiKhoan.trailingAnchor.constraint(equalTo: khungDau.trailingAnchor, constant: -16),
+
+            khungHuyHieu.topAnchor.constraint(equalTo: nhanTenTaiKhoan.bottomAnchor, constant: 8),
+            khungHuyHieu.leadingAnchor.constraint(equalTo: khungDau.leadingAnchor, constant: 20),
+            khungHuyHieu.trailingAnchor.constraint(lessThanOrEqualTo: khungDau.trailingAnchor, constant: -16),
+            khungHuyHieu.bottomAnchor.constraint(equalTo: khungDau.bottomAnchor, constant: -14),
+
+            nhanHuyHieu.topAnchor.constraint(equalTo: khungHuyHieu.topAnchor, constant: 4),
+            nhanHuyHieu.bottomAnchor.constraint(equalTo: khungHuyHieu.bottomAnchor, constant: -4),
+            nhanHuyHieu.leadingAnchor.constraint(equalTo: khungHuyHieu.leadingAnchor, constant: 10),
+            nhanHuyHieu.trailingAnchor.constraint(equalTo: khungHuyHieu.trailingAnchor, constant: -10),
+
+            vachVangDau.leadingAnchor.constraint(equalTo: khungDau.leadingAnchor),
+            vachVangDau.trailingAnchor.constraint(equalTo: khungDau.trailingAnchor),
+            vachVangDau.bottomAnchor.constraint(equalTo: khungDau.bottomAnchor),
+            vachVangDau.heightAnchor.constraint(equalToConstant: 4),
+
+            khungChanMenu.leadingAnchor.constraint(equalTo: leadingAnchor),
+            khungChanMenu.trailingAnchor.constraint(equalTo: trailingAnchor),
+            khungChanMenu.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
+
+            vachChanMenu.topAnchor.constraint(equalTo: khungChanMenu.topAnchor),
+            vachChanMenu.leadingAnchor.constraint(equalTo: khungChanMenu.leadingAnchor, constant: 14),
+            vachChanMenu.trailingAnchor.constraint(equalTo: khungChanMenu.trailingAnchor, constant: -14),
+            vachChanMenu.heightAnchor.constraint(equalToConstant: 0.8),
+
+            nhanPhienBanMenu.topAnchor.constraint(equalTo: vachChanMenu.bottomAnchor, constant: 8),
+            nhanPhienBanMenu.leadingAnchor.constraint(equalTo: khungChanMenu.leadingAnchor, constant: 18),
+            nhanPhienBanMenu.trailingAnchor.constraint(equalTo: khungChanMenu.trailingAnchor, constant: -16),
+
+            nutDangXuatMenu.topAnchor.constraint(equalTo: nhanPhienBanMenu.bottomAnchor, constant: 8),
+            nutDangXuatMenu.leadingAnchor.constraint(equalTo: khungChanMenu.leadingAnchor, constant: 14),
+            nutDangXuatMenu.trailingAnchor.constraint(equalTo: khungChanMenu.trailingAnchor, constant: -14),
+            nutDangXuatMenu.heightAnchor.constraint(greaterThanOrEqualToConstant: 42),
+            nutDangXuatMenu.bottomAnchor.constraint(equalTo: khungChanMenu.bottomAnchor, constant: -10),
+
+            cuonMenu.topAnchor.constraint(equalTo: khungDau.bottomAnchor, constant: 6),
+            cuonMenu.leadingAnchor.constraint(equalTo: leadingAnchor),
+            cuonMenu.trailingAnchor.constraint(equalTo: trailingAnchor),
+            cuonMenu.bottomAnchor.constraint(equalTo: khungChanMenu.topAnchor, constant: -4),
+
+            nganDanhSach.topAnchor.constraint(equalTo: cuonMenu.contentLayoutGuide.topAnchor),
+            nganDanhSach.leadingAnchor.constraint(equalTo: cuonMenu.contentLayoutGuide.leadingAnchor),
+            nganDanhSach.trailingAnchor.constraint(equalTo: cuonMenu.contentLayoutGuide.trailingAnchor),
+            nganDanhSach.bottomAnchor.constraint(equalTo: cuonMenu.contentLayoutGuide.bottomAnchor, constant: -12),
+            nganDanhSach.widthAnchor.constraint(equalTo: cuonMenu.frameLayoutGuide.widthAnchor)
+        ])
+
+        capNhatThongTinTaiKhoan()
+        dungLaiDanhSachMenu()
+    }
+
+    func capNhatThongTinTaiKhoan() {
+        let tenTK = DichVuDongBo.dungChung.tenDangNhap.trimmingCharacters(in: .whitespacesAndNewlines)
+        if tenTK.isEmpty || tenTK.lowercased() == "duongnt" {
+            nhanTenTaiKhoan.text = tenTK.isEmpty ? "VĂN ĐẠT" : tenTK.uppercased()
+        } else {
+            nhanTenTaiKhoan.text = tenTK.uppercased()
+        }
+        nhanHuyHieu.text = ""
+    }
+
+    func capNhatTrangThai(mucChinh: MucMenuChinh, mucCon: MucConDoSo) {
+        self.mucChinhDangChon = mucChinh
+        self.mucConDangChon = mucCon
+        capNhatThongTinTaiKhoan()
+        dungLaiDanhSachMenu()
+    }
+
+    private func dungLaiDanhSachMenu() {
+        nganDanhSach.arrangedSubviews.forEach {
+            nganDanhSach.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+
+        for muc in MucMenuChinh.allCases {
+            if !DichVuDongBo.dungChung.coQuyenMoMuc(muc) { continue }
+            let laMucDangChon = (muc == mucChinhDangChon)
+            let dongChinh = taoDongMenuChinh(muc: muc, dangChon: laMucDangChon)
+            nganDanhSach.addArrangedSubview(dongChinh)
+
+            if muc.coMenuCon && dangMoMenuConDoSo {
+                let khungMenuCon = UIStackView()
+                khungMenuCon.axis = .vertical
+                khungMenuCon.spacing = 4
+                khungMenuCon.backgroundColor = BangMauBCTD.nenSidebarCon
+                khungMenuCon.isLayoutMarginsRelativeArrangement = true
+                khungMenuCon.layoutMargins = UIEdgeInsets(top: 4, left: 10, bottom: 6, right: 10)
+
+                for mucCon in MucConDoSo.allCases {
+                    let dangChonCon = (mucChinhDangChon == .doSoXemSo && mucConDangChon == mucCon)
+                    let dongCon = taoDongMenuCon(mucCon: mucCon, dangChon: dangChonCon)
+                    khungMenuCon.addArrangedSubview(dongCon)
+                }
+                nganDanhSach.addArrangedSubview(khungMenuCon)
+            }
+        }
+    }
+
+    private func taoDongMenuChinh(muc: MucMenuChinh, dangChon: Bool) -> UIView {
+        let nut = UIControl()
+        nut.tag = muc.rawValue
+        nut.backgroundColor = dangChon ? BangMauBCTD.nenSidebarChon : .clear
+        nut.translatesAutoresizingMaskIntoConstraints = false
+        nut.addTarget(self, action: #selector(bamMucChinh(_:)), for: .touchUpInside)
+
+        let vachTrai = UIView()
+        vachTrai.backgroundColor = BangMauBCTD.xanhChuDao
+        vachTrai.isHidden = !dangChon
+        vachTrai.isUserInteractionEnabled = false
+        vachTrai.translatesAutoresizingMaskIntoConstraints = false
+        nut.addSubview(vachTrai)
+
+        let cauHinhIcon = UIImage.SymbolConfiguration(pointSize: 16, weight: dangChon ? .bold : .semibold)
+        let oIcon = UIImageView(image: UIImage(systemName: muc.bieuTuongSF, withConfiguration: cauHinhIcon))
+        oIcon.tintColor = dangChon ? BangMauBCTD.xanhChuDaoDam : BangMauBCTD.chuPhu
+        oIcon.contentMode = .scaleAspectFit
+        oIcon.isUserInteractionEnabled = false
+        oIcon.translatesAutoresizingMaskIntoConstraints = false
+        nut.addSubview(oIcon)
+
+        let nhanTieuDe = UILabel()
+        nhanTieuDe.text = muc.tieuDe
+        nhanTieuDe.font = .systemFont(ofSize: 15, weight: dangChon ? .bold : .semibold)
+        nhanTieuDe.textColor = dangChon ? BangMauBCTD.xanhChuDaoDam : BangMauBCTD.chuChinh
+        nhanTieuDe.numberOfLines = 0
+        nhanTieuDe.lineBreakMode = .byWordWrapping
+        nhanTieuDe.adjustsFontSizeToFitWidth = false
+        nhanTieuDe.isUserInteractionEnabled = false
+        nhanTieuDe.translatesAutoresizingMaskIntoConstraints = false
+        nut.addSubview(nhanTieuDe)
+
+        let nganPhai = UIStackView()
+        nganPhai.axis = .horizontal
+        nganPhai.spacing = 6
+        nganPhai.alignment = .center
+        nganPhai.isUserInteractionEnabled = false
+        nganPhai.translatesAutoresizingMaskIntoConstraints = false
+        nut.addSubview(nganPhai)
+
+        if muc.coMenuCon {
+            let tenMuiTen = dangMoMenuConDoSo ? "chevron.down" : "chevron.right"
+            let cfgMuiTen = UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
+            let iconMuiTen = UIImageView(image: UIImage(systemName: tenMuiTen, withConfiguration: cfgMuiTen))
+            iconMuiTen.tintColor = dangChon ? BangMauBCTD.xanhChuDaoDam : BangMauBCTD.chuPhu
+            nganPhai.addArrangedSubview(iconMuiTen)
+        }
+
+        nganPhai.setContentHuggingPriority(.required, for: .horizontal)
+        nganPhai.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        NSLayoutConstraint.activate([
+            nut.heightAnchor.constraint(greaterThanOrEqualToConstant: 46),
+
+            vachTrai.topAnchor.constraint(equalTo: nut.topAnchor),
+            vachTrai.bottomAnchor.constraint(equalTo: nut.bottomAnchor),
+            vachTrai.leadingAnchor.constraint(equalTo: nut.leadingAnchor),
+            vachTrai.widthAnchor.constraint(equalToConstant: 4.5),
+
+            oIcon.leadingAnchor.constraint(equalTo: nut.leadingAnchor, constant: 18),
+            oIcon.centerYAnchor.constraint(equalTo: nut.centerYAnchor),
+            oIcon.widthAnchor.constraint(equalToConstant: 22),
+            oIcon.heightAnchor.constraint(equalToConstant: 22),
+
+            nhanTieuDe.topAnchor.constraint(equalTo: nut.topAnchor, constant: 12),
+            nhanTieuDe.bottomAnchor.constraint(equalTo: nut.bottomAnchor, constant: -12),
+            nhanTieuDe.leadingAnchor.constraint(equalTo: oIcon.trailingAnchor, constant: 12),
+            nhanTieuDe.trailingAnchor.constraint(lessThanOrEqualTo: nganPhai.leadingAnchor, constant: -8),
+
+            nganPhai.trailingAnchor.constraint(equalTo: nut.trailingAnchor, constant: -14),
+            nganPhai.centerYAnchor.constraint(equalTo: nut.centerYAnchor)
+        ])
+
+        return nut
+    }
+
+    private func taoDongMenuCon(mucCon: MucConDoSo, dangChon: Bool) -> UIView {
+        let nut = UIControl()
+        nut.tag = mucCon.rawValue
+        nut.backgroundColor = dangChon ? BangMauBCTD.vangSang : BangMauBCTD.nenThe
+        nut.layer.cornerRadius = 9
+        nut.layer.borderWidth = 1
+        nut.layer.borderColor = dangChon ? BangMauBCTD.vangChuDao.cgColor : BangMauBCTD.vienThe.cgColor
+        nut.translatesAutoresizingMaskIntoConstraints = false
+        nut.addTarget(self, action: #selector(bamMucCon(_:)), for: .touchUpInside)
+
+        let cfgIcon = UIImage.SymbolConfiguration(pointSize: 13.5, weight: dangChon ? .bold : .semibold)
+        let oIcon = UIImageView(image: UIImage(systemName: mucCon.bieuTuongSF, withConfiguration: cfgIcon))
+        oIcon.tintColor = dangChon ? BangMauBCTD.chuChinh : BangMauBCTD.xanhChuDao
+        oIcon.contentMode = .scaleAspectFit
+        oIcon.isUserInteractionEnabled = false
+        oIcon.translatesAutoresizingMaskIntoConstraints = false
+        nut.addSubview(oIcon)
+
+        let nhan = UILabel()
+        nhan.text = mucCon.tieuDe
+        nhan.font = .systemFont(ofSize: 14, weight: dangChon ? .bold : .semibold)
+        nhan.textColor = BangMauBCTD.chuChinh
+        nhan.numberOfLines = 0
+        nhan.lineBreakMode = .byWordWrapping
+        nhan.adjustsFontSizeToFitWidth = false
+        nhan.isUserInteractionEnabled = false
+        nhan.translatesAutoresizingMaskIntoConstraints = false
+        nut.addSubview(nhan)
+
+        NSLayoutConstraint.activate([
+            nut.heightAnchor.constraint(greaterThanOrEqualToConstant: 38),
+
+            oIcon.leadingAnchor.constraint(equalTo: nut.leadingAnchor, constant: 14),
+            oIcon.centerYAnchor.constraint(equalTo: nut.centerYAnchor),
+            oIcon.widthAnchor.constraint(equalToConstant: 18),
+            oIcon.heightAnchor.constraint(equalToConstant: 18),
+
+            nhan.topAnchor.constraint(equalTo: nut.topAnchor, constant: 9),
+            nhan.bottomAnchor.constraint(equalTo: nut.bottomAnchor, constant: -9),
+            nhan.leadingAnchor.constraint(equalTo: oIcon.trailingAnchor, constant: 10),
+            nhan.trailingAnchor.constraint(equalTo: nut.trailingAnchor, constant: -10)
+        ])
+
+        return nut
+    }
+
+    @objc private func bamMucChinh(_ sender: UIControl) {
+        guard let muc = MucMenuChinh(rawValue: sender.tag) else { return }
+        if muc.coMenuCon {
+            dangMoMenuConDoSo.toggle()
+            dungLaiDanhSachMenu()
+            return
+        }
+        mucChinhDangChon = muc
+        dungLaiDanhSachMenu()
+        khiChonMucChinh?(muc)
+    }
+
+    @objc private func bamMucCon(_ sender: UIControl) {
+        guard let mucCon = MucConDoSo(rawValue: sender.tag) else { return }
+        mucChinhDangChon = .doSoXemSo
+        mucConDangChon = mucCon
+        dungLaiDanhSachMenu()
+        khiChonMucConDoSo?(mucCon)
+    }
+
+    @objc private func bamDangXuatMenu() {
+        khiBamDangXuat?()
+    }
+}
+
+// MARK: - Màn Hình Chính Điều Phối Toàn Bộ Ứng Dụng
