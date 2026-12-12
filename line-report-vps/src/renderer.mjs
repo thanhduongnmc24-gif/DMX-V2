@@ -3383,7 +3383,7 @@ function renderEventSvgForBot(dataset, ev, todayStr, family) {
   const H = pad + topCardH + 12 + tableH + pad;
   const ten = String(ev.tenEvent || "EVENT NHÂN VIÊN").toUpperCase();
   const trangThai = soNgayConLai === 0 ? "Đã kết thúc" : `Còn ${soNgayConLai} ngày`;
-  const sub = `📅 ${fmtYmdVN(bd)} → ${fmtYmdVN(kt)} • ${trangThai} • Có số Realtime ${soNgayCoSo}/${tongSoNgay} ngày`;
+  const sub = `${fmtYmdVN(bd)} - ${fmtYmdVN(kt)} • ${trangThai} • Có số Realtime ${soNgayCoSo}/${tongSoNgay} ngày`;
 
   const kpiW = (cardW - 32 - 20) / 3;
   const kpis = [
@@ -3418,7 +3418,7 @@ function renderEventSvgForBot(dataset, ev, todayStr, family) {
     const bg = idx % 2 === 0 ? "#FFFFFF" : "#F8FAFC";
     const ptStr = r.target > 0 ? `${Math.round(r.pt)}%` : "--";
     const ptColor = r.target <= 0 ? "#64748B" : (r.pt >= 100 ? "#15803D" : (r.pt >= 80 ? "#B45309" : "#B91C1C"));
-    const canStr = r.target <= 0 ? "--" : (r.thieu <= 0.0001 ? "Đạt ✓" : (soNgayConLai > 0 ? `${fmtShortNumVN(r.canNgay)}/ng` : `Thiếu ${fmtShortNumVN(r.thieu)}`));
+    const canStr = r.target <= 0 ? "--" : (r.thieu <= 0.0001 ? "Đạt" : (soNgayConLai > 0 ? `${fmtShortNumVN(r.canNgay)}/ng` : `Thiếu ${fmtShortNumVN(r.thieu)}`));
     const canColor = r.target <= 0 ? "#64748B" : (r.thieu <= 0.0001 ? "#15803D" : (r.pt >= 80 ? "#B45309" : "#B91C1C"));
     return `
       <rect x="${pad}" y="${ry}" width="${cardW}" height="${rowH}" fill="${bg}"/>
@@ -3439,8 +3439,20 @@ function renderEventSvgForBot(dataset, ev, todayStr, family) {
       <rect x="${pad}" y="${pad}" width="${cardW}" height="${topCardH}" fill="#FFFFFF"/>
       <rect x="${pad}" y="${pad}" width="${cardW}" height="${bannerH}" fill="#0D2B6B"/>
       <rect x="${pad}" y="${pad + bannerH - 4}" width="${cardW}" height="4" fill="#FFD914"/>
-      <text x="${pad + 16}" y="${pad + 36}" font-size="21" font-weight="800" fill="#FFD914">🏆 ${escapeXmlSimple(ten)}</text>
-      <text x="${pad + 16}" y="${pad + 64}" font-size="13" font-weight="600" fill="#E2E8F0">${escapeXmlSimple(sub)}</text>
+      <g transform="translate(${pad + 16}, ${pad + 17})">
+        <path d="M5 2h14v6c0 3.9-3.1 7-7 7s-7-3.1-7-7V2z" fill="#FFD914"/>
+        <path d="M5 4H2v2.5C2 8.4 3.4 10 5.3 10.2M19 4h3v2.5c0 1.9-1.4 3.5-3.3 3.7" fill="none" stroke="#FFD914" stroke-width="2" stroke-linecap="round"/>
+        <rect x="10.5" y="14.5" width="3" height="4" fill="#FFD914"/>
+        <rect x="7" y="18.5" width="10" height="2.6" rx="1.2" fill="#FFD914"/>
+      </g>
+      <text x="${pad + 46}" y="${pad + 36}" font-size="21" font-weight="800" fill="#FFD914">${escapeXmlSimple(ten)}</text>
+      <g transform="translate(${pad + 17}, ${pad + 51})">
+        <rect x="1" y="2.5" width="13" height="12" rx="2" fill="none" stroke="#93C5FD" stroke-width="1.6"/>
+        <line x1="1" y1="6.5" x2="14" y2="6.5" stroke="#93C5FD" stroke-width="1.4"/>
+        <line x1="4.5" y1="0.8" x2="4.5" y2="3.8" stroke="#93C5FD" stroke-width="1.6" stroke-linecap="round"/>
+        <line x1="10.5" y1="0.8" x2="10.5" y2="3.8" stroke="#93C5FD" stroke-width="1.6" stroke-linecap="round"/>
+      </g>
+      <text x="${pad + 37}" y="${pad + 64}" font-size="13" font-weight="600" fill="#E2E8F0">${escapeXmlSimple(sub)}</text>
     </g>
     <rect x="${pad}" y="${pad}" width="${cardW}" height="${topCardH}" rx="14" fill="none" stroke="#DCE3EE" stroke-width="1"/>
     ${kpiSvg}
@@ -3519,7 +3531,7 @@ function renderDotTheoDoiSvgForBot(dataset, dot, todayStr, family) {
   const H = pad + topCardH + 12 + tableH + pad;
   const ten = String(dot.tenDot || "ĐỢT THI ĐUA").toUpperCase();
   const trangThai = soNgayConLai === 0 ? "Đã kết thúc" : `Còn ${soNgayConLai} ngày`;
-  const sub = `📅 ${fmtYmdVN(bd)} → ${fmtYmdVN(kt)} • ${trangThai} • Có số Realtime ${soNgayCoSo}/${tongSoNgay} ngày`;
+  const sub = `${fmtYmdVN(bd)} - ${fmtYmdVN(kt)} • ${trangThai} • Có số Realtime ${soNgayCoSo}/${tongSoNgay} ngày`;
 
   const kpiW = (cardW - 32 - 20) / 3;
   const kpis = [
@@ -3554,7 +3566,7 @@ function renderDotTheoDoiSvgForBot(dataset, dot, todayStr, family) {
     const bg = idx % 2 === 0 ? "#FFFFFF" : "#F8FAFC";
     const ptStr = r.target > 0 ? `${Math.round(r.pt)}%` : "--";
     const ptColor = r.target <= 0 ? "#64748B" : (r.pt >= 100 ? "#15803D" : (r.pt >= 80 ? "#B45309" : "#B91C1C"));
-    const canStr = r.target <= 0 ? "--" : (r.thieu <= 0.0001 ? "Đạt ✓" : (soNgayConLai > 0 ? `${fmtShortNumVN(r.canNgay, r.isQty)}/ng` : `Thiếu ${fmtShortNumVN(r.thieu, r.isQty)}`));
+    const canStr = r.target <= 0 ? "--" : (r.thieu <= 0.0001 ? "Đạt" : (soNgayConLai > 0 ? `${fmtShortNumVN(r.canNgay, r.isQty)}/ng` : `Thiếu ${fmtShortNumVN(r.thieu, r.isQty)}`));
     const canColor = r.target <= 0 ? "#64748B" : (r.thieu <= 0.0001 ? "#15803D" : (r.pt >= 80 ? "#B45309" : "#B91C1C"));
     return `
       <rect x="${pad}" y="${ry}" width="${cardW}" height="${rowH}" fill="${bg}"/>
@@ -3575,8 +3587,20 @@ function renderDotTheoDoiSvgForBot(dataset, dot, todayStr, family) {
       <rect x="${pad}" y="${pad}" width="${cardW}" height="${topCardH}" fill="#FFFFFF"/>
       <rect x="${pad}" y="${pad}" width="${cardW}" height="${bannerH}" fill="#0D2B6B"/>
       <rect x="${pad}" y="${pad + bannerH - 4}" width="${cardW}" height="4" fill="#FFD914"/>
-      <text x="${pad + 16}" y="${pad + 36}" font-size="21" font-weight="800" fill="#FFD914">🎯 ${escapeXmlSimple(ten)}</text>
-      <text x="${pad + 16}" y="${pad + 64}" font-size="13" font-weight="600" fill="#E2E8F0">${escapeXmlSimple(sub)}</text>
+      <g transform="translate(${pad + 16}, ${pad + 17})">
+        <circle cx="11" cy="11" r="10" fill="#EF4444"/>
+        <circle cx="11" cy="11" r="6.8" fill="#FFFFFF"/>
+        <circle cx="11" cy="11" r="3.6" fill="#EF4444"/>
+        <circle cx="11" cy="11" r="1.4" fill="#FFD914"/>
+      </g>
+      <text x="${pad + 45}" y="${pad + 36}" font-size="21" font-weight="800" fill="#FFD914">${escapeXmlSimple(ten)}</text>
+      <g transform="translate(${pad + 17}, ${pad + 51})">
+        <rect x="1" y="2.5" width="13" height="12" rx="2" fill="none" stroke="#93C5FD" stroke-width="1.6"/>
+        <line x1="1" y1="6.5" x2="14" y2="6.5" stroke="#93C5FD" stroke-width="1.4"/>
+        <line x1="4.5" y1="0.8" x2="4.5" y2="3.8" stroke="#93C5FD" stroke-width="1.6" stroke-linecap="round"/>
+        <line x1="10.5" y1="0.8" x2="10.5" y2="3.8" stroke="#93C5FD" stroke-width="1.6" stroke-linecap="round"/>
+      </g>
+      <text x="${pad + 37}" y="${pad + 64}" font-size="13" font-weight="600" fill="#E2E8F0">${escapeXmlSimple(sub)}</text>
     </g>
     <rect x="${pad}" y="${pad}" width="${cardW}" height="${topCardH}" rx="14" fill="none" stroke="#DCE3EE" stroke-width="1"/>
     ${kpiSvg}
