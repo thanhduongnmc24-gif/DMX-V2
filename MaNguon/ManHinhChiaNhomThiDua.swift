@@ -1069,15 +1069,19 @@ private final class ManHinhQuanLyNhomPopup: UIViewController {
     }
 }
 
-// MARK: - Hộp thoại Thêm / Sửa Nhóm (Tên & Màu nằm chung 1 popup nền xanh viền vàng)
+// MARK: - Hộp thoại Thêm / Sửa Nhóm (Tên & Màu nằm chung 1 popup nền xanh viền vàng, né bàn phím tuyệt đối kể cả Laban Key)
 
-private final class HopThoaiTenVaMauNhom: UIViewController {
+private final class HopThoaiTenVaMauNhom: UIViewController, UITextFieldDelegate {
     private let nhomSua: NhomMonThiDua?
     private let khiLuu: (String, MauNhomThiDua) -> Void
 
     private let oTen = UITextField()
     private var mauDangChon: MauNhomThiDua
     private var cacNutMau: [(MauNhomThiDua, UIButton)] = []
+
+    private let khung = UIView()
+    private var rangBuocGiuaY: NSLayoutConstraint?
+    private var rangBuocDayBanPhim: NSLayoutConstraint?
 
     init(nhomSua: NhomMonThiDua?, khiLuu: @escaping (String, MauNhomThiDua) -> Void) {
         self.nhomSua = nhomSua
@@ -1092,16 +1096,26 @@ private final class HopThoaiTenVaMauNhom: UIViewController {
         fatalError("Khong ho tro coder")
     }
 
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = UIColor.black.withAlphaComponent(0.58)
 
         let nen = UIControl()
         nen.translatesAutoresizingMaskIntoConstraints = false
-        nen.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
+        nen.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            if self.oTen.isFirstResponder {
+                self.view.endEditing(true)
+            } else {
+                self.dismiss(animated: true)
+            }
+        }, for: .touchUpInside)
         view.addSubview(nen)
 
-        let khung = UIView()
         khung.backgroundColor = BangMauBCTD.laToiNeon ? BangMauBCTD.nenMenuToi : UIColor(red: 0.05, green: 0.17, blue: 0.42, alpha: 1.0)
         khung.layer.cornerRadius = 18
         khung.layer.borderWidth = 2.2
@@ -1128,6 +1142,8 @@ private final class HopThoaiTenVaMauNhom: UIViewController {
         oTen.text = nhomSua?.ten ?? ""
         oTen.placeholder = "VD: NHÓM GIA DỤNG, ICT..."
         oTen.autocapitalizationType = .allCharacters
+        oTen.returnKeyType = .done
+        oTen.delegate = self
         oTen.font = .systemFont(ofSize: 14, weight: .bold)
         oTen.textColor = BangMauBCTD.chuChinh
         oTen.backgroundColor = BangMauBCTD.nenThe
@@ -1137,33 +1153,43 @@ private final class HopThoaiTenVaMauNhom: UIViewController {
         oTen.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 1))
         oTen.leftViewMode = .always
         oTen.clearButtonMode = .whileEditing
-        oTen.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        oTen.heightAnchor.constraint(equalToConstant: 38).isActive = true
+
+        let thanhBanPhim = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 40))
+        thanhBanPhim.items = [
+            UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil),
+            UIBarButtonItem(title: "Xong", style: .done, target: self, action: #selector(anBanPhim))
+        ]
+        oTen.inputAccessoryView = thanhBanPhim
 
         let lbMau = UILabel()
         lbMau.text = "Chọn màu nhóm"
         lbMau.font = .systemFont(ofSize: 12, weight: .bold)
         lbMau.textColor = UIColor.white.withAlphaComponent(0.9)
 
-        // Lưới chọn màu 2 cột để chọn nhanh ngay trong cùng 1 popup
+        // Lưới chọn màu 3 cột siêu gọn (chỉ 2 hàng -> tổng chiều cao popup ~255pt, luôn nằm trên mọi bàn phím)
         let luoiMau = UIStackView()
         luoiMau.axis = .vertical
         luoiMau.spacing = 6
 
         let dsMau = MauNhomThiDua.danhSachChon
-        var idx = 0
-        while idx < dsMau.count {
+        var i = 0
+        while i < dsMau.count {
             let hang = UIStackView()
             hang.axis = .horizontal
             hang.spacing = 6
             hang.distribution = .fillEqually
-            for offset in 0..<2 {
-                if idx + offset < dsMau.count {
-                    let mau = dsMau[idx + offset]
+            for offset in 0..<3 {
+                if i + offset < dsMau.count {
+                    let mau = dsMau[i + offset]
                     let btn = UIButton(type: .system)
-                    btn.titleLabel?.font = .systemFont(ofSize: 12, weight: .bold)
+                    btn.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
+                    btn.titleLabel?.adjustsFontSizeToFitWidth = true
+                    btn.titleLabel?.minimumScaleFactor = 0.78
                     btn.layer.cornerRadius = 9
-                    btn.contentEdgeInsets = UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
+                    btn.heightAnchor.constraint(equalToConstant: 32).isActive = true
                     btn.addAction(UIAction { [weak self] _ in
+                        self?.view.endEditing(true)
                         self?.mauDangChon = mau
                         self?.capNhatNutMau()
                     }, for: .touchUpInside)
@@ -1174,7 +1200,7 @@ private final class HopThoaiTenVaMauNhom: UIViewController {
                 }
             }
             luoiMau.addArrangedSubview(hang)
-            idx += 2
+            i += 3
         }
 
         let nutHuy = UIButton(type: .system)
@@ -1185,7 +1211,7 @@ private final class HopThoaiTenVaMauNhom: UIViewController {
         nutHuy.layer.cornerRadius = 10
         nutHuy.layer.borderWidth = 1
         nutHuy.layer.borderColor = UIColor.white.withAlphaComponent(0.28).cgColor
-        nutHuy.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        nutHuy.heightAnchor.constraint(equalToConstant: 38).isActive = true
         nutHuy.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
 
         let nutLuu = UIButton(type: .system)
@@ -1194,7 +1220,7 @@ private final class HopThoaiTenVaMauNhom: UIViewController {
         nutLuu.backgroundColor = BangMauBCTD.vangSang
         nutLuu.setTitleColor(BangMauBCTD.chuTrenNenVang, for: .normal)
         nutLuu.layer.cornerRadius = 10
-        nutLuu.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        nutLuu.heightAnchor.constraint(equalToConstant: 38).isActive = true
         nutLuu.addAction(UIAction { [weak self] _ in self?.bamLuu() }, for: .touchUpInside)
 
         let hangNut = UIStackView(arrangedSubviews: [nutHuy, nutLuu])
@@ -1204,9 +1230,17 @@ private final class HopThoaiTenVaMauNhom: UIViewController {
 
         let ngan = UIStackView(arrangedSubviews: [lbTieuDe, lbTen, oTen, lbMau, luoiMau, hangNut])
         ngan.axis = .vertical
-        ngan.spacing = 10
+        ngan.spacing = 7
         ngan.translatesAutoresizingMaskIntoConstraints = false
         khung.addSubview(ngan)
+
+        let centerY = khung.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+        centerY.priority = .defaultLow
+        self.rangBuocGiuaY = centerY
+
+        let dayBanPhim = khung.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor, constant: -20)
+        dayBanPhim.priority = .required
+        self.rangBuocDayBanPhim = dayBanPhim
 
         NSLayoutConstraint.activate([
             nen.topAnchor.constraint(equalTo: view.topAnchor),
@@ -1214,25 +1248,66 @@ private final class HopThoaiTenVaMauNhom: UIViewController {
             nen.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             nen.trailingAnchor.constraint(equalTo: view.trailingAnchor),
 
-            khung.centerYAnchor.constraint(equalTo: view.centerYAnchor, constant: -24),
-            khung.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
-            khung.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            centerY,
+            dayBanPhim,
+            khung.topAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.topAnchor, constant: 10),
+            khung.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            khung.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
 
             vachTrai.topAnchor.constraint(equalTo: khung.topAnchor),
             vachTrai.bottomAnchor.constraint(equalTo: khung.bottomAnchor),
             vachTrai.leadingAnchor.constraint(equalTo: khung.leadingAnchor),
             vachTrai.widthAnchor.constraint(equalToConstant: 5),
 
-            ngan.topAnchor.constraint(equalTo: khung.topAnchor, constant: 14),
-            ngan.bottomAnchor.constraint(equalTo: khung.bottomAnchor, constant: -14),
-            ngan.leadingAnchor.constraint(equalTo: vachTrai.trailingAnchor, constant: 14),
-            ngan.trailingAnchor.constraint(equalTo: khung.trailingAnchor, constant: -14),
+            ngan.topAnchor.constraint(equalTo: khung.topAnchor, constant: 12),
+            ngan.bottomAnchor.constraint(equalTo: khung.bottomAnchor, constant: -12),
+            ngan.leadingAnchor.constraint(equalTo: vachTrai.trailingAnchor, constant: 12),
+            ngan.trailingAnchor.constraint(equalTo: khung.trailingAnchor, constant: -12),
         ])
 
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(khiBanPhimThayDoi(_:)),
+            name: UIResponder.keyboardWillChangeFrameNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(khiBanPhimAn(_:)),
+            name: UIResponder.keyboardWillHideNotification,
+            object: nil
+        )
+
         capNhatNutMau()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-            self?.oTen.becomeFirstResponder()
+    }
+
+    @objc private func khiBanPhimThayDoi(_ note: Notification) {
+        guard let info = note.userInfo,
+              let endFrameScreen = info[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        let endFrame = view.convert(endFrameScreen, from: nil)
+        let chieuCaoBanPhim = max(0, view.bounds.maxY - endFrame.minY)
+        let duration = (info[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+        rangBuocDayBanPhim?.constant = -(chieuCaoBanPhim + 12)
+        UIView.animate(withDuration: duration) {
+            self.view.layoutIfNeeded()
         }
+    }
+
+    @objc private func khiBanPhimAn(_ note: Notification) {
+        let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+        rangBuocDayBanPhim?.constant = -20
+        UIView.animate(withDuration: duration) {
+            self.view.layoutIfNeeded()
+        }
+    }
+
+    @objc private func anBanPhim() {
+        view.endEditing(true)
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        textField.resignFirstResponder()
+        return true
     }
 
     private func capNhatNutMau() {
@@ -1248,6 +1323,7 @@ private final class HopThoaiTenVaMauNhom: UIViewController {
     }
 
     private func bamLuu() {
+        view.endEditing(true)
         let ten = (oTen.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !ten.isEmpty else {
             let ac = UIAlertController(title: "Thiếu tên nhóm", message: "Vui lòng nhập tên nhóm.", preferredStyle: .alert)
