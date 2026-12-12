@@ -98,9 +98,9 @@ final class ManHinhChiaNhomThiDua: UIViewController {
         hangCongTac.spacing = 8
         hangCongTac.alignment = .center
 
-        // Hàng nút nhanh: Thêm nhóm / Tự chia / Xóa gán
+        // Hàng nút nhanh: Quản lý nhóm (Thêm / Sửa / Xóa) / Tự chia / Xóa gán
         let nutThemNhom = taoNutHeader("+ Thêm nhóm", nen: BangMauBCTD.vangSang, mauChu: BangMauBCTD.chuTrenNenVang)
-        nutThemNhom.addAction(UIAction { [weak self] _ in self?.moHopThemNhom() }, for: .touchUpInside)
+        nutThemNhom.addAction(UIAction { [weak self] _ in self?.moMenuQuanLyNhom(nguon: nutThemNhom) }, for: .touchUpInside)
 
         let nutTuChia = taoNutHeader("✨ Tự chia", nen: .white, mauChu: BangMauBCTD.xanhChuDaoDam)
         nutTuChia.addAction(UIAction { [weak self] _ in self?.tuDongChiaNhom() }, for: .touchUpInside)
@@ -334,7 +334,7 @@ final class ManHinhChiaNhomThiDua: UIViewController {
         let nutSua = taoNutNho("✏️", enabled: true) { [weak self] in
             self?.moHopSuaNhom(nhom)
         }
-        let nutXoa = taoNutNho("🗑", enabled: dsNhom.count > 1) { [weak self] in
+        let nutXoa = taoNutNho("🗑", enabled: true) { [weak self] in
             self?.xacNhanXoaNhom(nhom)
         }
 
@@ -666,6 +666,79 @@ final class ManHinhChiaNhomThiDua: UIViewController {
 
     // MARK: - Hành động Quản lý Nhóm
 
+    private func moMenuQuanLyNhom(nguon: UIView?) {
+        let sheet = UIAlertController(
+            title: "Quản lý nhóm thi đua",
+            message: "Chọn thao tác thêm, sửa tên hoặc xóa nhóm",
+            preferredStyle: .actionSheet
+        )
+        sheet.addAction(UIAlertAction(title: "➕ Thêm nhóm mới", style: .default) { [weak self] _ in
+            self?.moHopThemNhom()
+        })
+        if !dsNhom.isEmpty {
+            sheet.addAction(UIAlertAction(title: "✏️ Sửa tên / màu nhóm", style: .default) { [weak self] _ in
+                self?.moChonNhomDeSua(nguon: nguon)
+            })
+            sheet.addAction(UIAlertAction(title: "🗑️ Xóa nhóm", style: .destructive) { [weak self] _ in
+                self?.moChonNhomDeXoa(nguon: nguon)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "Đóng", style: .cancel))
+        if let pop = sheet.popoverPresentationController {
+            pop.sourceView = nguon ?? view
+            pop.sourceRect = nguon?.bounds ?? CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        }
+        present(sheet, animated: true)
+    }
+
+    private func moChonNhomDeSua(nguon: UIView?) {
+        let sheet = UIAlertController(
+            title: "Chọn nhóm cần sửa",
+            message: "Chạm vào nhóm để đổi tên hoặc đổi màu",
+            preferredStyle: .actionSheet
+        )
+        for nhom in dsNhom {
+            sheet.addAction(UIAlertAction(title: "✏️ \(nhom.ten)", style: .default) { [weak self] _ in
+                self?.moHopSuaNhom(nhom)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        if let pop = sheet.popoverPresentationController {
+            pop.sourceView = nguon ?? view
+            pop.sourceRect = nguon?.bounds ?? CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        }
+        present(sheet, animated: true)
+    }
+
+    private func moChonNhomDeXoa(nguon: UIView?) {
+        guard dsNhom.count > 1 else {
+            let tb = UIAlertController(
+                title: "Không thể xóa nhóm cuối",
+                message: "Cần giữ lại ít nhất 1 nhóm. Anh hai có thể thêm nhóm mới trước hoặc đổi tên nhóm hiện tại.",
+                preferredStyle: .alert
+            )
+            tb.addAction(UIAlertAction(title: "OK", style: .default))
+            present(tb, animated: true)
+            return
+        }
+        let sheet = UIAlertController(
+            title: "Chọn nhóm cần xóa",
+            message: "Các môn thuộc nhóm bị xóa sẽ chuyển về Chưa phân nhóm",
+            preferredStyle: .actionSheet
+        )
+        for nhom in dsNhom {
+            sheet.addAction(UIAlertAction(title: "🗑️ \(nhom.ten)", style: .destructive) { [weak self] _ in
+                self?.xacNhanXoaNhom(nhom)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        if let pop = sheet.popoverPresentationController {
+            pop.sourceView = nguon ?? view
+            pop.sourceRect = nguon?.bounds ?? CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        }
+        present(sheet, animated: true)
+    }
+
     private func moHopThemNhom() {
         let alert = UIAlertController(title: "Thêm nhóm thi đua", message: "Nhập tên nhóm mới (ví dụ: NHÓM GIA DỤNG)", preferredStyle: .alert)
         alert.addTextField { tf in
@@ -716,6 +789,9 @@ final class ManHinhChiaNhomThiDua: UIViewController {
                 self.veLaiNoiDung()
             }
         })
+        sheet.addAction(UIAlertAction(title: "🗑️ Xóa nhóm này", style: .destructive) { [weak self] _ in
+            self?.xacNhanXoaNhom(nhom)
+        })
         sheet.addAction(UIAlertAction(title: "Đóng", style: .cancel))
         if let pop = sheet.popoverPresentationController {
             pop.sourceView = view
@@ -740,7 +816,16 @@ final class ManHinhChiaNhomThiDua: UIViewController {
     }
 
     private func xacNhanXoaNhom(_ nhom: NhomMonThiDua) {
-        guard dsNhom.count > 1 else { return }
+        guard dsNhom.count > 1 else {
+            let tb = UIAlertController(
+                title: "Không thể xóa nhóm cuối",
+                message: "Cần giữ lại ít nhất 1 nhóm. Anh hai có thể thêm nhóm mới trước hoặc đổi tên nhóm hiện tại.",
+                preferredStyle: .alert
+            )
+            tb.addAction(UIAlertAction(title: "OK", style: .default))
+            present(tb, animated: true)
+            return
+        }
         let alert = UIAlertController(
             title: "Xóa nhóm \"\(nhom.ten)\"?",
             message: "Các môn đang thuộc nhóm này sẽ chuyển về Chưa phân nhóm.",

@@ -975,6 +975,7 @@ enum BangThiDuaKhoangNgayRenderer {
         let mauVien = UIColor(red: 0.865, green: 0.890, blue: 0.930, alpha: 1.0)
         let mauNenKpi = UIColor(red: 0.972, green: 0.980, blue: 0.992, alpha: 1.0)
         let mauNavy = UIColor(red: 0.050, green: 0.170, blue: 0.420, alpha: 1.0)
+        let mauVang = UIColor(red: 1.000, green: 0.850, blue: 0.080, alpha: 1.0)
         let mauChuChinh = UIColor(red: 0.060, green: 0.090, blue: 0.165, alpha: 1.0)
         let mauChuPhu = UIColor(red: 0.280, green: 0.335, blue: 0.415, alpha: 1.0)
         let mauChuMo = UIColor(red: 0.440, green: 0.495, blue: 0.575, alpha: 1.0)
@@ -983,7 +984,8 @@ enum BangThiDuaKhoangNgayRenderer {
         let mauCam = UIColor(red: 0.780, green: 0.440, blue: 0.040, alpha: 1.0)
         let mauDo = UIColor(red: 0.780, green: 0.120, blue: 0.145, alpha: 1.0)
 
-        let caoTheTren: CGFloat = 146
+        let caoBanner: CGFloat = 82
+        let caoTheTren: CGFloat = caoBanner + 76
         let khoangCachThe: CGFloat = 12
         let caoHeaderBang: CGFloat = 46
         let caoMoiDong: CGFloat = 52
@@ -993,35 +995,44 @@ enum BangThiDuaKhoangNgayRenderer {
         let khung = UIView(frame: CGRect(x: 0, y: 0, width: rongAnh, height: tongCao))
         khung.backgroundColor = mauNenTrang
 
-        // 1. Thẻ tóm tắt trên cùng (y hệt trong app: 🎯 [Tên đặt], 📅 ..., 3 ô KPI)
+        // 1. Thẻ tóm tắt trên cùng: banner nền xanh chữ vàng chuẩn ĐMX + 3 ô KPI y hệt trong app
         let theTren = UIView(frame: CGRect(x: padNgoai, y: padNgoai, width: rongThe, height: caoTheTren))
         theTren.backgroundColor = .white
         theTren.layer.cornerRadius = 14
         theTren.layer.borderWidth = 1
         theTren.layer.borderColor = mauVien.cgColor
+        theTren.clipsToBounds = true
         khung.addSubview(theTren)
 
-        let lbTen = UILabel(frame: CGRect(x: 16, y: 14, width: rongThe - 32, height: 28))
-        lbTen.text = "🎯 \(dot.tenDot)"
+        let banner = UIView(frame: CGRect(x: 0, y: 0, width: rongThe, height: caoBanner))
+        banner.backgroundColor = mauNavy
+        theTren.addSubview(banner)
+
+        let vachVang = UIView(frame: CGRect(x: 0, y: caoBanner - 4, width: rongThe, height: 4))
+        vachVang.backgroundColor = mauVang
+        banner.addSubview(vachVang)
+
+        let lbTen = UILabel(frame: CGRect(x: 16, y: 12, width: rongThe - 32, height: 30))
+        lbTen.text = "🎯 \(dot.tenDot.uppercased())"
         lbTen.font = .systemFont(ofSize: 21, weight: .heavy)
-        lbTen.textColor = mauChuChinh
+        lbTen.textColor = mauVang
         lbTen.adjustsFontSizeToFitWidth = true
         lbTen.minimumScaleFactor = 0.75
-        theTren.addSubview(lbTen)
+        banner.addSubview(lbTen)
 
         let trangThai = kq.daKetThuc ? "Đã kết thúc" : "Còn \(kq.soNgayConLai) ngày"
         let lbSub = UILabel(frame: CGRect(x: 16, y: 46, width: rongThe - 32, height: 22))
         lbSub.text = "📅 \(DinhDangSoDotThiDua.ngayVN(dot.ngayBatDau)) → \(DinhDangSoDotThiDua.ngayVN(dot.ngayKetThuc)) • \(trangThai) • Có số Realtime \(kq.soNgayCoSoRealtime)/\(kq.tongSoNgay) ngày"
         lbSub.font = .systemFont(ofSize: 13.5, weight: .semibold)
-        lbSub.textColor = mauChuPhu
+        lbSub.textColor = UIColor.white.withAlphaComponent(0.92)
         lbSub.adjustsFontSizeToFitWidth = true
         lbSub.minimumScaleFactor = 0.78
-        theTren.addSubview(lbSub)
+        banner.addSubview(lbSub)
 
         // 3 ô KPI nằm ngang giống hệt trong app
         let kpiSpacing: CGFloat = 10
         let kpiWidth = (rongThe - 32 - kpiSpacing * 2) / 3.0
-        let kpiY: CGFloat = 76
+        let kpiY: CGFloat = caoBanner + 10
         let kpiHeight: CGFloat = 56
 
         let kpiItems: [(String, String, UIColor)] = [
