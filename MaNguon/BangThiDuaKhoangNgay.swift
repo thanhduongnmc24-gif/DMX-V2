@@ -27,9 +27,9 @@ private enum DinhDangSoDotThiDua {
     }
 }
 
-// MARK: - Màn hình Theo dõi Thi đua theo đợt (Ngày X → Y, nguồn Realtime, target riêng từng môn)
+// MARK: - Bảng nhúng Theo dõi Thi đua theo đợt (Ngày X → Y, hiển thị trực tiếp cạnh tab Realtime)
 
-final class ManHinhThiDuaKhoangNgayViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
+final class BangThiDuaKhoangNgayView: UIView, UITableViewDataSource, UITableViewDelegate {
     private let thanhDieuKhien = UIView()
     private let nutChonDot = UIButton(type: .system)
     private let nutTaoDot = UIButton(type: .system)
@@ -49,34 +49,24 @@ final class ManHinhThiDuaKhoangNgayViewController: UIViewController, UITableView
     private let nutTaoTrong = UIButton(type: .system)
 
     private var ketQua: KetQuaThiDuaKhoangNgay?
-    var khiThayDoiDot: (() -> Void)?
+    private var ngayThamChieu: Date = Date()
 
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        title = "Theo dõi Thi đua theo đợt"
-        view.backgroundColor = BangMauBCTD.nenTrang
-        if navigationController?.viewControllers.first === self {
-            navigationItem.leftBarButtonItem = UIBarButtonItem(
-                title: "Đóng",
-                style: .done,
-                target: self,
-                action: #selector(bamDong)
-            )
-        }
+    var khiThayDoiDot: (() -> Void)?
+    var khiChiaSeAnh: ((UIImage) -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
         thietLapGiaoDien()
         napDuLieu()
     }
 
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        napDuLieu()
-    }
-
-    @objc private func bamDong() {
-        dismiss(animated: true)
+    required init?(coder: NSCoder) {
+        fatalError("Khong ho tro coder")
     }
 
     private func thietLapGiaoDien() {
+        backgroundColor = .clear
+
         // 1. Thanh điều khiển: [🕒 Chọn đợt ▾] [+ Tạo đợt] [⚙️] [🖼️]
         thanhDieuKhien.translatesAutoresizingMaskIntoConstraints = false
 
@@ -184,7 +174,7 @@ final class ManHinhThiDuaKhoangNgayViewController: UIViewController, UITableView
         khungTrong.layer.borderColor = BangMauBCTD.vienThe.cgColor
         khungTrong.translatesAutoresizingMaskIntoConstraints = false
 
-        nhanTrong.text = "Chưa có đợt theo dõi thi đua nào.\nBấm \"Tạo đợt mới\" để chọn khoảng ngày X → Y, chọn các môn cần theo dõi và đặt Target riêng (dữ liệu tự cộng từ Realtime)."
+        nhanTrong.text = "Chưa có đợt theo dõi thi đua nào.\nBấm \"Tạo đợt\" để chọn khoảng ngày X → Y, chọn các môn thi đua trong tháng và đặt Target riêng (tự cộng từ Realtime)."
         nhanTrong.font = .systemFont(ofSize: 13, weight: .medium)
         nhanTrong.textColor = BangMauBCTD.chuPhu
         nhanTrong.textAlignment = .center
@@ -205,12 +195,12 @@ final class ManHinhThiDuaKhoangNgayViewController: UIViewController, UITableView
         nganTrong.translatesAutoresizingMaskIntoConstraints = false
         khungTrong.addSubview(nganTrong)
 
-        [thanhDieuKhien, khungThongTin, bang, khungTrong].forEach { view.addSubview($0) }
+        [thanhDieuKhien, khungThongTin, bang, khungTrong].forEach { addSubview($0) }
 
         NSLayoutConstraint.activate([
-            thanhDieuKhien.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
-            thanhDieuKhien.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
-            thanhDieuKhien.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
+            thanhDieuKhien.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+            thanhDieuKhien.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            thanhDieuKhien.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
             thanhDieuKhien.heightAnchor.constraint(equalToConstant: 34),
 
             hangDK.topAnchor.constraint(equalTo: thanhDieuKhien.topAnchor),
@@ -219,8 +209,8 @@ final class ManHinhThiDuaKhoangNgayViewController: UIViewController, UITableView
             hangDK.trailingAnchor.constraint(equalTo: thanhDieuKhien.trailingAnchor),
 
             khungThongTin.topAnchor.constraint(equalTo: thanhDieuKhien.bottomAnchor, constant: 8),
-            khungThongTin.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
-            khungThongTin.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
+            khungThongTin.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            khungThongTin.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
 
             nganTT.topAnchor.constraint(equalTo: khungThongTin.topAnchor, constant: 10),
             nganTT.bottomAnchor.constraint(equalTo: khungThongTin.bottomAnchor, constant: -10),
@@ -228,14 +218,14 @@ final class ManHinhThiDuaKhoangNgayViewController: UIViewController, UITableView
             nganTT.trailingAnchor.constraint(equalTo: khungThongTin.trailingAnchor, constant: -10),
 
             bang.topAnchor.constraint(equalTo: khungThongTin.bottomAnchor, constant: 8),
-            bang.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
-            bang.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
-            bang.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
+            bang.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            bang.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+            bang.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
 
-            khungTrong.topAnchor.constraint(equalTo: thanhDieuKhien.bottomAnchor, constant: 12),
-            khungTrong.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-            khungTrong.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
-            khungTrong.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16),
+            khungTrong.topAnchor.constraint(equalTo: thanhDieuKhien.bottomAnchor, constant: 10),
+            khungTrong.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            khungTrong.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+            khungTrong.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
 
             nganTrong.centerYAnchor.constraint(equalTo: khungTrong.centerYAnchor),
             nganTrong.leadingAnchor.constraint(equalTo: khungTrong.leadingAnchor, constant: 20),
@@ -274,7 +264,10 @@ final class ManHinhThiDuaKhoangNgayViewController: UIViewController, UITableView
         return box
     }
 
-    func napDuLieu() {
+    func napDuLieu(ngay: Date? = nil) {
+        if let ngay {
+            ngayThamChieu = ngay
+        }
         guard let dot = KhoDuLieu.dungChung.dotThiDuaDangChon() else {
             ketQua = nil
             nutChonDot.setTitle(" Chọn đợt (0)", for: .normal)
@@ -286,7 +279,7 @@ final class ManHinhThiDuaKhoangNgayViewController: UIViewController, UITableView
             return
         }
 
-        let kq = KhoDuLieu.dungChung.tongHopThiDuaKhoangNgay(dot)
+        let kq = KhoDuLieu.dungChung.tongHopThiDuaKhoangNgay(dot, ngayThamChieu: Date())
         ketQua = kq
 
         khungThongTin.isHidden = false
@@ -310,9 +303,14 @@ final class ManHinhThiDuaKhoangNgayViewController: UIViewController, UITableView
         bang.reloadData()
     }
 
+    func moTaoDotMoi() {
+        bamTaoDotMoi()
+    }
+
     // MARK: - Actions
 
     @objc private func bamChonDot() {
+        guard let vc = timViewControllerCha() else { return }
         let ds = KhoDuLieu.dungChung.danhSachDotThiDua()
         guard !ds.isEmpty else {
             bamTaoDotMoi()
@@ -333,10 +331,11 @@ final class ManHinhThiDuaKhoangNgayViewController: UIViewController, UITableView
             })
         }
         cacMuc.append(MucChonDMX(tieuDe: "Đóng", kieu: .huy))
-        hienMenuChon(tieuDe: "Chọn đợt theo dõi thi đua", cacMuc: cacMuc)
+        vc.hienMenuChon(tieuDe: "Chọn đợt theo dõi thi đua", cacMuc: cacMuc)
     }
 
     private func xacNhanXoaDot(_ dot: DotThiDuaKhoangNgay) {
+        guard let vc = timViewControllerCha() else { return }
         let ac = UIAlertController(
             title: "Xóa đợt thi đua?",
             message: "Xóa \"\(dot.tenDot)\"? Dữ liệu Realtime từng ngày vẫn giữ nguyên.",
@@ -348,17 +347,18 @@ final class ManHinhThiDuaKhoangNgayViewController: UIViewController, UITableView
             self?.napDuLieu()
             self?.khiThayDoiDot?()
         })
-        present(ac, animated: true)
+        vc.present(ac, animated: true)
     }
 
     @objc private func bamTaoDotMoi() {
-        let vc = ManHinhCauHinhDotThiDuaViewController(dotSua: nil)
-        vc.khiLuuXong = { [weak self] in
+        guard let vc = timViewControllerCha() else { return }
+        let cauHinh = ManHinhCauHinhDotThiDuaViewController(dotSua: nil, ngayThamChieu: ngayThamChieu)
+        cauHinh.khiLuuXong = { [weak self] in
             self?.napDuLieu()
             self?.khiThayDoiDot?()
         }
-        let nav = UINavigationController(rootViewController: vc)
-        present(nav, animated: true)
+        let nav = UINavigationController(rootViewController: cauHinh)
+        vc.present(nav, animated: true)
     }
 
     @objc private func bamSuaDotHienTai() {
@@ -366,29 +366,36 @@ final class ManHinhThiDuaKhoangNgayViewController: UIViewController, UITableView
             bamTaoDotMoi()
             return
         }
-        let vc = ManHinhCauHinhDotThiDuaViewController(dotSua: dot)
-        vc.khiLuuXong = { [weak self] in
+        guard let vc = timViewControllerCha() else { return }
+        let cauHinh = ManHinhCauHinhDotThiDuaViewController(dotSua: dot, ngayThamChieu: ngayThamChieu)
+        cauHinh.khiLuuXong = { [weak self] in
             self?.napDuLieu()
             self?.khiThayDoiDot?()
         }
-        let nav = UINavigationController(rootViewController: vc)
-        present(nav, animated: true)
+        let nav = UINavigationController(rootViewController: cauHinh)
+        vc.present(nav, animated: true)
     }
 
     @objc private func bamXuatAnh() {
         guard let dot = KhoDuLieu.dungChung.dotThiDuaDangChon() else { return }
-        let dl = KhoDuLieu.dungChung.duLieu(cho: Date())
+        let dl = KhoDuLieu.dungChung.duLieu(cho: ngayThamChieu)
         guard let anh = BangThiDuaKhoangNgayRenderer.taoAnhBaoCao(
             dot: dot,
             thongTinDonVi: dl.thongTinDonVi,
             capNhatLuc: dl.capNhatLuc
         ) else { return }
+
+        if let khiChiaSeAnh {
+            khiChiaSeAnh(anh)
+            return
+        }
+        guard let vc = timViewControllerCha() else { return }
         let ac = UIActivityViewController(activityItems: [anh], applicationActivities: nil)
         if let pop = ac.popoverPresentationController {
             pop.sourceView = nutXuatAnh
             pop.sourceRect = nutXuatAnh.bounds
         }
-        present(ac, animated: true)
+        vc.present(ac, animated: true)
     }
 
     // MARK: - UITableViewDataSource / Delegate
@@ -485,7 +492,7 @@ final class ManHinhThiDuaKhoangNgayViewController: UIViewController, UITableView
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        guard var dot = ketQua?.dot, indexPath.row < dot.danhSachMon.count else { return }
+        guard let vc = timViewControllerCha(), var dot = ketQua?.dot, indexPath.row < dot.danhSachMon.count else { return }
         let mon = dot.danhSachMon[indexPath.row]
         let ac = UIAlertController(
             title: "Sửa Target riêng",
@@ -510,7 +517,7 @@ final class ManHinhThiDuaKhoangNgayViewController: UIViewController, UITableView
             self?.napDuLieu()
             self?.khiThayDoiDot?()
         })
-        present(ac, animated: true)
+        vc.present(ac, animated: true)
     }
 
     private func taoHangCot(
@@ -557,10 +564,51 @@ final class ManHinhThiDuaKhoangNgayViewController: UIViewController, UITableView
     }
 }
 
-// MARK: - Màn hình Cấu hình Đợt theo dõi (Tên đợt, Từ ngày X → Đến ngày Y, Chọn môn & nhập Target riêng)
+// MARK: - Wrapper ViewController (giữ tương thích nếu cần mở riêng)
+
+final class ManHinhThiDuaKhoangNgayViewController: UIViewController {
+    private let bangView = BangThiDuaKhoangNgayView()
+    var khiThayDoiDot: (() -> Void)? {
+        didSet { bangView.khiThayDoiDot = khiThayDoiDot }
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "Theo dõi Thi đua"
+        view.backgroundColor = BangMauBCTD.nenTrang
+        if navigationController?.viewControllers.first === self {
+            navigationItem.leftBarButtonItem = UIBarButtonItem(
+                title: "Đóng",
+                style: .done,
+                target: self,
+                action: #selector(bamDong)
+            )
+        }
+        bangView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bangView)
+        NSLayoutConstraint.activate([
+            bangView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 6),
+            bangView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
+            bangView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
+            bangView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -6),
+        ])
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        bangView.napDuLieu()
+    }
+
+    @objc private func bamDong() {
+        dismiss(animated: true)
+    }
+}
+
+// MARK: - Màn hình Cấu hình Đợt theo dõi (Tên đợt, Từ ngày X → Đến ngày Y, Chọn môn thi đua trong tháng & nhập Target riêng)
 
 final class ManHinhCauHinhDotThiDuaViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate {
     private let dotSua: DotThiDuaKhoangNgay?
+    private let ngayThamChieu: Date
     var khiLuuXong: (() -> Void)?
 
     private let oTenDot = UITextField()
@@ -576,8 +624,9 @@ final class ManHinhCauHinhDotThiDuaViewController: UIViewController, UITableView
     private var khoaDaChon: Set<String> = []
     private var targetTheoKhoa: [String: String] = [:]
 
-    init(dotSua: DotThiDuaKhoangNgay?) {
+    init(dotSua: DotThiDuaKhoangNgay?, ngayThamChieu: Date = Date()) {
         self.dotSua = dotSua
+        self.ngayThamChieu = ngayThamChieu
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -599,7 +648,7 @@ final class ManHinhCauHinhDotThiDuaViewController: UIViewController, UITableView
     }
 
     private func napDanhSachMonBanDau() {
-        var ds = KhoDuLieu.dungChung.danhSachMonThiDuaCoSan()
+        var ds = KhoDuLieu.dungChung.danhSachMonThiDuaCoSan(den: ngayThamChieu)
         var mapKhoa = Set(ds.map(\.khoaMon))
 
         if let dot = dotSua {
@@ -678,7 +727,7 @@ final class ManHinhCauHinhDotThiDuaViewController: UIViewController, UITableView
         nganTren.translatesAutoresizingMaskIntoConstraints = false
         khungTren.addSubview(nganTren)
 
-        thanhTimKiem.placeholder = "Tìm nhanh môn thi đua để tích chọn..."
+        thanhTimKiem.placeholder = "Tìm nhanh môn thi đua trong tháng..."
         thanhTimKiem.searchBarStyle = .minimal
         thanhTimKiem.delegate = self
         thanhTimKiem.translatesAutoresizingMaskIntoConstraints = false
@@ -734,7 +783,7 @@ final class ManHinhCauHinhDotThiDuaViewController: UIViewController, UITableView
     }
 
     private func capNhatDemDaChon() {
-        nhanDemDaChon.text = "Đã chọn \(khoaDaChon.count) môn (nhập Target riêng bên phải)"
+        nhanDemDaChon.text = "Đã chọn \(khoaDaChon.count)/\(tatCaMon.count) môn trong tháng"
     }
 
     @objc private func bamHuy() {
@@ -907,7 +956,7 @@ final class ManHinhCauHinhDotThiDuaViewController: UIViewController, UITableView
     }
 }
 
-// MARK: - Xuất ảnh báo cáo Thi đua theo đợt (Chuẩn sáng sắc nét để gửi LINE / Zalo)
+// MARK: - Xuất ảnh báo cáo Thi đua theo đợt (Giống hệt giao diện xem trong app, chỉ hiện tên đợt người dùng đặt)
 
 enum BangThiDuaKhoangNgayRenderer {
     static func taoAnhBaoCao(
@@ -918,153 +967,198 @@ enum BangThiDuaKhoangNgayRenderer {
         let kq = KhoDuLieu.dungChung.tongHopThiDuaKhoangNgay(dot)
         guard !kq.cacDong.isEmpty else { return nil }
 
-        let rongAnh: CGFloat = 760
-        let mauNavy = UIColor(red: 0.05, green: 0.17, blue: 0.42, alpha: 1.0)
-        let mauVang = UIColor(red: 1.0, green: 0.85, blue: 0.08, alpha: 1.0)
-        let mauNenBang = UIColor(red: 0.96, green: 0.97, blue: 0.99, alpha: 1.0)
-        let mauVien = UIColor(red: 0.84, green: 0.88, blue: 0.94, alpha: 1.0)
-        let mauXanhDat = UIColor(red: 0.06, green: 0.52, blue: 0.24, alpha: 1.0)
-        let mauCam = UIColor(red: 0.78, green: 0.44, blue: 0.04, alpha: 1.0)
-        let mauDo = UIColor(red: 0.80, green: 0.12, blue: 0.15, alpha: 1.0)
+        let rongAnh: CGFloat = 720
+        let padNgoai: CGFloat = 14
+        let rongThe = rongAnh - padNgoai * 2
 
-        let caoHeader: CGFloat = 94
-        let caoKpi: CGFloat = 46
-        let caoRowHeader: CGFloat = 38
-        let caoMoiDong: CGFloat = 42
-        let caoFooter: CGFloat = 34
-        let tongCao = caoHeader + caoKpi + 16 + caoRowHeader + CGFloat(kq.cacDong.count) * caoMoiDong + caoFooter + 16
+        let mauNenTrang = UIColor(red: 0.955, green: 0.965, blue: 0.980, alpha: 1.0)
+        let mauVien = UIColor(red: 0.865, green: 0.890, blue: 0.930, alpha: 1.0)
+        let mauNenKpi = UIColor(red: 0.972, green: 0.980, blue: 0.992, alpha: 1.0)
+        let mauNavy = UIColor(red: 0.050, green: 0.170, blue: 0.420, alpha: 1.0)
+        let mauChuChinh = UIColor(red: 0.060, green: 0.090, blue: 0.165, alpha: 1.0)
+        let mauChuPhu = UIColor(red: 0.280, green: 0.335, blue: 0.415, alpha: 1.0)
+        let mauChuMo = UIColor(red: 0.440, green: 0.495, blue: 0.575, alpha: 1.0)
+        let mauXanhDat = UIColor(red: 0.082, green: 0.502, blue: 0.239, alpha: 1.0)
+        let mauXanhDuong = UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: 1.0)
+        let mauCam = UIColor(red: 0.780, green: 0.440, blue: 0.040, alpha: 1.0)
+        let mauDo = UIColor(red: 0.780, green: 0.120, blue: 0.145, alpha: 1.0)
+
+        let caoTheTren: CGFloat = 146
+        let khoangCachThe: CGFloat = 12
+        let caoHeaderBang: CGFloat = 46
+        let caoMoiDong: CGFloat = 52
+        let caoBang = caoHeaderBang + CGFloat(kq.cacDong.count) * caoMoiDong
+        let tongCao = padNgoai + caoTheTren + khoangCachThe + caoBang + padNgoai
 
         let khung = UIView(frame: CGRect(x: 0, y: 0, width: rongAnh, height: tongCao))
-        khung.backgroundColor = .white
+        khung.backgroundColor = mauNenTrang
 
-        // Banner trên cùng
-        let banner = UIView(frame: CGRect(x: 0, y: 0, width: rongAnh, height: caoHeader))
-        banner.backgroundColor = mauNavy
-        khung.addSubview(banner)
+        // 1. Thẻ tóm tắt trên cùng (y hệt trong app: 🎯 [Tên đặt], 📅 ..., 3 ô KPI)
+        let theTren = UIView(frame: CGRect(x: padNgoai, y: padNgoai, width: rongThe, height: caoTheTren))
+        theTren.backgroundColor = .white
+        theTren.layer.cornerRadius = 14
+        theTren.layer.borderWidth = 1
+        theTren.layer.borderColor = mauVien.cgColor
+        khung.addSubview(theTren)
 
-        let vachVang = UIView(frame: CGRect(x: 0, y: caoHeader - 4, width: rongAnh, height: 4))
-        vachVang.backgroundColor = mauVang
-        banner.addSubview(vachVang)
-
-        let lbTitle = UILabel(frame: CGRect(x: 20, y: 14, width: rongAnh - 40, height: 28))
-        lbTitle.text = "🎯 THEO DÕI THI ĐUA THEO ĐỢT — \(dot.tenDot.uppercased())"
-        lbTitle.font = .systemFont(ofSize: 19, weight: .heavy)
-        lbTitle.textColor = mauVang
-        lbTitle.adjustsFontSizeToFitWidth = true
-        lbTitle.minimumScaleFactor = 0.75
-        banner.addSubview(lbTitle)
+        let lbTen = UILabel(frame: CGRect(x: 16, y: 14, width: rongThe - 32, height: 28))
+        lbTen.text = "🎯 \(dot.tenDot)"
+        lbTen.font = .systemFont(ofSize: 21, weight: .heavy)
+        lbTen.textColor = mauChuChinh
+        lbTen.adjustsFontSizeToFitWidth = true
+        lbTen.minimumScaleFactor = 0.75
+        theTren.addSubview(lbTen)
 
         let trangThai = kq.daKetThuc ? "Đã kết thúc" : "Còn \(kq.soNgayConLai) ngày"
-        let donViText = thongTinDonVi.isEmpty ? "" : " • \(thongTinDonVi)"
-        let lbSub = UILabel(frame: CGRect(x: 20, y: 46, width: rongAnh - 40, height: 34))
-        lbSub.text = "Thời gian: \(DinhDangSoDotThiDua.ngayVN(dot.ngayBatDau)) → \(DinhDangSoDotThiDua.ngayVN(dot.ngayKetThuc)) (\(trangThai)) • Nguồn: Realtime (\(kq.soNgayCoSoRealtime)/\(kq.tongSoNgay) ngày có số)\(donViText)"
-        lbSub.font = .systemFont(ofSize: 12.5, weight: .semibold)
-        lbSub.textColor = UIColor.white.withAlphaComponent(0.92)
-        lbSub.numberOfLines = 2
-        banner.addSubview(lbSub)
+        let lbSub = UILabel(frame: CGRect(x: 16, y: 46, width: rongThe - 32, height: 22))
+        lbSub.text = "📅 \(DinhDangSoDotThiDua.ngayVN(dot.ngayBatDau)) → \(DinhDangSoDotThiDua.ngayVN(dot.ngayKetThuc)) • \(trangThai) • Có số Realtime \(kq.soNgayCoSoRealtime)/\(kq.tongSoNgay) ngày"
+        lbSub.font = .systemFont(ofSize: 13.5, weight: .semibold)
+        lbSub.textColor = mauChuPhu
+        lbSub.adjustsFontSizeToFitWidth = true
+        lbSub.minimumScaleFactor = 0.78
+        theTren.addSubview(lbSub)
 
-        // Thanh tóm tắt KPI
-        let yKpi = caoHeader + 10
-        let kpiBar = UIView(frame: CGRect(x: 16, y: yKpi, width: rongAnh - 32, height: caoKpi))
-        kpiBar.backgroundColor = mauNenBang
-        kpiBar.layer.cornerRadius = 8
-        kpiBar.layer.borderWidth = 1
-        kpiBar.layer.borderColor = mauVien.cgColor
-        khung.addSubview(kpiBar)
+        // 3 ô KPI nằm ngang giống hệt trong app
+        let kpiSpacing: CGFloat = 10
+        let kpiWidth = (rongThe - 32 - kpiSpacing * 2) / 3.0
+        let kpiY: CGFloat = 76
+        let kpiHeight: CGFloat = 56
 
-        let lbKpi = UILabel(frame: CGRect(x: 14, y: 0, width: kpiBar.bounds.width - 28, height: caoKpi))
-        lbKpi.text = "Số môn theo dõi: \(kq.cacDong.count)   |   Đạt mục tiêu: \(kq.soMonDat)/\(kq.cacDong.count) môn   |   Chưa đạt: \(kq.cacDong.count - kq.soMonDat) môn   |   TB % HT: \(String(format: "%.1f%%", kq.tbPhanTramHT))"
-        lbKpi.font = .systemFont(ofSize: 13.5, weight: .bold)
-        lbKpi.textColor = mauNavy
-        lbKpi.textAlignment = .center
-        kpiBar.addSubview(lbKpi)
+        let kpiItems: [(String, String, UIColor)] = [
+            ("MÔN THEO DÕI", "\(kq.cacDong.count) môn", mauChuChinh),
+            ("ĐẠT MỤC TIÊU", "\(kq.soMonDat)/\(kq.cacDong.count)", mauXanhDat),
+            ("TB % HT", String(format: "%.1f%%", kq.tbPhanTramHT), mauXanhDuong)
+        ]
 
-        // Bảng dữ liệu: STT | Môn thi đua | ĐVT | Đã đạt (RT) | Target | Còn thiếu | % HT | Cần/ngày
-        let xBang: CGFloat = 16
-        let rongBang = rongAnh - 32
-        let cotW: [CGFloat] = [38, 224, 42, 82, 82, 82, 74, 104] // sum = 728 = 760 - 32
-        var y = yKpi + caoKpi + 10
+        for (i, item) in kpiItems.enumerated() {
+            let x = 16 + CGFloat(i) * (kpiWidth + kpiSpacing)
+            let box = UIView(frame: CGRect(x: x, y: kpiY, width: kpiWidth, height: kpiHeight))
+            box.backgroundColor = mauNenKpi
+            box.layer.cornerRadius = 10
+            box.layer.borderWidth = 1
+            box.layer.borderColor = mauVien.cgColor
+            theTren.addSubview(box)
 
-        func veHang(giaTri: [String], align: [NSTextAlignment], mauChu: [UIColor], nen: UIColor, cao: CGFloat, font: UIFont, boldCot: Set<Int> = []) {
-            let rowView = UIView(frame: CGRect(x: xBang, y: y, width: rongBang, height: cao))
-            rowView.backgroundColor = nen
-            rowView.layer.borderWidth = 0.5
-            rowView.layer.borderColor = mauVien.cgColor
-            khung.addSubview(rowView)
+            let lbTieuDe = UILabel(frame: CGRect(x: 6, y: 8, width: kpiWidth - 12, height: 15))
+            lbTieuDe.text = item.0
+            lbTieuDe.font = .systemFont(ofSize: 11, weight: .bold)
+            lbTieuDe.textColor = mauChuMo
+            lbTieuDe.textAlignment = .center
+            box.addSubview(lbTieuDe)
 
-            var curX: CGFloat = 0
-            for i in 0..<cotW.count {
-                let l = UILabel(frame: CGRect(x: curX + 5, y: 2, width: cotW[i] - 10, height: cao - 4))
-                l.text = giaTri[i]
-                l.textAlignment = align[i]
-                l.textColor = mauChu[i]
-                l.font = boldCot.contains(i) ? UIFont.systemFont(ofSize: font.pointSize, weight: .heavy) : font
-                l.numberOfLines = 2
-                l.adjustsFontSizeToFitWidth = true
-                l.minimumScaleFactor = 0.78
-                rowView.addSubview(l)
-                curX += cotW[i]
-            }
-            y += cao
+            let lbGiaTri = UILabel(frame: CGRect(x: 6, y: 24, width: kpiWidth - 12, height: 24))
+            lbGiaTri.text = item.1
+            lbGiaTri.font = .systemFont(ofSize: 18, weight: .heavy)
+            lbGiaTri.textColor = item.2
+            lbGiaTri.textAlignment = .center
+            box.addSubview(lbGiaTri)
         }
 
-        let aligns: [NSTextAlignment] = [.center, .left, .center, .right, .right, .right, .right, .right]
+        // 2. Thẻ bảng dữ liệu bo góc phía dưới (y hệt 6 cột trong app: # | Môn thi đua | Đã đạt | Target | % HT | Cần/ngày)
+        let yBang = padNgoai + caoTheTren + khoangCachThe
+        let theBang = UIView(frame: CGRect(x: padNgoai, y: yBang, width: rongThe, height: caoBang))
+        theBang.backgroundColor = .white
+        theBang.layer.cornerRadius = 14
+        theBang.layer.borderWidth = 1
+        theBang.layer.borderColor = mauVien.cgColor
+        theBang.clipsToBounds = true
+        khung.addSubview(theBang)
+
+        // Tổng rộng cột = rongThe - 20 = 672
+        let padHang: CGFloat = 10
+        let cotW: [CGFloat] = [38, 280, 84, 82, 72, 116] // sum = 672
+        let aligns: [NSTextAlignment] = [.center, .left, .right, .right, .right, .right]
+
+        var curY: CGFloat = 0
+
+        func veHang(
+            giaTri: [String],
+            mauChu: [UIColor],
+            nen: UIColor,
+            cao: CGFloat,
+            fonts: [UIFont],
+            coKeDuoi: Bool
+        ) {
+            let row = UIView(frame: CGRect(x: 0, y: curY, width: rongThe, height: cao))
+            row.backgroundColor = nen
+            theBang.addSubview(row)
+
+            var curX = padHang
+            for i in 0..<cotW.count {
+                let l = UILabel(frame: CGRect(x: curX + 4, y: 4, width: cotW[i] - 8, height: cao - 8))
+                l.text = giaTri[i]
+                l.textAlignment = aligns[i]
+                l.textColor = mauChu[i]
+                l.font = fonts[i]
+                l.numberOfLines = (i == 1) ? 2 : 1
+                l.adjustsFontSizeToFitWidth = true
+                l.minimumScaleFactor = 0.75
+                row.addSubview(l)
+                curX += cotW[i]
+            }
+
+            if coKeDuoi {
+                let line = UIView(frame: CGRect(x: 0, y: cao - 0.8, width: rongThe, height: 0.8))
+                line.backgroundColor = mauVien
+                row.addSubview(line)
+            }
+            curY += cao
+        }
+
+        let fontHeader = UIFont.systemFont(ofSize: 13.5, weight: .bold)
         veHang(
-            giaTri: ["STT", "Môn thi đua", "ĐVT", "Đã đạt (RT)", "Target", "Còn thiếu", "% HT", "Cần chạy/ngày"],
-            align: aligns,
+            giaTri: ["#", "Môn thi đua", "Đã đạt", "Target", "% HT", "Cần/ngày"],
             mauChu: Array(repeating: .white, count: cotW.count),
             nen: mauNavy,
-            cao: caoRowHeader,
-            font: .systemFont(ofSize: 12, weight: .bold)
+            cao: caoHeaderBang,
+            fonts: Array(repeating: fontHeader, count: cotW.count),
+            coKeDuoi: false
         )
 
         for (idx, dong) in kq.cacDong.enumerated() {
             let loai = dong.mon.loaiChiTieu
             let daDatStr = DinhDangSoDotThiDua.chuoi(dong.daDat, loai: loai)
             let targetStr = dong.target > 0 ? DinhDangSoDotThiDua.chuoi(dong.target, loai: loai) : "--"
-            let thieuStr = dong.target > 0 ? (dong.conThieu > 0 ? DinhDangSoDotThiDua.chuoi(dong.conThieu, loai: loai) : "0") : "--"
-            let ptStr = dong.target > 0 ? String(format: "%.1f%%", dong.phanTramHT) : "--"
+            let ptStr = dong.target > 0 ? String(format: "%.0f%%", dong.phanTramHT) : "--"
 
             let canChayStr: String
             let mauCanChay: UIColor
             if dong.target <= 0 {
                 canChayStr = "--"
-                mauCanChay = .secondaryLabel
+                mauCanChay = mauChuMo
             } else if dong.conThieu <= 0.0001 {
                 canChayStr = "Đạt ✓"
                 mauCanChay = mauXanhDat
             } else if dong.soNgayConLai > 0 {
-                canChayStr = "\(DinhDangSoDotThiDua.chuoi(dong.canChayMoiNgay, loai: loai)) / ngày"
+                canChayStr = "\(DinhDangSoDotThiDua.chuoi(dong.canChayMoiNgay, loai: loai))/ng"
                 mauCanChay = dong.phanTramHT >= 80 ? mauCam : mauDo
             } else {
-                canChayStr = "Hết hạn"
+                canChayStr = "Thiếu \(DinhDangSoDotThiDua.chuoi(dong.conThieu, loai: loai))"
                 mauCanChay = mauDo
             }
 
-            let mauPT: UIColor = dong.target <= 0 ? .secondaryLabel : (dong.phanTramHT >= 100 ? mauXanhDat : (dong.phanTramHT >= 80 ? mauCam : mauDo))
-            let nen = (idx % 2 == 0) ? UIColor.white : mauNenBang
-            let colors: [UIColor] = [.darkGray, .black, .darkGray, .black, mauNavy, dong.conThieu > 0 ? mauDo : mauXanhDat, mauPT, mauCanChay]
+            let mauPT: UIColor = dong.target <= 0
+                ? mauChuMo
+                : (dong.phanTramHT >= 100 ? mauXanhDat : (dong.phanTramHT >= 80 ? mauCam : mauDo))
 
+            let nen = (idx % 2 == 0) ? UIColor.white : mauNenKpi
+            let isLast = (idx == kq.cacDong.count - 1)
             veHang(
-                giaTri: ["\(idx + 1)", dong.mon.tenMon, loai.maBang, daDatStr, targetStr, thieuStr, ptStr, canChayStr],
-                align: aligns,
-                mauChu: colors,
+                giaTri: ["\(idx + 1)", "\(dong.mon.tenMon) (\(loai.maBang))", daDatStr, targetStr, ptStr, canChayStr],
+                mauChu: [mauChuMo, mauChuChinh, mauChuChinh, mauChuPhu, mauPT, mauCanChay],
                 nen: nen,
                 cao: caoMoiDong,
-                font: .systemFont(ofSize: 12.5, weight: .semibold),
-                boldCot: [3, 6, 7]
+                fonts: [
+                    .systemFont(ofSize: 14, weight: .bold),
+                    .systemFont(ofSize: 14.5, weight: .semibold),
+                    .systemFont(ofSize: 15, weight: .heavy),
+                    .systemFont(ofSize: 14.5, weight: .semibold),
+                    .systemFont(ofSize: 15, weight: .heavy),
+                    .systemFont(ofSize: 15, weight: .heavy)
+                ],
+                coKeDuoi: !isLast
             )
         }
-
-        let df = DateFormatter()
-        df.dateFormat = "HH:mm dd/MM/yyyy"
-        let lbFoot = UILabel(frame: CGRect(x: 16, y: y + 6, width: rongAnh - 32, height: 22))
-        let capNhatStr = capNhatLuc.isEmpty ? df.string(from: Date()) : capNhatLuc
-        lbFoot.text = "Xuất từ ĐMX Hub • Cập nhật: \(capNhatStr) • Target đợt theo dõi độc lập với Target tháng"
-        lbFoot.font = .systemFont(ofSize: 11, weight: .medium)
-        lbFoot.textColor = .darkGray
-        lbFoot.textAlignment = .right
-        khung.addSubview(lbFoot)
 
         return khung.ketXuatAnhChuanSang(scale: 2.0)
     }

@@ -37,13 +37,15 @@ enum TabXemSo: Int, CaseIterable {
     case bieuDo = 2
     case nhanVien = 3
     case tonKho = 4
+    case theoDoiDot = 5
 
-    static var allCases: [TabXemSo] { [.luyKe, .realtime, .bieuDo] }
+    static var allCases: [TabXemSo] { [.luyKe, .realtime, .theoDoiDot, .bieuDo] }
 
     var tieuDe: String {
         switch self {
         case .luyKe: return "Lũy kế"
         case .realtime: return "Realtime"
+        case .theoDoiDot: return "Theo dõi"
         case .bieuDo: return "Biểu đồ"
         case .nhanVien: return "Nhân viên"
         case .tonKho: return "Tồn kho"
@@ -54,6 +56,7 @@ enum TabXemSo: Int, CaseIterable {
         switch self {
         case .luyKe: return "📊"
         case .realtime: return "⚡"
+        case .theoDoiDot: return "🎯"
         case .bieuDo: return "📈"
         case .nhanVien: return "👥"
         case .tonKho: return "📦"
@@ -3540,28 +3543,39 @@ final class KhoDuLieu {
         luuCaiDat(cd)
     }
 
-    /// Gom danh sách tất cả các môn thi đua đang có trong dữ liệu Realtime & Lũy kế để người dùng chọn theo dõi
+    /// Chỉ lấy đúng các môn đang có thi đua trong tháng của ngày tham chiếu (ưu tiên ngày mới nhất có bảng Lũy kế / Realtime trong tháng)
     func danhSachMonThiDuaCoSan(den ngay: Date = Date()) -> [MonTheoDoiThiDua] {
         khoaTruyCap.lock()
         let banSaoCacNgay = cacNgay
         khoaTruyCap.unlock()
 
+        let tienToThang = String(TienIchNgay.khoa.string(from: ngay).prefix(7))
+        let khoaTrongThang = banSaoCacNgay.keys
+            .filter { $0.hasPrefix(tienToThang) }
+            .sorted(by: >)
+
+        var nguonDong: [ChiTieuThiDua] = []
+        if let khoaLuyKeMoiNhat = khoaTrongThang.first(where: { !(banSaoCacNgay[$0]?.danhSachThiDua.isEmpty ?? true) }),
+           let dlLK = banSaoCacNgay[khoaLuyKeMoiNhat] {
+            nguonDong.append(contentsOf: dlLK.danhSachThiDua)
+        }
+        if let khoaRTMoiNhat = khoaTrongThang.first(where: { !(banSaoCacNgay[$0]?.danhSachThiDuaRealtime.isEmpty ?? true) }),
+           let dlRT = banSaoCacNgay[khoaRTMoiNhat] {
+            nguonDong.append(contentsOf: dlRT.danhSachThiDuaRealtime)
+        }
+
         var map: [String: MonTheoDoiThiDua] = [:]
-        let khoaSapXep = banSaoCacNgay.keys.sorted(by: >)
-        for k in khoaSapXep {
-            guard let dl = banSaoCacNgay[k] else { continue }
-            for dong in dl.danhSachThiDuaRealtime + dl.danhSachThiDua {
-                let tenGoc = dong.tenNganhHangGoc.isEmpty ? dong.tenNganhHang : dong.tenNganhHangGoc
-                let khoa = Self.chuanHoaKhoaLienMachThiDua(tenGoc)
-                guard !khoa.isEmpty else { continue }
-                if map[khoa] == nil {
-                    map[khoa] = MonTheoDoiThiDua(
-                        khoaMon: khoa,
-                        tenMon: dong.tenNganhHang.isEmpty ? tenGoc : dong.tenNganhHang,
-                        loaiChiTieu: dong.loaiChiTieu,
-                        targetRieng: 0
-                    )
-                }
+        for dong in nguonDong {
+            let tenGoc = dong.tenNganhHangGoc.isEmpty ? dong.tenNganhHang : dong.tenNganhHangGoc
+            let khoa = Self.chuanHoaKhoaLienMachThiDua(tenGoc)
+            guard !khoa.isEmpty else { continue }
+            if map[khoa] == nil {
+                map[khoa] = MonTheoDoiThiDua(
+                    khoaMon: khoa,
+                    tenMon: dong.tenNganhHang.isEmpty ? tenGoc : dong.tenNganhHang,
+                    loaiChiTieu: dong.loaiChiTieu,
+                    targetRieng: 0
+                )
             }
         }
         return map.values.sorted {

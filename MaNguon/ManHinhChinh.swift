@@ -501,6 +501,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
     // 4. Các bảng dữ liệu trong phần "1. Xem số"
     private let bangThiDua = BangThiDuaView()
+    private let bangThiDuaKhoangNgay = BangThiDuaKhoangNgayView()
     private let bangNhanVien = BangNhanVienView()
     private let bangEventNhanVien = BangEventNhanVienView()
     private let bangRealtimeThang = BangTongHopRealtimeThangView()
@@ -1019,11 +1020,12 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             nut.tag = tab.rawValue
             nut.setTitle("\(tab.bieuTuong) \(tab.tieuDe)", for: .normal)
             nut.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
-            nut.titleLabel?.numberOfLines = 0
-            nut.titleLabel?.lineBreakMode = .byWordWrapping
+            nut.titleLabel?.numberOfLines = 1
+            nut.titleLabel?.lineBreakMode = .byTruncatingTail
             nut.titleLabel?.textAlignment = .center
-            nut.titleLabel?.adjustsFontSizeToFitWidth = false
-            nut.contentEdgeInsets = UIEdgeInsets(top: 6, left: 4, bottom: 6, right: 4)
+            nut.titleLabel?.adjustsFontSizeToFitWidth = true
+            nut.titleLabel?.minimumScaleFactor = 0.75
+            nut.contentEdgeInsets = UIEdgeInsets(top: 6, left: 3, bottom: 6, right: 3)
             nut.layer.cornerRadius = 7
             nut.addTarget(self, action: #selector(bamChonTabXemSo(_:)), for: .touchUpInside)
             cacNutTabXemSo.append(nut)
@@ -1271,11 +1273,14 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         khungTonKho.khiXuatAnh = { [weak self] anh in
             self?.chiaSe([anh])
         }
+        bangThiDuaKhoangNgay.khiChiaSeAnh = { [weak self] anh in
+            self?.chiaSe([anh])
+        }
 
         cumChiSoChinh.translatesAutoresizingMaskIntoConstraints = false
         khungCumDoanhThu.addSubview(cumChiSoChinh)
 
-        [vachNganDieuKhienNV, bangThiDua, bangNhanVien, bangEventNhanVien, bangRealtimeThang, khungTonKho].forEach {
+        [vachNganDieuKhienNV, bangThiDua, bangThiDuaKhoangNgay, bangNhanVien, bangEventNhanVien, bangRealtimeThang, khungTonKho].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             khungCumDuoi.addSubview($0)
         }
@@ -1404,6 +1409,11 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             bangThiDua.leadingAnchor.constraint(equalTo: khungCumDuoi.leadingAnchor, constant: 6),
             bangThiDua.trailingAnchor.constraint(equalTo: khungCumDuoi.trailingAnchor, constant: -6),
             bangThiDua.bottomAnchor.constraint(equalTo: khungCumDuoi.bottomAnchor, constant: -6),
+
+            bangThiDuaKhoangNgay.topAnchor.constraint(equalTo: khungCumDuoi.topAnchor, constant: 6),
+            bangThiDuaKhoangNgay.leadingAnchor.constraint(equalTo: khungCumDuoi.leadingAnchor, constant: 6),
+            bangThiDuaKhoangNgay.trailingAnchor.constraint(equalTo: khungCumDuoi.trailingAnchor, constant: -6),
+            bangThiDuaKhoangNgay.bottomAnchor.constraint(equalTo: khungCumDuoi.bottomAnchor, constant: -6),
 
             rgTopBangNV,
             bangNhanVien.leadingAnchor.constraint(equalTo: khungCumDuoi.leadingAnchor),
@@ -3849,6 +3859,8 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
                 case .bieuDo:
                     bangRealtimeThang.hienThiBieuDoRealtime()
                     bangRealtimeThang.capNhat(cho: ngayHienTai)
+                case .theoDoiDot:
+                    bangThiDuaKhoangNgay.napDuLieu(ngay: ngayHienTai)
                 case .tonKho:
                     khungTonKho.kichHoatNeuCan()
                 }
@@ -3999,10 +4011,11 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             : "CHỈ SỐ KINH DOANH · REALTIME HÔM NAY"
 
         let laThiDua = (tabXemSo == .luyKe || tabXemSo == .realtime)
+        let laTheoDoiDot = (tabXemSo == .theoDoiDot)
         let laNhanVien = (tabXemSo == .nhanVien)
         let laBieuDo = (tabXemSo == .bieuDo)
         let laTonKho = (tabXemSo == .tonKho)
-        let anCumDoanhThu = laBieuDo || laNhanVien || laTonKho
+        let anCumDoanhThu = laBieuDo || laNhanVien || laTonKho || laTheoDoiDot
         let hienEventNV = (mucMenuChinh == .nhanVien && laNhanVien && dangXemEventNV)
 
         khungThanhTabXemSo.isHidden = laTonKho || hienEventNV
@@ -4052,6 +4065,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         }
 
         bangThiDua.isHidden = !laThiDua
+        bangThiDuaKhoangNgay.isHidden = !laTheoDoiDot
         bangNhanVien.isHidden = !laNhanVien || hienEventNV
         bangEventNhanVien.isHidden = !hienEventNV
         bangRealtimeThang.isHidden = !laBieuDo
@@ -4323,6 +4337,8 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             moMenuNhapDuLieuNhanVien()
         case .bieuDo:
             moChonAnh(cheDo: .doanhThu(.realtime), gioiHan: 2)
+        case .theoDoiDot:
+            moChonAnh(cheDo: .tatCaAnhTheoTab(.realtime), gioiHan: 0)
         case .tonKho:
             khungTonKho.kichHoatNeuCan()
         }
@@ -5945,8 +5961,12 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
                     )
                     ac.addAction(UIAlertAction(title: "Đóng", style: .cancel))
                     ac.addAction(UIAlertAction(title: "Tạo đợt ngay", style: .default) { [weak self] _ in
-                        let mh = ManHinhThiDuaKhoangNgayViewController()
-                        self?.present(UINavigationController(rootViewController: mh), animated: true)
+                        guard let self else { return }
+                        self.mucMenuChinh = .doSoXemSo
+                        self.mucConDoSo = .xemSo
+                        self.tabXemSo = .theoDoiDot
+                        self.napDuLieu()
+                        self.bangThiDuaKhoangNgay.moTaoDotMoi()
                     })
                     self.present(ac, animated: true)
                     return
