@@ -1094,8 +1094,8 @@
       const midY = y + rowH / 2 + 6;
       // Cột 1: Giá gốc
       ctx.textAlign = 'right';
-      ctx.fillStyle = '#64748b';
-      ctx.font = `400 16.5px ${QUO_FONT}`;
+      ctx.fillStyle = '#1e293b';
+      ctx.font = `600 17px ${QUO_FONT}`;
       ctx.fillText(it.origPrice > 0 ? formatMoney(it.origPrice) : '-', PAD + colWidths[0] + colWidths[1] - 10, midY);
 
       // Cột 2: Đơn giá
@@ -1123,8 +1123,8 @@
 
       // Cột 5: Khuyến mãi
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#334155';
-      ctx.font = `400 16px ${QUO_FONT}`;
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `600 16.5px ${QUO_FONT}`;
       const promoStartY = y + (rowH - promoLines.length * 22) / 2 + 16;
       const promoX = PAD + colWidths[0] + colWidths[1] + colWidths[2] + colWidths[3] + colWidths[4] + 10;
       promoLines.forEach((ln, li) => {
