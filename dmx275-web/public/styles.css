@@ -6129,7 +6129,8 @@ html[data-theme='dark-neon'] .quo-btn-add {
 }
 
 .quo-btn-green,
-.quo-btn-blue {
+.quo-btn-blue,
+.quo-btn-purple {
   width: 100%;
   min-height: 48px;
   border: none;
@@ -6154,10 +6155,54 @@ html[data-theme='dark-neon'] .quo-btn-add {
   background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
 }
 
+.quo-btn-purple {
+  background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%);
+}
+
 .quo-btn-green:disabled,
-.quo-btn-blue:disabled {
+.quo-btn-blue:disabled,
+.quo-btn-purple:disabled {
   opacity: 0.65;
   cursor: wait;
+}
+
+.quo-print-sheet {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 6mm;
+  }
+
+  body.quo-printing > *:not(#quo-print-sheet) {
+    display: none !important;
+  }
+
+  body.quo-printing {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.quo-printing #quo-print-sheet {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  body.quo-printing #quo-print-sheet img {
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: 282mm !important;
+    object-fit: contain !important;
+    margin: 0 auto !important;
+    page-break-inside: avoid !important;
+  }
 }
 
 .quo-sign-pad-wrap {

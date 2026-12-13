@@ -1258,6 +1258,82 @@
     return `Bao_Gia_${cust || 'DMX'}_${d}.${ext}`;
   }
 
+  let cachedLogoDmxBytes = null;
+  let cachedLogoTgddBytes = null;
+
+  async function warmExcelLogoCache() {
+    try {
+      const [dmx, tgdd] = await Promise.all([
+        cachedLogoDmxBytes ? Promise.resolve(cachedLogoDmxBytes) : fetchBinaryAsset('/assets/logo-dmx.png'),
+        cachedLogoTgddBytes ? Promise.resolve(cachedLogoTgddBytes) : fetchBinaryAsset('/assets/logo-tgdd.jpg'),
+      ]);
+      if (dmx) cachedLogoDmxBytes = dmx;
+      if (tgdd) cachedLogoTgddBytes = tgdd;
+    } catch {}
+  }
+
+  async function saveFileWithOptions(blob, filename, { mimeType, description, extension, title } = {}) {
+    const type = mimeType || blob.type || 'application/octet-stream';
+    const file = new File([blob], filename, { type });
+
+    // 1) Desktop (Chrome/Edge): mở hộp thoại Save As để chọn vị trí lưu
+    if (typeof window.showSaveFilePicker === 'function') {
+      try {
+        const handle = await window.showSaveFilePicker({
+          suggestedName: filename,
+          types: extension
+            ? [
+                {
+                  description: description || 'Tệp báo giá',
+                  accept: { [type]: [extension] },
+                },
+              ]
+            : undefined,
+        });
+        const writable = await handle.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        return 'saved';
+      } catch (err) {
+        if (err && err.name === 'AbortError') return 'cancelled';
+      }
+    }
+
+    // 2) Mobile / iOS PWA & Safari: mở bảng tùy chọn gốc của máy (Lưu hình ảnh, Lưu vào Tệp, Zalo, LINE, In...)
+    if (navigator.share) {
+      const canShareFiles = !navigator.canShare || navigator.canShare({ files: [file] });
+      if (canShareFiles) {
+        try {
+          await navigator.share({
+            title: title || filename,
+            files: [file],
+          });
+          return 'shared';
+        } catch (err) {
+          if (err && err.name === 'AbortError') return 'cancelled';
+        }
+      }
+    }
+
+    // 3) Fallback cho trình duyệt khác
+    downloadBlob(blob, filename);
+    return 'downloaded';
+  }
+
+  async function saveQuotationImage() {
+    if (!quoState.previewBlob) return;
+    const filename = makeSafeFileName('png');
+    const outcome = await saveFileWithOptions(quoState.previewBlob, filename, {
+      mimeType: 'image/png',
+      description: 'Ảnh báo giá PNG',
+      extension: '.png',
+      title: `Bảng báo giá - ${quoState.customerName.trim() || 'Điện máy XANH'}`,
+    });
+    if (outcome === 'saved' || outcome === 'downloaded') {
+      showToast('Đã lưu ảnh báo giá!');
+    }
+  }
+
   async function shareQuotationImage() {
     if (!quoState.previewBlob) return;
     const filename = makeSafeFileName('png');
@@ -1273,8 +1349,72 @@
         if (err && err.name === 'AbortError') return;
       }
     }
-    downloadBlob(quoState.previewBlob, filename);
-    showToast('Đã tải ảnh báo giá về máy!');
+    await saveQuotationImage();
+  }
+
+  async function printQuotation(existingBlob = null) {
+    const btnMain = $('btn-quo-print');
+    const btnModal = $('btn-quo-preview-print');
+    if (btnMain) btnMain.disabled = true;
+    if (btnModal) btnModal.disabled = true;
+    try {
+      const blob = existingBlob || (await renderQuotationCanvasBlob());
+      if (!blob) {
+        showToast('Không tạo được bản in báo giá.', 'error');
+        return;
+      }
+
+      let sheet = $('quo-print-sheet');
+      if (!sheet) {
+        sheet = document.createElement('div');
+        sheet.id = 'quo-print-sheet';
+        sheet.className = 'quo-print-sheet';
+        document.body.appendChild(sheet);
+      }
+
+      const prevUrl = sheet.dataset.blobUrl;
+      if (prevUrl) {
+        try {
+          URL.revokeObjectURL(prevUrl);
+        } catch {}
+      }
+
+      const url = URL.createObjectURL(blob);
+      sheet.dataset.blobUrl = url;
+      sheet.innerHTML = '';
+      const img = document.createElement('img');
+      img.alt = 'Bảng báo giá';
+      img.src = url;
+      sheet.appendChild(img);
+
+      await new Promise((resolve) => {
+        if (img.complete && img.naturalWidth > 0) return resolve();
+        img.onload = () => resolve();
+        img.onerror = () => resolve();
+      });
+      if (typeof img.decode === 'function') {
+        try {
+          await img.decode();
+        } catch {}
+      }
+
+      document.body.classList.add('quo-printing');
+
+      const cleanup = () => {
+        document.body.classList.remove('quo-printing');
+        window.removeEventListener('afterprint', cleanup);
+      };
+      window.addEventListener('afterprint', cleanup);
+
+      await new Promise((r) => setTimeout(r, 60));
+      window.print();
+    } catch (err) {
+      document.body.classList.remove('quo-printing');
+      showToast('Không thể mở hộp thoại in: ' + (err?.message || 'lỗi không xác định'), 'error');
+    } finally {
+      if (btnMain) btnMain.disabled = false;
+      if (btnModal) btnModal.disabled = false;
+    }
   }
 
   function downloadBlob(blob, filename) {
@@ -1814,10 +1954,18 @@
     const btn = $('btn-quo-export-xlsx');
     if (btn) btn.disabled = true;
     try {
-      const [logoDmxBytes, logoTgddBytes] = await Promise.all([
-        fetchBinaryAsset('/assets/logo-dmx.png'),
-        fetchBinaryAsset('/assets/logo-tgdd.jpg'),
-      ]);
+      let logoDmxBytes = cachedLogoDmxBytes;
+      let logoTgddBytes = cachedLogoTgddBytes;
+      if (!logoDmxBytes || !logoTgddBytes) {
+        const [dmx, tgdd] = await Promise.all([
+          logoDmxBytes ? Promise.resolve(logoDmxBytes) : fetchBinaryAsset('/assets/logo-dmx.png'),
+          logoTgddBytes ? Promise.resolve(logoTgddBytes) : fetchBinaryAsset('/assets/logo-tgdd.jpg'),
+        ]);
+        logoDmxBytes = dmx;
+        logoTgddBytes = tgdd;
+        if (dmx) cachedLogoDmxBytes = dmx;
+        if (tgdd) cachedLogoTgddBytes = tgdd;
+      }
       const sigPngBytes = quoState.signatureDataUrl ? dataUrlToUint8Array(quoState.signatureDataUrl) : null;
 
       const bytes = buildQuotationXlsxBytes({
@@ -1840,8 +1988,15 @@
       const filename = makeSafeFileName('xlsx');
       const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
       const blob = new Blob([bytes], { type: mime });
-      downloadBlob(blob, filename);
-      showToast('Đã xuất file Excel báo giá (có logo)!');
+      const outcome = await saveFileWithOptions(blob, filename, {
+        mimeType: mime,
+        description: 'File Excel báo giá (.xlsx)',
+        extension: '.xlsx',
+        title: `Bảng báo giá Excel - ${quoState.customerName.trim() || 'Điện máy XANH'}`,
+      });
+      if (outcome === 'saved' || outcome === 'downloaded') {
+        showToast('Đã lưu file Excel báo giá (có logo)!');
+      }
     } catch (err) {
       showToast('Xuất file Excel thất bại: ' + (err?.message || 'lỗi không xác định'), 'error');
     } finally {
@@ -2111,18 +2266,15 @@
       sigCanvas.addEventListener('pointercancel', stopDraw);
     }
 
-    // Nút Xem ảnh báo giá & Xuất Excel
+    // Nút Xem ảnh báo giá, Lưu Excel & In
     $('btn-quo-preview-img')?.addEventListener('click', openQuotationPreview);
     $('btn-quo-export-xlsx')?.addEventListener('click', exportQuotationExcel);
+    $('btn-quo-print')?.addEventListener('click', () => printQuotation(null));
+    $('btn-quo-preview-print')?.addEventListener('click', () => printQuotation(quoState.previewBlob || null));
     $('btn-quo-share-img')?.addEventListener('click', shareQuotationImage);
-    $('btn-quo-download-img')?.addEventListener('click', () => {
-      if (!quoState.previewBlob) return;
-      downloadBlob(quoState.previewBlob, makeSafeFileName('png'));
-      showToast('Đã tải ảnh báo giá PNG!');
-    });
+    $('btn-quo-download-img')?.addEventListener('click', saveQuotationImage);
   }
 
-  /* ==================== KHO SẢN PHẨM ĐMX (ADMIN CẬP NHẬT TAY) ==================== */
   async function openQuotationView() {
     if (!state.user || state.user.role === 'guest' || state.user.role === 'pg_manager') {
       showToast('Mục Báo giá chỉ dành cho cấp Nhân viên trở lên.', 'error');
@@ -2132,6 +2284,7 @@
     hydrateUserDefaults();
     renderHeaderFields();
     renderItemsList();
+    warmExcelLogoCache();
     renderNotesCard();
     renderBankCard();
   }
