@@ -8,7 +8,7 @@
   const { state, $, escapeHtml, showToast } = core;
 
   const LS_COMPANY_KEY = 'dmx275_quo_company_v1';
-  const LS_BRANCH_KEY = 'dmx275_quo_branch_v3';
+  const LS_BRANCH_KEY = 'dmx275_quo_branch_v4';
   const LS_NOTES_KEY = 'dmx275_quo_notes_v2';
   const LS_BANK_KEY = 'dmx275_quo_bank_v3';
   const LS_SIGN_PREFIX = 'dmx275_quo_sig_';
@@ -62,7 +62,7 @@
   }
 
   function getDefaultBranchName() {
-    return 'Số: 661 - Quang Trung, Phường Cẩm Thành, Tỉnh Quảng Ngãi, Việt Nam';
+    return 'Số: 275 - Quang Trung, Phường Cẩm Thành, Tỉnh Quảng Ngãi, Việt Nam';
   }
 
   function getDefaultSignerName() {
