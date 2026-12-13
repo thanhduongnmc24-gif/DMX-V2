@@ -6191,3 +6191,150 @@ html[data-theme='dark-neon'] .quo-btn-add {
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.18);
   background: #ffffff;
 }
+
+/* Kho sản phẩm ĐMX (Admin) — hỗ trợ riêng Light & Dark Neon */
+.quo-catalog-panel {
+  margin: 0 0 12px 0;
+  border-radius: 12px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 13px;
+  overflow: hidden;
+}
+
+.quo-catalog-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+}
+
+.quo-catalog-toggle:hover {
+  background: rgba(15, 23, 42, 0.04);
+}
+
+.quo-catalog-toggle-hint {
+  font-size: 12px;
+  font-weight: 600;
+  color: #2563eb;
+  white-space: nowrap;
+}
+
+.quo-catalog-body {
+  padding: 0 14px 12px 14px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.quo-catalog-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 0 8px 0;
+}
+
+.quo-catalog-sub {
+  font-size: 12px;
+  color: #475569;
+  font-weight: 600;
+}
+
+.quo-catalog-sync-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.quo-catalog-sync-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.quo-catalog-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.quo-catalog-chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+}
+
+.quo-catalog-chip.active {
+  border-color: #2563eb;
+  background: #dbeafe;
+  color: #1e3a8a;
+}
+
+.quo-catalog-progress {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #1d4ed8;
+}
+
+html[data-theme='dark-neon'] .quo-catalog-panel {
+  border-color: rgba(96, 165, 250, 0.28);
+  background: rgba(17, 26, 68, 0.85);
+  color: #f8fafc;
+}
+
+html[data-theme='dark-neon'] .quo-catalog-toggle:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+html[data-theme='dark-neon'] .quo-catalog-toggle-hint {
+  color: #7dd3fc;
+}
+
+html[data-theme='dark-neon'] .quo-catalog-body {
+  border-top-color: rgba(96, 165, 250, 0.2);
+}
+
+html[data-theme='dark-neon'] .quo-catalog-sub {
+  color: #cbd5e1;
+}
+
+html[data-theme='dark-neon'] .quo-catalog-sync-btn {
+  border-color: rgba(96, 165, 250, 0.55);
+  background: rgba(37, 99, 235, 0.25);
+  color: #7dd3fc;
+}
+
+html[data-theme='dark-neon'] .quo-catalog-chip {
+  border-color: rgba(148, 163, 184, 0.32);
+  background: rgba(15, 23, 56, 0.65);
+  color: #cbd5e1;
+}
+
+html[data-theme='dark-neon'] .quo-catalog-chip.active {
+  border-color: #38bdf8;
+  background: rgba(37, 99, 235, 0.35);
+  color: #e0f2fe;
+}
+
+html[data-theme='dark-neon'] .quo-catalog-progress {
+  color: #93c5fd;
+}

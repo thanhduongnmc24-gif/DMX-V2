@@ -7,11 +7,14 @@
   if (!core) return;
   const { state, $, escapeHtml, showToast } = core;
 
+  const LS_COMPANY_KEY = 'dmx275_quo_company_v1';
   const LS_BRANCH_KEY = 'dmx275_quo_branch_v3';
   const LS_NOTES_KEY = 'dmx275_quo_notes_v2';
-  const LS_BANK_KEY = 'dmx275_quo_bank_v2';
+  const LS_BANK_KEY = 'dmx275_quo_bank_v3';
   const LS_SIGN_PREFIX = 'dmx275_quo_sig_';
   const LS_SIGNER_PREFIX = 'dmx275_quo_signer_';
+
+  const DEFAULT_COMPANY_NAME = 'CHI NHÁNH CÔNG TY CỔ PHẦN ĐẦU TƯ ĐIỆN MÁY XANH';
 
   const DEFAULT_NOTES = [
     '1. Giá đã bao gồm VAT 10%',
@@ -25,6 +28,7 @@
     'Chủ tài khoản: CÔNG TY CỔ PHẦN ĐẦU TƯ ĐIỆN MÁY XANH',
     'Số tài khoản: 239239239',
     'Ngân hàng: Ngân hàng Quốc Tế – VIB CN Sài Gòn',
+    'Nội dung: Thanh toán hóa đơn số ...',
     'Mã ngân hàng: 79314001',
     'SwiftCode (nước ngoài): VNIBVNVX',
   ];
@@ -95,6 +99,7 @@
 
   const quoState = {
     initialized: false,
+    company: '',
     branch: '',
     customerName: '',
     customerPhone: '',
@@ -194,10 +199,13 @@
   /* ==================== KHỞI TẠO & ĐỒNG BỘ DỮ LIỆU ==================== */
   function hydrateUserDefaults() {
     const uid = state.user?.id || state.user?.username || 'default';
+    let savedCompany = '';
     let savedBranch = '';
     try {
+      savedCompany = localStorage.getItem(LS_COMPANY_KEY) || '';
       savedBranch = localStorage.getItem(LS_BRANCH_KEY) || '';
     } catch {}
+    quoState.company = savedCompany || DEFAULT_COMPANY_NAME;
     quoState.branch = savedBranch || getDefaultBranchName();
     quoState.notes = loadLinesFromLS(LS_NOTES_KEY, DEFAULT_NOTES);
     quoState.bank = loadLinesFromLS(LS_BANK_KEY, DEFAULT_BANK);
@@ -213,6 +221,9 @@
   }
 
   function renderHeaderFields() {
+    const companyEl = $('quo-company');
+    if (companyEl) companyEl.value = quoState.company;
+
     const branchEl = $('quo-branch');
     if (branchEl) branchEl.value = quoState.branch;
 
@@ -941,9 +952,10 @@
     }
 
     // Thông tin công ty bên trái
+    const companyTitle = quoState.company.trim() || DEFAULT_COMPANY_NAME;
     ctx.fillStyle = DMX_BLUE;
     ctx.font = `700 20px ${QUO_FONT}`;
-    ctx.fillText('CHI NHÁNH CÔNG TY CỔ PHẦN ĐẦU TƯ ĐIỆN MÁY XANH', PAD, y + 20);
+    ctx.fillText(companyTitle, PAD, y + 20);
     ctx.font = `600 16px ${QUO_FONT}`;
     ctx.fillStyle = '#1e293b';
     ctx.fillText(`Địa Chỉ: ${branch}`, PAD, y + 45);
@@ -1459,7 +1471,7 @@
     // Row 1: Top black bar across B1:G1
     rows.push(`<row r="1" ht="8" customHeight="1">${['B', 'C', 'D', 'E', 'F', 'G'].map((c) => `<c r="${c}1" s="17"/>`).join('')}</row>`);
     // Row 2: Company Name
-    rows.push(`<row r="2" ht="22" customHeight="1">${cellStr('B2', 'CHI NHÁNH CÔNG TY CỔ PHẦN ĐẦU TƯ ĐIỆN MÁY XANH', 1)}</row>`);
+    rows.push(`<row r="2" ht="22" customHeight="1">${cellStr('B2', opts.company || DEFAULT_COMPANY_NAME, 1)}</row>`);
     merges.push('B2:D2');
     // Row 3: Branch / Address
     rows.push(`<row r="3" ht="18" customHeight="1">${cellStr('B3', `Địa Chỉ: ${branch}`, 2)}</row>`);
@@ -1824,6 +1836,7 @@
       const sigPngBytes = quoState.signatureDataUrl ? dataUrlToUint8Array(quoState.signatureDataUrl) : null;
 
       const bytes = buildQuotationXlsxBytes({
+        company: quoState.company.trim() || DEFAULT_COMPANY_NAME,
         branch: quoState.branch.trim() || getDefaultBranchName(),
         customerName: quoState.customerName.trim(),
         customerPhone: quoState.customerPhone.trim(),
@@ -1855,6 +1868,24 @@
   function bindEventsOnce() {
     if (quoState.initialized) return;
     quoState.initialized = true;
+
+    // Tên công ty + nút reset
+    $('quo-company')?.addEventListener('input', (e) => {
+      quoState.company = e.target.value;
+      try {
+        localStorage.setItem(LS_COMPANY_KEY, quoState.company);
+      } catch {}
+    });
+
+    $('btn-quo-reset-company')?.addEventListener('click', () => {
+      quoState.company = DEFAULT_COMPANY_NAME;
+      try {
+        localStorage.removeItem(LS_COMPANY_KEY);
+      } catch {}
+      const el = $('quo-company');
+      if (el) el.value = quoState.company;
+      showToast('Đã khôi phục tên công ty mặc định.');
+    });
 
     // Chi nhánh + nút reset
     $('quo-branch')?.addEventListener('input', (e) => {
@@ -2118,6 +2149,7 @@
   /* ==================== KHO SẢN PHẨM ĐMX (ADMIN CẬP NHẬT TAY) ==================== */
   let adminCatalogLoaded = false;
   let adminCatalogSyncing = false;
+  let adminCatalogExpanded = false;
   let adminCatalogData = null;
   const adminSelectedCats = new Set(['tivi', 'tu-lanh', 'may-lanh', 'may-giat', 'dien-thoai']);
 
@@ -2135,8 +2167,7 @@
     if (!panel) {
       panel = document.createElement('div');
       panel.id = 'quo-admin-catalog-panel';
-      panel.style.cssText =
-        'margin: 0 0 12px 0; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(96, 165, 250, 0.28); background: rgba(17, 26, 68, 0.85); color: #e2e8f0; font-size: 13px;';
+      panel.className = 'quo-catalog-panel';
       itemsList.parentElement.insertBefore(panel, itemsList);
     }
     panel.classList.remove('hidden');
@@ -2172,22 +2203,33 @@
       : `⚡ Kho sản phẩm ĐMX: ${total} SP • Cập nhật: ${updatedStr}`;
 
     panel.innerHTML = `
-      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
-        <div style="font-weight:700; color:#f8fafc;">${escapeHtml(statusText)}</div>
-        <button type="button" id="btn-quo-sync-catalog" style="padding:6px 12px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer; border:1px solid rgba(96, 165, 250, 0.55); background:rgba(37, 99, 235, 0.25); color:#7dd3fc;" ${adminCatalogSyncing ? 'disabled' : ''}>
-          ${adminCatalogSyncing ? '⏳ Đang cập nhật...' : '🔄 Cập nhật ngành hàng đã chọn'}
-        </button>
+      <button type="button" id="btn-quo-toggle-catalog" class="quo-catalog-toggle">
+        <span>${escapeHtml(statusText)}</span>
+        <span class="quo-catalog-toggle-hint">${adminCatalogExpanded ? 'Thu gọn ▴' : 'Cập nhật SP ▾'}</span>
+      </button>
+      <div class="quo-catalog-body ${adminCatalogExpanded ? '' : 'hidden'}">
+        <div class="quo-catalog-toolbar">
+          <span class="quo-catalog-sub">Chọn ngành hàng cần tải mới từ dienmayxanh.com:</span>
+          <button type="button" id="btn-quo-sync-catalog" class="quo-catalog-sync-btn" ${adminCatalogSyncing ? 'disabled' : ''}>
+            ${adminCatalogSyncing ? '⏳ Đang cập nhật...' : '🔄 Cập nhật ngành hàng đã chọn'}
+          </button>
+        </div>
+        <div id="quo-cat-chips" class="quo-catalog-chips">
+          ${cats
+            .map((c) => {
+              const active = adminSelectedCats.has(c.id);
+              return `<button type="button" data-cat-id="${escapeHtml(c.id)}" class="quo-catalog-chip ${active ? 'active' : ''}">${escapeHtml(c.label)} (${c.count || 0})</button>`;
+            })
+            .join('')}
+        </div>
+        <div id="quo-sync-progress" class="quo-catalog-progress"></div>
       </div>
-      <div id="quo-cat-chips" style="display:flex; flex-wrap:wrap; gap:6px;">
-        ${cats
-          .map((c) => {
-            const active = adminSelectedCats.has(c.id);
-            return `<button type="button" data-cat-id="${escapeHtml(c.id)}" style="padding:5px 11px; border-radius:999px; font-size:12px; font-weight:600; cursor:pointer; border:1px solid ${active ? '#38bdf8' : 'rgba(148, 163, 184, 0.32)'}; background:${active ? 'rgba(37, 99, 235, 0.35)' : 'rgba(15, 23, 56, 0.65)'}; color:${active ? '#e0f2fe' : '#cbd5e1'};">${escapeHtml(c.label)} (${c.count || 0})</button>`;
-          })
-          .join('')}
-      </div>
-      <div id="quo-sync-progress" style="margin-top:8px; font-size:12px; color:#93c5fd;"></div>
     `;
+
+    $('btn-quo-toggle-catalog')?.addEventListener('click', () => {
+      adminCatalogExpanded = !adminCatalogExpanded;
+      renderAdminCatalogPanel();
+    });
 
     panel.querySelectorAll('[data-cat-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
