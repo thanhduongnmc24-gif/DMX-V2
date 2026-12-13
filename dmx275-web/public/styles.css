@@ -5884,7 +5884,7 @@ html[data-theme='dark-neon'] .quo-card {
   border-radius: 12px;
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.24);
   overflow: hidden;
-  max-height: 340px;
+  max-height: 440px;
   overflow-y: auto;
 }
 

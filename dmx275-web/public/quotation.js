@@ -439,63 +439,56 @@
     document.querySelectorAll('.quo-suggest-box').forEach((el) => el.classList.add('hidden'));
   }
 
-  function renderSuggestBox(uid, status, products, source = '') {
+  function renderSuggestBox(uid, status, products) {
     const box = $(`quo-suggest-${uid}`);
     if (!box) return;
 
     if (status === 'loading') {
-      box.innerHTML = `<div class="quo-suggest-status">⏳ Đang tìm sản phẩm...</div>`;
+      box.innerHTML = `<div class="quo-suggest-status">⏳ Đang tìm trên dienmayxanh.com...</div>`;
       box.classList.remove('hidden');
       return;
     }
 
-    const liveFooterBtn = `
-      <button type="button" class="quo-suggest-item" data-live-search-uid="${uid}" style="justify-content:center; border-top:1px solid rgba(96, 165, 250, 0.25); background:rgba(37, 99, 235, 0.14); color:#7dd3fc; font-weight:700;">
-        🌐 Tìm thêm trực tiếp trên dienmayxanh.com
-      </button>
-    `;
-
     if (status === 'error') {
-      box.innerHTML = `<div class="quo-suggest-status">Không tải được gợi ý — bạn có thể tự nhập tên &amp; giá.</div>${liveFooterBtn}`;
+      box.innerHTML = `<div class="quo-suggest-status">Không tải được gợi ý từ dienmayxanh.com — bạn có thể tự nhập tên &amp; giá.</div>`;
       box.classList.remove('hidden');
       return;
     }
 
     if (!products || products.length === 0) {
-      box.innerHTML = `<div class="quo-suggest-status">Không thấy sản phẩm khớp trong kho — bấm bên dưới để tìm trực tiếp trên ĐMX.</div>${liveFooterBtn}`;
+      box.innerHTML = `<div class="quo-suggest-status">Không tìm thấy sản phẩm khớp trên dienmayxanh.com — bạn có thể tự nhập tên &amp; giá.</div>`;
       box.classList.remove('hidden');
       return;
     }
 
-    searchResultsMap.set(uid, products);
-    box.innerHTML =
-      products
-        .slice(0, 8)
-        .map((p, idx) => {
-          const hasOld = p.oldPrice && p.oldPrice > p.price;
-          return `
-            <button type="button" class="quo-suggest-item" data-pick-uid="${uid}" data-pick-idx="${idx}">
-              ${
-                p.imageUrl
-                  ? `<img class="quo-suggest-thumb" src="${escapeHtml(p.imageUrl)}" alt="" loading="lazy" onerror="this.style.display='none'" />`
-                  : `<div class="quo-suggest-thumb quo-suggest-thumb-ph">📦</div>`
-              }
-              <div class="quo-suggest-body">
-                <div class="quo-suggest-name">${escapeHtml(p.name)}</div>
-                <div class="quo-suggest-prices">
-                  <span class="quo-suggest-price">${formatMoney(p.price)} đ</span>
-                  ${hasOld ? `<span class="quo-suggest-old">${formatMoney(p.oldPrice)} đ</span>` : ''}
-                  ${p.promo ? `<span class="quo-suggest-promo">${escapeHtml(p.promo)}</span>` : ''}
-                </div>
+    const shown = products.slice(0, 10);
+    searchResultsMap.set(uid, shown);
+    box.innerHTML = shown
+      .map((p, idx) => {
+        const hasOld = p.oldPrice && p.oldPrice > p.price;
+        return `
+          <button type="button" class="quo-suggest-item" data-pick-uid="${uid}" data-pick-idx="${idx}">
+            ${
+              p.imageUrl
+                ? `<img class="quo-suggest-thumb" src="${escapeHtml(p.imageUrl)}" alt="" loading="lazy" onerror="this.style.display='none'" />`
+                : `<div class="quo-suggest-thumb quo-suggest-thumb-ph">📦</div>`
+            }
+            <div class="quo-suggest-body">
+              <div class="quo-suggest-name">${escapeHtml(p.name)}</div>
+              <div class="quo-suggest-prices">
+                <span class="quo-suggest-price">${formatMoney(p.price)} đ</span>
+                ${hasOld ? `<span class="quo-suggest-old">${formatMoney(p.oldPrice)} đ</span>` : ''}
+                ${p.promo ? `<span class="quo-suggest-promo">${escapeHtml(p.promo)}</span>` : ''}
               </div>
-            </button>
-          `;
-        })
-        .join('') + (source === 'live' || source === 'live_during_sync' ? '' : liveFooterBtn);
+            </div>
+          </button>
+        `;
+      })
+      .join('');
     box.classList.remove('hidden');
   }
 
-  function triggerLiveProductSearch(uid, query, forceLive = false) {
+  function triggerLiveProductSearch(uid, query) {
     if (searchTimers.has(uid)) {
       clearTimeout(searchTimers.get(uid));
       searchTimers.delete(uid);
@@ -514,12 +507,10 @@
     }
 
     const cacheKey = q.toLowerCase();
-    if (!forceLive) {
-      const cached = searchCache.get(cacheKey);
-      if (cached && Date.now() - cached.ts < SEARCH_CLIENT_CACHE_MS) {
-        renderSuggestBox(uid, 'done', cached.products, cached.source);
-        return;
-      }
+    const cached = searchCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < SEARCH_CLIENT_CACHE_MS) {
+      renderSuggestBox(uid, 'done', cached.products);
+      return;
     }
 
     const runFetch = async () => {
@@ -527,8 +518,7 @@
       const controller = new AbortController();
       searchAborts.set(uid, controller);
       try {
-        const modeParam = forceLive ? '&mode=live' : '';
-        const res = await fetch(`/api/quotation/search?q=${encodeURIComponent(q)}&limit=8${modeParam}`, {
+        const res = await fetch(`/api/quotation/search?q=${encodeURIComponent(q)}&limit=10`, {
           credentials: 'same-origin',
           signal: controller.signal,
         });
@@ -538,26 +528,20 @@
         }
         const data = await res.json();
         const products = Array.isArray(data.products) ? data.products : [];
-        const src = data.source || (forceLive ? 'live' : 'catalog');
         if (products.length > 0) {
-          searchCache.set(cacheKey, { ts: Date.now(), products, source: src });
+          searchCache.set(cacheKey, { ts: Date.now(), products });
         }
         // Đảm bảo input vẫn còn khớp từ khóa người dùng đang gõ
         const item = quoState.items.find((x) => x.uid === uid);
         if (!item || item.name.trim() !== q) return;
-        renderSuggestBox(uid, 'done', products, src);
+        renderSuggestBox(uid, 'done', products);
       } catch (err) {
         if (err && err.name === 'AbortError') return;
         renderSuggestBox(uid, 'error', []);
       }
     };
 
-    if (forceLive) {
-      runFetch();
-      return;
-    }
-
-    const timer = setTimeout(runFetch, 200);
+    const timer = setTimeout(runFetch, 250);
     searchTimers.set(uid, timer);
   }
 
@@ -1418,6 +1402,7 @@
 
   function buildQuotationXlsxBytes(payload) {
     const {
+      company,
       branch,
       customerName,
       customerPhone,
@@ -1471,7 +1456,7 @@
     // Row 1: Top black bar across B1:G1
     rows.push(`<row r="1" ht="8" customHeight="1">${['B', 'C', 'D', 'E', 'F', 'G'].map((c) => `<c r="${c}1" s="17"/>`).join('')}</row>`);
     // Row 2: Company Name
-    rows.push(`<row r="2" ht="22" customHeight="1">${cellStr('B2', opts.company || DEFAULT_COMPANY_NAME, 1)}</row>`);
+    rows.push(`<row r="2" ht="22" customHeight="1">${cellStr('B2', company || DEFAULT_COMPANY_NAME, 1)}</row>`);
     merges.push('B2:D2');
     // Row 3: Branch / Address
     rows.push(`<row r="3" ht="18" customHeight="1">${cellStr('B3', `Địa Chỉ: ${branch}`, 2)}</row>`);
@@ -1982,15 +1967,6 @@
     });
 
     itemsBox?.addEventListener('click', (e) => {
-      const liveBtn = e.target.closest('[data-live-search-uid]');
-      if (liveBtn) {
-        const uid = Number(liveBtn.dataset.liveSearchUid);
-        const item = quoState.items.find((x) => x.uid === uid);
-        if (item && item.name.trim().length >= 2) {
-          triggerLiveProductSearch(uid, item.name, true);
-        }
-        return;
-      }
       const pickBtn = e.target.closest('[data-pick-uid]');
       if (pickBtn) {
         pickSuggestedProduct(Number(pickBtn.dataset.pickUid), Number(pickBtn.dataset.pickIdx));
@@ -2147,165 +2123,6 @@
   }
 
   /* ==================== KHO SẢN PHẨM ĐMX (ADMIN CẬP NHẬT TAY) ==================== */
-  let adminCatalogLoaded = false;
-  let adminCatalogSyncing = false;
-  let adminCatalogExpanded = false;
-  let adminCatalogData = null;
-  const adminSelectedCats = new Set(['tivi', 'tu-lanh', 'may-lanh', 'may-giat', 'dien-thoai']);
-
-  function ensureAdminCatalogPanel() {
-    const isAdmin = state.user?.role === 'admin';
-    let panel = $('quo-admin-catalog-panel');
-    if (!isAdmin) {
-      if (panel) panel.classList.add('hidden');
-      return;
-    }
-
-    const itemsList = $('quo-items-list');
-    if (!itemsList || !itemsList.parentElement) return;
-
-    if (!panel) {
-      panel = document.createElement('div');
-      panel.id = 'quo-admin-catalog-panel';
-      panel.className = 'quo-catalog-panel';
-      itemsList.parentElement.insertBefore(panel, itemsList);
-    }
-    panel.classList.remove('hidden');
-
-    if (!adminCatalogLoaded && !adminCatalogSyncing) {
-      loadAdminCatalogStatus();
-    } else {
-      renderAdminCatalogPanel();
-    }
-  }
-
-  async function loadAdminCatalogStatus() {
-    try {
-      const res = await fetch('/api/quotation/catalog', { credentials: 'same-origin' });
-      if (!res.ok) return;
-      adminCatalogData = await res.json();
-      adminCatalogLoaded = true;
-      renderAdminCatalogPanel();
-    } catch {}
-  }
-
-  function renderAdminCatalogPanel() {
-    const panel = $('quo-admin-catalog-panel');
-    if (!panel) return;
-    const total = Number(adminCatalogData?.total_products || 0);
-    const updatedAt = Number(adminCatalogData?.updated_at || 0);
-    const updatedStr = updatedAt
-      ? new Date(updatedAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })
-      : 'Chưa đồng bộ';
-    const cats = Array.isArray(adminCatalogData?.categories) ? adminCatalogData.categories : [];
-    const statusText = adminCatalogData?.status === 'running'
-      ? `⏳ ${adminCatalogData?.message || 'Đang cập nhật (web đang tìm trực tiếp từ ĐMX)...'}`
-      : `⚡ Kho sản phẩm ĐMX: ${total} SP • Cập nhật: ${updatedStr}`;
-
-    panel.innerHTML = `
-      <button type="button" id="btn-quo-toggle-catalog" class="quo-catalog-toggle">
-        <span>${escapeHtml(statusText)}</span>
-        <span class="quo-catalog-toggle-hint">${adminCatalogExpanded ? 'Thu gọn ▴' : 'Cập nhật SP ▾'}</span>
-      </button>
-      <div class="quo-catalog-body ${adminCatalogExpanded ? '' : 'hidden'}">
-        <div class="quo-catalog-toolbar">
-          <span class="quo-catalog-sub">Chọn ngành hàng cần tải mới từ dienmayxanh.com:</span>
-          <button type="button" id="btn-quo-sync-catalog" class="quo-catalog-sync-btn" ${adminCatalogSyncing ? 'disabled' : ''}>
-            ${adminCatalogSyncing ? '⏳ Đang cập nhật...' : '🔄 Cập nhật ngành hàng đã chọn'}
-          </button>
-        </div>
-        <div id="quo-cat-chips" class="quo-catalog-chips">
-          ${cats
-            .map((c) => {
-              const active = adminSelectedCats.has(c.id);
-              return `<button type="button" data-cat-id="${escapeHtml(c.id)}" class="quo-catalog-chip ${active ? 'active' : ''}">${escapeHtml(c.label)} (${c.count || 0})</button>`;
-            })
-            .join('')}
-        </div>
-        <div id="quo-sync-progress" class="quo-catalog-progress"></div>
-      </div>
-    `;
-
-    $('btn-quo-toggle-catalog')?.addEventListener('click', () => {
-      adminCatalogExpanded = !adminCatalogExpanded;
-      renderAdminCatalogPanel();
-    });
-
-    panel.querySelectorAll('[data-cat-id]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (adminCatalogSyncing) return;
-        const cid = btn.getAttribute('data-cat-id');
-        if (!cid) return;
-        if (adminSelectedCats.has(cid)) adminSelectedCats.delete(cid);
-        else adminSelectedCats.add(cid);
-        renderAdminCatalogPanel();
-      });
-    });
-
-    const syncBtn = $('btn-quo-sync-catalog');
-    if (syncBtn) {
-      syncBtn.addEventListener('click', runAdminManualCatalogSync);
-    }
-  }
-
-  async function runAdminManualCatalogSync() {
-    if (adminCatalogSyncing) return;
-    const selected = Array.from(adminSelectedCats);
-    if (selected.length === 0) {
-      showToast('Hãy chọn ít nhất 1 ngành hàng để cập nhật.', 'error');
-      return;
-    }
-
-    adminCatalogSyncing = true;
-    renderAdminCatalogPanel();
-    const prog = $('quo-sync-progress');
-    let totalSaved = 0;
-
-    try {
-      for (let i = 0; i < selected.length; i++) {
-        const cid = selected[i];
-        const label = adminCatalogData?.categories?.find((c) => c.id === cid)?.label || cid;
-        let offset = 0;
-        let done = false;
-        while (!done) {
-          if (prog) {
-            prog.textContent = `⏳ (${i + 1}/${selected.length}) Đang tải ${label} (từ nhóm ${offset + 1})... Trong lúc này tìm kiếm lấy trực tiếp từ ĐMX.`;
-          }
-          const res = await fetch('/api/quotation/catalog', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'sync_category', categoryId: cid, offset, batchSize: 4 }),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.ok) {
-            break;
-          }
-          totalSaved += Number(data.saved || 0);
-          offset = Number(data.nextOffset || offset + 4);
-          done = Boolean(data.done);
-          if (prog && data.totalPaths) {
-            prog.textContent = `⏳ (${i + 1}/${selected.length}) ${label}: đã quét ${Math.min(offset, data.totalPaths)}/${data.totalPaths} nhóm con (${totalSaved} SP)...`;
-          }
-        }
-      }
-      searchCache.clear();
-      showToast(`Đã cập nhật xong ${selected.length} ngành hàng (${totalSaved} lượt lưu sản phẩm)!`);
-    } catch (err) {
-      showToast('Cập nhật ngành hàng gặp lỗi: ' + (err?.message || 'lỗi mạng'), 'error');
-    } finally {
-      await fetch('/api/quotation/catalog', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'set_status', status: 'idle', message: `Đã cập nhật (${totalSaved} SP)` }),
-      }).catch(() => {});
-      adminCatalogSyncing = false;
-      await loadAdminCatalogStatus();
-      renderAdminCatalogPanel();
-    }
-  }
-
   async function openQuotationView() {
     if (!state.user || state.user.role === 'guest' || state.user.role === 'pg_manager') {
       showToast('Mục Báo giá chỉ dành cho cấp Nhân viên trở lên.', 'error');
@@ -2314,7 +2131,6 @@
     bindEventsOnce();
     hydrateUserDefaults();
     renderHeaderFields();
-    ensureAdminCatalogPanel();
     renderItemsList();
     renderNotesCard();
     renderBankCard();

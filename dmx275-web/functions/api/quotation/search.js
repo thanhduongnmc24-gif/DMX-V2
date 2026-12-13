@@ -1,5 +1,4 @@
 import { jsonResponse, requireStaff } from '../../_lib/auth.js';
-import { getCatalogSyncState, searchCatalogDb, upsertCatalogProducts } from '../../_lib/dmx-catalog.js';
 
 const DMX_WEB_ORIGIN = 'https://www.dienmayxanh.com';
 const DMX_SEARCH_CACHE_TTL_SEC = 1800; // 30 phút
@@ -284,11 +283,11 @@ async function fetchWithTimeout(url, headers, timeoutMs) {
   }
 }
 
-async function searchDienMayXanh(query, limit = 5, context = null) {
+async function searchDienMayXanh(query, limit = 10, context = null) {
   const q = String(query || '').trim();
   if (q.length < 2) return [];
 
-  const cacheKey = `https://dmx275-quote-search.internal/q?k=${encodeURIComponent(q.toLowerCase())}&l=${limit}`;
+  const cacheKey = `https://dmx275-quote-search.internal/q2?k=${encodeURIComponent(q.toLowerCase())}&l=${limit}`;
   const hasEdgeCache = typeof caches !== 'undefined' && caches?.default;
 
   if (hasEdgeCache) {
@@ -323,23 +322,22 @@ async function searchDienMayXanh(query, limit = 5, context = null) {
     }
   };
 
-  // Bước 1 (Fast-first): Gọi SuggestSearch trước (~200-400ms), có kết quả là trả về ngay
-  const suggestRaw = await fetchWithTimeout(
-    `${DMX_WEB_ORIGIN}/aj/Common/SuggestSearch?key=${encoded}`,
-    { ...baseHeaders, Accept: 'text/html,application/json,*/*', 'X-Requested-With': 'XMLHttpRequest' },
-    2800
-  );
-  if (suggestRaw) pushUnique(parseDmxSuggestHtml(suggestRaw, limit));
-
-  // Chỉ fallback sang trang HTML /tim-kiem khi SuggestSearch không trả về kết quả
-  if (merged.length === 0) {
-    const searchHtml = await fetchWithTimeout(
+  // Gọi song song SuggestSearch và trang /tim-kiem trên dienmayxanh.com để đủ 10 sản phẩm nhanh nhất
+  const [suggestRaw, searchHtml] = await Promise.all([
+    fetchWithTimeout(
+      `${DMX_WEB_ORIGIN}/aj/Common/SuggestSearch?key=${encoded}`,
+      { ...baseHeaders, Accept: 'text/html,application/json,*/*', 'X-Requested-With': 'XMLHttpRequest' },
+      3500
+    ),
+    fetchWithTimeout(
       `${DMX_WEB_ORIGIN}/tim-kiem?key=${encoded}`,
       { ...baseHeaders, Accept: 'text/html,application/xhtml+xml' },
-      4500
-    );
-    if (searchHtml) pushUnique(parseDmxSearchHtml(searchHtml, limit));
-  }
+      5000
+    ),
+  ]);
+
+  if (suggestRaw) pushUnique(parseDmxSuggestHtml(suggestRaw, limit));
+  if (merged.length < limit && searchHtml) pushUnique(parseDmxSearchHtml(searchHtml, limit));
 
   const results = merged.slice(0, limit).map((item) => ({ ...item, source: 'live' }));
 
@@ -370,45 +368,18 @@ export async function onRequestGet(context) {
 
   const url = new URL(request.url);
   const q = (url.searchParams.get('q') || '').trim();
-  const mode = (url.searchParams.get('mode') || '').trim().toLowerCase();
-  const limitRaw = Number(url.searchParams.get('limit') || 8);
-  const limit = Math.max(1, Math.min(12, Number.isFinite(limitRaw) ? Math.floor(limitRaw) : 8));
+  const limitRaw = Number(url.searchParams.get('limit') || 10);
+  const limit = Math.max(1, Math.min(20, Number.isFinite(limitRaw) ? Math.floor(limitRaw) : 10));
 
   if (q.length < 2) {
     return jsonResponse({ query: q, products: [], source: 'empty' });
   }
 
-  // Kiểm tra trạng thái đồng bộ: trong lúc Admin/VPS đang cập nhật kho, ưu tiên lấy trực tiếp từ ĐMX
-  let isSyncRunning = false;
-  if (env?.DB && mode !== 'live') {
-    try {
-      const syncState = await getCatalogSyncState(env.DB);
-      isSyncRunning = syncState.status === 'running';
-    } catch {}
-  }
-
-  if (env?.DB && mode !== 'live' && !isSyncRunning) {
-    try {
-      const dbProducts = await searchCatalogDb(env.DB, q, limit);
-      if (dbProducts.length > 0) {
-        return jsonResponse({ query: q, products: dbProducts, source: 'catalog' });
-      }
-    } catch {}
-  }
-
   const products = await searchDienMayXanh(q, limit, context);
-
-  // Tự học vào kho D1 cho những lần tìm sau
-  if (env?.DB && products.length > 0) {
-    const savePromise = upsertCatalogProducts(env.DB, products, '').catch(() => {});
-    if (context?.waitUntil) {
-      context.waitUntil(savePromise);
-    }
-  }
 
   return jsonResponse({
     query: q,
     products,
-    source: isSyncRunning ? 'live_during_sync' : 'live',
+    source: 'live',
   });
 }
