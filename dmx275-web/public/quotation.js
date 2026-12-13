@@ -636,6 +636,139 @@
     showToast('Đã lưu chữ ký tay!');
   }
 
+  function removeSignatureBackgroundCanvas(img) {
+    const maxW = 700;
+    const maxH = 300;
+    const scale = Math.min(maxW / (img.width || 1), maxH / (img.height || 1), 1);
+    const w = Math.max(1, Math.round(img.width * scale));
+    const h = Math.max(1, Math.round(img.height * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, w, h);
+
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const data = imgData.data;
+    const totalPixels = w * h;
+
+    // Kiểm tra xem ảnh đã có sẵn nền trong suốt (PNG đã tách nền) hay chưa
+    let transparentCount = 0;
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] < 20) transparentCount++;
+    }
+    const alreadyTransparent = transparentCount / totalPixels > 0.15;
+    let removedBg = false;
+
+    if (!alreadyTransparent) {
+      // Lấy mẫu màu nền từ viền 4 cạnh ảnh
+      let sumR = 0, sumG = 0, sumB = 0, cnt = 0;
+      const samplePixel = (x, y) => {
+        const idx = (y * w + x) * 4;
+        if (data[idx + 3] < 200) return;
+        sumR += data[idx];
+        sumG += data[idx + 1];
+        sumB += data[idx + 2];
+        cnt++;
+      };
+      const stepX = Math.max(1, Math.floor(w / 24));
+      const stepY = Math.max(1, Math.floor(h / 16));
+      for (let x = 0; x < w; x += stepX) {
+        samplePixel(x, 0);
+        samplePixel(x, h - 1);
+      }
+      for (let y = 0; y < h; y += stepY) {
+        samplePixel(0, y);
+        samplePixel(w - 1, y);
+      }
+
+      if (cnt > 0) {
+        const bgR = sumR / cnt;
+        const bgG = sumG / cnt;
+        const bgB = sumB / cnt;
+        const bgLum = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
+
+        // Chỉ tách nền nếu nền là màu sáng (giấy trắng / xám nhạt)
+        if (bgLum >= 140) {
+          for (let i = 0; i < data.length; i += 4) {
+            const a = data[i + 3];
+            if (a < 15) continue;
+            const r = data[i];
+            const g = data[i + 1];
+            const b = data[i + 2];
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            const dist = Math.hypot(r - bgR, g - bgG, b - bgB);
+            const dark = Math.max(0, bgLum - lum);
+
+            if (dist < 40 && dark < 30) {
+              data[i + 3] = 0;
+            } else if (dist < 78 && dark < 58) {
+              const t = Math.max((dist - 40) / 38, (dark - 30) / 28);
+              data[i + 3] = Math.round(a * Math.max(0, Math.min(1, t)));
+            }
+          }
+          ctx.putImageData(imgData, 0, 0);
+          removedBg = true;
+        }
+      }
+    }
+
+    // Tự động cắt gọn phần viền trong suốt thừa quanh chữ ký
+    const finalData = ctx.getImageData(0, 0, w, h).data;
+    let minX = w, minY = h, maxX = -1, maxY = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (finalData[(y * w + x) * 4 + 3] > 24) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    if (maxX > minX && maxY > minY) {
+      const pad = 8;
+      const cw = maxX - minX + 1 + pad * 2;
+      const ch = maxY - minY + 1 + pad * 2;
+      const out = document.createElement('canvas');
+      out.width = cw;
+      out.height = ch;
+      out.getContext('2d').drawImage(canvas, minX, minY, maxX - minX + 1, maxY - minY + 1, pad, pad, maxX - minX + 1, maxY - minY + 1);
+      return { dataUrl: out.toDataURL('image/png'), removedBg: removedBg || alreadyTransparent };
+    }
+
+    return { dataUrl: canvas.toDataURL('image/png'), removedBg };
+  }
+
+  async function handleSignatureImageUpload(file) {
+    if (!file || !String(file.type || '').startsWith('image/')) {
+      showToast('Vui lòng chọn đúng tệp hình ảnh chữ ký.', 'error');
+      return;
+    }
+    const objUrl = URL.createObjectURL(file);
+    try {
+      const img = await loadImageAsset(objUrl);
+      if (!img) {
+        showToast('Không đọc được ảnh chữ ký.', 'error');
+        return;
+      }
+      const { dataUrl, removedBg } = removeSignatureBackgroundCanvas(img);
+      quoState.signatureDataUrl = dataUrl;
+      const uid = state.user?.id || state.user?.username || 'default';
+      try {
+        localStorage.setItem(LS_SIGN_PREFIX + uid, dataUrl);
+      } catch {}
+      renderSignaturePreview();
+      showToast(removedBg ? 'Đã tải ảnh chữ ký và tự động tách nền!' : 'Đã tải ảnh chữ ký!');
+    } catch (err) {
+      showToast('Tải ảnh chữ ký thất bại: ' + (err?.message || 'lỗi không xác định'), 'error');
+    } finally {
+      URL.revokeObjectURL(objUrl);
+    }
+  }
+
   /* ==================== TẢI ẢNH LOGO TĨNH ==================== */
   function loadImageAsset(src) {
     return new Promise((resolve) => {
@@ -1913,6 +2046,19 @@
       } catch {}
       renderSignaturePreview();
       showToast('Đã bỏ chữ ký.');
+    });
+
+    $('btn-quo-upload-sign')?.addEventListener('click', () => {
+      $('quo-sign-file-input')?.click();
+    });
+
+    $('quo-sign-file-input')?.addEventListener('change', (e) => {
+      const input = e.target;
+      const file = input?.files?.[0];
+      if (file) {
+        handleSignatureImageUpload(file);
+      }
+      if (input) input.value = '';
     });
 
     $('btn-quo-open-sign')?.addEventListener('click', openSignatureModal);
