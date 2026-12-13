@@ -83,6 +83,8 @@ export async function onRequestPost(context) {
 
   if (action === 'sync_category') {
     const categoryId = String(body?.categoryId || '').trim();
+    const offset = Math.max(0, Math.floor(Number(body?.offset || 0) || 0));
+    const batchSize = Math.max(1, Math.min(6, Math.floor(Number(body?.batchSize || 4) || 4)));
     const cat = DMX_CATALOG_CATEGORIES.find((c) => c.id === categoryId);
     if (!cat) {
       return jsonResponse({ error: 'Ngành hàng không hợp lệ.' }, 400);
@@ -90,15 +92,17 @@ export async function onRequestPost(context) {
 
     await setCatalogSyncState(env.DB, {
       status: 'running',
-      message: `Đang cập nhật ngành hàng ${cat.label}...`,
+      message: `Đang cập nhật ${cat.label} (${Math.min(offset + batchSize, cat.paths.length)}/${cat.paths.length} nhóm)...`,
     });
 
     try {
-      const result = await syncCategoryLiveFromDmx(env.DB, categoryId, parseDmxSearchHtml);
-      await setCatalogSyncState(env.DB, {
-        status: 'idle',
-        message: `Đã cập nhật ${cat.label} (${result.saved} sản phẩm)`,
-      });
+      const result = await syncCategoryLiveFromDmx(env.DB, categoryId, parseDmxSearchHtml, { offset, batchSize });
+      if (result.done) {
+        await setCatalogSyncState(env.DB, {
+          status: 'idle',
+          message: `Đã cập nhật ${cat.label}`,
+        });
+      }
       const summary = await getCatalogSummary(env.DB);
       return jsonResponse({
         ok: true,
@@ -106,6 +110,10 @@ export async function onRequestPost(context) {
         label: cat.label,
         fetched: result.fetched,
         saved: result.saved,
+        offset: result.offset,
+        nextOffset: result.nextOffset,
+        totalPaths: result.totalPaths,
+        done: result.done,
         total_products: summary.total_products,
       });
     } catch (err) {

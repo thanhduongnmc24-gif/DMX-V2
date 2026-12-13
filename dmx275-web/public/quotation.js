@@ -726,19 +726,24 @@
     measureCanvas.height = 100;
     const mctx = measureCanvas.getContext('2d');
 
+    const QUO_FONT = '"Segoe UI", -apple-system, BlinkMacSystemFont, "Roboto", "Helvetica Neue", Arial, sans-serif';
+    const DMX_BLUE = '#0b4ea2';
+    const DMX_GOLD = '#ffd400';
+    const DMX_RED = '#c81e1e';
+
     const colWidths = [430, 145, 145, 70, 175, 163]; // tổng = 1128 = innerW
-    mctx.font = '600 18px "Be Vietnam Pro", Arial, sans-serif';
+    mctx.font = `600 18px ${QUO_FONT}`;
     const itemLayouts = items.map((it) => {
       const nameLines = wrapCanvasText(mctx, it.name.trim() || '(Chưa nhập tên sản phẩm)', colWidths[0] - 20);
-      mctx.font = '500 16px "Be Vietnam Pro", Arial, sans-serif';
+      mctx.font = `400 16px ${QUO_FONT}`;
       const promoLines = wrapCanvasText(mctx, it.promo.trim() || '-', colWidths[5] - 18);
-      mctx.font = '600 18px "Be Vietnam Pro", Arial, sans-serif';
+      mctx.font = `600 18px ${QUO_FONT}`;
       const maxLines = Math.max(nameLines.length, promoLines.length, 1);
       const rowH = Math.max(54, maxLines * 24 + 22);
       return { it, nameLines, promoLines, rowH };
     });
 
-    mctx.font = '500 17px "Be Vietnam Pro", Arial, sans-serif';
+    mctx.font = `400 17px ${QUO_FONT}`;
     const noteLinesWrapped = [];
     for (const line of quoState.notes) {
       noteLinesWrapped.push(...wrapCanvasText(mctx, line, innerW - 10));
@@ -779,11 +784,13 @@
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, W, H);
 
-    // Đường kẻ đen đậm trên cùng giống mẫu Excel
+    // Đường kẻ thương hiệu ĐMX xanh + vàng trên cùng
     let y = 36;
-    ctx.fillStyle = '#111827';
-    ctx.fillRect(PAD, y, innerW, 4);
-    y += 14;
+    ctx.fillStyle = DMX_BLUE;
+    ctx.fillRect(PAD, y, innerW, 5);
+    ctx.fillStyle = DMX_GOLD;
+    ctx.fillRect(PAD, y + 5, innerW, 2);
+    y += 18;
 
     // Logo TGDD + DMX bên phải
     const logoH = 44;
@@ -799,35 +806,35 @@
     }
 
     // Thông tin công ty bên trái
-    ctx.fillStyle = '#0f172a';
-    ctx.font = '800 22px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillStyle = DMX_BLUE;
+    ctx.font = `700 22px ${QUO_FONT}`;
     ctx.fillText('CÔNG TY CỔ PHẦN THẾ GIỚI DI ĐỘNG', PAD, y + 22);
-    ctx.font = '700 18px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.font = `600 17.5px ${QUO_FONT}`;
     ctx.fillStyle = '#1e293b';
     ctx.fillText(`Chi nhánh: ${branch}`, PAD, y + 48);
-    ctx.font = '600 16px "Be Vietnam Pro", Arial, sans-serif';
-    ctx.fillStyle = '#334155';
+    ctx.font = `400 16px ${QUO_FONT}`;
+    ctx.fillStyle = '#475569';
     ctx.fillText('Mã số thuế: 0303217354', PAD, y + 72);
 
     // Tiêu đề đỏ BẢNG BÁO GIÁ bên phải
-    ctx.fillStyle = '#dc2626';
-    ctx.font = '900 30px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillStyle = DMX_RED;
+    ctx.font = `700 30px ${QUO_FONT}`;
     ctx.textAlign = 'right';
     ctx.fillText('BẢNG BÁO GIÁ', W - PAD, y + 86);
     ctx.textAlign = 'left';
 
     y += 100;
 
-    // Thanh đen "Kính gởi Quý khách" bên trái + Ngày báo giá bên phải
+    // Thanh xanh thương hiệu "Kính gửi Quý khách" bên trái + Ngày báo giá bên phải
     const leftBarW = Math.round(innerW * 0.64);
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = DMX_BLUE;
     ctx.fillRect(PAD, y, leftBarW, 38);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '700 20px "Be Vietnam Pro", Arial, sans-serif';
-    ctx.fillText('Kính gởi Quý khách', PAD + 14, y + 26);
+    ctx.font = `700 19px ${QUO_FONT}`;
+    ctx.fillText('Kính gửi Quý khách', PAD + 14, y + 26);
 
     ctx.fillStyle = '#0f172a';
-    ctx.font = '700 17px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.font = `700 17px ${QUO_FONT}`;
     ctx.fillText('Ngày báo giá:', PAD + leftBarW + 24, y + 25);
     ctx.textAlign = 'right';
     ctx.fillText(dmy, W - PAD, y + 25);
@@ -837,9 +844,9 @@
 
     // Thông tin khách hàng + Hiệu lực đến
     ctx.fillStyle = '#0f172a';
-    ctx.font = '700 18px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.font = `700 18px ${QUO_FONT}`;
     ctx.fillText(`Anh/Chị / Đơn vị : ${customer}`, PAD + 4, y + 20);
-    ctx.font = '600 17px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.font = `600 17px ${QUO_FONT}`;
     ctx.fillText('Hiệu lực đến:', PAD + leftBarW + 24, y + 20);
     ctx.textAlign = 'right';
     ctx.fillText(validUntil, W - PAD, y + 20);
@@ -847,24 +854,24 @@
     y += 28;
 
     if (quoState.customerPhone.trim()) {
-      ctx.font = '600 16px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.font = `600 16px ${QUO_FONT}`;
       ctx.fillText(`Điện thoại         : ${quoState.customerPhone.trim()}`, PAD + 4, y + 18);
       y += 26;
     }
     if (quoState.customerEmail.trim()) {
-      ctx.font = '600 16px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.font = `600 16px ${QUO_FONT}`;
       ctx.fillText(`Email                 : ${quoState.customerEmail.trim()}`, PAD + 4, y + 18);
       y += 26;
     }
     if (quoState.customerAddress.trim()) {
-      ctx.font = '600 16px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.font = `600 16px ${QUO_FONT}`;
       ctx.fillText(`Địa chỉ              : ${quoState.customerAddress.trim()}`, PAD + 4, y + 18);
       y += 26;
     }
 
     y += 16;
-    ctx.fillStyle = '#1e293b';
-    ctx.font = '500 16.5px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillStyle = '#334155';
+    ctx.font = `400 16.5px ${QUO_FONT}`;
     ctx.fillText(
       'Theo yêu cầu của Quý khách, chúng tôi xin báo đến Quý khách giá cả về sản phẩm mà Quý khách quan tâm, cụ thể như sau:',
       PAD,
@@ -872,18 +879,19 @@
     );
     y += 32;
 
-    // Bảng sản phẩm — Header xanh #0066CC chữ vàng #FFFF00 giống mẫu Excel
+    // Bảng sản phẩm — Header xanh ĐMX đồng nhất chữ trắng sạch đẹp
     const headers = ['Tên Sản Phẩm', 'Giá gốc', 'Đơn giá', 'SL', 'Thành Tiền\n(Đã có VAT)', 'Khuyến Mãi\n(Nếu Có)'];
     const headerH = 56;
     let cx = PAD;
-    ctx.fillStyle = '#0066cc';
+    ctx.fillStyle = DMX_BLUE;
     ctx.fillRect(PAD, y, innerW, headerH);
-    ctx.strokeStyle = '#1e293b';
+    ctx.strokeStyle = DMX_BLUE;
     ctx.lineWidth = 1.2;
     ctx.strokeRect(PAD, y, innerW, headerH);
 
-    ctx.fillStyle = '#fff000';
-    ctx.font = '700 17px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `700 16.5px ${QUO_FONT}`;
     ctx.textAlign = 'center';
     for (let i = 0; i < headers.length; i++) {
       const cw = colWidths[i];
@@ -911,7 +919,7 @@
 
       ctx.fillStyle = idx % 2 === 1 ? '#f8fafc' : '#ffffff';
       ctx.fillRect(PAD, y, innerW, rowH);
-      ctx.strokeStyle = '#334155';
+      ctx.strokeStyle = '#cbd5e1';
       ctx.lineWidth = 1;
       ctx.strokeRect(PAD, y, innerW, rowH);
 
@@ -928,7 +936,7 @@
 
       // Cột 0: Tên SP
       ctx.fillStyle = '#0f172a';
-      ctx.font = '600 18px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.font = `600 17.5px ${QUO_FONT}`;
       ctx.textAlign = 'left';
       const nameStartY = y + (rowH - nameLines.length * 24) / 2 + 18;
       nameLines.forEach((ln, li) => {
@@ -939,12 +947,12 @@
       // Cột 1: Giá gốc
       ctx.textAlign = 'right';
       ctx.fillStyle = '#64748b';
-      ctx.font = '500 17px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.font = `400 16.5px ${QUO_FONT}`;
       ctx.fillText(it.origPrice > 0 ? formatMoney(it.origPrice) : '-', PAD + colWidths[0] + colWidths[1] - 10, midY);
 
       // Cột 2: Đơn giá
       ctx.fillStyle = '#0f172a';
-      ctx.font = '700 17px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.font = `700 17px ${QUO_FONT}`;
       ctx.fillText(formatMoney(it.price), PAD + colWidths[0] + colWidths[1] + colWidths[2] - 10, midY);
 
       // Cột 3: SL
@@ -957,8 +965,8 @@
 
       // Cột 4: Thành tiền
       ctx.textAlign = 'right';
-      ctx.fillStyle = '#dc2626';
-      ctx.font = '700 18px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.fillStyle = DMX_RED;
+      ctx.font = `700 17.5px ${QUO_FONT}`;
       ctx.fillText(
         formatMoney(sub),
         PAD + colWidths[0] + colWidths[1] + colWidths[2] + colWidths[3] + colWidths[4] - 10,
@@ -967,8 +975,8 @@
 
       // Cột 5: Khuyến mãi
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#1e293b';
-      ctx.font = '500 16px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.fillStyle = '#334155';
+      ctx.font = `400 16px ${QUO_FONT}`;
       const promoStartY = y + (rowH - promoLines.length * 22) / 2 + 16;
       const promoX = PAD + colWidths[0] + colWidths[1] + colWidths[2] + colWidths[3] + colWidths[4] + 10;
       promoLines.forEach((ln, li) => {
@@ -982,11 +990,13 @@
     const totalRowH = 52;
     ctx.fillStyle = '#eff6ff';
     ctx.fillRect(PAD, y, innerW, totalRowH);
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = DMX_BLUE;
+    ctx.lineWidth = 1.4;
     ctx.strokeRect(PAD, y, innerW, totalRowH);
 
     const totalColStart = PAD + colWidths[0] + colWidths[1] + colWidths[2] + colWidths[3];
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(totalColStart, y);
     ctx.lineTo(totalColStart, y + totalRowH);
@@ -994,13 +1004,13 @@
     ctx.lineTo(totalColStart + colWidths[4], y + totalRowH);
     ctx.stroke();
 
-    ctx.fillStyle = '#0f172a';
-    ctx.font = '800 20px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillStyle = DMX_BLUE;
+    ctx.font = `700 19px ${QUO_FONT}`;
     ctx.textAlign = 'left';
     ctx.fillText('TỔNG TIỀN (ĐÃ BAO GỒM VAT)', PAD + 14, y + 33);
 
-    ctx.fillStyle = '#dc2626';
-    ctx.font = '900 21px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillStyle = DMX_RED;
+    ctx.font = `700 21px ${QUO_FONT}`;
     ctx.textAlign = 'right';
     ctx.fillText(`${formatMoney(total)} đ`, totalColStart + colWidths[4] - 10, y + 33);
     ctx.textAlign = 'left';
@@ -1008,16 +1018,16 @@
 
     // Bằng chữ
     ctx.fillStyle = '#334155';
-    ctx.font = 'italic 600 17px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.font = `italic 600 16.5px ${QUO_FONT}`;
     ctx.fillText(`Bằng chữ: ${totalWords}`, PAD, y + 20);
     y += 42;
 
     // Ghi chú
-    ctx.fillStyle = '#0f172a';
-    ctx.font = '800 18px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillStyle = DMX_BLUE;
+    ctx.font = `700 18px ${QUO_FONT}`;
     ctx.fillText('Ghi Chú:', PAD, y + 18);
     y += 28;
-    ctx.font = '500 17px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.font = `400 16.5px ${QUO_FONT}`;
     ctx.fillStyle = '#1e293b';
     for (const ln of noteLinesWrapped) {
       ctx.fillText(ln, PAD + 6, y + 16);
@@ -1026,11 +1036,11 @@
 
     y += 14;
     // Thông tin chuyển khoản
-    ctx.fillStyle = '#0f172a';
-    ctx.font = '800 18px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillStyle = DMX_BLUE;
+    ctx.font = `700 18px ${QUO_FONT}`;
     ctx.fillText('Thông Tin Chuyển Khoản:', PAD, y + 18);
     y += 28;
-    ctx.font = '600 17px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.font = `600 16.5px ${QUO_FONT}`;
     ctx.fillStyle = '#1e293b';
     for (const ln of bankLinesWrapped) {
       ctx.fillText(ln, PAD + 6, y + 16);
@@ -1040,15 +1050,16 @@
     y += 24;
     // Câu cảm ơn & Đại diện cửa hàng
     ctx.fillStyle = '#0f172a';
-    ctx.font = '700 17.5px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.font = `700 17px ${QUO_FONT}`;
     ctx.fillText('Cảm ơn Quý khách đã cộng tác với Thế Giới Di Động và Điện máy XANH!', PAD, y + 18);
     y += 42;
 
     const sigCenterX = PAD + 190;
     ctx.textAlign = 'center';
-    ctx.font = '800 18px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillStyle = DMX_BLUE;
+    ctx.font = `700 18px ${QUO_FONT}`;
     ctx.fillText('ĐẠI DIỆN CỬA HÀNG', sigCenterX, y + 18);
-    ctx.font = 'italic 500 15px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.font = `italic 400 15px ${QUO_FONT}`;
     ctx.fillStyle = '#475569';
     ctx.fillText('(KÝ TÊN VÀ ĐÓNG DẤU)', sigCenterX, y + 40);
 
@@ -1064,7 +1075,7 @@
     const signerLabel = quoState.signerName.trim();
     if (signerLabel) {
       ctx.fillStyle = '#0f172a';
-      ctx.font = '700 18px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.font = `700 18px ${QUO_FONT}`;
       ctx.fillText(signerLabel, sigCenterX, y + 174);
     }
     ctx.textAlign = 'left';
@@ -2063,24 +2074,40 @@
       for (let i = 0; i < selected.length; i++) {
         const cid = selected[i];
         const label = adminCatalogData?.categories?.find((c) => c.id === cid)?.label || cid;
-        if (prog) {
-          prog.textContent = `⏳ (${i + 1}/${selected.length}) Đang tải ${label} từ dienmayxanh.com (lúc này tìm kiếm lấy trực tiếp từ ĐMX)...`;
-        }
-        const res = await fetch('/api/quotation/catalog', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'sync_category', categoryId: cid }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.ok) {
+        let offset = 0;
+        let done = false;
+        while (!done) {
+          if (prog) {
+            prog.textContent = `⏳ (${i + 1}/${selected.length}) Đang tải ${label} (từ nhóm ${offset + 1})... Trong lúc này tìm kiếm lấy trực tiếp từ ĐMX.`;
+          }
+          const res = await fetch('/api/quotation/catalog', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'sync_category', categoryId: cid, offset, batchSize: 4 }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.ok) {
+            break;
+          }
           totalSaved += Number(data.saved || 0);
+          offset = Number(data.nextOffset || offset + 4);
+          done = Boolean(data.done);
+          if (prog && data.totalPaths) {
+            prog.textContent = `⏳ (${i + 1}/${selected.length}) ${label}: đã quét ${Math.min(offset, data.totalPaths)}/${data.totalPaths} nhóm con (${totalSaved} SP)...`;
+          }
         }
       }
       searchCache.clear();
       await loadAdminCatalogStatus();
-      showToast(`Đã cập nhật xong ${selected.length} ngành hàng (${totalSaved} sản phẩm)!`);
+      showToast(`Đã cập nhật xong ${selected.length} ngành hàng (${totalSaved} lượt lưu sản phẩm)!`);
     } catch (err) {
+      await fetch('/api/quotation/catalog', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'set_status', status: 'idle', message: 'Đã dừng cập nhật' }),
+      }).catch(() => {});
       showToast('Cập nhật ngành hàng gặp lỗi: ' + (err?.message || 'lỗi mạng'), 'error');
     } finally {
       adminCatalogSyncing = false;

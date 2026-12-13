@@ -127,16 +127,16 @@ function parseDmxSearchHtml(html, limit = 60) {
 }
 
 const CATEGORIES = [
-  { id: "tivi", label: "Tivi", paths: ["/tivi", "/tivi-samsung", "/tivi-lg", "/tivi-sony", "/tivi-tcl", "/tivi-casper", "/tivi-hisense"] },
-  { id: "tu-lanh", label: "Tủ lạnh", paths: ["/tu-lanh", "/tu-lanh-samsung", "/tu-lanh-panasonic", "/tu-lanh-toshiba", "/tu-lanh-aqua", "/tu-lanh-lg", "/tu-lanh-sharp"] },
-  { id: "may-lanh", label: "Điều hòa", paths: ["/may-lanh", "/may-lanh-daikin", "/may-lanh-panasonic", "/may-lanh-lg", "/may-lanh-samsung", "/may-lanh-casper", "/may-lanh-aqua"] },
-  { id: "may-giat", label: "Máy giặt", paths: ["/may-giat", "/may-giat-lg", "/may-giat-electrolux", "/may-giat-samsung", "/may-giat-toshiba", "/may-giat-aqua", "/may-giat-panasonic"] },
-  { id: "dien-thoai", label: "Điện thoại", paths: ["/dien-thoai", "/dtdd-apple-iphone", "/dtdd-samsung", "/dtdd-oppo", "/dtdd-xiaomi", "/dtdd-vivo", "/dtdd-realme"] },
-  { id: "laptop", label: "Laptop", paths: ["/laptop", "/laptop-apple-macbook", "/laptop-asus", "/laptop-hp", "/laptop-lenovo", "/laptop-acer", "/laptop-dell"] },
-  { id: "gia-dung", label: "Gia dụng", paths: ["/noi-com-dien", "/bep-tu", "/quat", "/may-hut-bui", "/noi-chien-khong-dau", "/may-ep-trai-cay", "/may-say-toc", "/ban-ui"] },
-  { id: "may-loc-nuoc", label: "Máy lọc nước", paths: ["/may-loc-nuoc", "/may-loc-nuoc-karofi", "/may-loc-nuoc-kangaroo", "/may-loc-nuoc-sunhouse", "/may-loc-nuoc-hoa-phat"] },
-  { id: "loa-am-thanh", label: "Loa âm thanh", paths: ["/dan-loa-dvd", "/loa-keo", "/loa-bluetooth", "/loa-thanh-soundbar"] },
-  { id: "dong-ho-thong-minh", label: "Đồng hồ", paths: ["/dong-ho-thong-minh", "/dong-ho-thong-minh-apple", "/dong-ho-thong-minh-samsung", "/dong-ho-thong-minh-huawei", "/dong-ho-thong-minh-xiaomi"] },
+  { id: "tivi", label: "Tivi", paths: ["/tivi", "/tivi-samsung", "/tivi-lg", "/tivi-sony", "/tivi-tcl", "/tivi-casper", "/tivi-hisense", "/tivi-xiaomi", "/tivi-aqua", "/tivi-coocaa"] },
+  { id: "tu-lanh", label: "Tủ lạnh", paths: ["/tu-lanh", "/tu-lanh-samsung", "/tu-lanh-panasonic", "/tu-lanh-toshiba", "/tu-lanh-aqua", "/tu-lanh-lg", "/tu-lanh-sharp", "/tu-lanh-electrolux", "/tu-lanh-hitachi", "/tu-lanh-beko", "/tu-lanh-casper", "/tu-lanh-funiki", "/tu-lanh-hisense", "/tu-lanh-ngan-da-duoi", "/tu-lanh-side-by-side", "/tu-lanh-nhieu-cua"] },
+  { id: "may-lanh", label: "Điều hòa", paths: ["/may-lanh", "/may-lanh-daikin", "/may-lanh-panasonic", "/may-lanh-lg", "/may-lanh-samsung", "/may-lanh-casper", "/may-lanh-aqua", "/may-lanh-toshiba", "/may-lanh-sharp", "/may-lanh-gree", "/may-lanh-funiki"] },
+  { id: "may-giat", label: "Máy giặt", paths: ["/may-giat", "/may-giat-lg", "/may-giat-electrolux", "/may-giat-samsung", "/may-giat-toshiba", "/may-giat-aqua", "/may-giat-panasonic", "/may-giat-sharp", "/may-giat-casper", "/may-giat-beko", "/may-giat-hisense"] },
+  { id: "dien-thoai", label: "Điện thoại", paths: ["/dien-thoai", "/dtdd-apple-iphone", "/dtdd-samsung", "/dtdd-oppo", "/dtdd-xiaomi", "/dtdd-vivo", "/dtdd-realme", "/dtdd-honor", "/dtdd-tecno"] },
+  { id: "laptop", label: "Laptop", paths: ["/laptop", "/laptop-apple-macbook", "/laptop-asus", "/laptop-hp", "/laptop-lenovo", "/laptop-acer", "/laptop-dell", "/laptop-msi", "/laptop-gigabyte"] },
+  { id: "gia-dung", label: "Gia dụng", paths: ["/noi-com-dien", "/bep-tu", "/quat", "/may-hut-bui", "/noi-chien-khong-dau", "/may-ep-trai-cay", "/may-xay-sinh-to", "/binh-dun-sieu-toc", "/lo-vi-song", "/ban-ui", "/may-say-toc", "/may-loc-khong-khi"] },
+  { id: "may-loc-nuoc", label: "Máy lọc nước", paths: ["/may-loc-nuoc", "/may-loc-nuoc-karofi", "/may-loc-nuoc-kangaroo", "/may-loc-nuoc-sunhouse", "/may-loc-nuoc-hoa-phat", "/may-loc-nuoc-mutosi", "/may-loc-nuoc-aosmith"] },
+  { id: "loa-am-thanh", label: "Loa âm thanh", paths: ["/dan-loa-dvd", "/loa-keo", "/loa-bluetooth", "/loa-thanh-soundbar", "/loa-vi-tinh", "/micro"] },
+  { id: "dong-ho-thong-minh", label: "Đồng hồ", paths: ["/dong-ho-thong-minh", "/dong-ho-thong-minh-apple", "/dong-ho-thong-minh-samsung", "/dong-ho-thong-minh-huawei", "/dong-ho-thong-minh-xiaomi", "/dong-ho-thong-minh-garmin", "/dong-ho-thong-minh-amazfit"] },
 ];
 
 function sleep(ms) {
@@ -203,27 +203,24 @@ async function run() {
       const seenUrl = new Set();
       const catItems = [];
       for (const basePath of cat.paths) {
-        for (let page = 0; page < MAX_PAGES_PER_PATH; page++) {
-          const url = page === 0 ? `${DMX_WEB_ORIGIN}${basePath}` : `${DMX_WEB_ORIGIN}${basePath}?pi=${page}`;
-          const html = await fetchHtml(url);
-          if (!html) break;
-
-          const parsed = parseDmxSearchHtml(html, 60);
-          let addedThisPage = 0;
+        const url = `${DMX_WEB_ORIGIN}${basePath}`;
+        let html = await fetchHtml(url);
+        if (!html) {
+          await sleep(5000);
+          html = await fetchHtml(url);
+        }
+        if (html) {
+          const parsed = parseDmxSearchHtml(html, 120);
           for (const item of parsed) {
             const key = String(item.url || item.name).toLowerCase();
             if (seenUrl.has(key)) continue;
             seenUrl.add(key);
             catItems.push({ ...item, categoryId: cat.id });
-            addedThisPage += 1;
           }
-
-          // Nghỉ lịch sự 12–15 giây giữa mỗi request để không bị ĐMX chặn
-          const jitter = Math.floor(Math.random() * 3000);
-          await sleep(DELAY_BASE_MS + jitter);
-
-          if (addedThisPage === 0) break;
         }
+        // Nghỉ lịch sự 12–15 giây giữa mỗi request để không bị ĐMX chặn
+        const jitter = Math.floor(Math.random() * 3000);
+        await sleep(DELAY_BASE_MS + jitter);
       }
 
       if (catItems.length > 0) {

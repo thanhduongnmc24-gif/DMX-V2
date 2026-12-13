@@ -4,16 +4,164 @@
 export const DMX_WEB_ORIGIN = 'https://www.dienmayxanh.com';
 
 export const DMX_CATALOG_CATEGORIES = [
-  { id: 'tivi', label: 'Tivi', paths: ['/tivi', '/tivi-samsung', '/tivi-lg', '/tivi-sony', '/tivi-tcl', '/tivi-casper', '/tivi-hisense'] },
-  { id: 'tu-lanh', label: 'Tủ lạnh', paths: ['/tu-lanh', '/tu-lanh-samsung', '/tu-lanh-panasonic', '/tu-lanh-toshiba', '/tu-lanh-aqua', '/tu-lanh-lg', '/tu-lanh-sharp'] },
-  { id: 'may-lanh', label: 'Điều hòa', paths: ['/may-lanh', '/may-lanh-daikin', '/may-lanh-panasonic', '/may-lanh-lg', '/may-lanh-samsung', '/may-lanh-casper', '/may-lanh-aqua'] },
-  { id: 'may-giat', label: 'Máy giặt', paths: ['/may-giat', '/may-giat-lg', '/may-giat-electrolux', '/may-giat-samsung', '/may-giat-toshiba', '/may-giat-aqua', '/may-giat-panasonic'] },
-  { id: 'dien-thoai', label: 'Điện thoại', paths: ['/dien-thoai', '/dtdd-apple-iphone', '/dtdd-samsung', '/dtdd-oppo', '/dtdd-xiaomi', '/dtdd-vivo', '/dtdd-realme'] },
-  { id: 'laptop', label: 'Laptop', paths: ['/laptop', '/laptop-apple-macbook', '/laptop-asus', '/laptop-hp', '/laptop-lenovo', '/laptop-acer', '/laptop-dell'] },
-  { id: 'gia-dung', label: 'Gia dụng', paths: ['/noi-com-dien', '/bep-tu', '/quat', '/may-hut-bui', '/noi-chien-khong-dau', '/may-ep-trai-cay'] },
-  { id: 'may-loc-nuoc', label: 'Máy lọc nước', paths: ['/may-loc-nuoc', '/may-loc-nuoc-karofi', '/may-loc-nuoc-kangaroo', '/may-loc-nuoc-sunhouse', '/may-loc-nuoc-hoa-phat'] },
-  { id: 'loa-am-thanh', label: 'Loa âm thanh', paths: ['/dan-loa-dvd', '/loa-keo', '/loa-bluetooth', '/loa-thanh-soundbar'] },
-  { id: 'dong-ho-thong-minh', label: 'Đồng hồ', paths: ['/dong-ho-thong-minh', '/dong-ho-thong-minh-apple', '/dong-ho-thong-minh-samsung', '/dong-ho-thong-minh-huawei', '/dong-ho-thong-minh-xiaomi'] },
+  {
+    id: 'tivi',
+    label: 'Tivi',
+    paths: [
+      '/tivi',
+      '/tivi-samsung',
+      '/tivi-lg',
+      '/tivi-sony',
+      '/tivi-tcl',
+      '/tivi-casper',
+      '/tivi-hisense',
+      '/tivi-xiaomi',
+      '/tivi-aqua',
+      '/tivi-coocaa',
+    ],
+  },
+  {
+    id: 'tu-lanh',
+    label: 'Tủ lạnh',
+    paths: [
+      '/tu-lanh',
+      '/tu-lanh-samsung',
+      '/tu-lanh-panasonic',
+      '/tu-lanh-toshiba',
+      '/tu-lanh-aqua',
+      '/tu-lanh-lg',
+      '/tu-lanh-sharp',
+      '/tu-lanh-electrolux',
+      '/tu-lanh-hitachi',
+      '/tu-lanh-beko',
+      '/tu-lanh-casper',
+      '/tu-lanh-funiki',
+      '/tu-lanh-hisense',
+      '/tu-lanh-ngan-da-duoi',
+      '/tu-lanh-side-by-side',
+      '/tu-lanh-nhieu-cua',
+    ],
+  },
+  {
+    id: 'may-lanh',
+    label: 'Điều hòa',
+    paths: [
+      '/may-lanh',
+      '/may-lanh-daikin',
+      '/may-lanh-panasonic',
+      '/may-lanh-lg',
+      '/may-lanh-samsung',
+      '/may-lanh-casper',
+      '/may-lanh-aqua',
+      '/may-lanh-toshiba',
+      '/may-lanh-sharp',
+      '/may-lanh-gree',
+      '/may-lanh-funiki',
+    ],
+  },
+  {
+    id: 'may-giat',
+    label: 'Máy giặt',
+    paths: [
+      '/may-giat',
+      '/may-giat-lg',
+      '/may-giat-electrolux',
+      '/may-giat-samsung',
+      '/may-giat-toshiba',
+      '/may-giat-aqua',
+      '/may-giat-panasonic',
+      '/may-giat-sharp',
+      '/may-giat-casper',
+      '/may-giat-beko',
+      '/may-giat-hisense',
+    ],
+  },
+  {
+    id: 'dien-thoai',
+    label: 'Điện thoại',
+    paths: [
+      '/dien-thoai',
+      '/dtdd-apple-iphone',
+      '/dtdd-samsung',
+      '/dtdd-oppo',
+      '/dtdd-xiaomi',
+      '/dtdd-vivo',
+      '/dtdd-realme',
+      '/dtdd-honor',
+      '/dtdd-tecno',
+    ],
+  },
+  {
+    id: 'laptop',
+    label: 'Laptop',
+    paths: [
+      '/laptop',
+      '/laptop-apple-macbook',
+      '/laptop-asus',
+      '/laptop-hp',
+      '/laptop-lenovo',
+      '/laptop-acer',
+      '/laptop-dell',
+      '/laptop-msi',
+      '/laptop-gigabyte',
+    ],
+  },
+  {
+    id: 'gia-dung',
+    label: 'Gia dụng',
+    paths: [
+      '/noi-com-dien',
+      '/bep-tu',
+      '/quat',
+      '/may-hut-bui',
+      '/noi-chien-khong-dau',
+      '/may-ep-trai-cay',
+      '/may-xay-sinh-to',
+      '/binh-dun-sieu-toc',
+      '/lo-vi-song',
+      '/ban-ui',
+      '/may-say-toc',
+      '/may-loc-khong-khi',
+    ],
+  },
+  {
+    id: 'may-loc-nuoc',
+    label: 'Máy lọc nước',
+    paths: [
+      '/may-loc-nuoc',
+      '/may-loc-nuoc-karofi',
+      '/may-loc-nuoc-kangaroo',
+      '/may-loc-nuoc-sunhouse',
+      '/may-loc-nuoc-hoa-phat',
+      '/may-loc-nuoc-mutosi',
+      '/may-loc-nuoc-aosmith',
+    ],
+  },
+  {
+    id: 'loa-am-thanh',
+    label: 'Loa âm thanh',
+    paths: [
+      '/dan-loa-dvd',
+      '/loa-keo',
+      '/loa-bluetooth',
+      '/loa-thanh-soundbar',
+      '/loa-vi-tinh',
+      '/micro',
+    ],
+  },
+  {
+    id: 'dong-ho-thong-minh',
+    label: 'Đồng hồ',
+    paths: [
+      '/dong-ho-thong-minh',
+      '/dong-ho-thong-minh-apple',
+      '/dong-ho-thong-minh-samsung',
+      '/dong-ho-thong-minh-huawei',
+      '/dong-ho-thong-minh-xiaomi',
+      '/dong-ho-thong-minh-garmin',
+      '/dong-ho-thong-minh-amazfit',
+    ],
+  },
 ];
 
 export function normalizeSearchText(input) {
@@ -223,7 +371,11 @@ export async function getCatalogSummary(db) {
   };
 }
 
-async function fetchDmxPageHtml(urlPath, timeoutMs = 6500) {
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchDmxPageHtmlOnce(urlPath, timeoutMs = 7500) {
   const url = urlPath.startsWith('http') ? urlPath : `${DMX_WEB_ORIGIN}${urlPath}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -233,7 +385,7 @@ async function fetchDmxPageHtml(urlPath, timeoutMs = 6500) {
       headers: {
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        Accept: 'text/html,application/xhtml+xml',
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Accept-Language': 'vi-VN,vi;q=0.9,en-US;q=0.8',
       },
     });
@@ -246,14 +398,33 @@ async function fetchDmxPageHtml(urlPath, timeoutMs = 6500) {
   }
 }
 
-export async function syncCategoryLiveFromDmx(db, categoryId, parseDmxSearchHtml) {
+async function fetchDmxPageHtml(urlPath, timeoutMs = 7500) {
+  let html = await fetchDmxPageHtmlOnce(urlPath, timeoutMs);
+  if (!html) {
+    await sleep(1200);
+    html = await fetchDmxPageHtmlOnce(urlPath, timeoutMs);
+  }
+  return html;
+}
+
+export async function syncCategoryLiveFromDmx(
+  db,
+  categoryId,
+  parseDmxSearchHtml,
+  { offset = 0, batchSize = 4 } = {}
+) {
   const cat = DMX_CATALOG_CATEGORIES.find((c) => c.id === categoryId);
   if (!cat) {
     throw new Error(`Ngành hàng không hợp lệ: ${categoryId}`);
   }
-  const htmlList = await Promise.all(cat.paths.map((p) => fetchDmxPageHtml(p, 7500)));
+  const safeOffset = Math.max(0, Math.floor(Number(offset) || 0));
+  const safeBatch = Math.max(1, Math.min(6, Math.floor(Number(batchSize) || 4)));
+  const slicePaths = cat.paths.slice(safeOffset, safeOffset + safeBatch);
+
   const collected = [];
-  for (const html of htmlList) {
+  for (let i = 0; i < slicePaths.length; i++) {
+    if (i > 0) await sleep(750);
+    const html = await fetchDmxPageHtml(slicePaths[i], 7500);
     if (!html) continue;
     const parsed = parseDmxSearchHtml(html, 120);
     for (const item of parsed) {
@@ -261,5 +432,15 @@ export async function syncCategoryLiveFromDmx(db, categoryId, parseDmxSearchHtml
     }
   }
   const saved = await upsertCatalogProducts(db, collected, cat.id);
-  return { category: cat, fetched: collected.length, saved };
+  const nextOffset = safeOffset + slicePaths.length;
+  const done = nextOffset >= cat.paths.length;
+  return {
+    category: cat,
+    fetched: collected.length,
+    saved,
+    offset: safeOffset,
+    nextOffset,
+    totalPaths: cat.paths.length,
+    done,
+  };
 }
