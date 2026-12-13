@@ -1950,7 +1950,7 @@
       panel = document.createElement('div');
       panel.id = 'quo-admin-catalog-panel';
       panel.style.cssText =
-        'margin: 0 0 12px 0; padding: 10px 12px; border-radius: 10px; border: 1px solid #cbd5e1; background: #f8fafc; font-size: 13px;';
+        'margin: 0 0 12px 0; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(96, 165, 250, 0.28); background: rgba(17, 26, 68, 0.85); color: #e2e8f0; font-size: 13px;';
       itemsList.parentElement.insertBefore(panel, itemsList);
     }
     panel.classList.remove('hidden');
@@ -1986,9 +1986,9 @@
       : `⚡ Kho sản phẩm ĐMX: ${total} SP • Cập nhật: ${updatedStr}`;
 
     panel.innerHTML = `
-      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
-        <div style="font-weight:700; color:#0f172a;">${escapeHtml(statusText)}</div>
-        <button type="button" id="btn-quo-sync-catalog" class="btn-secondary" style="padding:5px 10px; font-size:12px;" ${adminCatalogSyncing ? 'disabled' : ''}>
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
+        <div style="font-weight:700; color:#f8fafc;">${escapeHtml(statusText)}</div>
+        <button type="button" id="btn-quo-sync-catalog" style="padding:6px 12px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer; border:1px solid rgba(96, 165, 250, 0.55); background:rgba(37, 99, 235, 0.25); color:#7dd3fc;" ${adminCatalogSyncing ? 'disabled' : ''}>
           ${adminCatalogSyncing ? '⏳ Đang cập nhật...' : '🔄 Cập nhật ngành hàng đã chọn'}
         </button>
       </div>
@@ -1996,11 +1996,11 @@
         ${cats
           .map((c) => {
             const active = adminSelectedCats.has(c.id);
-            return `<button type="button" data-cat-id="${escapeHtml(c.id)}" style="padding:4px 9px; border-radius:999px; font-size:12px; font-weight:600; cursor:pointer; border:1px solid ${active ? '#1d4ed8' : '#cbd5e1'}; background:${active ? '#dbeafe' : '#ffffff'}; color:${active ? '#1e3a8a' : '#334155'};">${escapeHtml(c.label)} (${c.count || 0})</button>`;
+            return `<button type="button" data-cat-id="${escapeHtml(c.id)}" style="padding:5px 11px; border-radius:999px; font-size:12px; font-weight:600; cursor:pointer; border:1px solid ${active ? '#38bdf8' : 'rgba(148, 163, 184, 0.32)'}; background:${active ? 'rgba(37, 99, 235, 0.35)' : 'rgba(15, 23, 56, 0.65)'}; color:${active ? '#e0f2fe' : '#cbd5e1'};">${escapeHtml(c.label)} (${c.count || 0})</button>`;
           })
           .join('')}
       </div>
-      <div id="quo-sync-progress" style="margin-top:6px; font-size:12px; color:#475569;"></div>
+      <div id="quo-sync-progress" style="margin-top:8px; font-size:12px; color:#93c5fd;"></div>
     `;
 
     panel.querySelectorAll('[data-cat-id]').forEach((btn) => {

@@ -250,17 +250,21 @@ export async function syncCategoryLiveFromDmx(db, categoryId, parseDmxSearchHtml
   if (!cat) {
     throw new Error(`Ngành hàng không hợp lệ: ${categoryId}`);
   }
-  const collected = [];
+  const pageCount = cat.paths.length === 1 ? 8 : 3;
+  const pageUrls = [];
   for (const path of cat.paths) {
-    // Quét trang 1 (và trang 2 nếu ngành hàng chỉ có 1 path chính) để đủ danh sách phổ biến mà vẫn nhanh trên Worker
-    const pagePaths = cat.paths.length === 1 ? [path, `${path}?pi=1`] : [path];
-    for (const p of pagePaths) {
-      const html = await fetchDmxPageHtml(p, 6500);
-      if (!html) continue;
-      const parsed = parseDmxSearchHtml(html, 48);
-      for (const item of parsed) {
-        collected.push({ ...item, categoryId: cat.id });
-      }
+    for (let pi = 0; pi < pageCount; pi++) {
+      pageUrls.push(pi === 0 ? path : `${path}?pi=${pi}`);
+    }
+  }
+
+  const htmlList = await Promise.all(pageUrls.map((p) => fetchDmxPageHtml(p, 7500)));
+  const collected = [];
+  for (const html of htmlList) {
+    if (!html) continue;
+    const parsed = parseDmxSearchHtml(html, 120);
+    for (const item of parsed) {
+      collected.push({ ...item, categoryId: cat.id });
     }
   }
   const saved = await upsertCatalogProducts(db, collected, cat.id);

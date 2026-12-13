@@ -12,6 +12,10 @@ function decodeHtmlEntities(str) {
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&nbsp;/g, " ")
+    .replace(/&#x([0-9a-fA-F]+);/gi, (_, h) => {
+      const code = parseInt(h, 16);
+      return Number.isFinite(code) ? String.fromCharCode(code) : "";
+    })
     .replace(/&#(\d+);/g, (_, n) => {
       const code = Number(n);
       return Number.isFinite(code) ? String.fromCharCode(code) : "";
@@ -25,7 +29,10 @@ function stripHtmlTags(str) {
 }
 
 function parseVndNumber(raw) {
-  const digits = String(raw || "").replace(/\D/g, "");
+  const text = String(raw || "");
+  const match = text.match(/\d{1,3}(?:[.,]\d{3})+|\d{5,}/);
+  if (!match) return 0;
+  const digits = match[0].replace(/\D/g, "");
   if (!digits) return 0;
   const n = Number(digits);
   return Number.isFinite(n) && n > 0 ? n : 0;
