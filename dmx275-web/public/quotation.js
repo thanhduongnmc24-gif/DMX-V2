@@ -426,56 +426,63 @@
     document.querySelectorAll('.quo-suggest-box').forEach((el) => el.classList.add('hidden'));
   }
 
-  function renderSuggestBox(uid, status, products) {
+  function renderSuggestBox(uid, status, products, source = '') {
     const box = $(`quo-suggest-${uid}`);
     if (!box) return;
 
     if (status === 'loading') {
-      box.innerHTML = `<div class="quo-suggest-status">⏳ Đang tìm trên dienmayxanh.com...</div>`;
+      box.innerHTML = `<div class="quo-suggest-status">⏳ Đang tìm sản phẩm...</div>`;
       box.classList.remove('hidden');
       return;
     }
 
+    const liveFooterBtn = `
+      <button type="button" class="quo-suggest-item" data-live-search-uid="${uid}" style="justify-content:center; border-top:1px solid rgba(96, 165, 250, 0.25); background:rgba(37, 99, 235, 0.14); color:#7dd3fc; font-weight:700;">
+        🌐 Tìm thêm trực tiếp trên dienmayxanh.com
+      </button>
+    `;
+
     if (status === 'error') {
-      box.innerHTML = `<div class="quo-suggest-status">Không tải được gợi ý — bạn có thể tự nhập tên &amp; giá.</div>`;
+      box.innerHTML = `<div class="quo-suggest-status">Không tải được gợi ý — bạn có thể tự nhập tên &amp; giá.</div>${liveFooterBtn}`;
       box.classList.remove('hidden');
       return;
     }
 
     if (!products || products.length === 0) {
-      box.innerHTML = `<div class="quo-suggest-status">Không thấy sản phẩm khớp trên ĐMX — bạn có thể nhập tay.</div>`;
+      box.innerHTML = `<div class="quo-suggest-status">Không thấy sản phẩm khớp trong kho — bấm bên dưới để tìm trực tiếp trên ĐMX.</div>${liveFooterBtn}`;
       box.classList.remove('hidden');
       return;
     }
 
     searchResultsMap.set(uid, products);
-    box.innerHTML = products
-      .slice(0, 5)
-      .map((p, idx) => {
-        const hasOld = p.oldPrice && p.oldPrice > p.price;
-        return `
-          <button type="button" class="quo-suggest-item" data-pick-uid="${uid}" data-pick-idx="${idx}">
-            ${
-              p.imageUrl
-                ? `<img class="quo-suggest-thumb" src="${escapeHtml(p.imageUrl)}" alt="" loading="lazy" onerror="this.style.display='none'" />`
-                : `<div class="quo-suggest-thumb quo-suggest-thumb-ph">📦</div>`
-            }
-            <div class="quo-suggest-body">
-              <div class="quo-suggest-name">${escapeHtml(p.name)}</div>
-              <div class="quo-suggest-prices">
-                <span class="quo-suggest-price">${formatMoney(p.price)} đ</span>
-                ${hasOld ? `<span class="quo-suggest-old">${formatMoney(p.oldPrice)} đ</span>` : ''}
-                ${p.promo ? `<span class="quo-suggest-promo">${escapeHtml(p.promo)}</span>` : ''}
+    box.innerHTML =
+      products
+        .slice(0, 8)
+        .map((p, idx) => {
+          const hasOld = p.oldPrice && p.oldPrice > p.price;
+          return `
+            <button type="button" class="quo-suggest-item" data-pick-uid="${uid}" data-pick-idx="${idx}">
+              ${
+                p.imageUrl
+                  ? `<img class="quo-suggest-thumb" src="${escapeHtml(p.imageUrl)}" alt="" loading="lazy" onerror="this.style.display='none'" />`
+                  : `<div class="quo-suggest-thumb quo-suggest-thumb-ph">📦</div>`
+              }
+              <div class="quo-suggest-body">
+                <div class="quo-suggest-name">${escapeHtml(p.name)}</div>
+                <div class="quo-suggest-prices">
+                  <span class="quo-suggest-price">${formatMoney(p.price)} đ</span>
+                  ${hasOld ? `<span class="quo-suggest-old">${formatMoney(p.oldPrice)} đ</span>` : ''}
+                  ${p.promo ? `<span class="quo-suggest-promo">${escapeHtml(p.promo)}</span>` : ''}
+                </div>
               </div>
-            </div>
-          </button>
-        `;
-      })
-      .join('');
+            </button>
+          `;
+        })
+        .join('') + (source === 'live' || source === 'live_during_sync' ? '' : liveFooterBtn);
     box.classList.remove('hidden');
   }
 
-  function triggerLiveProductSearch(uid, query) {
+  function triggerLiveProductSearch(uid, query, forceLive = false) {
     if (searchTimers.has(uid)) {
       clearTimeout(searchTimers.get(uid));
       searchTimers.delete(uid);
@@ -494,18 +501,21 @@
     }
 
     const cacheKey = q.toLowerCase();
-    const cached = searchCache.get(cacheKey);
-    if (cached && Date.now() - cached.ts < SEARCH_CLIENT_CACHE_MS) {
-      renderSuggestBox(uid, 'done', cached.products);
-      return;
+    if (!forceLive) {
+      const cached = searchCache.get(cacheKey);
+      if (cached && Date.now() - cached.ts < SEARCH_CLIENT_CACHE_MS) {
+        renderSuggestBox(uid, 'done', cached.products, cached.source);
+        return;
+      }
     }
 
-    const timer = setTimeout(async () => {
+    const runFetch = async () => {
       renderSuggestBox(uid, 'loading', []);
       const controller = new AbortController();
       searchAborts.set(uid, controller);
       try {
-        const res = await fetch(`/api/quotation/search?q=${encodeURIComponent(q)}&limit=5`, {
+        const modeParam = forceLive ? '&mode=live' : '';
+        const res = await fetch(`/api/quotation/search?q=${encodeURIComponent(q)}&limit=8${modeParam}`, {
           credentials: 'same-origin',
           signal: controller.signal,
         });
@@ -515,19 +525,26 @@
         }
         const data = await res.json();
         const products = Array.isArray(data.products) ? data.products : [];
+        const src = data.source || (forceLive ? 'live' : 'catalog');
         if (products.length > 0) {
-          searchCache.set(cacheKey, { ts: Date.now(), products, source: data.source || 'live' });
+          searchCache.set(cacheKey, { ts: Date.now(), products, source: src });
         }
         // Đảm bảo input vẫn còn khớp từ khóa người dùng đang gõ
         const item = quoState.items.find((x) => x.uid === uid);
         if (!item || item.name.trim() !== q) return;
-        renderSuggestBox(uid, 'done', products);
+        renderSuggestBox(uid, 'done', products, src);
       } catch (err) {
         if (err && err.name === 'AbortError') return;
         renderSuggestBox(uid, 'error', []);
       }
-    }, 200);
+    };
 
+    if (forceLive) {
+      runFetch();
+      return;
+    }
+
+    const timer = setTimeout(runFetch, 200);
     searchTimers.set(uid, timer);
   }
 
@@ -1787,6 +1804,15 @@
     });
 
     itemsBox?.addEventListener('click', (e) => {
+      const liveBtn = e.target.closest('[data-live-search-uid]');
+      if (liveBtn) {
+        const uid = Number(liveBtn.dataset.liveSearchUid);
+        const item = quoState.items.find((x) => x.uid === uid);
+        if (item && item.name.trim().length >= 2) {
+          triggerLiveProductSearch(uid, item.name, true);
+        }
+        return;
+      }
       const pickBtn = e.target.closest('[data-pick-uid]');
       if (pickBtn) {
         pickSuggestedProduct(Number(pickBtn.dataset.pickUid), Number(pickBtn.dataset.pickIdx));

@@ -4,16 +4,16 @@
 export const DMX_WEB_ORIGIN = 'https://www.dienmayxanh.com';
 
 export const DMX_CATALOG_CATEGORIES = [
-  { id: 'tivi', label: 'Tivi', paths: ['/tivi'] },
-  { id: 'tu-lanh', label: 'Tủ lạnh', paths: ['/tu-lanh'] },
-  { id: 'may-lanh', label: 'Điều hòa', paths: ['/may-lanh'] },
-  { id: 'may-giat', label: 'Máy giặt', paths: ['/may-giat'] },
-  { id: 'dien-thoai', label: 'Điện thoại', paths: ['/dien-thoai'] },
-  { id: 'laptop', label: 'Laptop', paths: ['/laptop'] },
-  { id: 'gia-dung', label: 'Gia dụng', paths: ['/noi-com-dien', '/bep-tu', '/quat', '/may-hut-bui'] },
-  { id: 'may-loc-nuoc', label: 'Máy lọc nước', paths: ['/may-loc-nuoc'] },
-  { id: 'loa-am-thanh', label: 'Loa âm thanh', paths: ['/dan-loa-dvd'] },
-  { id: 'dong-ho-thong-minh', label: 'Đồng hồ', paths: ['/dong-ho-thong-minh'] },
+  { id: 'tivi', label: 'Tivi', paths: ['/tivi', '/tivi-samsung', '/tivi-lg', '/tivi-sony', '/tivi-tcl', '/tivi-casper', '/tivi-hisense'] },
+  { id: 'tu-lanh', label: 'Tủ lạnh', paths: ['/tu-lanh', '/tu-lanh-samsung', '/tu-lanh-panasonic', '/tu-lanh-toshiba', '/tu-lanh-aqua', '/tu-lanh-lg', '/tu-lanh-sharp'] },
+  { id: 'may-lanh', label: 'Điều hòa', paths: ['/may-lanh', '/may-lanh-daikin', '/may-lanh-panasonic', '/may-lanh-lg', '/may-lanh-samsung', '/may-lanh-casper', '/may-lanh-aqua'] },
+  { id: 'may-giat', label: 'Máy giặt', paths: ['/may-giat', '/may-giat-lg', '/may-giat-electrolux', '/may-giat-samsung', '/may-giat-toshiba', '/may-giat-aqua', '/may-giat-panasonic'] },
+  { id: 'dien-thoai', label: 'Điện thoại', paths: ['/dien-thoai', '/dtdd-apple-iphone', '/dtdd-samsung', '/dtdd-oppo', '/dtdd-xiaomi', '/dtdd-vivo', '/dtdd-realme'] },
+  { id: 'laptop', label: 'Laptop', paths: ['/laptop', '/laptop-apple-macbook', '/laptop-asus', '/laptop-hp', '/laptop-lenovo', '/laptop-acer', '/laptop-dell'] },
+  { id: 'gia-dung', label: 'Gia dụng', paths: ['/noi-com-dien', '/bep-tu', '/quat', '/may-hut-bui', '/noi-chien-khong-dau', '/may-ep-trai-cay'] },
+  { id: 'may-loc-nuoc', label: 'Máy lọc nước', paths: ['/may-loc-nuoc', '/may-loc-nuoc-karofi', '/may-loc-nuoc-kangaroo', '/may-loc-nuoc-sunhouse', '/may-loc-nuoc-hoa-phat'] },
+  { id: 'loa-am-thanh', label: 'Loa âm thanh', paths: ['/dan-loa-dvd', '/loa-keo', '/loa-bluetooth', '/loa-thanh-soundbar'] },
+  { id: 'dong-ho-thong-minh', label: 'Đồng hồ', paths: ['/dong-ho-thong-minh', '/dong-ho-thong-minh-apple', '/dong-ho-thong-minh-samsung', '/dong-ho-thong-minh-huawei', '/dong-ho-thong-minh-xiaomi'] },
 ];
 
 export function normalizeSearchText(input) {
@@ -66,6 +66,7 @@ export async function ensureCatalogSchema(db) {
     `),
     db.prepare('CREATE INDEX IF NOT EXISTS idx_dmx_catalog_norm ON dmx_product_catalog(search_norm)'),
     db.prepare('CREATE INDEX IF NOT EXISTS idx_dmx_catalog_cat ON dmx_product_catalog(category_id)'),
+    db.prepare("DELETE FROM dmx_product_catalog WHERE name LIKE '%&#%' OR (price > 10000000 AND price % 100 = 20) OR (old_price > 10000000 AND old_price % 100 = 20)"),
   ]);
   catalogSchemaEnsured = true;
 }
@@ -250,15 +251,7 @@ export async function syncCategoryLiveFromDmx(db, categoryId, parseDmxSearchHtml
   if (!cat) {
     throw new Error(`Ngành hàng không hợp lệ: ${categoryId}`);
   }
-  const pageCount = cat.paths.length === 1 ? 8 : 3;
-  const pageUrls = [];
-  for (const path of cat.paths) {
-    for (let pi = 0; pi < pageCount; pi++) {
-      pageUrls.push(pi === 0 ? path : `${path}?pi=${pi}`);
-    }
-  }
-
-  const htmlList = await Promise.all(pageUrls.map((p) => fetchDmxPageHtml(p, 7500)));
+  const htmlList = await Promise.all(cat.paths.map((p) => fetchDmxPageHtml(p, 7500)));
   const collected = [];
   for (const html of htmlList) {
     if (!html) continue;

@@ -29,7 +29,7 @@ function stripHtmlTags(str) {
 }
 
 function parseVndNumber(raw) {
-  const text = String(raw || '');
+  const text = decodeHtmlEntities(raw);
   const match = text.match(/\d{1,3}(?:[.,]\d{3})+|\d{5,}/);
   if (!match) return 0;
   const digits = match[0].replace(/\D/g, '');
@@ -179,8 +179,9 @@ export function parseDmxSearchHtml(html, limit = 5) {
     const hrefMatch = chunk.match(/href="(\/[^"]+)"/);
     const titleMatch = chunk.match(/aria-label="([^"]+)"/) || chunk.match(/title="([^"]+)"/);
     const priceMatch =
-      chunk.match(/text-red-7[^>]*><span>([\d.]+(?:đ|₫))<\/span>/) ||
-      chunk.match(/text-red-7[^>]*>([\d.]+(?:đ|₫))</);
+      chunk.match(/text-red-7[^>]*><span>([\d.]+(?:đ|₫|&#x20AB;))<\/span>/i) ||
+      chunk.match(/text-red-7[^>]*>([\d.]+(?:đ|₫|&#x20AB;))</i) ||
+      chunk.match(/<strong[^>]*>([\d.]+(?:\s*(?:đ|₫|&#x20AB;)))/i);
     if (!hrefMatch || !titleMatch || !priceMatch) continue;
 
     const relPath = hrefMatch[1];
@@ -190,7 +191,7 @@ export function parseDmxSearchHtml(html, limit = 5) {
     const price = parseVndNumber(priceMatch[1]);
     if (price <= 0) continue;
 
-    const oldMatch = chunk.match(/<del[^>]*>([\d.]+(?:đ|₫))<\/del>/);
+    const oldMatch = chunk.match(/<del[^>]*>([\d.]+(?:đ|₫|&#x20AB;))<\/del>/i);
     const oldPrice = oldMatch ? parseVndNumber(oldMatch[1]) : 0;
     const imgMatch = chunk.match(/https:\/\/cdn(?:v2)?\.tgdd\.vn\/[^"\s,]+?\.(?:jpg|jpeg|png|webp)/i);
 
@@ -370,8 +371,8 @@ export async function onRequestGet(context) {
   const url = new URL(request.url);
   const q = (url.searchParams.get('q') || '').trim();
   const mode = (url.searchParams.get('mode') || '').trim().toLowerCase();
-  const limitRaw = Number(url.searchParams.get('limit') || 5);
-  const limit = Math.max(1, Math.min(5, Number.isFinite(limitRaw) ? Math.floor(limitRaw) : 5));
+  const limitRaw = Number(url.searchParams.get('limit') || 8);
+  const limit = Math.max(1, Math.min(12, Number.isFinite(limitRaw) ? Math.floor(limitRaw) : 8));
 
   if (q.length < 2) {
     return jsonResponse({ query: q, products: [], source: 'empty' });

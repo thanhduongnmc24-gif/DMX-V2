@@ -29,7 +29,7 @@ function stripHtmlTags(str) {
 }
 
 function parseVndNumber(raw) {
-  const text = String(raw || "");
+  const text = decodeHtmlEntities(raw);
   const match = text.match(/\d{1,3}(?:[.,]\d{3})+|\d{5,}/);
   if (!match) return 0;
   const digits = match[0].replace(/\D/g, "");
@@ -127,16 +127,16 @@ function parseDmxSearchHtml(html, limit = 60) {
 }
 
 const CATEGORIES = [
-  { id: "tivi", label: "Tivi", paths: ["/tivi"] },
-  { id: "tu-lanh", label: "Tủ lạnh", paths: ["/tu-lanh"] },
-  { id: "may-lanh", label: "Điều hòa", paths: ["/may-lanh"] },
-  { id: "may-giat", label: "Máy giặt", paths: ["/may-giat"] },
-  { id: "dien-thoai", label: "Điện thoại", paths: ["/dien-thoai"] },
-  { id: "laptop", label: "Laptop", paths: ["/laptop"] },
+  { id: "tivi", label: "Tivi", paths: ["/tivi", "/tivi-samsung", "/tivi-lg", "/tivi-sony", "/tivi-tcl", "/tivi-casper", "/tivi-hisense"] },
+  { id: "tu-lanh", label: "Tủ lạnh", paths: ["/tu-lanh", "/tu-lanh-samsung", "/tu-lanh-panasonic", "/tu-lanh-toshiba", "/tu-lanh-aqua", "/tu-lanh-lg", "/tu-lanh-sharp"] },
+  { id: "may-lanh", label: "Điều hòa", paths: ["/may-lanh", "/may-lanh-daikin", "/may-lanh-panasonic", "/may-lanh-lg", "/may-lanh-samsung", "/may-lanh-casper", "/may-lanh-aqua"] },
+  { id: "may-giat", label: "Máy giặt", paths: ["/may-giat", "/may-giat-lg", "/may-giat-electrolux", "/may-giat-samsung", "/may-giat-toshiba", "/may-giat-aqua", "/may-giat-panasonic"] },
+  { id: "dien-thoai", label: "Điện thoại", paths: ["/dien-thoai", "/dtdd-apple-iphone", "/dtdd-samsung", "/dtdd-oppo", "/dtdd-xiaomi", "/dtdd-vivo", "/dtdd-realme"] },
+  { id: "laptop", label: "Laptop", paths: ["/laptop", "/laptop-apple-macbook", "/laptop-asus", "/laptop-hp", "/laptop-lenovo", "/laptop-acer", "/laptop-dell"] },
   { id: "gia-dung", label: "Gia dụng", paths: ["/noi-com-dien", "/bep-tu", "/quat", "/may-hut-bui", "/noi-chien-khong-dau", "/may-ep-trai-cay", "/may-say-toc", "/ban-ui"] },
-  { id: "may-loc-nuoc", label: "Máy lọc nước", paths: ["/may-loc-nuoc"] },
-  { id: "loa-am-thanh", label: "Loa âm thanh", paths: ["/dan-loa-dvd"] },
-  { id: "dong-ho-thong-minh", label: "Đồng hồ", paths: ["/dong-ho-thong-minh"] },
+  { id: "may-loc-nuoc", label: "Máy lọc nước", paths: ["/may-loc-nuoc", "/may-loc-nuoc-karofi", "/may-loc-nuoc-kangaroo", "/may-loc-nuoc-sunhouse", "/may-loc-nuoc-hoa-phat"] },
+  { id: "loa-am-thanh", label: "Loa âm thanh", paths: ["/dan-loa-dvd", "/loa-keo", "/loa-bluetooth", "/loa-thanh-soundbar"] },
+  { id: "dong-ho-thong-minh", label: "Đồng hồ", paths: ["/dong-ho-thong-minh", "/dong-ho-thong-minh-apple", "/dong-ho-thong-minh-samsung", "/dong-ho-thong-minh-huawei", "/dong-ho-thong-minh-xiaomi"] },
 ];
 
 function sleep(ms) {
