@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "DMX Product Scraper — Cào sản phẩm ĐMX ra Excel",
+  "version": "1.0.0",
+  "description": "Tự động bấm Xem thêm, cào danh sách sản phẩm (Tên, Giá bán, Giá gốc, Khuyến mãi, Link, Ảnh) trên dienmayxanh.com và xuất thẳng ra file Excel (.xlsx).",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": [
+    "https://www.dienmayxanh.com/*",
+    "https://dienmayxanh.com/*"
+  ],
+  "action": {
+    "default_title": "Cào sản phẩm Điện Máy Xanh ra Excel",
+    "default_popup": "popup.html"
+  }
+}
