@@ -2290,18 +2290,18 @@
         }
       }
       searchCache.clear();
-      await loadAdminCatalogStatus();
       showToast(`Đã cập nhật xong ${selected.length} ngành hàng (${totalSaved} lượt lưu sản phẩm)!`);
     } catch (err) {
+      showToast('Cập nhật ngành hàng gặp lỗi: ' + (err?.message || 'lỗi mạng'), 'error');
+    } finally {
       await fetch('/api/quotation/catalog', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'set_status', status: 'idle', message: 'Đã dừng cập nhật' }),
+        body: JSON.stringify({ action: 'set_status', status: 'idle', message: `Đã cập nhật (${totalSaved} SP)` }),
       }).catch(() => {});
-      showToast('Cập nhật ngành hàng gặp lỗi: ' + (err?.message || 'lỗi mạng'), 'error');
-    } finally {
       adminCatalogSyncing = false;
+      await loadAdminCatalogStatus();
       renderAdminCatalogPanel();
     }
   }

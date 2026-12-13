@@ -226,10 +226,14 @@ export async function getCatalogSyncState(db) {
     .prepare('SELECT status, message, updated_at FROM dmx_catalog_sync_state WHERE id = 1')
     .first();
   if (!row) return { status: 'idle', message: '', updated_at: 0 };
+  const rawStatus = String(row.status || 'idle');
+  const updatedAt = Number(row.updated_at || 0);
+  // Tự nhả trạng thái running nếu quá 3 phút không có đợt cập nhật mới (tránh treo khi đóng/refresh trang giữa chừng)
+  const isStaleRunning = rawStatus === 'running' && Date.now() - updatedAt > 3 * 60 * 1000;
   return {
-    status: String(row.status || 'idle'),
-    message: String(row.message || ''),
-    updated_at: Number(row.updated_at || 0),
+    status: isStaleRunning ? 'idle' : rawStatus,
+    message: isStaleRunning ? '' : String(row.message || ''),
+    updated_at: updatedAt,
   };
 }
 

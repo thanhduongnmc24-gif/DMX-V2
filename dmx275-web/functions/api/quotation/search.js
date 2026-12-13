@@ -383,8 +383,7 @@ export async function onRequestGet(context) {
   if (env?.DB && mode !== 'live') {
     try {
       const syncState = await getCatalogSyncState(env.DB);
-      const isFresh = Date.now() - (syncState.updated_at || 0) < 2.5 * 3600 * 1000;
-      isSyncRunning = syncState.status === 'running' && isFresh;
+      isSyncRunning = syncState.status === 'running';
     } catch {}
   }
 
