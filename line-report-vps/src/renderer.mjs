@@ -3601,12 +3601,26 @@ function renderDotTheoDoiSvgForBot(dataset, dot, todayStr, family) {
 
   const W = 720;
   const pad = 14;
-  const cardW = W - pad * 2;
+  const cardW = W - pad * 2; // 692
   const bannerH = 82;
   const topCardH = bannerH + 76;
-  const headerH = 44;
-  const rowH = 50;
-  const tableH = headerH + rows.length * rowH;
+  const headerH = 42;
+  const colW = [44, 254, 168, 98, 128]; // sum = 692
+  const colX = [];
+  let cx = pad;
+  for (const w of colW) {
+    colX.push(cx);
+    cx += w;
+  }
+  const progressMaxW = colW[0] + colW[1] + colW[2]; // 466
+
+  const preparedRows = rows.map((r) => {
+    const lines = wrapLines(r.ten, 26, 2);
+    const h = Math.max(50, lines.length * 17 + 22);
+    return { ...r, lines, h };
+  });
+  const totalRowsH = preparedRows.reduce((s, r) => s + r.h, 0);
+  const tableH = headerH + totalRowsH;
   const H = pad + topCardH + 12 + tableH + pad;
   const ten = String(dot.tenDot || "ĐỢT THI ĐUA").toUpperCase();
   const trangThai = soNgayConLai === 0 ? "Đã kết thúc" : `Còn ${soNgayConLai} ngày`;
@@ -3630,32 +3644,63 @@ function renderDotTheoDoiSvgForBot(dataset, dot, todayStr, family) {
   }).join("");
 
   const tblY = pad + topCardH + 12;
-  const cols = [
-    { x: 24, w: 38, align: "middle" },
-    { x: 66, w: 256, align: "start" },
-    { x: 326, w: 86, align: "end" },
-    { x: 416, w: 82, align: "end" },
-    { x: 502, w: 72, align: "end" },
-    { x: 578, w: 118, align: "end" },
-  ];
-  const anchorX = (c) => c.align === "start" ? c.x : (c.align === "middle" ? c.x + c.w / 2 : c.x + c.w);
+  let ry = tblY + headerH;
+  const rowSvgs = preparedRows.map((r, idx) => {
+    const h = r.h;
+    const rowY = ry;
+    ry += h;
 
-  const rowSvgs = rows.map((r, idx) => {
-    const ry = tblY + headerH + idx * rowH;
-    const bg = idx % 2 === 0 ? "#FFFFFF" : "#F8FAFC";
+    const ratio = r.target > 0 ? Math.max(0, Math.min(1, r.pt / 100)) : 0;
+    let barSvg = "";
+    if (ratio > 0.001) {
+      const barW = Math.max(12, Math.round(progressMaxW * ratio));
+      const rRight = Math.min(8, barW / 2);
+      const by = rowY + 2;
+      const bh = h - 4;
+      barSvg = `<path d="M ${pad} ${by} H ${pad + barW - rRight} Q ${pad + barW} ${by} ${pad + barW} ${by + rRight} V ${by + bh - rRight} Q ${pad + barW} ${by + bh} ${pad + barW - rRight} ${by + bh} H ${pad} Z" fill="#DBEAFE"/>`;
+    }
+
+    const lineStep = 17;
+    const startNameY = rowY + (h - (r.lines.length - 1) * lineStep) / 2 + 4.5;
+    const nameSvg = r.lines.map((ln, li) => (
+      `<text x="${colX[1] + 8}" y="${startNameY + li * lineStep}" font-size="13.5" font-weight="800" fill="#1E3A8A">${escapeXmlSimple(ln)}</text>`
+    )).join("");
+
+    const col2Right = colX[2] + colW[2] - 10;
+    const topY = rowY + h / 2 - 2;
+    const thTgTxt = `${fmtShortNumVN(r.daDat, r.isQty)} / ${r.target > 0 ? fmtShortNumVN(r.target, r.isQty) : "--"}`;
+    const subTxt = r.target <= 0
+      ? "Chưa đặt target"
+      : (r.thieu <= 0.0001 ? "Đã đạt" : `Thiếu ${fmtShortNumVN(r.thieu, r.isQty)}`);
+    const subClr = r.target <= 0 ? "#64748B" : (r.thieu <= 0.0001 ? "#17804F" : "#B82E2E");
+
     const ptStr = r.target > 0 ? `${Math.round(r.pt)}%` : "--";
     const ptColor = r.target <= 0 ? "#64748B" : (r.pt >= 100 ? "#15803D" : (r.pt >= 80 ? "#B45309" : "#B91C1C"));
-    const canStr = r.target <= 0 ? "--" : (r.thieu <= 0.0001 ? "Đạt" : (soNgayConLai > 0 ? `${fmtShortNumVN(r.canNgay, r.isQty)}/ng` : `Thiếu ${fmtShortNumVN(r.thieu, r.isQty)}`));
-    const canColor = r.target <= 0 ? "#64748B" : (r.thieu <= 0.0001 ? "#15803D" : (r.pt >= 80 ? "#B45309" : "#B91C1C"));
+
+    const pillW = colW[4] - 18;
+    const pillH = 28;
+    const pillX = colX[4] + 8;
+    const pillY = rowY + (h - pillH) / 2;
+    const isDat = r.target > 0 && r.thieu <= 0.0001;
+    const canStr = r.target <= 0
+      ? "--"
+      : (isDat ? "Đạt" : (soNgayConLai > 0 ? `${fmtShortNumVN(r.canNgay, r.isQty)}/ng` : `Thiếu ${fmtShortNumVN(r.thieu, r.isQty)}`));
+    const canColor = r.target <= 0 ? "#64748B" : (isDat ? "#15803D" : (r.pt >= 80 ? "#B45309" : "#B91C1C"));
+    const pillContent = isDat
+      ? `<text x="${pillX + pillW - 22}" y="${pillY + 19}" text-anchor="end" font-size="13.5" font-weight="800" fill="${canColor}">${escapeXmlSimple(canStr)}</text>${drawSvgCheck(pillX + pillW - 17, pillY + 8.5, 11, canColor)}`
+      : `<text x="${pillX + pillW - 10}" y="${pillY + 19}" text-anchor="end" font-size="13.5" font-weight="800" fill="${canColor}">${escapeXmlSimple(canStr)}</text>`;
+
     return `
-      <rect x="${pad}" y="${ry}" width="${cardW}" height="${rowH}" fill="${bg}"/>
-      <line x1="${pad}" y1="${ry + rowH}" x2="${pad + cardW}" y2="${ry + rowH}" stroke="#E2E8F0" stroke-width="1"/>
-      <text x="${anchorX(cols[0])}" y="${ry + 30}" text-anchor="${cols[0].align}" font-size="13.5" font-weight="700" fill="#64748B">${idx + 1}</text>
-      <text x="${anchorX(cols[1])}" y="${ry + 30}" text-anchor="${cols[1].align}" font-size="14" font-weight="600" fill="#0F172A">${escapeXmlSimple(r.ten)}</text>
-      <text x="${anchorX(cols[2])}" y="${ry + 30}" text-anchor="${cols[2].align}" font-size="14.5" font-weight="800" fill="#0F172A">${escapeXmlSimple(fmtShortNumVN(r.daDat, r.isQty))}</text>
-      <text x="${anchorX(cols[3])}" y="${ry + 30}" text-anchor="${cols[3].align}" font-size="14" font-weight="600" fill="#475569">${escapeXmlSimple(r.target > 0 ? fmtShortNumVN(r.target, r.isQty) : "--")}</text>
-      <text x="${anchorX(cols[4])}" y="${ry + 30}" text-anchor="${cols[4].align}" font-size="14.5" font-weight="800" fill="${ptColor}">${escapeXmlSimple(ptStr)}</text>
-      <text x="${anchorX(cols[5])}" y="${ry + 30}" text-anchor="${cols[5].align}" font-size="14.5" font-weight="800" fill="${canColor}">${escapeXmlSimple(canStr)}</text>
+      <rect x="${pad}" y="${rowY}" width="${cardW}" height="${h}" fill="#EFF6FF"/>
+      ${barSvg}
+      <text x="${colX[0] + colW[0] / 2}" y="${rowY + h / 2 + 4.5}" text-anchor="middle" font-size="13" font-weight="700" fill="#1E3A8A" fill-opacity="0.78">${idx + 1}</text>
+      ${nameSvg}
+      <text x="${col2Right}" y="${topY}" text-anchor="end" font-size="13.5" font-weight="800" fill="#1A2233">${escapeXmlSimple(thTgTxt)}</text>
+      <text x="${col2Right}" y="${topY + 16}" text-anchor="end" font-size="11.2" font-weight="700" fill="${subClr}">${escapeXmlSimple(subTxt)}</text>
+      <text x="${colX[3] + colW[3] / 2}" y="${rowY + h / 2 + 5}" text-anchor="middle" font-size="14" font-weight="800" fill="${ptColor}">${escapeXmlSimple(ptStr)}</text>
+      <rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="7" fill="#DBEAFE" fill-opacity="0.72"/>
+      ${pillContent}
+      <line x1="${pad}" y1="${rowY + h - 0.5}" x2="${pad + cardW}" y2="${rowY + h - 0.5}" stroke="#FFFFFF" stroke-opacity="0.88" stroke-width="1"/>
     `;
   }).join("");
 
@@ -3683,18 +3728,17 @@ function renderDotTheoDoiSvgForBot(dataset, dot, todayStr, family) {
     </g>
     <rect x="${pad}" y="${pad}" width="${cardW}" height="${topCardH}" rx="14" fill="none" stroke="#DCE3EE" stroke-width="1"/>
     ${kpiSvg}
-    <clipPath id="clipTblD"><rect x="${pad}" y="${tblY}" width="${cardW}" height="${tableH}" rx="14"/></clipPath>
+    <clipPath id="clipTblD"><rect x="${pad}" y="${tblY}" width="${cardW}" height="${tableH}" rx="10"/></clipPath>
     <g clip-path="url(#clipTblD)">
-      <rect x="${pad}" y="${tblY}" width="${cardW}" height="${headerH}" fill="#0D2B6B"/>
-      <text x="${anchorX(cols[0])}" y="${tblY + 27}" text-anchor="${cols[0].align}" font-size="13" font-weight="700" fill="#FFFFFF">#</text>
-      <text x="${anchorX(cols[1])}" y="${tblY + 27}" text-anchor="${cols[1].align}" font-size="13" font-weight="700" fill="#FFFFFF">Môn thi đua</text>
-      <text x="${anchorX(cols[2])}" y="${tblY + 27}" text-anchor="${cols[2].align}" font-size="13" font-weight="700" fill="#FFFFFF">Đã đạt</text>
-      <text x="${anchorX(cols[3])}" y="${tblY + 27}" text-anchor="${cols[3].align}" font-size="13" font-weight="700" fill="#FFFFFF">Target</text>
-      <text x="${anchorX(cols[4])}" y="${tblY + 27}" text-anchor="${cols[4].align}" font-size="13" font-weight="700" fill="#FFFFFF">% HT</text>
-      <text x="${anchorX(cols[5])}" y="${tblY + 27}" text-anchor="${cols[5].align}" font-size="13" font-weight="700" fill="#FFFFFF">Cần/ngày</text>
+      <rect x="${pad}" y="${tblY}" width="${cardW}" height="${headerH}" fill="#FFD914"/>
+      <text x="${colX[0] + colW[0] / 2}" y="${tblY + 26}" text-anchor="middle" font-size="13.5" font-weight="800" fill="#121726">STT</text>
+      <text x="${colX[1] + 8}" y="${tblY + 26}" text-anchor="start" font-size="13.5" font-weight="800" fill="#121726">Môn theo dõi</text>
+      <text x="${colX[2] + colW[2] - 10}" y="${tblY + 26}" text-anchor="end" font-size="13.5" font-weight="800" fill="#121726">TH / Target</text>
+      <text x="${colX[3] + colW[3] / 2}" y="${tblY + 26}" text-anchor="middle" font-size="13.5" font-weight="800" fill="#121726">% HT</text>
+      <text x="${colX[4] + colW[4] - 10}" y="${tblY + 26}" text-anchor="end" font-size="13.5" font-weight="800" fill="#121726">Cần/ngày</text>
       ${rowSvgs}
     </g>
-    <rect x="${pad}" y="${tblY}" width="${cardW}" height="${tableH}" rx="14" fill="none" stroke="#DCE3EE" stroke-width="1"/>
+    <rect x="${pad}" y="${tblY}" width="${cardW}" height="${tableH}" rx="10" fill="none" stroke="#D8E0ED" stroke-width="1.2"/>
   </svg>`;
 }
 

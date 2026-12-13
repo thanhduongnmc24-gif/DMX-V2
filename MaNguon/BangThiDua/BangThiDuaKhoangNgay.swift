@@ -160,7 +160,7 @@ final class BangThiDuaKhoangNgayView: UIView, UITableViewDataSource, UITableView
         bang.layer.cornerRadius = 12
         bang.layer.borderWidth = 1
         bang.layer.borderColor = BangMauBCTD.vienThe.cgColor
-        bang.separatorInset = .zero
+        bang.separatorStyle = .none
         bang.rowHeight = 56
         if #available(iOS 15.0, *) {
             bang.sectionHeaderTopPadding = 0
@@ -410,23 +410,60 @@ final class BangThiDuaKhoangNgayView: UIView, UITableViewDataSource, UITableView
 
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
         let header = UIView()
-        header.backgroundColor = BangMauBCTD.laToiNeon ? BangMauBCTD.nenMenuToi : UIColor(red: 0.05, green: 0.17, blue: 0.42, alpha: 1.0)
-        let cot = taoHangCot(
-            stt: "#",
-            mon: "Môn thi đua",
-            daDat: "Đã đạt",
-            target: "Target",
-            phanTram: "% HT",
-            canChay: "Cần/ngày",
-            laHeader: true
-        )
-        cot.translatesAutoresizingMaskIntoConstraints = false
-        header.addSubview(cot)
+        header.backgroundColor = UIColor(red: 1.0, green: 0.85, blue: 0.08, alpha: 1.0)
+        let mauChuHeader = UIColor(red: 0.07, green: 0.09, blue: 0.15, alpha: 1.0)
+        let fontH = UIFont.systemFont(ofSize: 10.5, weight: .heavy)
+
+        func lbH(_ text: String, align: NSTextAlignment) -> UILabel {
+            let l = UILabel()
+            l.text = text
+            l.textAlignment = align
+            l.font = fontH
+            l.textColor = mauChuHeader
+            l.numberOfLines = 1
+            l.adjustsFontSizeToFitWidth = true
+            l.minimumScaleFactor = 0.72
+            l.translatesAutoresizingMaskIntoConstraints = false
+            return l
+        }
+
+        let l0 = lbH("STT", align: .center)
+        let l1 = lbH("Môn theo dõi", align: .left)
+        let l2 = lbH("TH / Target", align: .right)
+        let l3 = lbH("% HT", align: .center)
+        let l4 = lbH("Cần/ngày", align: .right)
+
+        header.addSubview(l0)
+        header.addSubview(l1)
+        header.addSubview(l2)
+        header.addSubview(l3)
+        header.addSubview(l4)
+
         NSLayoutConstraint.activate([
-            cot.topAnchor.constraint(equalTo: header.topAnchor),
-            cot.bottomAnchor.constraint(equalTo: header.bottomAnchor),
-            cot.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 6),
-            cot.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -6),
+            l0.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 4),
+            l0.widthAnchor.constraint(equalTo: header.widthAnchor, multiplier: 0.08, constant: -4),
+            l0.topAnchor.constraint(equalTo: header.topAnchor),
+            l0.bottomAnchor.constraint(equalTo: header.bottomAnchor),
+
+            l1.leadingAnchor.constraint(equalTo: l0.trailingAnchor, constant: 2),
+            l1.widthAnchor.constraint(equalTo: header.widthAnchor, multiplier: 0.34, constant: -4),
+            l1.topAnchor.constraint(equalTo: header.topAnchor),
+            l1.bottomAnchor.constraint(equalTo: header.bottomAnchor),
+
+            l2.leadingAnchor.constraint(equalTo: l1.trailingAnchor, constant: 2),
+            l2.widthAnchor.constraint(equalTo: header.widthAnchor, multiplier: 0.245, constant: -4),
+            l2.topAnchor.constraint(equalTo: header.topAnchor),
+            l2.bottomAnchor.constraint(equalTo: header.bottomAnchor),
+
+            l3.leadingAnchor.constraint(equalTo: l2.trailingAnchor, constant: 2),
+            l3.widthAnchor.constraint(equalTo: header.widthAnchor, multiplier: 0.135, constant: -4),
+            l3.topAnchor.constraint(equalTo: header.topAnchor),
+            l3.bottomAnchor.constraint(equalTo: header.bottomAnchor),
+
+            l4.leadingAnchor.constraint(equalTo: l3.trailingAnchor, constant: 2),
+            l4.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -8),
+            l4.topAnchor.constraint(equalTo: header.topAnchor),
+            l4.bottomAnchor.constraint(equalTo: header.bottomAnchor),
         ])
         return header
     }
@@ -434,13 +471,106 @@ final class BangThiDuaKhoangNgayView: UIView, UITableViewDataSource, UITableView
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         cell.selectionStyle = .none
-        cell.backgroundColor = (indexPath.row % 2 == 0) ? BangMauBCTD.nenThe : BangMauBCTD.nenThePhu
+        let laToi = BangMauBCTD.laToiNeon
+        cell.backgroundColor = laToi ? BangMauBCTD.nenThe : UIColor(red: 0.937, green: 0.965, blue: 1.0, alpha: 1.0)
 
         guard let dong = ketQua?.cacDong[indexPath.row] else { return cell }
         let loai = dong.mon.loaiChiTieu
         let daDatStr = DinhDangSoDotThiDua.chuoi(dong.daDat, loai: loai)
         let targetStr = dong.target > 0 ? DinhDangSoDotThiDua.chuoi(dong.target, loai: loai) : "--"
         let ptStr = dong.target > 0 ? String(format: "%.0f%%", dong.phanTramHT) : "--"
+
+        let tyLeHT = dong.target > 0 ? CGFloat(min(1.0, max(0.0, dong.phanTramHT / 100.0))) : 0
+        if tyLeHT > 0.001 {
+            let thanh = UIView()
+            thanh.backgroundColor = laToi
+                ? UIColor(red: 0.14, green: 0.30, blue: 0.56, alpha: 0.45)
+                : UIColor(red: 0.859, green: 0.918, blue: 0.996, alpha: 1.0)
+            thanh.layer.cornerRadius = 6
+            thanh.layer.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
+            thanh.clipsToBounds = true
+            thanh.translatesAutoresizingMaskIntoConstraints = false
+            cell.contentView.addSubview(thanh)
+            NSLayoutConstraint.activate([
+                thanh.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
+                thanh.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 2),
+                thanh.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -2),
+                thanh.widthAnchor.constraint(equalTo: cell.contentView.widthAnchor, multiplier: tyLeHT * 0.665),
+                thanh.widthAnchor.constraint(greaterThanOrEqualToConstant: 10),
+            ])
+        }
+
+        let mauTen = laToi ? BangMauBCTD.chuChinh : UIColor(red: 0.118, green: 0.227, blue: 0.541, alpha: 1.0)
+        let mauSoChinh = laToi ? BangMauBCTD.chuChinh : UIColor(red: 0.102, green: 0.133, blue: 0.200, alpha: 1.0)
+
+        let lbSTT = UILabel()
+        lbSTT.text = "\(indexPath.row + 1)"
+        lbSTT.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+        lbSTT.textColor = mauTen.withAlphaComponent(0.78)
+        lbSTT.textAlignment = .center
+        lbSTT.translatesAutoresizingMaskIntoConstraints = false
+
+        let lbMon = UILabel()
+        lbMon.text = "\(dong.mon.tenMon) (\(loai.maBang))"
+        lbMon.font = .systemFont(ofSize: 11.5, weight: .bold)
+        lbMon.textColor = mauTen
+        lbMon.numberOfLines = 2
+        lbMon.lineBreakMode = .byWordWrapping
+        lbMon.adjustsFontSizeToFitWidth = true
+        lbMon.minimumScaleFactor = 0.78
+        lbMon.translatesAutoresizingMaskIntoConstraints = false
+
+        let lbSo = UILabel()
+        lbSo.text = "\(daDatStr) / \(targetStr)"
+        lbSo.font = .monospacedDigitSystemFont(ofSize: 11, weight: .bold)
+        lbSo.textColor = mauSoChinh
+        lbSo.textAlignment = .right
+        lbSo.adjustsFontSizeToFitWidth = true
+        lbSo.minimumScaleFactor = 0.72
+        lbSo.translatesAutoresizingMaskIntoConstraints = false
+
+        let lbPhu = UILabel()
+        if dong.target <= 0 {
+            lbPhu.text = "Chưa đặt target"
+            lbPhu.textColor = BangMauBCTD.chuMo
+        } else if dong.conThieu <= 0.0001 {
+            lbPhu.text = "Đã đạt"
+            lbPhu.textColor = UIColor(red: 0.09, green: 0.50, blue: 0.31, alpha: 1.0)
+        } else {
+            lbPhu.text = "Thiếu \(DinhDangSoDotThiDua.chuoi(dong.conThieu, loai: loai))"
+            lbPhu.textColor = UIColor(red: 0.72, green: 0.18, blue: 0.18, alpha: 1.0)
+        }
+        lbPhu.font = .systemFont(ofSize: 9.5, weight: .semibold)
+        lbPhu.textAlignment = .right
+        lbPhu.adjustsFontSizeToFitWidth = true
+        lbPhu.minimumScaleFactor = 0.75
+        lbPhu.translatesAutoresizingMaskIntoConstraints = false
+
+        let nganSo = UIStackView(arrangedSubviews: [lbSo, lbPhu])
+        nganSo.axis = .vertical
+        nganSo.spacing = 1
+        nganSo.alignment = .fill
+        nganSo.translatesAutoresizingMaskIntoConstraints = false
+
+        let mauPT: UIColor
+        if dong.target <= 0 {
+            mauPT = BangMauBCTD.chuMo
+        } else if dong.phanTramHT >= 100 {
+            mauPT = BangMauBCTD.xanhDatChu
+        } else if dong.phanTramHT >= 80 {
+            mauPT = BangMauBCTD.vangKhaChu
+        } else {
+            mauPT = BangMauBCTD.doYeuChu
+        }
+
+        let lbPT = UILabel()
+        lbPT.text = ptStr
+        lbPT.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .heavy)
+        lbPT.textColor = mauPT
+        lbPT.textAlignment = .center
+        lbPT.adjustsFontSizeToFitWidth = true
+        lbPT.minimumScaleFactor = 0.72
+        lbPT.translatesAutoresizingMaskIntoConstraints = false
 
         let canChayStr: String
         let mauCanChay: UIColor
@@ -458,35 +588,67 @@ final class BangThiDuaKhoangNgayView: UIView, UITableViewDataSource, UITableView
             mauCanChay = BangMauBCTD.doYeuChu
         }
 
-        let mauPT: UIColor
-        if dong.target <= 0 {
-            mauPT = BangMauBCTD.chuMo
-        } else if dong.phanTramHT >= 100 {
-            mauPT = BangMauBCTD.xanhDatChu
-        } else if dong.phanTramHT >= 80 {
-            mauPT = BangMauBCTD.vangKhaChu
-        } else {
-            mauPT = BangMauBCTD.doYeuChu
-        }
+        let pillCan = UIView()
+        pillCan.backgroundColor = laToi
+            ? UIColor(red: 0.14, green: 0.25, blue: 0.44, alpha: 0.65)
+            : UIColor(red: 0.859, green: 0.918, blue: 0.996, alpha: 0.68)
+        pillCan.layer.cornerRadius = 6
+        pillCan.clipsToBounds = true
+        pillCan.translatesAutoresizingMaskIntoConstraints = false
 
-        let cot = taoHangCot(
-            stt: "\(indexPath.row + 1)",
-            mon: "\(dong.mon.tenMon) (\(loai.maBang))",
-            daDat: daDatStr,
-            target: targetStr,
-            phanTram: ptStr,
-            canChay: canChayStr,
-            laHeader: false,
-            mauPhanTram: mauPT,
-            mauCanChay: mauCanChay
-        )
-        cot.translatesAutoresizingMaskIntoConstraints = false
-        cell.contentView.addSubview(cot)
+        let lbCan = UILabel()
+        lbCan.text = canChayStr
+        lbCan.font = .monospacedDigitSystemFont(ofSize: 11, weight: .heavy)
+        lbCan.textColor = mauCanChay
+        lbCan.textAlignment = .right
+        lbCan.adjustsFontSizeToFitWidth = true
+        lbCan.minimumScaleFactor = 0.68
+        lbCan.translatesAutoresizingMaskIntoConstraints = false
+        pillCan.addSubview(lbCan)
+
+        let vachDuoi = UIView()
+        vachDuoi.backgroundColor = laToi
+            ? BangMauBCTD.vienThe.withAlphaComponent(0.45)
+            : UIColor.white.withAlphaComponent(0.88)
+        vachDuoi.translatesAutoresizingMaskIntoConstraints = false
+
+        cell.contentView.addSubview(lbSTT)
+        cell.contentView.addSubview(lbMon)
+        cell.contentView.addSubview(nganSo)
+        cell.contentView.addSubview(lbPT)
+        cell.contentView.addSubview(pillCan)
+        cell.contentView.addSubview(vachDuoi)
+
         NSLayoutConstraint.activate([
-            cot.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 4),
-            cot.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -4),
-            cot.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: 6),
-            cot.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -6),
+            lbSTT.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: 4),
+            lbSTT.widthAnchor.constraint(equalTo: cell.contentView.widthAnchor, multiplier: 0.08, constant: -4),
+            lbSTT.centerYAnchor.constraint(equalTo: cell.contentView.centerYAnchor),
+
+            lbMon.leadingAnchor.constraint(equalTo: lbSTT.trailingAnchor, constant: 2),
+            lbMon.widthAnchor.constraint(equalTo: cell.contentView.widthAnchor, multiplier: 0.34, constant: -4),
+            lbMon.centerYAnchor.constraint(equalTo: cell.contentView.centerYAnchor),
+
+            nganSo.leadingAnchor.constraint(equalTo: lbMon.trailingAnchor, constant: 2),
+            nganSo.widthAnchor.constraint(equalTo: cell.contentView.widthAnchor, multiplier: 0.245, constant: -4),
+            nganSo.centerYAnchor.constraint(equalTo: cell.contentView.centerYAnchor),
+
+            lbPT.leadingAnchor.constraint(equalTo: nganSo.trailingAnchor, constant: 2),
+            lbPT.widthAnchor.constraint(equalTo: cell.contentView.widthAnchor, multiplier: 0.135, constant: -4),
+            lbPT.centerYAnchor.constraint(equalTo: cell.contentView.centerYAnchor),
+
+            pillCan.leadingAnchor.constraint(equalTo: lbPT.trailingAnchor, constant: 4),
+            pillCan.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -6),
+            pillCan.heightAnchor.constraint(equalToConstant: 26),
+            pillCan.centerYAnchor.constraint(equalTo: cell.contentView.centerYAnchor),
+
+            lbCan.leadingAnchor.constraint(equalTo: pillCan.leadingAnchor, constant: 4),
+            lbCan.trailingAnchor.constraint(equalTo: pillCan.trailingAnchor, constant: -5),
+            lbCan.centerYAnchor.constraint(equalTo: pillCan.centerYAnchor),
+
+            vachDuoi.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
+            vachDuoi.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
+            vachDuoi.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
+            vachDuoi.heightAnchor.constraint(equalToConstant: 1),
         ])
         return cell
     }
@@ -518,49 +680,6 @@ final class BangThiDuaKhoangNgayView: UIView, UITableViewDataSource, UITableView
             self?.khiThayDoiDot?()
         })
         vc.present(ac, animated: true)
-    }
-
-    private func taoHangCot(
-        stt: String,
-        mon: String,
-        daDat: String,
-        target: String,
-        phanTram: String,
-        canChay: String,
-        laHeader: Bool,
-        mauPhanTram: UIColor = .label,
-        mauCanChay: UIColor = .label
-    ) -> UIStackView {
-        let mauChuHeader = BangMauBCTD.laToiNeon ? BangMauBCTD.vangChuDao : UIColor.white
-
-        func lb(_ text: String, rong: CGFloat?, align: NSTextAlignment, font: UIFont, color: UIColor, lines: Int = 1) -> UILabel {
-            let l = UILabel()
-            l.text = text
-            l.textAlignment = align
-            l.font = font
-            l.textColor = color
-            l.numberOfLines = lines
-            l.adjustsFontSizeToFitWidth = true
-            l.minimumScaleFactor = 0.72
-            if let r = rong {
-                l.widthAnchor.constraint(equalToConstant: r).isActive = true
-            }
-            return l
-        }
-
-        let fontH = UIFont.systemFont(ofSize: 10.5, weight: .bold)
-        let l0 = lb(stt, rong: 22, align: .center, font: laHeader ? fontH : .systemFont(ofSize: 11, weight: .bold), color: laHeader ? mauChuHeader : BangMauBCTD.chuMo)
-        let l1 = lb(mon, rong: nil, align: .left, font: laHeader ? fontH : .systemFont(ofSize: 11.5, weight: .semibold), color: laHeader ? mauChuHeader : BangMauBCTD.chuChinh, lines: 2)
-        let l2 = lb(daDat, rong: 50, align: .right, font: laHeader ? fontH : .systemFont(ofSize: 11.5, weight: .bold), color: laHeader ? mauChuHeader : BangMauBCTD.chuChinh)
-        let l3 = lb(target, rong: 50, align: .right, font: laHeader ? fontH : .systemFont(ofSize: 11.5, weight: .semibold), color: laHeader ? mauChuHeader : BangMauBCTD.chuPhu)
-        let l4 = lb(phanTram, rong: 44, align: .right, font: laHeader ? fontH : .systemFont(ofSize: 11.5, weight: .heavy), color: laHeader ? mauChuHeader : mauPhanTram)
-        let l5 = lb(canChay, rong: 62, align: .right, font: laHeader ? fontH : .systemFont(ofSize: 11.5, weight: .heavy), color: laHeader ? mauChuHeader : mauCanChay)
-
-        let st = UIStackView(arrangedSubviews: [l0, l1, l2, l3, l4, l5])
-        st.axis = .horizontal
-        st.spacing = 4
-        st.alignment = .center
-        return st
     }
 }
 
@@ -987,8 +1106,8 @@ enum BangThiDuaKhoangNgayRenderer {
         let caoBanner: CGFloat = 82
         let caoTheTren: CGFloat = caoBanner + 76
         let khoangCachThe: CGFloat = 12
-        let caoHeaderBang: CGFloat = 46
-        let caoMoiDong: CGFloat = 52
+        let caoHeaderBang: CGFloat = 42
+        let caoMoiDong: CGFloat = 54
         let caoBang = caoHeaderBang + CGFloat(kq.cacDong.count) * caoMoiDong
         let tongCao = padNgoai + caoTheTren + khoangCachThe + caoBang + padNgoai
 
@@ -1065,73 +1184,133 @@ enum BangThiDuaKhoangNgayRenderer {
             box.addSubview(lbGiaTri)
         }
 
-        // 2. Thẻ bảng dữ liệu bo góc phía dưới (y hệt 6 cột trong app: # | Môn thi đua | Đã đạt | Target | % HT | Cần/ngày)
+        // 2. Thẻ bảng dữ liệu bo góc phía dưới (5 cột kèm thanh tiến độ đồng bộ bảng thi đua)
         let yBang = padNgoai + caoTheTren + khoangCachThe
         let theBang = UIView(frame: CGRect(x: padNgoai, y: yBang, width: rongThe, height: caoBang))
         theBang.backgroundColor = .white
-        theBang.layer.cornerRadius = 14
-        theBang.layer.borderWidth = 1
-        theBang.layer.borderColor = mauVien.cgColor
+        theBang.layer.cornerRadius = 10
+        theBang.layer.borderWidth = 1.2
+        theBang.layer.borderColor = UIColor(red: 0.847, green: 0.878, blue: 0.929, alpha: 1.0).cgColor
         theBang.clipsToBounds = true
         khung.addSubview(theBang)
 
-        // Tổng rộng cột = rongThe - 20 = 672
-        let padHang: CGFloat = 10
-        let cotW: [CGFloat] = [38, 280, 84, 82, 72, 116] // sum = 672
-        let aligns: [NSTextAlignment] = [.center, .left, .right, .right, .right, .right]
+        let cotW: [CGFloat] = [44, 254, 168, 98, 128] // sum = 692 == rongThe
+        var cotX: [CGFloat] = []
+        var accX: CGFloat = 0
+        for w in cotW {
+            cotX.append(accX)
+            accX += w
+        }
+        let rongVungTienDo = cotW[0] + cotW[1] + cotW[2] // 466
 
-        var curY: CGFloat = 0
+        let headerView = UIView(frame: CGRect(x: 0, y: 0, width: rongThe, height: caoHeaderBang))
+        headerView.backgroundColor = mauVang
+        theBang.addSubview(headerView)
 
-        func veHang(
-            giaTri: [String],
-            mauChu: [UIColor],
-            nen: UIColor,
-            cao: CGFloat,
-            fonts: [UIFont],
-            coKeDuoi: Bool
-        ) {
-            let row = UIView(frame: CGRect(x: 0, y: curY, width: rongThe, height: cao))
-            row.backgroundColor = nen
-            theBang.addSubview(row)
-
-            var curX = padHang
-            for i in 0..<cotW.count {
-                let l = UILabel(frame: CGRect(x: curX + 4, y: 4, width: cotW[i] - 8, height: cao - 8))
-                l.text = giaTri[i]
-                l.textAlignment = aligns[i]
-                l.textColor = mauChu[i]
-                l.font = fonts[i]
-                l.numberOfLines = (i == 1) ? 2 : 1
-                l.adjustsFontSizeToFitWidth = true
-                l.minimumScaleFactor = 0.75
-                row.addSubview(l)
-                curX += cotW[i]
-            }
-
-            if coKeDuoi {
-                let line = UIView(frame: CGRect(x: 0, y: cao - 0.8, width: rongThe, height: 0.8))
-                line.backgroundColor = mauVien
-                row.addSubview(line)
-            }
-            curY += cao
+        let mauChuHeader = UIColor(red: 0.07, green: 0.09, blue: 0.15, alpha: 1.0)
+        let tieuDeCot: [(String, NSTextAlignment, CGFloat, CGFloat)] = [
+            ("STT", .center, cotX[0], cotW[0]),
+            ("Môn theo dõi", .left, cotX[1] + 8, cotW[1] - 12),
+            ("TH / Target", .right, cotX[2] + 4, cotW[2] - 14),
+            ("% HT", .center, cotX[3], cotW[3]),
+            ("Cần/ngày", .right, cotX[4] + 4, cotW[4] - 14),
+        ]
+        for h in tieuDeCot {
+            let lb = UILabel(frame: CGRect(x: h.2, y: 0, width: h.3, height: caoHeaderBang))
+            lb.text = h.0
+            lb.textAlignment = h.1
+            lb.font = .systemFont(ofSize: 13.5, weight: .heavy)
+            lb.textColor = mauChuHeader
+            headerView.addSubview(lb)
         }
 
-        let fontHeader = UIFont.systemFont(ofSize: 13.5, weight: .bold)
-        veHang(
-            giaTri: ["#", "Môn thi đua", "Đã đạt", "Target", "% HT", "Cần/ngày"],
-            mauChu: Array(repeating: .white, count: cotW.count),
-            nen: mauNavy,
-            cao: caoHeaderBang,
-            fonts: Array(repeating: fontHeader, count: cotW.count),
-            coKeDuoi: false
-        )
+        let mauNenDong = UIColor(red: 0.937, green: 0.965, blue: 1.0, alpha: 1.0) // #EFF6FF
+        let mauThanh = UIColor(red: 0.859, green: 0.918, blue: 0.996, alpha: 1.0) // #DBEAFE
+        let mauTenMon = UIColor(red: 0.118, green: 0.227, blue: 0.541, alpha: 1.0) // #1E3A8A
+        let mauXanhPhu = UIColor(red: 0.090, green: 0.502, blue: 0.310, alpha: 1.0) // #17804F
+        let mauDoPhu = UIColor(red: 0.722, green: 0.180, blue: 0.180, alpha: 1.0) // #B82E2E
 
+        var curY = caoHeaderBang
         for (idx, dong) in kq.cacDong.enumerated() {
+            let row = UIView(frame: CGRect(x: 0, y: curY, width: rongThe, height: caoMoiDong))
+            row.backgroundColor = mauNenDong
+            theBang.addSubview(row)
+
+            let tyLeHT = dong.target > 0 ? CGFloat(min(1.0, max(0.0, dong.phanTramHT / 100.0))) : 0
+            if tyLeHT > 0.001 {
+                let rongThanh = max(12, round(rongVungTienDo * tyLeHT))
+                let thanh = UIView(frame: CGRect(x: 0, y: 2, width: rongThanh, height: caoMoiDong - 4))
+                thanh.backgroundColor = mauThanh
+                thanh.layer.cornerRadius = 8
+                thanh.layer.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
+                thanh.clipsToBounds = true
+                row.addSubview(thanh)
+            }
+
             let loai = dong.mon.loaiChiTieu
             let daDatStr = DinhDangSoDotThiDua.chuoi(dong.daDat, loai: loai)
             let targetStr = dong.target > 0 ? DinhDangSoDotThiDua.chuoi(dong.target, loai: loai) : "--"
             let ptStr = dong.target > 0 ? String(format: "%.0f%%", dong.phanTramHT) : "--"
 
+            // Cột 0: STT
+            let lbSTT = UILabel(frame: CGRect(x: cotX[0], y: 0, width: cotW[0], height: caoMoiDong))
+            lbSTT.text = "\(idx + 1)"
+            lbSTT.textAlignment = .center
+            lbSTT.font = .monospacedDigitSystemFont(ofSize: 13, weight: .bold)
+            lbSTT.textColor = mauTenMon.withAlphaComponent(0.78)
+            row.addSubview(lbSTT)
+
+            // Cột 1: Môn theo dõi
+            let lbMon = UILabel(frame: CGRect(x: cotX[1] + 8, y: 4, width: cotW[1] - 12, height: caoMoiDong - 8))
+            lbMon.text = "\(dong.mon.tenMon) (\(loai.maBang))"
+            lbMon.font = .systemFont(ofSize: 13.5, weight: .heavy)
+            lbMon.textColor = mauTenMon
+            lbMon.numberOfLines = 2
+            lbMon.lineBreakMode = .byWordWrapping
+            lbMon.adjustsFontSizeToFitWidth = true
+            lbMon.minimumScaleFactor = 0.78
+            row.addSubview(lbMon)
+
+            // Cột 2: TH / Target + dòng phụ
+            let topSoY: CGFloat = (caoMoiDong - 34) / 2
+            let lbSo = UILabel(frame: CGRect(x: cotX[2] + 2, y: topSoY, width: cotW[2] - 12, height: 18))
+            lbSo.text = "\(daDatStr) / \(targetStr)"
+            lbSo.textAlignment = .right
+            lbSo.font = .monospacedDigitSystemFont(ofSize: 13.5, weight: .heavy)
+            lbSo.textColor = mauChuChinh
+            lbSo.adjustsFontSizeToFitWidth = true
+            lbSo.minimumScaleFactor = 0.75
+            row.addSubview(lbSo)
+
+            let lbPhu = UILabel(frame: CGRect(x: cotX[2] + 2, y: topSoY + 18, width: cotW[2] - 12, height: 15))
+            if dong.target <= 0 {
+                lbPhu.text = "Chưa đặt target"
+                lbPhu.textColor = mauChuMo
+            } else if dong.conThieu <= 0.0001 {
+                lbPhu.text = "Đã đạt"
+                lbPhu.textColor = mauXanhPhu
+            } else {
+                lbPhu.text = "Thiếu \(DinhDangSoDotThiDua.chuoi(dong.conThieu, loai: loai))"
+                lbPhu.textColor = mauDoPhu
+            }
+            lbPhu.textAlignment = .right
+            lbPhu.font = .systemFont(ofSize: 11.2, weight: .bold)
+            lbPhu.adjustsFontSizeToFitWidth = true
+            lbPhu.minimumScaleFactor = 0.75
+            row.addSubview(lbPhu)
+
+            // Cột 3: % HT
+            let mauPT: UIColor = dong.target <= 0
+                ? mauChuMo
+                : (dong.phanTramHT >= 100 ? mauXanhDat : (dong.phanTramHT >= 80 ? mauCam : mauDo))
+            let lbPT = UILabel(frame: CGRect(x: cotX[3] + 2, y: 0, width: cotW[3] - 4, height: caoMoiDong))
+            lbPT.text = ptStr
+            lbPT.textAlignment = .center
+            lbPT.font = .monospacedDigitSystemFont(ofSize: 14, weight: .heavy)
+            lbPT.textColor = mauPT
+            row.addSubview(lbPT)
+
+            // Cột 4: Pill Cần/ngày
             let canChayStr: String
             let mauCanChay: UIColor
             if dong.target <= 0 {
@@ -1148,27 +1327,28 @@ enum BangThiDuaKhoangNgayRenderer {
                 mauCanChay = mauDo
             }
 
-            let mauPT: UIColor = dong.target <= 0
-                ? mauChuMo
-                : (dong.phanTramHT >= 100 ? mauXanhDat : (dong.phanTramHT >= 80 ? mauCam : mauDo))
+            let pillW = cotW[4] - 18
+            let pillH: CGFloat = 28
+            let pillView = UIView(frame: CGRect(x: cotX[4] + 8, y: (caoMoiDong - pillH) / 2, width: pillW, height: pillH))
+            pillView.backgroundColor = mauThanh.withAlphaComponent(0.72)
+            pillView.layer.cornerRadius = 7
+            pillView.clipsToBounds = true
+            row.addSubview(pillView)
 
-            let nen = (idx % 2 == 0) ? UIColor.white : mauNenKpi
-            let isLast = (idx == kq.cacDong.count - 1)
-            veHang(
-                giaTri: ["\(idx + 1)", "\(dong.mon.tenMon) (\(loai.maBang))", daDatStr, targetStr, ptStr, canChayStr],
-                mauChu: [mauChuMo, mauChuChinh, mauChuChinh, mauChuPhu, mauPT, mauCanChay],
-                nen: nen,
-                cao: caoMoiDong,
-                fonts: [
-                    .systemFont(ofSize: 14, weight: .bold),
-                    .systemFont(ofSize: 14.5, weight: .semibold),
-                    .systemFont(ofSize: 15, weight: .heavy),
-                    .systemFont(ofSize: 14.5, weight: .semibold),
-                    .systemFont(ofSize: 15, weight: .heavy),
-                    .systemFont(ofSize: 15, weight: .heavy)
-                ],
-                coKeDuoi: !isLast
-            )
+            let lbCan = UILabel(frame: CGRect(x: 4, y: 0, width: pillW - 12, height: pillH))
+            lbCan.text = canChayStr
+            lbCan.textAlignment = .right
+            lbCan.font = .monospacedDigitSystemFont(ofSize: 13.5, weight: .heavy)
+            lbCan.textColor = mauCanChay
+            lbCan.adjustsFontSizeToFitWidth = true
+            lbCan.minimumScaleFactor = 0.72
+            pillView.addSubview(lbCan)
+
+            let vachDuoi = UIView(frame: CGRect(x: 0, y: caoMoiDong - 1, width: rongThe, height: 1))
+            vachDuoi.backgroundColor = UIColor.white.withAlphaComponent(0.88)
+            row.addSubview(vachDuoi)
+
+            curY += caoMoiDong
         }
 
         return khung.ketXuatAnhChuanSang(scale: 2.0)
