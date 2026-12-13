@@ -36,6 +36,7 @@ import {
 } from "./state-store.mjs";
 
 const CUSTOM_TEXT_PREFIX = "dmx_text_v1:";
+const TONG_QUAN_DAU_CA_TOKEN = "__TONG_QUAN_DAU_CA__";
 const ALLOWED_IMAGE_HOST_SUFFIXES = [
   ".workers.dev",
   ".googleusercontent.com",
@@ -79,6 +80,144 @@ function customTextContent(value) {
   const raw = String(value || "");
   if (!raw.startsWith(CUSTOM_TEXT_PREFIX)) return null;
   return raw.slice(CUSTOM_TEXT_PREFIX.length);
+}
+
+function dinhDangSoGonVN(value, toiDa = 2) {
+  return new Intl.NumberFormat("vi-VN", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: toiDa,
+  }).format(so(value));
+}
+
+function dinhDangPhanTramGiongApp(value) {
+  const n = so(value);
+  const abs = Math.abs(n);
+  const rounded = Math.round(n * 10) / 10;
+  if (Math.abs(rounded - Math.round(rounded)) < 0.05) {
+    return `${Math.round(rounded)}%`;
+  }
+  return `${abs < 0.001 ? 0 : Number(rounded.toFixed(1))}%`;
+}
+
+function buildTongQuanDauCaText(dataset) {
+  const dl = dataset?.duLieu && typeof dataset.duLieu === "object" ? dataset.duLieu : {};
+  const cd = dataset?.caiDat && typeof dataset.caiDat === "object" ? dataset.caiDat : {};
+  const rev = dl.doanhThu && typeof dl.doanhThu === "object" ? dl.doanhThu : {};
+  const ngayStr = hienThiNgay(dataset?.ngay || layGioVietNam().ngay);
+
+  const scaleRaw = so(cd.phanTramTargetLuyKe) || 100;
+  const scaleTarget = Math.min(200, Math.max(50, scaleRaw)) / 100;
+  const dtQD = so(rev.doanhThuQuyDoi);
+  const tgQD = so(rev.targetQuyDoi) * scaleTarget;
+  const dkQD = so(rev.duKienQuyDoi) || so(rev.duKienThuc);
+  const ptDK = tgQD > 0 ? (dkQD / tgQD) * 100 : so(rev.phanTramDuKienQuyDoi || rev.phanTramHoanThanhDuKien);
+  const traGop = so(rev.phanTramTraGop);
+  const khachHang = so(rev.luotKhach);
+  const tongBill = so(rev.soBill);
+
+  const rawThiDua = Array.isArray(dl.danhSachThiDua) ? dl.danhSachThiDua : [];
+  const rawTheoDoi = Array.isArray(cd.monThiDuaTheoDoiLuyKe) ? cd.monThiDuaTheoDoiLuyKe : [];
+  const normK = (s) => String(s || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+  let nganhLuyKe = rawThiDua.map((item) => {
+    const ten = String(item?.tenNganhHang || item?.tenNganhHangGoc || "").trim();
+    const goc = String(item?.tenNganhHangGoc || ten).trim();
+    const thucHien = so(item?.thucHien);
+    const target = so(item?.target) * scaleTarget;
+    const pt = target > 0 ? (thucHien / target) * 100 : so(item?.phanTramHoanThanh);
+    return { ten, goc, thucHien, target, pt };
+  }).filter((x) => x.ten && x.target > 0);
+
+  if (rawTheoDoi.length > 0) {
+    if (rawTheoDoi.includes("__khong_chon__")) {
+      nganhLuyKe = [];
+    } else {
+      const tapChon = new Set(rawTheoDoi.map(normK).filter(Boolean));
+      if (tapChon.size > 0) {
+        nganhLuyKe = nganhLuyKe.filter((x) => tapChon.has(normK(x.goc)) || tapChon.has(normK(x.ten)));
+      }
+    }
+  }
+
+  const nhomTot = [...nganhLuyKe].filter((x) => x.thucHien > 0).sort((a, b) => b.pt - a.pt).slice(0, 5);
+  const nhomKem = [...nganhLuyKe].filter((x) => x.pt < 100).sort((a, b) => a.pt - b.pt).slice(0, 5);
+
+  const dongNhomTot = nhomTot.length
+    ? nhomTot.map((x, idx) => `${idx + 1}. ${x.ten}: ${dinhDangSoGonVN(x.thucHien)}/${dinhDangSoGonVN(x.target)} (${dinhDangPhanTramGiongApp(x.pt)})`)
+    : ["• Chưa có nhóm hàng có số bán và target"];
+  const dongNhomKem = nhomKem.length
+    ? nhomKem.map((x, idx) => `${idx + 1}. ${x.ten}: ${dinhDangSoGonVN(x.thucHien)}/${dinhDangSoGonVN(x.target)} (${dinhDangPhanTramGiongApp(x.pt)})`)
+    : [nganhLuyKe.length ? "• Tất cả nhóm có target đều đã đạt" : "• Chưa có target lũy kế"];
+
+  // Tổng hợp Top 5 nhân viên lũy kế theo DT QĐ
+  const dsQuanLy = Array.isArray(cd.danhSachNhanVien) ? cd.danhSachNhanVien : [];
+  const rawDTNV = Array.isArray(dl.doanhThuNhanVien) ? dl.doanhThuNhanVien : [];
+  const skNV = dl.sucKhoeBoSungNhanVien && typeof dl.sucKhoeBoSungNhanVien === "object" ? dl.sucKhoeBoSungNhanVien : {};
+  const dtByMa = new Map();
+  for (const r of rawDTNV) {
+    const ma = String(r?.maNV || "").trim().toUpperCase();
+    if (!ma) continue;
+    const rec = {
+      maNV: String(r?.maNV || "").trim(),
+      hoTen: String(r?.hoTen || "").trim(),
+      dtQD: so(r?.doanhThuQD),
+      soLuong: so(r?.soLuong),
+    };
+    const prev = dtByMa.get(ma);
+    if (!prev || Math.abs(rec.dtQD) >= Math.abs(prev.dtQD)) dtByMa.set(ma, rec);
+  }
+  const nvList = [];
+  const seenNV = new Set();
+  const nguonNV = dsQuanLy.length > 0 ? dsQuanLy : Array.from(dtByMa.values());
+  for (const nv of nguonNV) {
+    const ma = String(nv?.maNV || "").trim().toUpperCase();
+    if (!ma || seenNV.has(ma)) continue;
+    seenNV.add(ma);
+    const dtRec = dtByMa.get(ma);
+    const sk = skNV[nv?.maNV] || skNV[ma] || {};
+    const dt = dtRec && Math.abs(dtRec.dtQD) > 0.0001 ? dtRec.dtQD : so(sk.doanhThuQDSucKhoe);
+    const sl = dtRec && Math.abs(dtRec.soLuong) > 0.0001 ? dtRec.soLuong : so(sk.soLuotBillBanHang);
+    const hoTen = String(nv?.hoTen || dtRec?.hoTen || `NV ${ma}`).trim();
+    nvList.push({ hoTen, dt, sl });
+  }
+  nvList.sort((a, b) => (Math.abs(b.dt - a.dt) > 0.001 ? b.dt - a.dt : a.hoTen.localeCompare(b.hoTen, "vi")));
+  const huyHieu = ["🥇 TOP 1", "🥈 TOP 2", "🥉 TOP 3", "🏅 TOP 4", "🏅 TOP 5"];
+  const dongTopNV = nvList.length
+    ? nvList.slice(0, 5).map((nv, idx) => `${huyHieu[idx]}: ${nv.hoTen} – ${dinhDangSoGonVN(nv.dt)} QĐ · ${dinhDangSoGonVN(nv.sl)} SL`)
+    : ["• Chưa có dữ liệu"];
+
+  return [
+    `📊 BÁO CÁO KINH DOANH NGÀY ${ngayStr}`,
+    "━━━━━━━━━━━━━━━━━━",
+    "1. 💰 TÌNH HÌNH DOANH THU",
+    "",
+    "🔹LŨY KẾ",
+    `• DT quy đổi: ${dinhDangSoGonVN(dtQD)} / Target: ${dinhDangSoGonVN(tgQD)}`,
+    `• Dự kiến cuối tháng: ${dinhDangSoGonVN(dkQD)} (${dinhDangPhanTramGiongApp(ptDK)} Target)`,
+    "",
+    "📌 Chỉ số chung:",
+    `• Trả góp: ${dinhDangPhanTramGiongApp(traGop)}`,
+    `• Khách hàng: ${dinhDangSoGonVN(khachHang)}`,
+    `• Tổng Bill: ${dinhDangSoGonVN(tongBill)}`,
+    "━━━━━━━━━━━━━━━━━━",
+    "2. 🔥 NHÓM HÀNG BÁN TỐT",
+    "(Xếp hạng theo % Target)",
+    "",
+    "📍 LŨY KẾ:",
+    "",
+    ...dongNhomTot,
+    "━━━━━━━━━━━━━━━━━━",
+    "3. ⚠️ NHÓM HÀNG BÁN KÉM",
+    "(Lũy kế dưới Target)",
+    "",
+    ...dongNhomKem,
+    "━━━━━━━━━━━━━━━━━━",
+    "4. 🏆 TOP 5 NHÂN VIÊN BÁN TỐT",
+    "",
+    ...dongTopNV,
+    "",
+    "━━━━━━━━━━━━━━━━━━",
+    "🔥 MỤC TIÊU: TĂNG TỐC DOANH THU – ĐẨY MẠNH NHÓM HÀNG – HOÀN THÀNH 100% TARGET!",
+  ].join("\n");
 }
 
 function bamMa(ma) {
@@ -954,7 +1093,16 @@ async function runSingleTick() {
           if (!await stillActive(schedule.id)) { success = false; break; }
           if (schedule.kieu_gui === "text") {
             const customText = customTextContent(rawType);
-            if (customText && customText.trim()) {
+            if (customText && customText.trim() === TONG_QUAN_DAU_CA_TOKEN) {
+              const storeCacheKey = `${schedule.nguoi_dung_id}:${schedule.sieu_thi_id}`;
+              let dataset = datasetCache.get(storeCacheKey);
+              if (!dataset) {
+                dataset = await loadStoreDataset(schedule.nguoi_dung_id, schedule.sieu_thi_id);
+                datasetCache.set(storeCacheKey, dataset);
+              }
+              const reportText = buildTongQuanDauCaText(dataset);
+              await sendGroupTextWithMentions(chat, reportText);
+            } else if (customText && customText.trim()) {
               await sendGroupTextWithMentions(chat, customText);
             }
             continue;

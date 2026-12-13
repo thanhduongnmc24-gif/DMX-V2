@@ -194,6 +194,8 @@ struct NhomLineDMX: Codable, Hashable {
 
 struct LichGuiBaoCaoDMX: Codable, Hashable, Identifiable {
     static let tienToVanBanTuyChinh = "dmx_text_v1:"
+    static let maNoiDungTongQuanDauCa = "__TONG_QUAN_DAU_CA__"
+    static let maTongQuanDauCa = "\(tienToVanBanTuyChinh)\(maNoiDungTongQuanDauCa)"
     static let gioiHanKyTuVanBan = 5000
 
     var id: String
@@ -212,6 +214,10 @@ struct LichGuiBaoCaoDMX: Codable, Hashable, Identifiable {
     var noiDungVanBanTuyChinh: String? {
         guard let dau = cacNoiDung.first, dau.hasPrefix(Self.tienToVanBanTuyChinh) else { return nil }
         return String(dau.dropFirst(Self.tienToVanBanTuyChinh.count))
+    }
+
+    var laTongQuanDauCa: Bool {
+        noiDungVanBanTuyChinh?.trimmingCharacters(in: .whitespacesAndNewlines) == Self.maNoiDungTongQuanDauCa
     }
 
     enum CodingKeys: String, CodingKey {

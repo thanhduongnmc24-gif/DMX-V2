@@ -32,6 +32,8 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
     private let nganChonBaoCaoAnh = UIStackView()
     private let nganNoiDung = UIStackView()
     private let nganNhapVanBan = UIStackView()
+    private let chonLoaiVanBan = UISegmentedControl(items: ["✍️ Văn bản tự nhập", "📊 Tổng quan (Đầu ca)"])
+    private let nhanMoTaTongQuan = UILabel()
     private let oNoiDungVanBan = UITextView()
     private let nhanGoiYVanBan = UILabel()
     private let nhanDemKyTuVanBan = UILabel()
@@ -191,8 +193,30 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
 
         // Nội dung văn bản hẹn giờ
         nganNhapVanBan.axis = .vertical
-        nganNhapVanBan.spacing = 5
+        nganNhapVanBan.spacing = 6
         nganNhapVanBan.addArrangedSubview(taoNhanNhomNho("NỘI DUNG TIN NHẮN HẸN GIỜ"))
+
+        chonLoaiVanBan.selectedSegmentIndex = 0
+        chonLoaiVanBan.backgroundColor = BangMauBCTD.nenHeaderPhu
+        chonLoaiVanBan.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
+        chonLoaiVanBan.setTitleTextAttributes([
+            .foregroundColor: BangMauBCTD.chuChinh,
+            .font: UIFont.systemFont(ofSize: 12, weight: .bold)
+        ], for: .normal)
+        chonLoaiVanBan.setTitleTextAttributes([
+            .foregroundColor: UIColor.white,
+            .font: UIFont.systemFont(ofSize: 12, weight: .heavy)
+        ], for: .selected)
+        chonLoaiVanBan.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        chonLoaiVanBan.addTarget(self, action: #selector(doiLoaiVanBan), for: .valueChanged)
+        nganNhapVanBan.addArrangedSubview(chonLoaiVanBan)
+
+        nhanMoTaTongQuan.text = "Tự động tổng hợp và gửi Báo cáo kinh doanh Đầu ca (Doanh thu lũy kế, Top 5 nhóm hàng bán tốt/kém, Top 5 nhân viên bán tốt) theo số liệu mới nhất trong ngày."
+        nhanMoTaTongQuan.font = .systemFont(ofSize: 12.5, weight: .medium)
+        nhanMoTaTongQuan.textColor = BangMauBCTD.chuPhu
+        nhanMoTaTongQuan.numberOfLines = 0
+        nhanMoTaTongQuan.lineBreakMode = .byWordWrapping
+        nganNhapVanBan.addArrangedSubview(nhanMoTaTongQuan)
 
         oNoiDungVanBan.font = .systemFont(ofSize: 13.5)
         oNoiDungVanBan.textColor = BangMauBCTD.chuChinh
@@ -711,10 +735,21 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
         capNhatGiaoDienKieuGui()
     }
 
+    @objc private func doiLoaiVanBan() {
+        if chonLoaiVanBan.selectedSegmentIndex == 1 {
+            oNoiDungVanBan.resignFirstResponder()
+        }
+        capNhatGiaoDienKieuGui()
+    }
+
     private func capNhatGiaoDienKieuGui() {
         let laGuiVanBan = chonKieuGui.selectedSegmentIndex == 1
+        let laTongQuanDauCa = laGuiVanBan && chonLoaiVanBan.selectedSegmentIndex == 1
         nganChonBaoCaoAnh.isHidden = laGuiVanBan
         nganNhapVanBan.isHidden = !laGuiVanBan
+        oNoiDungVanBan.isHidden = laTongQuanDauCa
+        nhanDemKyTuVanBan.isHidden = laTongQuanDauCa
+        nhanMoTaTongQuan.isHidden = !laTongQuanDauCa
         capNhatTrangThaiOChinhVanBan()
     }
 
@@ -753,16 +788,20 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
         let cacNoiDungGui: [String]
         let kieuGui: String
         if laGuiVanBan {
-            let vanBan = (oNoiDungVanBan.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !vanBan.isEmpty else {
-                hienLoi("Hãy nhập nội dung văn bản cần hẹn giờ gửi.")
-                return
+            if chonLoaiVanBan.selectedSegmentIndex == 1 {
+                cacNoiDungGui = [LichGuiBaoCaoDMX.maTongQuanDauCa]
+            } else {
+                let vanBan = (oNoiDungVanBan.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !vanBan.isEmpty else {
+                    hienLoi("Hãy nhập nội dung văn bản cần hẹn giờ gửi.")
+                    return
+                }
+                guard vanBan.count <= LichGuiBaoCaoDMX.gioiHanKyTuVanBan else {
+                    hienLoi("Nội dung văn bản tối đa \(LichGuiBaoCaoDMX.gioiHanKyTuVanBan) ký tự.")
+                    return
+                }
+                cacNoiDungGui = [LichGuiBaoCaoDMX.maHoaVanBanTuyChinh(vanBan)]
             }
-            guard vanBan.count <= LichGuiBaoCaoDMX.gioiHanKyTuVanBan else {
-                hienLoi("Nội dung văn bản tối đa \(LichGuiBaoCaoDMX.gioiHanKyTuVanBan) ký tự.")
-                return
-            }
-            cacNoiDungGui = [LichGuiBaoCaoDMX.maHoaVanBanTuyChinh(vanBan)]
             kieuGui = "text"
         } else {
             guard !noiDungDangChon.isEmpty else {
@@ -914,7 +953,9 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
         for (index, lich) in danhSachLich.enumerated() {
             let tenNhom = danhSachNhom.first(where: { $0.lineGroupId == lich.lineGroupId })?.tenNhom ?? "Nhóm LINE"
             let noiDung: String
-            if let vanBanTuyChinh = lich.noiDungVanBanTuyChinh {
+            if lich.laTongQuanDauCa {
+                noiDung = "📊 Tổng quan (Đầu ca)"
+            } else if let vanBanTuyChinh = lich.noiDungVanBanTuyChinh {
                 noiDung = "💬 \(vanBanTuyChinh)"
             } else {
                 let tenCacBaoCao = lich.cacNoiDung.compactMap { ma in cacNoiDung.first(where: { $0.0 == ma })?.1 }
