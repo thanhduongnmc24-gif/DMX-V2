@@ -7,16 +7,18 @@
   if (!core) return;
   const { state, $, escapeHtml, showToast } = core;
 
-  const LS_BRANCH_KEY = 'dmx275_quo_branch';
-  const LS_NOTES_KEY = 'dmx275_quo_notes';
+  const LS_BRANCH_KEY = 'dmx275_quo_branch_v2';
+  const LS_NOTES_KEY = 'dmx275_quo_notes_v2';
   const LS_BANK_KEY = 'dmx275_quo_bank';
   const LS_SIGN_PREFIX = 'dmx275_quo_sig_';
   const LS_SIGNER_PREFIX = 'dmx275_quo_signer_';
 
   const DEFAULT_NOTES = [
-    '1. Giá trên đã bao gồm thuế VAT',
-    '2. Bảng giá có hiệu lực đến khi hết CTKM của công ty',
-    '3. Hàng mới 100%, Miễn phí giao hàng trong vòng 50Km',
+    '1. Giá đã bao gồm VAT 10%',
+    '2. Bảng giá có hiệu lực trong 07 ngày hoặc hết chương trình khuyến mãi của công ty',
+    '3.Hàng mới 100%, Miễn phí giao hàng trong vòng 50Km',
+    '4. Thanh toán bằng chuyển khoản ( Nhận được chuyển khoản sẽ giao hàng ngay trong ngày)',
+    '5. Thanh toán bằng tiền mặt ngay sau khi giao hàng xong.',
   ];
 
   const DEFAULT_BANK = [
@@ -54,11 +56,7 @@
   }
 
   function getDefaultBranchName() {
-    const t = String(state.user?.tenant_id || '').trim();
-    if (!t || t.toLowerCase() === 'dung' || t.toLowerCase() === 'default') {
-      return 'Điện Máy Xanh';
-    }
-    return `Điện Máy Xanh ${t.toUpperCase()}`;
+    return 'Điện Máy Xanh 275 - Quang Trung, phường Cẩm Thành, tỉnh Quảng Ngãi';
   }
 
   function getDefaultSignerName() {
@@ -112,10 +110,12 @@
     previewUrl: '',
   };
 
-  // Quản lý debounce & abort tìm kiếm theo từng dòng sản phẩm
+  // Quản lý debounce, cache & abort tìm kiếm theo từng dòng sản phẩm
   const searchTimers = new Map();
   const searchAborts = new Map();
   const searchResultsMap = new Map();
+  const searchCache = new Map(); // key: query lower -> { ts, products, source }
+  const SEARCH_CLIENT_CACHE_MS = 5 * 60 * 1000;
 
   /* ==================== ĐỊNH DẠNG TIỀN & ĐỌC SỐ TIẾNG VIỆT ==================== */
   function parseMoney(raw) {
@@ -493,6 +493,13 @@
       return;
     }
 
+    const cacheKey = q.toLowerCase();
+    const cached = searchCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < SEARCH_CLIENT_CACHE_MS) {
+      renderSuggestBox(uid, 'done', cached.products);
+      return;
+    }
+
     const timer = setTimeout(async () => {
       renderSuggestBox(uid, 'loading', []);
       const controller = new AbortController();
@@ -507,15 +514,19 @@
           return;
         }
         const data = await res.json();
+        const products = Array.isArray(data.products) ? data.products : [];
+        if (products.length > 0) {
+          searchCache.set(cacheKey, { ts: Date.now(), products, source: data.source || 'live' });
+        }
         // Đảm bảo input vẫn còn khớp từ khóa người dùng đang gõ
         const item = quoState.items.find((x) => x.uid === uid);
         if (!item || item.name.trim() !== q) return;
-        renderSuggestBox(uid, 'done', Array.isArray(data.products) ? data.products : []);
+        renderSuggestBox(uid, 'done', products);
       } catch (err) {
         if (err && err.name === 'AbortError') return;
         renderSuggestBox(uid, 'error', []);
       }
-    }, 240);
+    }, 200);
 
     searchTimers.set(uid, timer);
   }
@@ -1918,6 +1929,139 @@
     });
   }
 
+  /* ==================== KHO SẢN PHẨM ĐMX (ADMIN CẬP NHẬT TAY) ==================== */
+  let adminCatalogLoaded = false;
+  let adminCatalogSyncing = false;
+  let adminCatalogData = null;
+  const adminSelectedCats = new Set(['tivi', 'tu-lanh', 'may-lanh', 'may-giat', 'dien-thoai']);
+
+  function ensureAdminCatalogPanel() {
+    const isAdmin = state.user?.role === 'admin';
+    let panel = $('quo-admin-catalog-panel');
+    if (!isAdmin) {
+      if (panel) panel.classList.add('hidden');
+      return;
+    }
+
+    const itemsList = $('quo-items-list');
+    if (!itemsList || !itemsList.parentElement) return;
+
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.id = 'quo-admin-catalog-panel';
+      panel.style.cssText =
+        'margin: 0 0 12px 0; padding: 10px 12px; border-radius: 10px; border: 1px solid #cbd5e1; background: #f8fafc; font-size: 13px;';
+      itemsList.parentElement.insertBefore(panel, itemsList);
+    }
+    panel.classList.remove('hidden');
+
+    if (!adminCatalogLoaded && !adminCatalogSyncing) {
+      loadAdminCatalogStatus();
+    } else {
+      renderAdminCatalogPanel();
+    }
+  }
+
+  async function loadAdminCatalogStatus() {
+    try {
+      const res = await fetch('/api/quotation/catalog', { credentials: 'same-origin' });
+      if (!res.ok) return;
+      adminCatalogData = await res.json();
+      adminCatalogLoaded = true;
+      renderAdminCatalogPanel();
+    } catch {}
+  }
+
+  function renderAdminCatalogPanel() {
+    const panel = $('quo-admin-catalog-panel');
+    if (!panel) return;
+    const total = Number(adminCatalogData?.total_products || 0);
+    const updatedAt = Number(adminCatalogData?.updated_at || 0);
+    const updatedStr = updatedAt
+      ? new Date(updatedAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })
+      : 'Chưa đồng bộ';
+    const cats = Array.isArray(adminCatalogData?.categories) ? adminCatalogData.categories : [];
+    const statusText = adminCatalogData?.status === 'running'
+      ? `⏳ ${adminCatalogData?.message || 'Đang cập nhật (web đang tìm trực tiếp từ ĐMX)...'}`
+      : `⚡ Kho sản phẩm ĐMX: ${total} SP • Cập nhật: ${updatedStr}`;
+
+    panel.innerHTML = `
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
+        <div style="font-weight:700; color:#0f172a;">${escapeHtml(statusText)}</div>
+        <button type="button" id="btn-quo-sync-catalog" class="btn-secondary" style="padding:5px 10px; font-size:12px;" ${adminCatalogSyncing ? 'disabled' : ''}>
+          ${adminCatalogSyncing ? '⏳ Đang cập nhật...' : '🔄 Cập nhật ngành hàng đã chọn'}
+        </button>
+      </div>
+      <div id="quo-cat-chips" style="display:flex; flex-wrap:wrap; gap:6px;">
+        ${cats
+          .map((c) => {
+            const active = adminSelectedCats.has(c.id);
+            return `<button type="button" data-cat-id="${escapeHtml(c.id)}" style="padding:4px 9px; border-radius:999px; font-size:12px; font-weight:600; cursor:pointer; border:1px solid ${active ? '#1d4ed8' : '#cbd5e1'}; background:${active ? '#dbeafe' : '#ffffff'}; color:${active ? '#1e3a8a' : '#334155'};">${escapeHtml(c.label)} (${c.count || 0})</button>`;
+          })
+          .join('')}
+      </div>
+      <div id="quo-sync-progress" style="margin-top:6px; font-size:12px; color:#475569;"></div>
+    `;
+
+    panel.querySelectorAll('[data-cat-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (adminCatalogSyncing) return;
+        const cid = btn.getAttribute('data-cat-id');
+        if (!cid) return;
+        if (adminSelectedCats.has(cid)) adminSelectedCats.delete(cid);
+        else adminSelectedCats.add(cid);
+        renderAdminCatalogPanel();
+      });
+    });
+
+    const syncBtn = $('btn-quo-sync-catalog');
+    if (syncBtn) {
+      syncBtn.addEventListener('click', runAdminManualCatalogSync);
+    }
+  }
+
+  async function runAdminManualCatalogSync() {
+    if (adminCatalogSyncing) return;
+    const selected = Array.from(adminSelectedCats);
+    if (selected.length === 0) {
+      showToast('Hãy chọn ít nhất 1 ngành hàng để cập nhật.', 'error');
+      return;
+    }
+
+    adminCatalogSyncing = true;
+    renderAdminCatalogPanel();
+    const prog = $('quo-sync-progress');
+    let totalSaved = 0;
+
+    try {
+      for (let i = 0; i < selected.length; i++) {
+        const cid = selected[i];
+        const label = adminCatalogData?.categories?.find((c) => c.id === cid)?.label || cid;
+        if (prog) {
+          prog.textContent = `⏳ (${i + 1}/${selected.length}) Đang tải ${label} từ dienmayxanh.com (lúc này tìm kiếm lấy trực tiếp từ ĐMX)...`;
+        }
+        const res = await fetch('/api/quotation/catalog', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'sync_category', categoryId: cid }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          totalSaved += Number(data.saved || 0);
+        }
+      }
+      searchCache.clear();
+      await loadAdminCatalogStatus();
+      showToast(`Đã cập nhật xong ${selected.length} ngành hàng (${totalSaved} sản phẩm)!`);
+    } catch (err) {
+      showToast('Cập nhật ngành hàng gặp lỗi: ' + (err?.message || 'lỗi mạng'), 'error');
+    } finally {
+      adminCatalogSyncing = false;
+      renderAdminCatalogPanel();
+    }
+  }
+
   async function openQuotationView() {
     if (!state.user || state.user.role === 'guest' || state.user.role === 'pg_manager') {
       showToast('Mục Báo giá chỉ dành cho cấp Nhân viên trở lên.', 'error');
@@ -1926,6 +2070,7 @@
     bindEventsOnce();
     hydrateUserDefaults();
     renderHeaderFields();
+    ensureAdminCatalogPanel();
     renderItemsList();
     renderNotesCard();
     renderBankCard();

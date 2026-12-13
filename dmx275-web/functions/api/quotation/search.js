@@ -1,7 +1,8 @@
 import { jsonResponse, requireStaff } from '../../_lib/auth.js';
+import { getCatalogSyncState, searchCatalogDb, upsertCatalogProducts } from '../../_lib/dmx-catalog.js';
 
 const DMX_WEB_ORIGIN = 'https://www.dienmayxanh.com';
-const DMX_SEARCH_CACHE_TTL_SEC = 600; // 10 phút
+const DMX_SEARCH_CACHE_TTL_SEC = 1800; // 30 phút
 
 function decodeHtmlEntities(str) {
   return String(str || '')
@@ -275,7 +276,7 @@ async function fetchWithTimeout(url, headers, timeoutMs) {
   }
 }
 
-async function searchDienMayXanh(query, limit = 5) {
+async function searchDienMayXanh(query, limit = 5, context = null) {
   const q = String(query || '').trim();
   if (q.length < 2) return [];
 
@@ -314,28 +315,28 @@ async function searchDienMayXanh(query, limit = 5) {
     }
   };
 
-  // Gọi song song SuggestSearch (nhanh) và trang /tim-kiem (đầy đủ giá gốc + khuyến mãi)
-  const [suggestRaw, searchHtml] = await Promise.all([
-    fetchWithTimeout(
-      `${DMX_WEB_ORIGIN}/aj/Common/SuggestSearch?key=${encoded}`,
-      { ...baseHeaders, Accept: 'text/html,application/json,*/*', 'X-Requested-With': 'XMLHttpRequest' },
-      3500
-    ),
-    fetchWithTimeout(
+  // Bước 1 (Fast-first): Gọi SuggestSearch trước (~200-400ms), có kết quả là trả về ngay
+  const suggestRaw = await fetchWithTimeout(
+    `${DMX_WEB_ORIGIN}/aj/Common/SuggestSearch?key=${encoded}`,
+    { ...baseHeaders, Accept: 'text/html,application/json,*/*', 'X-Requested-With': 'XMLHttpRequest' },
+    2800
+  );
+  if (suggestRaw) pushUnique(parseDmxSuggestHtml(suggestRaw, limit));
+
+  // Chỉ fallback sang trang HTML /tim-kiem khi SuggestSearch không trả về kết quả
+  if (merged.length === 0) {
+    const searchHtml = await fetchWithTimeout(
       `${DMX_WEB_ORIGIN}/tim-kiem?key=${encoded}`,
       { ...baseHeaders, Accept: 'text/html,application/xhtml+xml' },
-      5500
-    ),
-  ]);
+      4500
+    );
+    if (searchHtml) pushUnique(parseDmxSearchHtml(searchHtml, limit));
+  }
 
-  // Ưu tiên kết quả từ /tim-kiem (có đủ giá gốc, giá bán, khuyến mãi), bổ sung bằng SuggestSearch nếu thiếu
-  if (searchHtml) pushUnique(parseDmxSearchHtml(searchHtml, limit));
-  if (merged.length < limit && suggestRaw) pushUnique(parseDmxSuggestHtml(suggestRaw, limit));
-
-  const results = merged.slice(0, limit);
+  const results = merged.slice(0, limit).map((item) => ({ ...item, source: 'live' }));
 
   if (hasEdgeCache && results.length > 0) {
-    caches.default
+    const cachePut = caches.default
       .put(
         cacheKey,
         new Response(JSON.stringify(results), {
@@ -346,6 +347,9 @@ async function searchDienMayXanh(query, limit = 5) {
         })
       )
       .catch(() => {});
+    if (context?.waitUntil) {
+      context.waitUntil(cachePut);
+    }
   }
 
   return results;
@@ -358,13 +362,46 @@ export async function onRequestGet(context) {
 
   const url = new URL(request.url);
   const q = (url.searchParams.get('q') || '').trim();
+  const mode = (url.searchParams.get('mode') || '').trim().toLowerCase();
   const limitRaw = Number(url.searchParams.get('limit') || 5);
   const limit = Math.max(1, Math.min(5, Number.isFinite(limitRaw) ? Math.floor(limitRaw) : 5));
 
   if (q.length < 2) {
-    return jsonResponse({ query: q, products: [] });
+    return jsonResponse({ query: q, products: [], source: 'empty' });
   }
 
-  const products = await searchDienMayXanh(q, limit);
-  return jsonResponse({ query: q, products });
+  // Kiểm tra trạng thái đồng bộ: trong lúc Admin/VPS đang cập nhật kho, ưu tiên lấy trực tiếp từ ĐMX
+  let isSyncRunning = false;
+  if (env?.DB && mode !== 'live') {
+    try {
+      const syncState = await getCatalogSyncState(env.DB);
+      const isFresh = Date.now() - (syncState.updated_at || 0) < 2.5 * 3600 * 1000;
+      isSyncRunning = syncState.status === 'running' && isFresh;
+    } catch {}
+  }
+
+  if (env?.DB && mode !== 'live' && !isSyncRunning) {
+    try {
+      const dbProducts = await searchCatalogDb(env.DB, q, limit);
+      if (dbProducts.length > 0) {
+        return jsonResponse({ query: q, products: dbProducts, source: 'catalog' });
+      }
+    } catch {}
+  }
+
+  const products = await searchDienMayXanh(q, limit, context);
+
+  // Tự học vào kho D1 cho những lần tìm sau
+  if (env?.DB && products.length > 0) {
+    const savePromise = upsertCatalogProducts(env.DB, products, '').catch(() => {});
+    if (context?.waitUntil) {
+      context.waitUntil(savePromise);
+    }
+  }
+
+  return jsonResponse({
+    query: q,
+    products,
+    source: isSyncRunning ? 'live_during_sync' : 'live',
+  });
 }

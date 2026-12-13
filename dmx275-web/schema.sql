@@ -192,3 +192,26 @@ CREATE INDEX IF NOT EXISTS idx_checkins_tenant_nhom ON checkins(tenant_id, nhom,
 CREATE INDEX IF NOT EXISTS idx_coupons_tenant_lookup ON coupons(tenant_id, status, category, coupon_date, model);
 CREATE INDEX IF NOT EXISTS idx_orders_tenant_created ON order_requests(tenant_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_tenant_assignee ON order_requests(tenant_id, assignee_id, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS dmx_product_catalog (
+  id TEXT PRIMARY KEY,
+  category_id TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL,
+  search_norm TEXT NOT NULL,
+  price INTEGER NOT NULL DEFAULT 0,
+  old_price INTEGER NOT NULL DEFAULT 0,
+  promo TEXT NOT NULL DEFAULT '',
+  image_url TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS dmx_catalog_sync_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  status TEXT NOT NULL DEFAULT 'idle',
+  message TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_dmx_catalog_norm ON dmx_product_catalog(search_norm);
+CREATE INDEX IF NOT EXISTS idx_dmx_catalog_cat ON dmx_product_catalog(category_id);

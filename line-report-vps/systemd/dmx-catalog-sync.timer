@@ -1,0 +1,9 @@
+[Unit]
+Description=Run DMX275 catalog sync daily at 06:00 AM Vietnam time (23:00 UTC)
+
+[Timer]
+OnCalendar=*-*-* 23:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

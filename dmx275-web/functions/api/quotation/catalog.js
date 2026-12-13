@@ -1,0 +1,121 @@
+import { jsonResponse, requireAdmin, requireStaff } from '../../_lib/auth.js';
+import {
+  DMX_CATALOG_CATEGORIES,
+  getCatalogSummary,
+  getCatalogSyncState,
+  setCatalogSyncState,
+  syncCategoryLiveFromDmx,
+  upsertCatalogProducts,
+} from '../../_lib/dmx-catalog.js';
+import { parseDmxSearchHtml } from './search.js';
+
+function hasValidSyncSecret(request, env) {
+  const expected = String(env?.SYNC_SECRET || '').trim();
+  if (!expected) return false;
+  const provided = String(request.headers.get('X-Sync-Secret') || '').trim();
+  return provided.length > 0 && provided === expected;
+}
+
+export async function onRequestGet(context) {
+  const { request, env } = context;
+  const auth = await requireStaff(request, env);
+  if (auth.error) return auth.error;
+
+  if (!env?.DB) {
+    return jsonResponse({ error: 'Chưa cấu hình Cloudflare D1.' }, 500);
+  }
+
+  const [syncState, summary] = await Promise.all([
+    getCatalogSyncState(env.DB),
+    getCatalogSummary(env.DB),
+  ]);
+
+  const categories = DMX_CATALOG_CATEGORIES.map((c) => ({
+    id: c.id,
+    label: c.label,
+    count: summary.by_category[c.id]?.count || 0,
+    updated_at: summary.by_category[c.id]?.updated_at || 0,
+  }));
+
+  return jsonResponse({
+    status: syncState.status,
+    message: syncState.message,
+    updated_at: syncState.updated_at,
+    total_products: summary.total_products,
+    categories,
+  });
+}
+
+export async function onRequestPost(context) {
+  const { request, env } = context;
+  if (!env?.DB) {
+    return jsonResponse({ error: 'Chưa cấu hình Cloudflare D1.' }, 500);
+  }
+
+  const isSecretOk = hasValidSyncSecret(request, env);
+  if (!isSecretOk) {
+    const auth = await requireAdmin(request, env);
+    if (auth.error) return auth.error;
+  }
+
+  let body = {};
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: 'Dữ liệu JSON không hợp lệ.' }, 400);
+  }
+
+  const action = String(body?.action || '').trim();
+
+  if (action === 'set_status') {
+    const status = body?.status === 'running' ? 'running' : 'idle';
+    const message = String(body?.message || '').trim();
+    await setCatalogSyncState(env.DB, { status, message });
+    return jsonResponse({ ok: true, status, message });
+  }
+
+  if (action === 'upsert_batch') {
+    const categoryId = String(body?.categoryId || '').trim();
+    const products = Array.isArray(body?.products) ? body.products : [];
+    const saved = await upsertCatalogProducts(env.DB, products, categoryId);
+    return jsonResponse({ ok: true, categoryId, saved });
+  }
+
+  if (action === 'sync_category') {
+    const categoryId = String(body?.categoryId || '').trim();
+    const cat = DMX_CATALOG_CATEGORIES.find((c) => c.id === categoryId);
+    if (!cat) {
+      return jsonResponse({ error: 'Ngành hàng không hợp lệ.' }, 400);
+    }
+
+    await setCatalogSyncState(env.DB, {
+      status: 'running',
+      message: `Đang cập nhật ngành hàng ${cat.label}...`,
+    });
+
+    try {
+      const result = await syncCategoryLiveFromDmx(env.DB, categoryId, parseDmxSearchHtml);
+      await setCatalogSyncState(env.DB, {
+        status: 'idle',
+        message: `Đã cập nhật ${cat.label} (${result.saved} sản phẩm)`,
+      });
+      const summary = await getCatalogSummary(env.DB);
+      return jsonResponse({
+        ok: true,
+        categoryId: cat.id,
+        label: cat.label,
+        fetched: result.fetched,
+        saved: result.saved,
+        total_products: summary.total_products,
+      });
+    } catch (err) {
+      await setCatalogSyncState(env.DB, {
+        status: 'idle',
+        message: `Lỗi cập nhật ${cat.label}: ${err?.message || 'không xác định'}`,
+      }).catch(() => {});
+      return jsonResponse({ error: err?.message || 'Cập nhật thất bại.' }, 500);
+    }
+  }
+
+  return jsonResponse({ error: 'Hành động không được hỗ trợ.' }, 400);
+}
