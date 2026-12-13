@@ -7,9 +7,9 @@
   if (!core) return;
   const { state, $, escapeHtml, showToast } = core;
 
-  const LS_BRANCH_KEY = 'dmx275_quo_branch_v2';
+  const LS_BRANCH_KEY = 'dmx275_quo_branch_v3';
   const LS_NOTES_KEY = 'dmx275_quo_notes_v2';
-  const LS_BANK_KEY = 'dmx275_quo_bank';
+  const LS_BANK_KEY = 'dmx275_quo_bank_v2';
   const LS_SIGN_PREFIX = 'dmx275_quo_sig_';
   const LS_SIGNER_PREFIX = 'dmx275_quo_signer_';
 
@@ -23,8 +23,10 @@
 
   const DEFAULT_BANK = [
     'Chủ tài khoản: CÔNG TY CỔ PHẦN ĐẦU TƯ ĐIỆN MÁY XANH',
-    'Số tài khoản: 979979',
-    'Tại Ngân hàng: NHTMCP QUÂN ĐỘI - CN SỞ GD 2_TPHCM',
+    'Số tài khoản: 239239239',
+    'Ngân hàng: Ngân hàng Quốc Tế – VIB CN Sài Gòn',
+    'Mã ngân hàng: 79314001',
+    'SwiftCode (nước ngoài): VNIBVNVX',
   ];
 
   let nextItemUid = 1;
@@ -56,7 +58,7 @@
   }
 
   function getDefaultBranchName() {
-    return 'Điện Máy Xanh 275 - Quang Trung, phường Cẩm Thành, tỉnh Quảng Ngãi';
+    return 'Số: 661 - Quang Trung, Phường Cẩm Thành, Tỉnh Quảng Ngãi, Việt Nam';
   }
 
   function getDefaultSignerName() {
@@ -940,23 +942,24 @@
 
     // Thông tin công ty bên trái
     ctx.fillStyle = DMX_BLUE;
-    ctx.font = `700 22px ${QUO_FONT}`;
-    ctx.fillText('CÔNG TY CỔ PHẦN THẾ GIỚI DI ĐỘNG', PAD, y + 22);
-    ctx.font = `600 17.5px ${QUO_FONT}`;
+    ctx.font = `700 20px ${QUO_FONT}`;
+    ctx.fillText('CHI NHÁNH CÔNG TY CỔ PHẦN ĐẦU TƯ ĐIỆN MÁY XANH', PAD, y + 20);
+    ctx.font = `600 16px ${QUO_FONT}`;
     ctx.fillStyle = '#1e293b';
-    ctx.fillText(`Chi nhánh: ${branch}`, PAD, y + 48);
-    ctx.font = `400 16px ${QUO_FONT}`;
+    ctx.fillText(`Địa Chỉ: ${branch}`, PAD, y + 45);
+    ctx.font = `400 15.5px ${QUO_FONT}`;
     ctx.fillStyle = '#475569';
-    ctx.fillText('Mã số thuế: 0303217354', PAD, y + 72);
+    ctx.fillText('Mã số thuế: 0303217354-097', PAD, y + 68);
+    ctx.fillText('Điện thoại: 1900232461', PAD, y + 90);
 
     // Tiêu đề đỏ BẢNG BÁO GIÁ bên phải
     ctx.fillStyle = DMX_RED;
     ctx.font = `700 30px ${QUO_FONT}`;
     ctx.textAlign = 'right';
-    ctx.fillText('BẢNG BÁO GIÁ', W - PAD, y + 86);
+    ctx.fillText('BẢNG BÁO GIÁ', W - PAD, y + 88);
     ctx.textAlign = 'left';
 
-    y += 100;
+    y += 108;
 
     // Thanh xanh thương hiệu "Kính gửi Quý khách" bên trái + Ngày báo giá bên phải
     const leftBarW = Math.round(innerW * 0.64);
@@ -1456,14 +1459,14 @@
     // Row 1: Top black bar across B1:G1
     rows.push(`<row r="1" ht="8" customHeight="1">${['B', 'C', 'D', 'E', 'F', 'G'].map((c) => `<c r="${c}1" s="17"/>`).join('')}</row>`);
     // Row 2: Company Name
-    rows.push(`<row r="2" ht="22" customHeight="1">${cellStr('B2', 'CÔNG TY CỔ PHẦN THẾ GIỚI DI ĐỘNG', 1)}</row>`);
+    rows.push(`<row r="2" ht="22" customHeight="1">${cellStr('B2', 'CHI NHÁNH CÔNG TY CỔ PHẦN ĐẦU TƯ ĐIỆN MÁY XANH', 1)}</row>`);
     merges.push('B2:D2');
-    // Row 3: Branch
-    rows.push(`<row r="3" ht="18" customHeight="1">${cellStr('B3', `Chi nhánh: ${branch}`, 2)}</row>`);
+    // Row 3: Branch / Address
+    rows.push(`<row r="3" ht="18" customHeight="1">${cellStr('B3', `Địa Chỉ: ${branch}`, 2)}</row>`);
     merges.push('B3:D3');
-    // Row 4: Tax code + Red Title
+    // Row 4: Tax code + Phone + Red Title
     rows.push(
-      `<row r="4" ht="24" customHeight="1">${cellStr('B4', 'Mã số thuế: 0303217354', 2)}${cellStr('F4', 'BẢNG BÁO GIÁ', 3)}</row>`
+      `<row r="4" ht="24" customHeight="1">${cellStr('B4', 'Mã số thuế: 0303217354-097  |  Điện thoại: 1900232461', 2)}${cellStr('F4', 'BẢNG BÁO GIÁ', 3)}</row>`
     );
     merges.push('B4:D4', 'F4:G4');
     // Row 5: Black header bar + Ngày báo giá

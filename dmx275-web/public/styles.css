@@ -70,11 +70,18 @@ body {
   overflow-x: clip;
   overscroll-behavior-x: none;
   touch-action: pan-y;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', Arial, sans-serif;
   background: var(--bg);
   color: var(--text);
   line-height: 1.5;
   min-height: 100dvh;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
 }
 
 .app-shell {
@@ -5643,7 +5650,7 @@ html[data-theme='dark-neon'] .stk-file-summary {
 .quo-page-title {
   margin: 0;
   font-size: 1.05rem;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.03em;
   color: var(--title-color);
 }
@@ -5678,7 +5685,7 @@ html[data-theme='dark-neon'] .quo-card {
 .quo-card-title {
   margin: 0;
   font-size: 0.94rem;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.02em;
   color: var(--title-color);
 }
@@ -5696,7 +5703,7 @@ html[data-theme='dark-neon'] .quo-card {
 .quo-label {
   display: block;
   font-size: 0.78rem;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.02em;
   color: var(--text);
   margin-bottom: 6px;
@@ -5805,7 +5812,7 @@ html[data-theme='dark-neon'] .quo-card {
   border-radius: 10px;
   padding: 7px 12px;
   font-size: 0.78rem;
-  font-weight: 800;
+  font-weight: 700;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -5840,7 +5847,7 @@ html[data-theme='dark-neon'] .quo-card {
 }
 
 .quo-item-num {
-  font-weight: 800;
+  font-weight: 700;
   font-size: 0.92rem;
   color: var(--text);
   padding-top: 10px;
@@ -5953,7 +5960,7 @@ html[data-theme='dark-neon'] .quo-card {
 
 .quo-suggest-price {
   font-size: 0.84rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--danger);
 }
 
@@ -6010,7 +6017,7 @@ html[data-theme='dark-neon'] .quo-card {
   background: rgba(34, 197, 94, 0.08);
   color: #16a34a;
   font-size: 0.9rem;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.03em;
   cursor: pointer;
 }
@@ -6036,13 +6043,13 @@ html[data-theme='dark-neon'] .quo-btn-add {
 
 .quo-total-label {
   font-size: 0.98rem;
-  font-weight: 900;
+  font-weight: 700;
   color: var(--title-color);
 }
 
 .quo-total-val {
   font-size: 1.28rem;
-  font-weight: 900;
+  font-weight: 700;
   color: #ef4444;
 }
 
@@ -6100,15 +6107,19 @@ html[data-theme='dark-neon'] .quo-btn-add {
 
 .quo-sign-actions {
   display: grid;
-  grid-template-columns: 1fr 1.5fr;
-  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .quo-btn-sign-del,
-.quo-btn-sign-draw {
+.quo-btn-sign-draw,
+#btn-quo-upload-sign {
   min-height: 44px;
   border-radius: 12px;
-  font-size: 0.86rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 6px 8px;
+  white-space: nowrap;
 }
 
 .quo-export-actions {
@@ -6124,8 +6135,8 @@ html[data-theme='dark-neon'] .quo-btn-add {
   border: none;
   border-radius: 14px;
   font-size: 0.95rem;
-  font-weight: 800;
-  letter-spacing: 0.02em;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   color: #ffffff;
   cursor: pointer;
   display: inline-flex;
