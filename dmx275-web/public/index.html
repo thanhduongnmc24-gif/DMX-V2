@@ -138,6 +138,13 @@
           <span>In Sticker</span>
         </button>
 
+        <button class="drawer-item hidden" data-nav="quotation" id="nav-quotation">
+          <svg class="drawer-icon" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M19.5 3.5L18 2l-1.5 1.5L15 2l-1.5 1.5L12 2l-1.5 1.5L9 2 7.5 3.5 6 2 4.5 3.5 3 2v20l1.5-1.5L6 22l1.5-1.5L9 22l1.5-1.5L12 22l1.5-1.5L15 22l1.5-1.5L18 22l1.5-1.5L21 22V2l-1.5 1.5zM19 19.09H5V4.91h14v14.18zM6 15h12v2H6v-2zm0-4h12v2H6v-2zm0-4h12v2H6V7z"/>
+          </svg>
+          <span>Báo giá</span>
+        </button>
+
         <button class="drawer-item" data-nav="staff-schedule" id="nav-staff-schedule">
           <svg class="drawer-icon" viewBox="0 0 24 24" fill="currentColor">
             <path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14v10zm0-12H5V6h14v2zM7 12h5v5H7v-5z"/>
@@ -1382,6 +1389,134 @@
       </section>
 
       <!-- View: Quản trị Admin -->
+      <!-- View: Báo giá (Chỉ Nhân viên trở lên) -->
+      <section id="view-quotation" class="view-section hidden">
+        <div class="quo-wrap">
+          <div class="quo-page-head">
+            <span class="quo-page-icon" aria-hidden="true">🧾</span>
+            <h2 class="quo-page-title">BÁO GIÁ</h2>
+          </div>
+
+          <!-- Khối thông tin chung -->
+          <div class="quo-card">
+            <div class="quo-field">
+              <label for="quo-branch" class="quo-label">
+                CHI NHÁNH <span class="quo-label-hint">— tự lấy theo siêu thị trên app, sửa được</span>
+              </label>
+              <div class="quo-branch-row">
+                <input id="quo-branch" type="text" class="quo-input" placeholder="VD: Điện Máy Xanh Bình Lâm" />
+                <button type="button" id="btn-quo-reset-branch" class="quo-icon-btn" title="Khôi phục tên chi nhánh mặc định">↺</button>
+              </div>
+            </div>
+
+            <div class="quo-field">
+              <label for="quo-customer-name" class="quo-label">KÍNH GỞI KHÁCH HÀNG</label>
+              <input id="quo-customer-name" type="text" class="quo-input" placeholder="Tên khách / công ty" />
+              <button type="button" id="btn-quo-toggle-cust-extra" class="quo-link-btn">+ SĐT / Email / Địa chỉ KH (tuỳ chọn)</button>
+              <div id="quo-customer-extra" class="quo-cust-extra hidden">
+                <input id="quo-customer-phone" type="tel" class="quo-input" placeholder="Số điện thoại khách hàng" />
+                <input id="quo-customer-email" type="email" class="quo-input" placeholder="Email khách hàng" />
+                <input id="quo-customer-address" type="text" class="quo-input" placeholder="Địa chỉ khách hàng" />
+              </div>
+            </div>
+
+            <div class="quo-field" style="margin-bottom:0">
+              <label for="quo-date" class="quo-label">NGÀY BÁO GIÁ</label>
+              <label class="quo-date-pill" for="quo-date">
+                <span id="quo-date-display">ngày 13 thg 12, 2026</span>
+                <input id="quo-date" type="date" class="quo-date-native" />
+              </label>
+            </div>
+          </div>
+
+          <!-- Khối sản phẩm -->
+          <div class="quo-card">
+            <div class="quo-card-head">
+              <h3 class="quo-card-title">SẢN PHẨM</h3>
+              <button type="button" id="btn-quo-reset-all" class="quo-btn-soft">🗑 LÀM BÁO GIÁ MỚI</button>
+            </div>
+
+            <div id="quo-items-list" class="quo-items-list"></div>
+
+            <button type="button" id="btn-quo-add-item" class="quo-btn-add">+ THÊM SẢN PHẨM</button>
+
+            <div class="quo-total-box">
+              <div class="quo-total-row">
+                <span class="quo-total-label">TỔNG CỘNG</span>
+                <span id="quo-total-amount" class="quo-total-val">0 đ</span>
+              </div>
+              <div id="quo-total-words" class="quo-total-words">Bằng chữ: Không đồng.</div>
+            </div>
+          </div>
+
+          <!-- Khối Ghi chú -->
+          <div class="quo-card">
+            <div class="quo-card-head">
+              <div class="quo-card-title-wrap">
+                <h3 class="quo-card-title">GHI CHÚ</h3>
+                <span id="quo-notes-count" class="quo-count-pill">3 dòng</span>
+              </div>
+              <button type="button" id="btn-quo-edit-notes" class="quo-btn-soft">✏️ SỬA</button>
+            </div>
+            <div id="quo-notes-display" class="quo-info-list"></div>
+            <div id="quo-notes-editor" class="quo-editor hidden">
+              <textarea id="quo-notes-textarea" rows="4" class="quo-textarea" placeholder="Mỗi dòng là một mục ghi chú..."></textarea>
+              <div class="quo-editor-actions">
+                <button type="button" id="btn-quo-default-notes" class="btn btn-ghost btn-sm">Mặc định</button>
+                <button type="button" id="btn-quo-cancel-notes" class="btn btn-ghost btn-sm">Hủy</button>
+                <button type="button" id="btn-quo-save-notes" class="btn btn-primary btn-sm">Lưu ghi chú</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Khối Thông tin chuyển khoản -->
+          <div class="quo-card">
+            <div class="quo-card-head">
+              <div class="quo-card-title-wrap">
+                <h3 class="quo-card-title">THÔNG TIN CHUYỂN KHOẢN</h3>
+                <span id="quo-bank-count" class="quo-count-pill">3 dòng</span>
+              </div>
+              <button type="button" id="btn-quo-edit-bank" class="quo-btn-soft">✏️ SỬA</button>
+            </div>
+            <div id="quo-bank-display" class="quo-info-list"></div>
+            <div id="quo-bank-editor" class="quo-editor hidden">
+              <textarea id="quo-bank-textarea" rows="4" class="quo-textarea" placeholder="Nhập thông tin chuyển khoản..."></textarea>
+              <div class="quo-editor-actions">
+                <button type="button" id="btn-quo-default-bank" class="btn btn-ghost btn-sm">Mặc định</button>
+                <button type="button" id="btn-quo-cancel-bank" class="btn btn-ghost btn-sm">Hủy</button>
+                <button type="button" id="btn-quo-save-bank" class="btn btn-primary btn-sm">Lưu thông tin</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Khối Đại diện cửa hàng & Chữ ký tay -->
+          <div class="quo-card">
+            <h3 class="quo-card-title" style="margin-bottom:10px">ĐẠI DIỆN CỬA HÀNG</h3>
+            <div class="quo-field">
+              <label for="quo-signer-name" class="quo-label">
+                TÊN NGƯỜI KÝ <span class="quo-label-hint">— tự lấy tên trên app, sửa được</span>
+              </label>
+              <input id="quo-signer-name" type="text" class="quo-input" placeholder="Nhập họ tên người ký..." />
+            </div>
+
+            <div id="quo-sign-preview" class="quo-sign-preview">
+              <span class="quo-sign-placeholder">Chưa có chữ ký</span>
+            </div>
+
+            <div class="quo-sign-actions">
+              <button type="button" id="btn-quo-clear-sign" class="quo-btn-soft quo-btn-sign-del">🗑 BỎ CHỮ KÝ</button>
+              <button type="button" id="btn-quo-open-sign" class="quo-btn-blue quo-btn-sign-draw">✍️ KÝ TAY</button>
+            </div>
+          </div>
+
+          <!-- 2 nút xuất chính -->
+          <div class="quo-export-actions">
+            <button type="button" id="btn-quo-preview-img" class="quo-btn-green">👁️ XEM ẢNH BÁO GIÁ → CHIA SẺ</button>
+            <button type="button" id="btn-quo-export-xlsx" class="quo-btn-blue">📊 XUẤT FILE EXCEL (CÓ LOGO)</button>
+          </div>
+        </div>
+      </section>
+
       <section id="view-admin" class="view-section hidden">
         <div class="admin-card">
           <div class="admin-card-head">
@@ -2247,6 +2382,47 @@
     </div>
   </div>
 
+  <!-- Modal: Ký tay báo giá -->
+  <div id="quo-sign-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="quo-sign-modal"></div>
+    <div class="modal-dialog modal-sm">
+      <div class="modal-head">
+        <h3>✍️ Ký tay đại diện cửa hàng</h3>
+        <button type="button" class="icon-btn" data-close="quo-sign-modal" aria-label="Đóng">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted" style="margin-top:0">Dùng ngón tay hoặc chuột ký trực tiếp vào khung trắng bên dưới.</p>
+        <div class="quo-sign-pad-wrap">
+          <canvas id="quo-sign-canvas" class="quo-sign-canvas"></canvas>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" id="btn-quo-sign-clear-pad">Xóa ký lại</button>
+        <button type="button" class="btn btn-primary" id="btn-quo-sign-save">Lưu chữ ký</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Xem ảnh báo giá & Chia sẻ -->
+  <div id="quo-preview-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="quo-preview-modal"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-head">
+        <h3>👁️ Xem trước ảnh Báo giá</h3>
+        <button type="button" class="icon-btn" data-close="quo-preview-modal" aria-label="Đóng">&times;</button>
+      </div>
+      <div class="modal-body quo-preview-body">
+        <div id="quo-preview-loading" class="muted" style="text-align:center;padding:24px">⏳ Đang vẽ ảnh báo giá...</div>
+        <img id="quo-preview-img" class="quo-preview-img hidden" alt="Ảnh báo giá" />
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-close="quo-preview-modal">Đóng</button>
+        <button type="button" class="btn btn-ghost" id="btn-quo-download-img">⬇️ Tải ảnh PNG</button>
+        <button type="button" class="btn btn-primary" id="btn-quo-share-img">📤 Chia sẻ ảnh</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Thông báo nổi -->
   <div id="toast" class="toast hidden"></div>
 
@@ -2258,5 +2434,6 @@
   <script src="/area-map.js"></script>
   <script src="/order-processing.js"></script>
   <script src="/sticker-studio.js"></script>
+  <script src="/quotation.js"></script>
 </body>
 </html>
