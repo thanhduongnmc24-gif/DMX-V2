@@ -222,7 +222,49 @@ struct NhanVienQuanLy: Codable, Hashable, Identifiable {
 
     var maNV: String
     var hoTen: String
+    /// ID LINE (MID `u...`) hoặc Tên hiển thị LINE để Bot VPS nhận diện đúng nhân viên khi tương tác.
+    var taiKhoanLine: String = ""
     var id: String { maNV }
+
+    enum CodingKeys: String, CodingKey {
+        case maNV
+        case hoTen
+        case taiKhoanLine
+    }
+
+    init(maNV: String, hoTen: String, taiKhoanLine: String = "") {
+        self.maNV = maNV
+        self.hoTen = hoTen
+        self.taiKhoanLine = Self.chuanHoaTaiKhoanLine(taiKhoanLine)
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        maNV = (try? c.decode(String.self, forKey: .maNV)) ?? ""
+        hoTen = (try? c.decode(String.self, forKey: .hoTen)) ?? ""
+        let rawLine = (try? c.decodeIfPresent(String.self, forKey: .taiKhoanLine)) ?? ""
+        taiKhoanLine = Self.chuanHoaTaiKhoanLine(rawLine)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(maNV, forKey: .maNV)
+        try c.encode(hoTen, forKey: .hoTen)
+        let cleaned = Self.chuanHoaTaiKhoanLine(taiKhoanLine)
+        if !cleaned.isEmpty {
+            try c.encode(cleaned, forKey: .taiKhoanLine)
+        }
+    }
+
+    static func chuanHoaTaiKhoanLine(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        let parts = trimmed
+            .components(separatedBy: CharacterSet(charactersIn: ",;|\n"))
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "@")) }
+            .filter { !$0.isEmpty }
+        return parts.joined(separator: ", ")
+    }
 
     static func soSanhAZ(_ a: NhanVienQuanLy, _ b: NhanVienQuanLy) -> Bool {
         let tenA = a.hoTen.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -239,14 +281,23 @@ struct NhanVienQuanLy: Codable, Hashable, Identifiable {
         for nv in danhSach {
             let ma = KhoDuLieu.chuanHoaMaNV(nv.maNV)
             let ten = nv.hoTen.trimmingCharacters(in: .whitespacesAndNewlines)
+            let lineId = chuanHoaTaiKhoanLine(nv.taiKhoanLine)
             let khoa = !ma.isEmpty ? ma : ten.uppercased()
             guard !khoa.isEmpty else { continue }
             if let cu = mapDuyNhat[khoa] {
-                if ten.count > cu.hoTen.count {
-                    mapDuyNhat[khoa] = NhanVienQuanLy(maNV: !ma.isEmpty ? ma : cu.maNV, hoTen: ten)
-                }
+                let tenChon = ten.count > cu.hoTen.count ? ten : cu.hoTen
+                let lineChon = !lineId.isEmpty ? lineId : cu.taiKhoanLine
+                mapDuyNhat[khoa] = NhanVienQuanLy(
+                    maNV: !ma.isEmpty ? ma : cu.maNV,
+                    hoTen: tenChon,
+                    taiKhoanLine: lineChon
+                )
             } else {
-                mapDuyNhat[khoa] = NhanVienQuanLy(maNV: !ma.isEmpty ? ma : nv.maNV, hoTen: ten)
+                mapDuyNhat[khoa] = NhanVienQuanLy(
+                    maNV: !ma.isEmpty ? ma : nv.maNV,
+                    hoTen: ten,
+                    taiKhoanLine: lineId
+                )
             }
         }
         return Array(mapDuyNhat.values).sorted(by: soSanhAZ)

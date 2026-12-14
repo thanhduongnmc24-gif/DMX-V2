@@ -436,7 +436,7 @@ async function loadVpsSyncCandidates(db) {
 }
 
 async function loadVpsSchedulesAndReminders(db) {
-  const [schedRes, remRes] = await Promise.all([
+  const [schedRes, remRes, grpRes] = await Promise.all([
     db
       .prepare(
         `SELECT l.id, l.line_group_id, l.nguoi_dung_id, l.sieu_thi_id, l.gio, l.cac_thu, l.cac_noi_dung,
@@ -467,6 +467,38 @@ async function loadVpsSchedulesAndReminders(db) {
       )
       .bind(DMX_ROOT_ADMIN)
       .all(),
+    db
+      .prepare(
+        `SELECT n.line_group_id, n.nguoi_dung_id, n.ten_nhom,
+                COALESCE(
+                  (SELECT l.sieu_thi_id
+                   FROM dmx_line_lich_gui l
+                   WHERE l.line_group_id = n.line_group_id
+                     AND l.nguoi_dung_id = n.nguoi_dung_id
+                     AND l.dang_hoat_dong = 1
+                   ORDER BY l.ngay_cap_nhat DESC LIMIT 1),
+                  (SELECT h.sieu_thi_dang_chon
+                   FROM dmx_ho_so h
+                   WHERE h.nguoi_dung_id = n.nguoi_dung_id
+                     AND EXISTS (
+                       SELECT 1 FROM dmx_sieu_thi s
+                       WHERE s.id = h.sieu_thi_dang_chon AND s.nguoi_dung_id = n.nguoi_dung_id
+                     )
+                   LIMIT 1),
+                  (SELECT s.id
+                   FROM dmx_sieu_thi s
+                   WHERE s.nguoi_dung_id = n.nguoi_dung_id
+                   ORDER BY s.ngay_tao ASC LIMIT 1)
+                ) AS sieu_thi_id
+         FROM dmx_line_nhom n
+         INNER JOIN dmx_users u
+           ON u.id = n.nguoi_dung_id
+         WHERE n.dang_hoat_dong = 1
+           AND u.is_active = 1
+           AND (u.cho_dung_bot = 1 OR u.username = ?)`
+      )
+      .bind(DMX_ROOT_ADMIN)
+      .all(),
   ]);
   const schedules = (schedRes?.results || []).map(r => ({
     id: r.id,
@@ -485,7 +517,15 @@ async function loadVpsSchedulesAndReminders(db) {
     bat_nhac_phan_hoi: Number(r.bat_nhac_phan_hoi) === 1,
     so_phut_cho: Number(r.so_phut_cho || 30),
   }));
-  return { schedules, reminders };
+  const groups = (grpRes?.results || [])
+    .filter(r => r.line_group_id && r.nguoi_dung_id && r.sieu_thi_id)
+    .map(r => ({
+      line_group_id: r.line_group_id,
+      nguoi_dung_id: r.nguoi_dung_id,
+      sieu_thi_id: r.sieu_thi_id,
+      ten_nhom: r.ten_nhom || "Nhóm LINE",
+    }));
+  return { schedules, reminders, groups };
 }
 
 function safeJsonParse(raw, fallback) {
@@ -2180,6 +2220,7 @@ async function handleVpsApi(request, env, url) {
         if (schedChanged) {
           payload.schedules = sr.schedules;
           payload.reminders = sr.reminders;
+          payload.groups = sr.groups;
         }
       }
       return jsonResponse(payload);
@@ -2231,8 +2272,8 @@ async function handleVpsApi(request, env, url) {
       if (rawVer !== null && meta.schedVer > 0 && Number(rawVer) === meta.schedVer) {
         return jsonResponse({ unchanged: true, ver: meta.schedVer });
       }
-      const { schedules, reminders } = await loadVpsSchedulesAndReminders(db);
-      return jsonResponse({ schedules, reminders, ver: meta.schedVer });
+      const { schedules, reminders, groups } = await loadVpsSchedulesAndReminders(db);
+      return jsonResponse({ schedules, reminders, groups, ver: meta.schedVer });
     }
 
     // 4. Kiểm tra lịch còn hoạt động ngay trước khi gửi (kèm kiểm tra quyền cho_dung_bot)

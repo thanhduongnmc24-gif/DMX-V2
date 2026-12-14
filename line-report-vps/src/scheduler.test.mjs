@@ -82,7 +82,7 @@ test("extractIncomingMentions handles individual tags and @all (excluding sender
 test("scheduled custom text with @all and @member sends MENTION metadata without loading report data", async () => {
   const folder = await mkdtemp(join(tmpdir(), "dmx-text-schedule-"));
   try {
-    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs"]) {
+    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs", "staff-commands.mjs"]) {
       const content = await readFile(join(srcDir, file), "utf8");
       await writeFile(join(folder, file), content);
     }
@@ -166,7 +166,7 @@ test("scheduled custom text with @all and @member sends MENTION metadata without
 test("overdue mention reminder is sent ONLY via private DM to the account that bound the group (never to the group)", async () => {
   const folder = await mkdtemp(join(tmpdir(), "dmx-mention-dm-"));
   try {
-    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs"]) {
+    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs", "staff-commands.mjs"]) {
       const content = await readFile(join(srcDir, file), "utf8");
       await writeFile(join(folder, file), content);
     }
@@ -286,7 +286,7 @@ test("overdue mention reminder is sent ONLY via private DM to the account that b
 test("VPS scheduler ignores legacy OA C... schedules and excludes botMid when resolving same-name @mentions", async () => {
   const folder = await mkdtemp(join(tmpdir(), "dmx-vps-filter-"));
   try {
-    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs"]) {
+    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs", "staff-commands.mjs"]) {
       const content = await readFile(join(srcDir, file), "utf8");
       await writeFile(join(folder, file), content);
     }
@@ -374,7 +374,7 @@ test("VPS scheduler ignores legacy OA C... schedules and excludes botMid when re
 test("VPS LINE account itself can bind a group with /gannhom and receive overdue mention reports in /kenhbaorieng", async () => {
   const folder = await mkdtemp(join(tmpdir(), "dmx-self-bind-"));
   try {
-    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs"]) {
+    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs", "staff-commands.mjs"]) {
       const content = await readFile(join(srcDir, file), "utf8");
       await writeFile(join(folder, file), content);
     }
@@ -500,7 +500,7 @@ test("VPS LINE account itself can bind a group with /gannhom and receive overdue
 test("VPS scheduler renders JPEG report images natively on VPS (without any pre-uploaded image URL from iOS app)", async () => {
   const folder = await mkdtemp(join(tmpdir(), "dmx-vps-render-"));
   try {
-    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs"]) {
+    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs", "staff-commands.mjs"]) {
       const content = await readFile(join(srcDir, file), "utf8");
       await writeFile(join(folder, file), content);
     }
@@ -902,7 +902,7 @@ test("renderSingleEmployeeHealth (sk_<maNV>) mirrors compact iOS app detail layo
 test("daemon mode uses single /api/vps/poll per tick, caches unchanged schedules/data, and syncs R2 immediately when dataVer increments", async () => {
   const folder = await mkdtemp(join(tmpdir(), "dmx-vps-poll-"));
   try {
-    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs"]) {
+    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs", "staff-commands.mjs"]) {
       const content = await readFile(join(srcDir, file), "utf8");
       await writeFile(join(folder, file), content);
     }

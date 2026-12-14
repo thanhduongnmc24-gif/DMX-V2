@@ -55,8 +55,14 @@ final class ManHinhQuanLyNhanVien: UITableViewController {
         let nv = danhSach[indexPath.row]
         cell.textLabel?.text = "\(indexPath.row + 1). \(nv.hoTen)"
         cell.textLabel?.font = .systemFont(ofSize: 15, weight: .bold)
-        cell.detailTextLabel?.text = "Mã số: \(nv.maNV)"
-        cell.detailTextLabel?.textColor = .secondaryLabel
+        let lineId = NhanVienQuanLy.chuanHoaTaiKhoanLine(nv.taiKhoanLine)
+        if lineId.isEmpty {
+            cell.detailTextLabel?.text = "Mã số: \(nv.maNV) • Bot VPS: Chưa gắn LINE"
+            cell.detailTextLabel?.textColor = .secondaryLabel
+        } else {
+            cell.detailTextLabel?.text = "Mã số: \(nv.maNV) • 🤖 Bot VPS: \(lineId)"
+            cell.detailTextLabel?.textColor = .systemBlue
+        }
         cell.accessoryType = .disclosureIndicator
         return cell
     }
@@ -80,7 +86,11 @@ final class ManHinhQuanLyNhanVien: UITableViewController {
 
     private func hienForm(index: Int?) {
         let cu = index.map { danhSach[$0] }
-        let hop = UIAlertController(title: cu == nil ? "Thêm nhân viên" : "Sửa nhân viên", message: nil, preferredStyle: .alert)
+        let hop = UIAlertController(
+            title: cu == nil ? "Thêm nhân viên" : "Sửa nhân viên",
+            message: "Ô thứ 3 nhập LINE ID (u..., gõ /myid trong nhóm để lấy) hoặc đúng Tên hiển thị LINE để Bot VPS chỉ trả số liệu cho đúng nhân viên này.",
+            preferredStyle: .alert
+        )
         hop.addTextField {
             $0.placeholder = "Mã số (VD: 24939)"
             $0.text = cu?.maNV
@@ -91,12 +101,40 @@ final class ManHinhQuanLyNhanVien: UITableViewController {
             $0.text = cu?.hoTen
             $0.autocapitalizationType = .words
         }
+        hop.addTextField {
+            $0.placeholder = "ID LINE (u...) hoặc Tên LINE (Bot VPS)"
+            $0.text = cu?.taiKhoanLine
+            $0.autocapitalizationType = .none
+            $0.autocorrectionType = .no
+            $0.clearButtonMode = .whileEditing
+        }
         hop.addAction(UIAlertAction(title: "Lưu", style: .default) { [weak self] _ in
-            guard let self, let fields = hop.textFields else { return }
+            guard let self, let fields = hop.textFields, fields.count >= 3 else { return }
             let ma = (fields[0].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let ten = (fields[1].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let lineId = NhanVienQuanLy.chuanHoaTaiKhoanLine(fields[2].text ?? "")
             guard !ma.isEmpty, !ten.isEmpty else { return }
-            let moi = NhanVienQuanLy(maNV: ma, hoTen: ten)
+
+            if !lineId.isEmpty {
+                let normMoi = lineId.lowercased()
+                if let trung = self.danhSach.enumerated().first(where: { idx, item in
+                    if let index, idx == index { return false }
+                    if item.maNV == ma { return false }
+                    let normCu = NhanVienQuanLy.chuanHoaTaiKhoanLine(item.taiKhoanLine).lowercased()
+                    return !normCu.isEmpty && normCu == normMoi
+                })?.element {
+                    let canhBao = UIAlertController(
+                        title: "Trùng tài khoản Bot VPS",
+                        message: "ID/Tên LINE \"\(lineId)\" đang được gắn cho \(trung.hoTen) (\(trung.maNV)). Mỗi nhân viên cần 1 ID LINE riêng để Bot không nhầm số liệu.",
+                        preferredStyle: .alert
+                    )
+                    canhBao.addAction(UIAlertAction(title: "Đã hiểu", style: .default))
+                    self.present(canhBao, animated: true)
+                    return
+                }
+            }
+
+            let moi = NhanVienQuanLy(maNV: ma, hoTen: ten, taiKhoanLine: lineId)
             if let index {
                 self.danhSach[index] = moi
             } else if let viTri = self.danhSach.firstIndex(where: { $0.maNV == ma }) {
@@ -115,11 +153,11 @@ final class ManHinhQuanLyNhanVien: UITableViewController {
     private func hienDanNhanhNhanVien() {
         let hop = UIAlertController(
             title: "Dán nhanh nhiều nhân viên",
-            message: "Dán từ bộ nhớ tạm hoặc nhập (ví dụ: 24939 - Phan Hoàng Sơn):",
+            message: "Dán theo mẫu:\n24939 - Phan Hoàng Sơn\nhoặc kèm ID LINE (Bot VPS):\n24939 - Phan Hoàng Sơn - u123456...",
             preferredStyle: .alert
         )
         hop.addTextField { tf in
-            tf.placeholder = "24939 - Phan Hoàng Sơn"
+            tf.placeholder = "24939 - Phan Hoàng Sơn - u1234..."
             if let clip = UIPasteboard.general.string, !clip.isEmpty {
                 tf.text = clip
             }
@@ -141,13 +179,19 @@ final class ManHinhQuanLyNhanVien: UITableViewController {
         guard !cacDong.isEmpty else { return }
 
         var nvMoi: [NhanVienQuanLy] = []
+        let regBaCot = try? NSRegularExpression(pattern: "^(\\d{3,10})\\s*[-–:\\t|,]\\s*(.+?)\\s*[-–:\\t|,]\\s*(.+)$")
         let regDau = try? NSRegularExpression(pattern: "^(\\d{3,10})\\s*[-–:\\t|,]\\s*(.+)$")
         let regCuoi = try? NSRegularExpression(pattern: "^(.+?)\\s*[-–:\\t|,]\\s*(\\d{3,10})$")
 
         for dong in cacDong {
             let ns = dong as NSString
             let range = NSRange(location: 0, length: ns.length)
-            if let m = regDau?.firstMatch(in: dong, range: range) {
+            if let m = regBaCot?.firstMatch(in: dong, range: range) {
+                let ma = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+                let ten = ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
+                let lineId = NhanVienQuanLy.chuanHoaTaiKhoanLine(ns.substring(with: m.range(at: 3)))
+                nvMoi.append(NhanVienQuanLy(maNV: ma, hoTen: ten, taiKhoanLine: lineId))
+            } else if let m = regDau?.firstMatch(in: dong, range: range) {
                 let ma = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
                 let ten = ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
                 nvMoi.append(NhanVienQuanLy(maNV: ma, hoTen: ten))
@@ -161,7 +205,8 @@ final class ManHinhQuanLyNhanVien: UITableViewController {
 
         for nv in nvMoi {
             if let i = danhSach.firstIndex(where: { $0.maNV == nv.maNV }) {
-                danhSach[i] = nv
+                let giuLine = nv.taiKhoanLine.isEmpty ? danhSach[i].taiKhoanLine : nv.taiKhoanLine
+                danhSach[i] = NhanVienQuanLy(maNV: nv.maNV, hoTen: nv.hoTen, taiKhoanLine: giuLine)
             } else {
                 danhSach.append(nv)
             }

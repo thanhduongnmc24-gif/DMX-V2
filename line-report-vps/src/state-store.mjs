@@ -12,6 +12,7 @@ function emptyState() {
   return {
     groupBinders: {},
     groupLastSeen: {},
+    groupCommandLastSeen: {},
     trackedMentions: [],
     selfReportChannel: null,
     renderedVersions: {},
@@ -25,6 +26,10 @@ export async function loadBotState(filePath = getStateFilePath()) {
     return {
       groupBinders: parsed?.groupBinders && typeof parsed.groupBinders === "object" ? parsed.groupBinders : {},
       groupLastSeen: parsed?.groupLastSeen && typeof parsed.groupLastSeen === "object" ? parsed.groupLastSeen : {},
+      groupCommandLastSeen:
+        parsed?.groupCommandLastSeen && typeof parsed.groupCommandLastSeen === "object"
+          ? parsed.groupCommandLastSeen
+          : {},
       trackedMentions: Array.isArray(parsed?.trackedMentions) ? parsed.trackedMentions : [],
       selfReportChannel:
         parsed?.selfReportChannel && typeof parsed.selfReportChannel === "object" && parsed.selfReportChannel.mid
@@ -43,6 +48,7 @@ export async function saveBotState(state, filePath = getStateFilePath()) {
   const cleaned = {
     groupBinders: state.groupBinders || {},
     groupLastSeen: state.groupLastSeen || {},
+    groupCommandLastSeen: state.groupCommandLastSeen || {},
     trackedMentions: (state.trackedMentions || [])
       .filter((item) => item && (!item.notified || Number(item.createdAt || 0) >= cutoff))
       .slice(-200),

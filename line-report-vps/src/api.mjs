@@ -57,6 +57,7 @@ export async function vpsPollState({ dataVer = 0, schedVer = 0, includeData = tr
     candidates: Array.isArray(data?.candidates) ? data.candidates : null,
     schedules: Array.isArray(data?.schedules) ? data.schedules : null,
     reminders: Array.isArray(data?.reminders) ? data.reminders : null,
+    groups: Array.isArray(data?.groups) ? data.groups : null,
   };
 }
 
@@ -65,6 +66,7 @@ export async function vpsFetchSchedulesAndReminders() {
   return {
     schedules: Array.isArray(data?.schedules) ? data.schedules : [],
     reminders: Array.isArray(data?.reminders) ? data.reminders : [],
+    groups: Array.isArray(data?.groups) ? data.groups : [],
   };
 }
 
