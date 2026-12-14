@@ -32,10 +32,13 @@ import {
   formatAmbiguousEmployeeMessage,
   formatForbiddenOtherEmployeeMessage,
   formatGroupMemberIdsDM,
+  formatInvalidCommandMessage,
   formatMyIdText,
+  formatNoPermissionMessage,
   formatPersonalRevenueText,
   formatStaffHelpText,
   formatUnlinkedEmployeeMessage,
+  getAllowedStaffCommands,
   isArgForbiddenForEmployee,
   matchEmployeeForSender,
   parseStaffCommand,
@@ -919,8 +922,43 @@ async function handleStaffInteractiveCommand({ chat = null, senderMid, parsedCmd
     }
   };
 
-  // 2. Lệnh /myid hoặc /id -> trả mã LINE ID để gửi Quản lý nhập vào Quản lý nhân viên
-  if (parsedCmd.kind === "myid") {
+  const allowedSet = getAllowedStaffCommands(dataset?.caiDat);
+
+  // 2. Lệnh /menu hoặc /help -> hiển thị đúng các lệnh đang được Admin tick chọn
+  if (parsedCmd.kind === "help") {
+    const msg = formatStaffHelpText(matchResult.status === "matched" ? matchResult.employee : null, allowedSet);
+    await sendPrivateOrHint(msg);
+    return;
+  }
+
+  // 3. Nội dung không phải lệnh -> báo "Câu lệnh sai" kèm danh sách lệnh gợi ý được phép dùng
+  if (parsedCmd.kind === "invalid") {
+    await sendPrivateOrHint(formatInvalidCommandMessage(allowedSet));
+    console.log(`STAFF_CMD_INVALID=${sourceGroupMid || "DM"} sender=${senderMid}`);
+    return;
+  }
+
+  // 4. Lệnh quản trị (không dành cho nhân viên) -> báo "Không có quyền"
+  if (parsedCmd.kind === "admin_only") {
+    // Trong nhóm: bỏ qua /gannhom, /chuatraloi, /kenhbaorieng nếu chính Admin/Bot gõ (đã có luồng riêng xử lý)
+    if (chat) {
+      const binder = getBinderForGroup(state, chat.mid);
+      if (senderMid === botMid || (binder?.binderMid && senderMid === binder.binderMid)) return;
+    }
+    await sendPrivateOrHint(formatNoPermissionMessage(allowedSet));
+    console.log(`STAFF_CMD_NO_PERM_ADMIN=${sourceGroupMid || "DM"} sender=${senderMid} cmd=${parsedCmd.cmd}`);
+    return;
+  }
+
+  // 5. Kiểm tra lệnh có được Admin tick chọn trong Quản lý nhân viên hay không
+  if (parsedCmd.kind === "command" && !allowedSet.has(parsedCmd.permKey)) {
+    await sendPrivateOrHint(formatNoPermissionMessage(allowedSet));
+    console.log(`STAFF_CMD_NO_PERM=${sourceGroupMid || "DM"} sender=${senderMid} perm=${parsedCmd.permKey}`);
+    return;
+  }
+
+  // 6. Lệnh myid (nếu được phép) -> trả mã LINE ID để gửi Quản lý nhập vào Quản lý nhân viên
+  if (parsedCmd.kind === "command" && parsedCmd.permKey === "myid") {
     const msg = formatMyIdText({
       senderMid,
       senderDisplayName,
@@ -931,14 +969,7 @@ async function handleStaffInteractiveCommand({ chat = null, senderMid, parsedCmd
     return;
   }
 
-  // 3. Lệnh /menu hoặc /help
-  if (parsedCmd.kind === "help") {
-    const msg = formatStaffHelpText(matchResult.status === "matched" ? matchResult.employee : null);
-    await sendPrivateOrHint(msg);
-    return;
-  }
-
-  // Các lệnh tra cứu số liệu cá nhân bắt buộc nhóm phải gắn với siêu thị & người gửi phải khớp đúng 1 nhân viên
+  // Các lệnh tra cứu số liệu bắt buộc siêu thị đã gắn & người gửi phải khớp đúng 1 nhân viên
   if (!groupStoreInfo?.nguoiDungId || !groupStoreInfo?.sieuThiId) {
     return;
   }
@@ -956,8 +987,8 @@ async function handleStaffInteractiveCommand({ chat = null, senderMid, parsedCmd
 
   const employee = matchResult.employee;
 
-  // Chặn tuyệt đối trường hợp nhân viên cố tình gõ mã NV / tên của người khác (VD: /sk 116719)
-  if (isArgForbiddenForEmployee(parsedCmd.arg, employee)) {
+  // Chặn tuyệt đối trường hợp nhân viên cố tình gõ mã NV / tên của người khác trên lệnh cá nhân
+  if (parsedCmd.scope === "personal" && isArgForbiddenForEmployee(parsedCmd.arg, employee)) {
     await sendPrivateOrHint(formatForbiddenOtherEmployeeMessage(employee));
     console.log(`STAFF_CMD_FORBIDDEN_OTHER=${sourceGroupMid || "DM"} sender=${senderMid} own=${employee.maNV} arg=${parsedCmd.arg}`);
     return;
@@ -968,7 +999,7 @@ async function handleStaffInteractiveCommand({ chat = null, senderMid, parsedCmd
     return;
   }
 
-  if (parsedCmd.kind === "personal_health") {
+  if (parsedCmd.permKey === "sk") {
     const reportKey = `sk_${String(employee.maNV || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "")}`;
     let rendered = null;
     try {
@@ -991,17 +1022,38 @@ async function handleStaffInteractiveCommand({ chat = null, senderMid, parsedCmd
     return;
   }
 
-  if (parsedCmd.kind === "personal_realtime") {
+  if (parsedCmd.permKey === "rt") {
     const text = formatPersonalRevenueText(dataset, employee, { realtimeOnly: true });
     await sendPrivateOrHint(text);
     console.log(`STAFF_CMD_SENT_RT=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${replyTarget}`);
     return;
   }
 
-  if (parsedCmd.kind === "personal_revenue") {
+  if (parsedCmd.permKey === "dt") {
     const text = formatPersonalRevenueText(dataset, employee, { realtimeOnly: false });
     await sendPrivateOrHint(text);
     console.log(`STAFF_CMD_SENT_DT=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${replyTarget}`);
+    return;
+  }
+
+  // Các lệnh toàn siêu thị (CHỈ chạy khi Admin đã tick chọn cấp quyền trong Quản lý nhân viên)
+  if (parsedCmd.scope === "store" && parsedCmd.reportType) {
+    let rendered = null;
+    try {
+      rendered = await renderReportJpeg(parsedCmd.reportType, dataset);
+    } catch (err) {
+      console.error(`STAFF_CMD_RENDER_STORE_FAILED=${parsedCmd.reportType}`, err);
+    }
+    if (rendered?.buffer) {
+      await sendPrivateOrHint(
+        String(rendered.text || `📊 Báo cáo ${parsedCmd.permKey}`).trim(),
+        rendered.buffer,
+        `${parsedCmd.reportType}.jpg`
+      );
+      console.log(`STAFF_CMD_SENT_STORE=${sourceGroupMid || "DM"} nv=${employee.maNV} perm=${parsedCmd.permKey}`);
+    } else {
+      await sendPrivateOrHint("⚠️ Hiện chưa dựng được ảnh báo cáo cho lệnh này. Vui lòng thử lại sau.");
+    }
   }
 }
 
@@ -1372,7 +1424,8 @@ async function scanDirectMessages(groupStoreMap, stateChangedRef) {
 
       const text = String(message?.text ?? message?.raw?.text ?? "").trim();
       const parsedCmd = parseStaffCommand(text, { allowNoSlash: true });
-      if (!parsedCmd || parsedCmd.kind === "list_member_ids") continue;
+      if (!parsedCmd) continue;
+      if (parsedCmd.kind === "list_member_ids") parsedCmd.kind = "admin_only";
 
       // Tìm siêu thị có nhân viên khớp với người nhắn riêng này
       const getName = await resolveContactNames([senderMid]);

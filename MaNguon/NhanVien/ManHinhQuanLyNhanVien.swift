@@ -4,6 +4,8 @@ import UIKit
 
 final class ManHinhQuanLyNhanVien: UITableViewController {
     private var danhSach = NhanVienQuanLy.sapXepAZ(KhoDuLieu.dungChung.caiDat.danhSachNhanVien)
+    private var lenhBotDuocDung = Set(KhoDuLieu.dungChung.caiDat.lenhBotNhanVienDuocDung)
+    private var dangMoChonLenh = true
     var khiLuuXong: (([NhanVienQuanLy]) -> Void)?
 
     override func viewDidLoad() {
@@ -33,11 +35,67 @@ final class ManHinhQuanLyNhanVien: UITableViewController {
         )
     }
 
+    override func numberOfSections(in tableView: UITableView) -> Int {
+        2
+    }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        if section == 0 {
+            return "🤖 Lệnh Bot nhân viên được dùng (\(lenhBotDuocDung.count)/\(CaiDatDMX.tatCaLenhBotNhanVien.count))"
+        }
+        return "👥 Danh sách nhân viên (\(danhSach.count))"
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        if section == 0 {
+            return "Bot OA & Bot VPS chỉ trả lời các lệnh được tick chọn. Lệnh khác sẽ báo không có quyền; nhắn nội dung sai lệnh sẽ báo câu lệnh sai kèm gợi ý."
+        }
+        return nil
+    }
+
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        max(1, danhSach.count)
+        if section == 0 {
+            return dangMoChonLenh ? (1 + CaiDatDMX.tatCaLenhBotNhanVien.count) : 1
+        }
+        return max(1, danhSach.count)
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        if indexPath.section == 0 {
+            if indexPath.row == 0 {
+                let cell = tableView.dequeueReusableCell(withIdentifier: "LenhHeader") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "LenhHeader")
+                cell.textLabel?.numberOfLines = 0
+                cell.detailTextLabel?.numberOfLines = 0
+                cell.textLabel?.font = .systemFont(ofSize: 14.5, weight: .bold)
+                cell.textLabel?.textColor = .systemBlue
+                cell.textLabel?.text = dangMoChonLenh
+                    ? "⚙️ Tick chọn lệnh nhân viên được dùng (Thu gọn ▴)"
+                    : "⚙️ Tick chọn lệnh nhân viên được dùng (Mở rộng ▾)"
+                let dsBat = CaiDatDMX.tatCaLenhBotNhanVien
+                    .map(\.maLenh)
+                    .filter { lenhBotDuocDung.contains($0) }
+                cell.detailTextLabel?.text = dsBat.isEmpty
+                    ? "Đang khóa toàn bộ lệnh nhân viên"
+                    : "Đang bật: \(dsBat.joined(separator: ", "))"
+                cell.detailTextLabel?.textColor = .secondaryLabel
+                cell.accessoryType = .none
+                return cell
+            }
+            let item = CaiDatDMX.tatCaLenhBotNhanVien[indexPath.row - 1]
+            let cell = tableView.dequeueReusableCell(withIdentifier: "LenhItem") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "LenhItem")
+            cell.textLabel?.numberOfLines = 0
+            cell.detailTextLabel?.numberOfLines = 0
+            let daTick = lenhBotDuocDung.contains(item.maLenh)
+            cell.textLabel?.text = item.tenHienThi
+            cell.textLabel?.font = .systemFont(ofSize: 14, weight: daTick ? .semibold : .regular)
+            cell.textLabel?.textColor = daTick ? .label : .secondaryLabel
+            cell.detailTextLabel?.text = item.moTa
+            cell.detailTextLabel?.textColor = .secondaryLabel
+            cell.accessoryType = daTick ? .checkmark : .none
+            cell.tintColor = .systemBlue
+            return cell
+        }
+
         let cell = tableView.dequeueReusableCell(withIdentifier: "NV") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "NV")
         cell.textLabel?.numberOfLines = 0
         cell.textLabel?.lineBreakMode = .byWordWrapping
@@ -67,14 +125,33 @@ final class ManHinhQuanLyNhanVien: UITableViewController {
         return cell
     }
 
+    override func tableView(_ tableView: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
+        indexPath.section == 1 && !danhSach.isEmpty
+    }
+
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        if indexPath.section == 0 {
+            if indexPath.row == 0 {
+                dangMoChonLenh.toggle()
+                tableView.reloadSections(IndexSet(integer: 0), with: .automatic)
+            } else {
+                let ma = CaiDatDMX.tatCaLenhBotNhanVien[indexPath.row - 1].maLenh
+                if lenhBotDuocDung.contains(ma) {
+                    lenhBotDuocDung.remove(ma)
+                } else {
+                    lenhBotDuocDung.insert(ma)
+                }
+                tableView.reloadSections(IndexSet(integer: 0), with: .none)
+            }
+            return
+        }
         guard indexPath.row < danhSach.count else { return }
         sua(indexPath.row)
     }
 
     override func tableView(_ tableView: UITableView, commit editingStyle: UITableViewCell.EditingStyle, forRowAt indexPath: IndexPath) {
-        if editingStyle == .delete, indexPath.row < danhSach.count {
+        if indexPath.section == 1, editingStyle == .delete, indexPath.row < danhSach.count {
             danhSach.remove(at: indexPath.row)
             title = "Nhân viên (\(danhSach.count))"
             tableView.reloadData()
@@ -232,6 +309,9 @@ final class ManHinhQuanLyNhanVien: UITableViewController {
         danhSach = NhanVienQuanLy.sapXepAZ(danhSach)
         var cd = KhoDuLieu.dungChung.caiDat
         cd.danhSachNhanVien = danhSach
+        cd.lenhBotNhanVienDuocDung = CaiDatDMX.tatCaLenhBotNhanVien
+            .map(\.maLenh)
+            .filter { lenhBotDuocDung.contains($0) }
         cd.chiaTargetNganhHang = cd.chiaTargetNganhHang.mapValues { ds in
             ds.filter { ma in danhSach.contains { $0.maNV == ma } }
         }

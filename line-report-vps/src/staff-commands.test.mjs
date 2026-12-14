@@ -7,7 +7,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  DEFAULT_ALLOWED_STAFF_COMMANDS,
+  formatInvalidCommandMessage,
+  formatNoPermissionMessage,
   formatPersonalRevenueText,
+  getAllowedStaffCommands,
   isArgForbiddenForEmployee,
   matchEmployeeForSender,
   parseStaffCommand,
@@ -61,15 +65,91 @@ test("matchEmployeeForSender matches by exact LINE MID first, then display/overr
   assert.equal(r4.status, "unlinked");
 });
 
-test("parseStaffCommand and isArgForbiddenForEmployee strictly block querying another employee", () => {
+test("parseStaffCommand, getAllowedStaffCommands, and isArgForbiddenForEmployee enforce command permissions and block cross-staff lookup", () => {
   const emp = { maNV: "24939", hoTen: "Phan Hoàng Sơn" };
 
+  // Group mode ignores plain chat, DM mode classifies plain chat as invalid
   assert.equal(parseStaffCommand("xin chào mọi người"), null);
-  assert.deepEqual(parseStaffCommand("/sk"), { kind: "personal_health", cmd: "sk", arg: "" });
-  assert.deepEqual(parseStaffCommand("/sk 116719"), { kind: "personal_health", cmd: "sk", arg: "116719" });
-  assert.deepEqual(parseStaffCommand("/dt"), { kind: "personal_revenue", cmd: "dt", arg: "" });
-  assert.deepEqual(parseStaffCommand("/rt"), { kind: "personal_realtime", cmd: "rt", arg: "" });
-  assert.deepEqual(parseStaffCommand("/myid"), { kind: "myid", cmd: "myid", arg: "" });
+  assert.deepEqual(parseStaffCommand("xin chào mọi người", { allowNoSlash: true }), {
+    kind: "invalid",
+    cmd: "xin",
+    arg: "xin chào mọi người",
+  });
+  assert.deepEqual(parseStaffCommand("/lenhkhongtontai"), {
+    kind: "invalid",
+    cmd: "lenhkhongtontai",
+    arg: "/lenhkhongtontai",
+  });
+
+  // Known staff commands
+  assert.deepEqual(parseStaffCommand("/sk"), {
+    kind: "command",
+    permKey: "sk",
+    scope: "personal",
+    reportType: "",
+    cmd: "sk",
+    arg: "",
+  });
+  assert.deepEqual(parseStaffCommand("/sk 116719"), {
+    kind: "command",
+    permKey: "sk",
+    scope: "personal",
+    reportType: "",
+    cmd: "sk",
+    arg: "116719",
+  });
+  assert.deepEqual(parseStaffCommand("/dt"), {
+    kind: "command",
+    permKey: "dt",
+    scope: "personal",
+    reportType: "",
+    cmd: "dt",
+    arg: "",
+  });
+  assert.deepEqual(parseStaffCommand("/rt"), {
+    kind: "command",
+    permKey: "rt",
+    scope: "personal",
+    reportType: "",
+    cmd: "rt",
+    arg: "",
+  });
+  assert.deepEqual(parseStaffCommand("/myid"), {
+    kind: "command",
+    permKey: "myid",
+    scope: "personal",
+    reportType: "",
+    cmd: "myid",
+    arg: "",
+  });
+  assert.deepEqual(parseStaffCommand("tongquan", { allowNoSlash: true }), {
+    kind: "command",
+    permKey: "tongquan",
+    scope: "store",
+    reportType: "luyke_du_kien",
+    cmd: "tongquan",
+    arg: "",
+  });
+  assert.deepEqual(parseStaffCommand("/gannhom"), {
+    kind: "admin_only",
+    cmd: "gannhom",
+    arg: "",
+  });
+
+  // Allowed commands resolution (default vs custom vs empty [])
+  assert.deepEqual([...getAllowedStaffCommands(null)], DEFAULT_ALLOWED_STAFF_COMMANDS);
+  assert.deepEqual([...getAllowedStaffCommands({ lenhBotNhanVienDuocDung: ["sk", "tongquan", "bogus"] })], ["sk", "tongquan"]);
+  assert.deepEqual([...getAllowedStaffCommands({ lenhBotNhanVienDuocDung: [] })], []);
+
+  // Permission & invalid text messages
+  const onlySk = new Set(["sk"]);
+  assert.match(formatNoPermissionMessage(onlySk), /không có quyền/i);
+  assert.match(formatNoPermissionMessage(onlySk), /• sk \(Hồ sơ sức khỏe cá nhân\)/);
+  assert.doesNotMatch(formatNoPermissionMessage(onlySk), /• dt \(/);
+
+  assert.match(formatInvalidCommandMessage(onlySk), /Câu lệnh sai/i);
+  assert.match(formatInvalidCommandMessage(onlySk), /• sk \(Hồ sơ sức khỏe cá nhân\)/);
+  assert.doesNotMatch(formatInvalidCommandMessage(onlySk), /• tongquan \(/);
 
   assert.equal(isArgForbiddenForEmployee("", emp), false);
   assert.equal(isArgForbiddenForEmployee("24939", emp), false);
@@ -481,6 +561,182 @@ test("end-to-end /layid pushes paste-ready list via Bot OA AND 1:1 DM directly t
     assert.match(sonDMs[0].text, /185,5/);
     assert.doesNotMatch(sonDMs[0].text, /499,9|Quỳnh Nga/);
     assert.match(sonDMs[1].text, /chỉ được xem kết quả của chính mình/i);
+  } finally {
+    if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("end-to-end scheduler.mjs enforces ticked lenhBotNhanVienDuocDung, rejects unticked/admin commands with no-permission, and replies invalid text with suggestions", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "dmx-perm-cmd-"));
+  try {
+    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs", "staff-commands.mjs"]) {
+      const content = await readFile(join(srcDir, file), "utf8");
+      await writeFile(join(folder, file), content);
+    }
+    await writeFile(join(folder, "renderer.mjs"), `
+      export const CORE_REPORT_TYPES = ["luyke_du_kien"];
+      export function listEmployeeHealthTypes() { return []; }
+      export function normalizeReportType(t) { return String(t || "").toLowerCase(); }
+      export function mergeMonthDataset(days, store) {
+        return {
+          empty: false,
+          ngay: days[0]?.ngay || "2026-12-14",
+          tenSieuThi: store?.ten_sieu_thi || "ĐMX 275",
+          caiDat: store?.cai_dat || {},
+          duLieu: days[0]?.du_lieu || {},
+        };
+      }
+      export async function renderReportJpeg(type) {
+        return { reportType: type, date: "2026-12-14", buffer: Buffer.from("FAKE_JPG_" + type), text: type };
+      }
+    `);
+
+    const now = Date.now();
+    const stateFile = join(folder, "state.json");
+    await writeFile(
+      stateFile,
+      JSON.stringify({
+        groupBinders: {
+          "c-store275": { binderMid: "ua0000000000000000000000000000001", binderName: "Admin", groupName: "ĐMX 275" },
+        },
+        groupLastSeen: {},
+        groupCommandLastSeen: {
+          "c-store275": { createdTime: now - 60_000, messageId: "m0" },
+        },
+        dmCommandLastSeen: {},
+        trackedMentions: [],
+      })
+    );
+
+    await writeFile(join(folder, "api.mjs"), `
+      export function isVpsR2UploadConfigured() { return false; }
+      export async function uploadRenderedImageToR2() { return { ok: false, skipped: true }; }
+      export async function vpsFetchSchedulesAndReminders() {
+        return {
+          schedules: [],
+          reminders: [],
+          groups: [{ line_group_id: "c-store275", nguoi_dung_id: "uid-1", sieu_thi_id: "sid-1", ten_nhom: "ĐMX 275" }],
+        };
+      }
+      export async function vpsCheckScheduleActive() { return false; }
+      export async function vpsMarkScheduleSent() {}
+      export async function vpsBindGroup() { throw new Error("Unexpected"); }
+      export async function vpsCheckSentImage() { return null; }
+      export async function vpsMarkSentImage() {}
+      export async function vpsFetchSyncCandidates() { return []; }
+      export async function vpsLoadStoreDataset() {
+        return {
+          store: {
+            id: "sid-1",
+            ten_sieu_thi: "ĐMX 275",
+            cai_dat: {
+              // Chỉ tick 2 lệnh: sk và tongquan (KHÔNG tick dt, thidua)
+              lenhBotNhanVienDuocDung: ["sk", "tongquan"],
+              danhSachNhanVien: [
+                { maNV: "24939", hoTen: "Phan Hoàng Sơn", taiKhoanLine: "ub0000000000000000000000000000002" },
+              ],
+            },
+          },
+          days: [{
+            ngay: "2026-12-14",
+            du_lieu: {
+              doanhThuNhanVien: [
+                { maNV: "24939", hoTen: "Phan Hoàng Sơn", doanhThuQD: 185.5, target: 200, soLuong: 22 },
+              ],
+            },
+          }],
+        };
+      }
+    `);
+
+    await writeFile(join(folder, "client.mjs"), `
+      import { appendFileSync } from "node:fs";
+      const sentTexts = [];
+      const sentImages = [];
+      process.on("exit", () => appendFileSync(process.env.DMX_TEST_OUT, JSON.stringify({ sentTexts, sentImages }) + "\\n"));
+      const now = ${now};
+      export async function createLineClient() {
+        const chat = {
+          mid: "c-store275",
+          name: "ĐMX 275",
+          raw: {
+            extra: {
+              groupExtra: {
+                memberMids: {
+                  u_bot: 1,
+                  ua0000000000000000000000000000001: 1,
+                  ub0000000000000000000000000000002: 1,
+                },
+              },
+            },
+          },
+          fetchMessages: async () => [],
+        };
+        return {
+          base: {
+            profile: { mid: "u_bot" },
+            talk: {
+              getAllChatMids: async () => ({ invitedChatMids: [] }),
+              getContacts: async () => [
+                { mid: "ua0000000000000000000000000000001", displayName: "Admin" },
+                { mid: "ub0000000000000000000000000000002", displayName: "Sơn ĐMX-24939" },
+              ],
+              getRecentMessagesV2: async ({ messageBoxId }) => {
+                if (messageBoxId === "ub0000000000000000000000000000002") {
+                  return [
+                    // 1. Lệnh dt không được tick -> báo không có quyền
+                    { id: "dm1", text: "dt", from: "ub0000000000000000000000000000002", createdTime: now - 40_000 },
+                    // 2. Lệnh admin (/layid) trong DM -> báo không có quyền
+                    { id: "dm2", text: "layid", from: "ub0000000000000000000000000000002", createdTime: now - 30_000 },
+                    // 3. Nhắn text thường -> báo câu lệnh sai + gợi ý chỉ gồm sk và tongquan
+                    { id: "dm3", text: "alo anh ơi cho em xem số", from: "ub0000000000000000000000000000002", createdTime: now - 20_000 },
+                    // 4. Lệnh tongquan ĐÃ được tick -> gửi ảnh luyke_du_kien.jpg
+                    { id: "dm4", text: "tongquan", from: "ub0000000000000000000000000000002", createdTime: now - 10_000 },
+                  ];
+                }
+                return [];
+              },
+              sendMessage: async (input) => { sentTexts.push(input); return {}; },
+            },
+            obs: {
+              uploadMediaByE2EE: async (input) => { sentImages.push({ to: input.to, filename: input.filename }); return {}; },
+            },
+          },
+          client: { fetchJoinedChats: async () => [chat] },
+        };
+      }
+    `);
+
+    const output = join(folder, "result.jsonl");
+    const run = spawnSync(process.execPath, [join(folder, "scheduler.mjs"), "--once"], {
+      encoding: "utf8",
+      env: { ...process.env, DMX_TEST_OUT: output, DMX_STATE_PATH: stateFile },
+      timeout: 10_000,
+    });
+    assert.equal(run.status, 0, run.stderr);
+
+    const res = JSON.parse((await readFile(output, "utf8")).trim());
+    const sonTexts = res.sentTexts.filter((m) => m.to === "ub0000000000000000000000000000002");
+
+    // 1. dt (unticked) -> không có quyền + gợi ý sk & tongquan
+    assert.match(sonTexts[0].text, /không có quyền/i);
+    assert.match(sonTexts[0].text, /• sk \(/);
+    assert.match(sonTexts[0].text, /• tongquan \(/);
+    assert.doesNotMatch(sonTexts[0].text, /• dt \(/);
+
+    // 2. layid (admin-only in DM) -> không có quyền
+    assert.match(sonTexts[1].text, /không có quyền/i);
+
+    // 3. text thường -> câu lệnh sai + gợi ý chỉ sk & tongquan
+    assert.match(sonTexts[2].text, /Câu lệnh sai/i);
+    assert.match(sonTexts[2].text, /• sk \(/);
+    assert.match(sonTexts[2].text, /• tongquan \(/);
+    assert.doesNotMatch(sonTexts[2].text, /• dt \(/);
+
+    // 4. tongquan (ticked) -> gửi ảnh luyke_du_kien.jpg
+    assert.equal(res.sentImages.length, 1);
+    assert.equal(res.sentImages[0].to, "ub0000000000000000000000000000002");
+    assert.equal(res.sentImages[0].filename, "luyke_du_kien.jpg");
   } finally {
     if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
   }

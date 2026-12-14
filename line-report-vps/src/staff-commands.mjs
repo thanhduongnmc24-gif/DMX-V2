@@ -1,15 +1,65 @@
 /**
- * Nhận diện nhân viên theo cấu hình `taiKhoanLine` trong mục Quản lý nhân viên của App ĐMX Hub
- * và xử lý các lệnh tra cứu cá nhân trên Bot VPS (cả trong nhóm lẫn chat riêng 1:1).
+ * Nhận diện nhân viên theo cấu hình `taiKhoanLine` trong mục Quản lý nhân viên của App ĐMX Hub,
+ * kiểm tra quyền lệnh (`lenhBotNhanVienDuocDung`) và xử lý lệnh tương tác trên Bot VPS (nhóm & DM 1:1).
  *
  * Nguyên tắc bảo mật tuyệt đối:
- * - Nhân viên chỉ được xem dữ liệu của CHÍNH MÌNH (theo tài khoản LINE đã gắn).
- * - Không bao giờ trả kết quả của nhân viên khác, kể cả khi cố tình nhập mã NV khác.
+ * - Nhân viên chỉ được dùng các lệnh đã tick chọn trong mục Quản lý nhân viên.
+ * - Với lệnh cá nhân (`sk`, `dt`, `rt`), nhân viên chỉ xem được số liệu của CHÍNH MÌNH.
+ * - Lệnh khác không được tick -> báo "Không có quyền".
+ * - Gõ text không phải lệnh -> báo "Câu lệnh sai" + gợi ý các lệnh được phép dùng.
  */
 
 import { normalizeMentionKey } from "./mentions.mjs";
 
 const LINE_MID_REGEX = /^[uU][0-9a-f]{16,64}$/;
+
+export const ALL_STAFF_COMMANDS = [
+  { key: "sk", label: "sk (Hồ sơ sức khỏe cá nhân)", aliases: ["sk", "suckhoe", "hoso"], scope: "personal" },
+  { key: "dt", label: "dt (Doanh thu Lũy kế & Realtime cá nhân)", aliases: ["dt", "doanhthu", "luyke", "lk", "msnv"], scope: "personal" },
+  { key: "rt", label: "rt (Doanh thu Realtime hôm nay cá nhân)", aliases: ["rt", "realtime"], scope: "personal" },
+  { key: "myid", label: "myid (Xem mã LINE ID cá nhân)", aliases: ["myid", "id"], scope: "personal" },
+  { key: "tongquan", label: "tongquan (Tổng quan siêu thị)", aliases: ["tongquan"], scope: "store", reportType: "luyke_du_kien" },
+  { key: "thidua", label: "thidua (Bảng Thi đua Lũy kế siêu thị)", aliases: ["thidua"], scope: "store", reportType: "doanhthu_thidua_luyke" },
+  { key: "bieudo", label: "bieudo (Biểu đồ Realtime tháng)", aliases: ["bieudo", "bieudorealtime"], scope: "store", reportType: "bieu_do_realtime_thang" },
+  { key: "nhanvien", label: "nhanvien (Xếp hạng NV Lũy kế)", aliases: ["nhanvien", "nvluyke", "xephang"], scope: "store", reportType: "xep_hang_nv_luyke" },
+  { key: "nvrealtime", label: "nvrealtime (Xếp hạng NV Realtime)", aliases: ["nvrealtime", "nhanvienrt"], scope: "store", reportType: "xep_hang_nv_realtime" },
+];
+
+export const DEFAULT_ALLOWED_STAFF_COMMANDS = ["sk", "dt", "rt", "myid"];
+
+const ADMIN_ONLY_COMMANDS = new Set([
+  "gannhom",
+  "gannhomvps",
+  "gannhomoa",
+  "chuatraloi",
+  "kenhbaorieng",
+  "lienket",
+  "taikhoan",
+  "huyketnoi",
+  "layid",
+  "idnv",
+  "dsid",
+  "ping",
+]);
+
+const ALIAS_TO_COMMAND = new Map();
+for (const item of ALL_STAFF_COMMANDS) {
+  for (const a of item.aliases) {
+    ALIAS_TO_COMMAND.set(a.toLowerCase(), item);
+  }
+}
+
+export function getAllowedStaffCommands(caiDat) {
+  const validKeys = new Set(ALL_STAFF_COMMANDS.map((c) => c.key));
+  if (caiDat && Array.isArray(caiDat.lenhBotNhanVienDuocDung)) {
+    return new Set(
+      caiDat.lenhBotNhanVienDuocDung
+        .map((k) => String(k || "").trim().toLowerCase())
+        .filter((k) => validKeys.has(k))
+    );
+  }
+  return new Set(DEFAULT_ALLOWED_STAFF_COMMANDS);
+}
 
 function num(v) {
   const n = typeof v === "number" ? v : Number(v);
@@ -104,7 +154,6 @@ export function formatPasteReadyStaffIdsMessage({ groupName = "Nhóm LINE", memb
     const altName = String(m.displayName || "").trim();
     const parsed = parseMemberNameAndMsnv(rawName) || (altName !== rawName ? parseMemberNameAndMsnv(altName) : null);
 
-    // Gộp LINE MID + Tên hiển thị (để cả Bot VPS lẫn Bot OA đều nhận diện chính xác khi nhân viên nhắn riêng)
     const idTokens = [String(m.mid).trim()];
     if (altName && !idTokens.includes(altName)) idTokens.push(altName);
     if (rawName && rawName !== altName && !idTokens.includes(rawName)) idTokens.push(rawName);
@@ -144,10 +193,6 @@ export function formatPasteReadyStaffIdsMessage({ groupName = "Nhóm LINE", memb
 
 /**
  * Khớp người gửi tin nhắn LINE với đúng 1 nhân viên trong `danhSachNhanVien`.
- * - Ưu tiên 1: khớp chính xác LINE ID (`u...` cho Bot VPS hoặc `U...` cho Bot OA) -> an toàn tuyệt đối.
- * - Ưu tiên 2: khớp tên hiển thị / biệt danh LINE (không phân biệt dấu & hoa thường).
- * - Nếu có >= 2 nhân viên trùng cấu hình -> trả về `ambiguous` (từ chối trả số liệu).
- * - Nếu không khớp ai -> trả về `unlinked` (không đoán bừa theo `hoTen`).
  */
 export function matchEmployeeForSender({ senderMid = "", senderNames = [], danhSachNhanVien = [] } = {}) {
   const cleanMid = String(senderMid || "").trim().toLowerCase();
@@ -160,7 +205,6 @@ export function matchEmployeeForSender({ senderMid = "", senderNames = [], danhS
   );
   const staffList = Array.isArray(danhSachNhanVien) ? danhSachNhanVien : [];
 
-  // 1. Ưu tiên khớp chính xác LINE ID (`u...` / `U...`)
   if (cleanMid) {
     const midMatches = [];
     for (const nv of staffList) {
@@ -178,7 +222,6 @@ export function matchEmployeeForSender({ senderMid = "", senderNames = [], danhS
     }
   }
 
-  // 2. Dự phòng khớp tên hiển thị LINE / biệt danh LINE đã khai báo trong `taiKhoanLine`
   if (normalizedSenderNames.length > 0) {
     const nameMatches = [];
     for (const nv of staffList) {
@@ -204,49 +247,56 @@ export function matchEmployeeForSender({ senderMid = "", senderNames = [], danhS
 }
 
 /**
- * Phân tích lệnh tương tác nhân viên trên Bot VPS.
- * - Trong nhóm: bắt buộc có dấu `/` ở đầu để không bắt nhầm chat thường (`allowNoSlash = false`).
- * - Trong chat riêng 1:1: chấp nhận cả có `/` lẫn không có `/` (`allowNoSlash = true`).
+ * Phân tích tin nhắn của nhân viên trên Bot VPS:
+ * - Trong nhóm (`allowNoSlash = false`): chỉ xử lý tin nhắn bắt đầu bằng `/` (tránh bắt nhầm chat thường).
+ * - Trong chat riêng 1:1 (`allowNoSlash = true`): xử lý MỌI tin nhắn; nếu không phải lệnh hợp lệ -> trả `kind: "invalid"`.
  */
 export function parseStaffCommand(rawText, { allowNoSlash = false } = {}) {
   const text = String(rawText || "").trim();
   if (!text) return null;
   if (!allowNoSlash && !text.startsWith("/")) return null;
+
+  if (text === "/") {
+    return { kind: "help", cmd: "menu", arg: "" };
+  }
+
   const match = allowNoSlash
     ? /^\/?([a-zA-Z0-9_]+)(?:\s+([\s\S]+))?$/.exec(text)
     : /^\/([a-zA-Z0-9_]+)(?:\s+([\s\S]+))?$/.exec(text);
-  if (!match) return null;
+
+  if (!match) {
+    return { kind: "invalid", cmd: "", arg: text };
+  }
 
   const cmd = match[1].toLowerCase();
   const arg = String(match[2] || "").trim();
 
-  if (cmd === "myid" || cmd === "id") {
-    return { kind: "myid", cmd, arg };
-  }
   if (cmd === "idnv" || cmd === "dsid" || cmd === "layid") {
     return { kind: "list_member_ids", cmd, arg };
   }
-  if (cmd === "menu" || cmd === "help" || cmd === "lenh") {
+  if (cmd === "menu" || cmd === "help" || cmd === "lenh" || cmd === "trogiup") {
     return { kind: "help", cmd, arg };
   }
-  if (cmd === "sk" || cmd === "suckhoe" || cmd === "hoso") {
-    return { kind: "personal_health", cmd, arg };
+
+  const staffCmd = ALIAS_TO_COMMAND.get(cmd);
+  if (staffCmd) {
+    return {
+      kind: "command",
+      permKey: staffCmd.key,
+      scope: staffCmd.scope,
+      reportType: staffCmd.reportType || "",
+      cmd,
+      arg,
+    };
   }
-  if (cmd === "dt" || cmd === "doanhthu" || cmd === "luyke" || cmd === "lk" || cmd === "msnv") {
-    return { kind: "personal_revenue", cmd, arg };
+
+  if (ADMIN_ONLY_COMMANDS.has(cmd)) {
+    return { kind: "admin_only", cmd, arg };
   }
-  if (cmd === "rt" || cmd === "realtime") {
-    return { kind: "personal_realtime", cmd, arg };
-  }
-  return null;
+
+  return { kind: "invalid", cmd, arg: text };
 }
 
-/**
- * Kiểm tra nếu nhân viên truyền tham số (VD: `/sk 116719`) thì tham số đó có phải của người khác hay không.
- * - Không truyền tham số -> hợp lệ (mặc định xem của chính mình).
- * - Truyền đúng mã NV của chính mình -> hợp lệ.
- * - Truyền mã NV hoặc tên người khác -> BỊ CHẶN!
- */
 export function isArgForbiddenForEmployee(arg, employee) {
   const cleanArg = String(arg || "").trim();
   if (!cleanArg) return false;
@@ -260,6 +310,30 @@ export function isArgForbiddenForEmployee(arg, employee) {
   if (ownName && argName === ownName) return false;
 
   return true;
+}
+
+export function formatSuggestedCommandsLines(allowedSet) {
+  const allowed = ALL_STAFF_COMMANDS.filter((c) => allowedSet.has(c.key));
+  if (allowed.length === 0) {
+    return ["• (Hiện Quản lý chưa bật lệnh nào cho nhân viên)"];
+  }
+  return allowed.map((c) => `• ${c.label}`);
+}
+
+export function formatNoPermissionMessage(allowedSet) {
+  return [
+    "⛔ Bạn không có quyền sử dụng lệnh này.",
+    "",
+    "📋 Các lệnh bạn được phép dùng:",
+    ...formatSuggestedCommandsLines(allowedSet),
+  ].join("\n");
+}
+
+export function formatInvalidCommandMessage(allowedSet) {
+  return [
+    "❌ Câu lệnh sai. Vui lòng nhập đúng một trong các lệnh gợi ý sau:",
+    ...formatSuggestedCommandsLines(allowedSet),
+  ].join("\n");
 }
 
 export function formatUnlinkedEmployeeMessage({ senderMid, senderDisplayName }) {
@@ -283,20 +357,17 @@ export function formatAmbiguousEmployeeMessage() {
 export function formatForbiddenOtherEmployeeMessage(employee) {
   const ma = String(employee?.maNV || "").trim();
   const ten = String(employee?.hoTen || "").trim();
-  return `⛔ Bạn chỉ được xem kết quả của chính mình (${ma}${ten ? ` - ${ten}` : ""}), không thể tra cứu số liệu của nhân viên khác.`;
+  return `⛔ Bạn không có quyền xem dữ liệu của nhân viên khác. Bạn chỉ được xem kết quả của chính mình (${ma}${ten ? ` - ${ten}` : ""}).`;
 }
 
-export function formatStaffHelpText(employee = null) {
+export function formatStaffHelpText(employee = null, allowedSet = new Set(DEFAULT_ALLOWED_STAFF_COMMANDS)) {
   const header = employee
-    ? `📋 LỆNH TRA CỨU CÁ NHÂN — ${employee.hoTen} (${employee.maNV})`
+    ? `📋 LỆNH ĐƯỢC PHÉP DÙNG — ${employee.hoTen} (${employee.maNV})`
     : "📋 LỆNH TRA CỨU CÁ NHÂN (BOT VPS & BOT OA)";
   return [
     header,
-    "• /sk hoặc suckhoe — Xem ảnh hồ sơ sức khỏe cá nhân",
-    "• /dt hoặc doanhthu — Xem doanh thu Lũy kế & Realtime cá nhân",
-    "• /rt hoặc realtime — Xem doanh thu Realtime hôm nay của bạn",
-    "• /myid — Lấy mã LINE ID để gắn vào Quản lý nhân viên",
-    "🔒 Bạn có thể nhắn riêng cho Bot OA hoặc Bot VPS đều được. Kết quả chỉ trả riêng cho chính bạn.",
+    ...formatSuggestedCommandsLines(allowedSet),
+    "🔒 Bạn có thể nhắn riêng cho Bot OA hoặc Bot VPS đều được.",
   ].join("\n");
 }
 
@@ -320,9 +391,6 @@ export function formatGroupMemberIdsDM(groupName, members = [], danhSachNhanVien
   return formatPasteReadyStaffIdsMessage({ groupName, members, danhSachNhanVien });
 }
 
-/**
- * Tạo báo cáo văn bản cá nhân CHỈ chứa số liệu của đúng `employee` (tuyệt đối không kèm số liệu NV khác).
- */
 export function formatPersonalRevenueText(dataset, employee, { realtimeOnly = false } = {}) {
   const dl = dataset?.duLieu && typeof dataset.duLieu === "object" ? dataset.duLieu : {};
   const maTarget = normalizeMaNV(employee?.maNV);
@@ -397,6 +465,6 @@ export function formatPersonalRevenueText(dataset, employee, { realtimeOnly = fa
   }
 
   lines.push("━━━━━━━━━━━━━━━━━━");
-  lines.push("💡 Gõ sk để xem ảnh Hồ sơ sức khỏe chi tiết của riêng bạn.");
+  lines.push("💡 Gõ menu để xem các lệnh bạn được phép dùng.");
   return lines.join("\n");
 }

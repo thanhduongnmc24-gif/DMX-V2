@@ -1156,45 +1156,129 @@ function formatStaffPersonalRevenueOA(duLieu, ngay, tenSieuThi, employee, { real
   return lines.join("\n");
 }
 
-function staffMenuReportOA(employee = null) {
-  const buttons = [
-    ["Sức khỏe cá nhân", "sk"],
-    ["Doanh thu cá nhân", "dt"],
-    ["Realtime hôm nay", "rt"],
-    ["Mã LINE của tôi", "myid"],
-  ];
+const ALL_STAFF_COMMANDS_OA = [
+  { key: "sk", btn: "Sức khỏe", label: "sk (Hồ sơ sức khỏe cá nhân)", aliases: ["sk", "suckhoe", "hoso"], scope: "personal" },
+  { key: "dt", btn: "Doanh thu", label: "dt (Doanh thu Lũy kế & Realtime cá nhân)", aliases: ["dt", "doanhthu", "luyke", "lk", "msnv"], scope: "personal" },
+  { key: "rt", btn: "Realtime", label: "rt (Doanh thu Realtime hôm nay cá nhân)", aliases: ["rt", "realtime"], scope: "personal" },
+  { key: "myid", btn: "Mã LINE", label: "myid (Xem mã LINE ID cá nhân)", aliases: ["myid", "id"], scope: "personal" },
+  { key: "tongquan", btn: "Tổng quan", label: "tongquan (Tổng quan siêu thị)", aliases: ["tongquan"], scope: "store", loai: "tongquan" },
+  { key: "thidua", btn: "Thi đua", label: "thidua (Bảng Thi đua Lũy kế siêu thị)", aliases: ["thidua"], scope: "store", loai: "thidua" },
+  { key: "bieudo", btn: "Biểu đồ RT", label: "bieudo (Biểu đồ Realtime tháng)", aliases: ["bieudo", "bieudorealtime"], scope: "store", loai: "bieu_do_realtime_thang" },
+  { key: "nhanvien", btn: "XH NV LK", label: "nhanvien (Xếp hạng NV Lũy kế)", aliases: ["nhanvien", "nvluyke", "xephang"], scope: "store", loai: "nhanvien" },
+  { key: "nvrealtime", btn: "XH NV RT", label: "nvrealtime (Xếp hạng NV Realtime)", aliases: ["nvrealtime", "nhanvienrt"], scope: "store", loai: "xep_hang_nv_realtime" },
+];
+const DEFAULT_STAFF_COMMANDS_OA = ["sk", "dt", "rt", "myid"];
+const ADMIN_ONLY_COMMANDS_OA = new Set([
+  "gannhom", "gannhomvps", "gannhomoa", "chuatraloi", "kenhbaorieng",
+  "layid", "idnv", "dsid", "lienket", "taikhoan", "huyketnoi", "ping",
+]);
+
+function getAllowedStaffCommandsOA(caiDat) {
+  const valid = new Set(ALL_STAFF_COMMANDS_OA.map(c => c.key));
+  if (caiDat && Array.isArray(caiDat.lenhBotNhanVienDuocDung)) {
+    return new Set(
+      caiDat.lenhBotNhanVienDuocDung
+        .map(k => String(k || "").trim().toLowerCase())
+        .filter(k => valid.has(k))
+    );
+  }
+  return new Set(DEFAULT_STAFF_COMMANDS_OA);
+}
+
+function buildStaffQuickReplyOA(allowedSet) {
+  const items = ALL_STAFF_COMMANDS_OA
+    .filter(c => allowedSet.has(c.key))
+    .slice(0, 12)
+    .map(c => ({
+      type: "action",
+      action: { type: "message", label: c.btn, text: c.key },
+    }));
+  return items.length ? { items } : undefined;
+}
+
+function formatSuggestedStaffLinesOA(allowedSet) {
+  const allowed = ALL_STAFF_COMMANDS_OA.filter(c => allowedSet.has(c.key));
+  if (!allowed.length) return ["• (Hiện Quản lý chưa bật lệnh nào cho nhân viên)"];
+  return allowed.map(c => `• ${c.label}`);
+}
+
+function staffMenuReportOA(employee = null, allowedSet = new Set(DEFAULT_STAFF_COMMANDS_OA)) {
   const header = employee
-    ? `📋 LỆNH TRA CỨU CÁ NHÂN — ${employee.hoTen} (${employee.maNV})`
+    ? `📋 LỆNH ĐƯỢC PHÉP DÙNG — ${employee.hoTen} (${employee.maNV})`
     : "📋 LỆNH TRA CỨU CÁ NHÂN (BOT OA)";
-  return {
+  const report = {
     text: [
       header,
-      "• sk / suckhoe — Xem ảnh Hồ sơ sức khỏe của riêng bạn",
-      "• dt / doanhthu — Xem doanh thu Lũy kế & Realtime của bạn",
-      "• rt / realtime — Xem doanh thu Realtime hôm nay của bạn",
-      "• myid — Xem LINE ID để gửi Quản lý gắn vào App",
-      "🔒 Bạn có thể nhắn riêng cho Bot OA hoặc Bot VPS đều được. Kết quả chỉ trả riêng cho chính bạn.",
+      ...formatSuggestedStaffLinesOA(allowedSet),
+      "🔒 Bạn có thể nhắn riêng cho Bot OA hoặc Bot VPS đều được.",
     ].join("\n"),
-    quickReply: {
-      items: buttons.map(([label, text]) => ({
-        type: "action",
-        action: { type: "message", label, text },
-      })),
-    },
   };
+  const qr = buildStaffQuickReplyOA(allowedSet);
+  if (qr) report.quickReply = qr;
+  return report;
+}
+
+function staffNoPermissionReportOA(allowedSet) {
+  const report = {
+    text: [
+      "⛔ Bạn không có quyền sử dụng lệnh này.",
+      "",
+      "📋 Các lệnh bạn được phép dùng:",
+      ...formatSuggestedStaffLinesOA(allowedSet),
+    ].join("\n"),
+  };
+  const qr = buildStaffQuickReplyOA(allowedSet);
+  if (qr) report.quickReply = qr;
+  return report;
+}
+
+function staffInvalidCommandReportOA(allowedSet) {
+  const report = {
+    text: [
+      "❌ Câu lệnh sai. Vui lòng nhập đúng một trong các lệnh gợi ý sau:",
+      ...formatSuggestedStaffLinesOA(allowedSet),
+    ].join("\n"),
+  };
+  const qr = buildStaffQuickReplyOA(allowedSet);
+  if (qr) report.quickReply = qr;
+  return report;
 }
 
 async function handleStaffDirectMessageOA(env, rawCommand, lineUserId) {
-  const cleaned = String(rawCommand || "").trim().replace(/^\/+/, "").trim();
-  const parts = cleaned.split(/\s+/);
-  const cmd = (parts[0] || "").toLowerCase();
-  const arg = parts.slice(1).join(" ").trim();
+  const raw = String(rawCommand || "").trim();
+  const cleaned = raw.replace(/^\/+/, "").trim();
+  const tokenMatch = /^([a-zA-Z0-9_]+)(?:\s+([\s\S]+))?$/.exec(cleaned);
+  const cmd = tokenMatch ? tokenMatch[1].toLowerCase() : "";
+  const arg = tokenMatch ? String(tokenMatch[2] || "").trim() : "";
 
   const profile = await getLineUserProfile(env.LINE_CHANNEL_ACCESS_TOKEN, lineUserId);
   const displayName = profile?.displayName || "";
   const match = await findStaffForDirectMessageOA(env, lineUserId, displayName);
+  const allowedSet = getAllowedStaffCommandsOA(match.status === "matched" ? match.caiDat : null);
 
-  if (cmd === "myid" || cmd === "id") {
+  if (raw === "/" || ["menu", "help", "trogiup", "lenh"].includes(cmd)) {
+    return staffMenuReportOA(match.status === "matched" ? match.employee : null, allowedSet);
+  }
+
+  const matchedCmd = cmd ? ALL_STAFF_COMMANDS_OA.find(c => c.aliases.includes(cmd)) : null;
+
+  // 1. Lệnh hệ thống / quản trị -> báo không có quyền
+  if (cmd && ADMIN_ONLY_COMMANDS_OA.has(cmd)) {
+    return staffNoPermissionReportOA(allowedSet);
+  }
+
+  // 2. Không phải lệnh hợp lệ (text chat thường, gõ sai chính tả...) -> báo câu lệnh sai + gợi ý lệnh được phép dùng
+  if (!matchedCmd) {
+    return staffInvalidCommandReportOA(allowedSet);
+  }
+
+  // 3. Lệnh hợp lệ nhưng không được Admin tick chọn trong Quản lý nhân viên -> báo không có quyền
+  if (!allowedSet.has(matchedCmd.key)) {
+    return staffNoPermissionReportOA(allowedSet);
+  }
+
+  // 4. Lệnh myid (khi được phép)
+  if (matchedCmd.key === "myid") {
     const lines = [
       "🆔 THÔNG TIN LINE CỦA BẠN (BOT OA)",
       `• LINE ID: ${lineUserId}`,
@@ -1206,20 +1290,6 @@ async function handleStaffDirectMessageOA(env, rawCommand, lineUserId) {
       lines.push("• Trạng thái: Chưa gắn nhân viên (gửi LINE ID hoặc Tên hiển thị cho Quản lý nhập vào Quản lý nhân viên).");
     }
     return { text: lines.join("\n") };
-  }
-
-  if (rawCommand === "/" || ["menu", "help", "trogiup", "lenh"].includes(cmd)) {
-    return staffMenuReportOA(match.status === "matched" ? match.employee : null);
-  }
-
-  const staffCmds = ["sk", "suckhoe", "hoso", "dt", "doanhthu", "luyke", "lk", "msnv", "rt", "realtime"];
-  const managerOnlyCmds = ["tongquan", "nhanvien", "nvrealtime", "thidua", "bieudo", "bieudorealtime"];
-
-  if (managerOnlyCmds.includes(cmd)) {
-    return { text: "⛔ Lệnh này chỉ dành cho Quản lý. Bạn có thể gõ sk, dt hoặc rt để xem kết quả cá nhân của chính mình." };
-  }
-  if (!staffCmds.includes(cmd)) {
-    return null;
   }
 
   if (match.status === "unlinked") {
@@ -1237,12 +1307,12 @@ async function handleStaffDirectMessageOA(env, rawCommand, lineUserId) {
   }
 
   const emp = match.employee;
-  if (isArgForbiddenForStaffOA(arg, emp)) {
-    return { text: `⛔ Bạn chỉ được xem kết quả của chính mình (${emp.maNV} - ${emp.hoTen}), không thể tra cứu số liệu của nhân viên khác.` };
+  if (matchedCmd.scope === "personal" && isArgForbiddenForStaffOA(arg, emp)) {
+    return { text: `⛔ Bạn không có quyền xem dữ liệu của nhân viên khác. Bạn chỉ được xem kết quả của chính mình (${emp.maNV} - ${emp.hoTen}).` };
   }
 
   const { ngay, duLieu } = await docDuLieuNgay(env, match.nguoiDungId, match.sieuThiId, "");
-  if (["sk", "suckhoe", "hoso"].includes(cmd)) {
+  if (matchedCmd.key === "sk") {
     const anhSan = await layAnhBaoCaoDaTaoSan(env, match.nguoiDungId, "sk", match.sieuThiId, ngay, emp.maNV);
     const summaryText = formatStaffPersonalRevenueOA(duLieu, ngay, match.tenSieuThi, emp, { realtimeOnly: false });
     if (anhSan?.url) {
@@ -1255,11 +1325,20 @@ async function handleStaffDirectMessageOA(env, rawCommand, lineUserId) {
     return { text: summaryText };
   }
 
-  if (["rt", "realtime"].includes(cmd)) {
+  if (matchedCmd.key === "rt") {
     return { text: formatStaffPersonalRevenueOA(duLieu, ngay, match.tenSieuThi, emp, { realtimeOnly: true }) };
   }
 
-  return { text: formatStaffPersonalRevenueOA(duLieu, ngay, match.tenSieuThi, emp, { realtimeOnly: false }) };
+  if (matchedCmd.key === "dt") {
+    return { text: formatStaffPersonalRevenueOA(duLieu, ngay, match.tenSieuThi, emp, { realtimeOnly: false }) };
+  }
+
+  // Các lệnh toàn siêu thị (CHỈ chạy khi Admin đã tick chọn trong Quản lý nhân viên)
+  if (matchedCmd.scope === "store" && matchedCmd.loai) {
+    return await loadDmxReport(env, matchedCmd.loai, "", match.nguoiDungId, "", match.sieuThiId, "");
+  }
+
+  return staffInvalidCommandReportOA(allowedSet);
 }
 
 async function handleLineEvent(event, env) {

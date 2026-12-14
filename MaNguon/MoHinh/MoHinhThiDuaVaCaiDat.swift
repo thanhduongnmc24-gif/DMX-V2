@@ -581,6 +581,12 @@ struct DongXepHangEventNhanVien: Hashable {
     }
 }
 
+struct MucLenhBotNhanVien: Hashable {
+    let maLenh: String
+    let tenHienThi: String
+    let moTa: String
+}
+
 struct CaiDatDMX: Codable {
     static let khoaKhongChonMonThiDua = "__KHONG_CHON_MON_NAO__"
     static let geminiKeyMacDinh = ""
@@ -591,6 +597,8 @@ struct CaiDatDMX: Codable {
     var danhSachCumTuLocBo: [String] = []
     var soCotXuatAnh: Int = 3
     var danhSachNhanVien: [NhanVienQuanLy] = CaiDatDMX.nhanVienMau
+    /// Danh sách mã lệnh Bot (OA & VPS) nhân viên được phép dùng (tick chọn trong Quản lý nhân viên).
+    var lenhBotNhanVienDuocDung: [String] = CaiDatDMX.lenhBotNhanVienMacDinh
     var chiaTargetNganhHang: [String: [String]] = [:]
     var mucTieuDoanhThuQDThang: [String: Double] = [:]
     var phanTramTargetLuyKe: Double = 100
@@ -621,6 +629,7 @@ struct CaiDatDMX: Codable {
         case danhSachCumTuLocBo
         case soCotXuatAnh
         case danhSachNhanVien
+        case lenhBotNhanVienDuocDung
         case chiaTargetNganhHang
         case mucTieuDoanhThuQDThang
         case phanTramTargetLuyKe
@@ -644,6 +653,20 @@ struct CaiDatDMX: Codable {
         case danhSachDotThiDua
         case idDotThiDuaDangChon
     }
+
+    static let tatCaLenhBotNhanVien: [MucLenhBotNhanVien] = [
+        .init(maLenh: "sk", tenHienThi: "sk — Hồ sơ sức khỏe cá nhân", moTa: "Lệnh: sk, suckhoe • Chỉ xem ảnh sức khỏe của chính mình"),
+        .init(maLenh: "dt", tenHienThi: "dt — Doanh thu Lũy kế & Realtime", moTa: "Lệnh: dt, doanhthu, luyke, msnv • Chỉ xem số của chính mình"),
+        .init(maLenh: "rt", tenHienThi: "rt — Doanh thu Realtime hôm nay", moTa: "Lệnh: rt, realtime • Chỉ xem số Realtime của chính mình"),
+        .init(maLenh: "myid", tenHienThi: "myid — Xem mã LINE ID cá nhân", moTa: "Lệnh: myid, id • Xem mã LINE ID & trạng thái gắn NV"),
+        .init(maLenh: "tongquan", tenHienThi: "tongquan — Tổng quan siêu thị", moTa: "Lệnh: tongquan • Báo cáo tổng quan Lũy kế dự kiến toàn ST"),
+        .init(maLenh: "thidua", tenHienThi: "thidua — Bảng Thi đua siêu thị", moTa: "Lệnh: thidua • Báo cáo Thi đua Lũy kế toàn ST"),
+        .init(maLenh: "bieudo", tenHienThi: "bieudo — Biểu đồ Realtime tháng", moTa: "Lệnh: bieudo • Biểu đồ Realtime theo ngày trong tháng"),
+        .init(maLenh: "nhanvien", tenHienThi: "nhanvien — Xếp hạng NV Lũy kế", moTa: "Lệnh: nhanvien, xephang • Bảng xếp hạng toàn bộ nhân viên"),
+        .init(maLenh: "nvrealtime", tenHienThi: "nvrealtime — Xếp hạng NV Realtime", moTa: "Lệnh: nvrealtime • Bảng xếp hạng Realtime toàn bộ nhân viên"),
+    ]
+
+    static let lenhBotNhanVienMacDinh: [String] = ["sk", "dt", "rt", "myid"]
 
     static let nhanVienMau: [NhanVienQuanLy] = [
         .init(maNV: "116719", hoTen: "Đinh Thị Quỳnh Nga"),
@@ -671,6 +694,7 @@ struct CaiDatDMX: Codable {
         danhSachCumTuLocBo: [String] = [],
         soCotXuatAnh: Int = 3,
         danhSachNhanVien: [NhanVienQuanLy] = CaiDatDMX.nhanVienMau,
+        lenhBotNhanVienDuocDung: [String] = CaiDatDMX.lenhBotNhanVienMacDinh,
         chiaTargetNganhHang: [String: [String]] = [:],
         mucTieuDoanhThuQDThang: [String: Double] = [:],
         phanTramTargetLuyKe: Double = 100,
@@ -708,6 +732,7 @@ struct CaiDatDMX: Codable {
             dsNV.append(.init(maNV: "65257", hoTen: "Phan Thương Vĩnh"))
         }
         self.danhSachNhanVien = NhanVienQuanLy.sapXepAZ(dsNV)
+        self.lenhBotNhanVienDuocDung = lenhBotNhanVienDuocDung
         self.chiaTargetNganhHang = chiaTargetNganhHang
         self.mucTieuDoanhThuQDThang = mucTieuDoanhThuQDThang
         self.phanTramTargetLuyKe = min(200, max(50, phanTramTargetLuyKe))
@@ -754,6 +779,12 @@ struct CaiDatDMX: Codable {
             }
         }
         danhSachNhanVien = NhanVienQuanLy.sapXepAZ(dsNV)
+        if let dsLenh = try? c.decodeIfPresent([String].self, forKey: .lenhBotNhanVienDuocDung) {
+            let hopLe = Set(Self.tatCaLenhBotNhanVien.map(\.maLenh))
+            lenhBotNhanVienDuocDung = dsLenh.filter { hopLe.contains($0) }
+        } else {
+            lenhBotNhanVienDuocDung = Self.lenhBotNhanVienMacDinh
+        }
         chiaTargetNganhHang = (try? c.decode([String: [String]].self, forKey: .chiaTargetNganhHang)) ?? [:]
         mucTieuDoanhThuQDThang = (try? c.decode([String: Double].self, forKey: .mucTieuDoanhThuQDThang)) ?? [:]
         phanTramTargetLuyKe = min(200, max(50, (try? c.decode(Double.self, forKey: .phanTramTargetLuyKe)) ?? 100))
