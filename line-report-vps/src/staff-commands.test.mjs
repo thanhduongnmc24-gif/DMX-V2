@@ -364,33 +364,26 @@ test("end-to-end scheduler.mjs isolates personal commands per sender via private
   }
 });
 
-test("parseMemberNameAndMsnv and formatPasteReadyStaffIdsMessage parse xxxxx-MSNV and xxxxx/MSNV into paste-ready lines", async () => {
+test("parseMemberNameAndMsnv and formatPasteReadyStaffIdsMessage extract ONLY MSNV | LINE_ID from QNG-275QT-Vĩ-293044 and QNG/275/Sơn/24939", async () => {
   const { parseMemberNameAndMsnv, formatPasteReadyStaffIdsMessage } = await import("./staff-commands.mjs");
-  assert.deepEqual(parseMemberNameAndMsnv("Phan Hoàng Sơn-24939"), {
-    maNV: "24939",
-    namePart: "Phan Hoàng Sơn",
-    displayName: "Phan Hoàng Sơn-24939",
-  });
-  assert.deepEqual(parseMemberNameAndMsnv("Ngọc Anh / 116719"), {
-    maNV: "116719",
-    namePart: "Ngọc Anh",
-    displayName: "Ngọc Anh / 116719",
-  });
+  assert.equal(parseMemberNameAndMsnv("QNG-275QT-Vĩ-293044")?.maNV, "293044");
+  assert.equal(parseMemberNameAndMsnv("QNG/275/Loan /201962")?.maNV, "201962");
+  assert.equal(parseMemberNameAndMsnv("QNG/275/Sơn/24939")?.maNV, "24939");
+  assert.equal(parseMemberNameAndMsnv("QNG/275/Nga/116719")?.maNV, "116719");
+  assert.equal(parseMemberNameAndMsnv("QNG/275/THẢO/65255")?.maNV, "65255");
   assert.equal(parseMemberNameAndMsnv("Khách Không Có Mã"), null);
 
   const msg = formatPasteReadyStaffIdsMessage({
-    groupName: "ĐMX 275",
+    groupName: "275QT",
     members: [
-      { mid: "ub0000000000000000000000000000002", displayName: "Sơn ĐMX-24939" },
-      { mid: "uc0000000000000000000000000000003", displayName: "Quỳnh Nga/116719" },
+      { mid: "ub0000000000000000000000000000002", displayName: "QNG/275/Sơn/24939" },
+      { mid: "uc0000000000000000000000000000003", displayName: "QNG-275QT-Vĩ-293044" },
       { mid: "ud0000000000000000000000000000004", displayName: "Quản Lý" },
     ],
-    danhSachNhanVien: [
-      { maNV: "24939", hoTen: "Phan Hoàng Sơn" },
-    ],
   });
-  assert.match(msg, /24939 \| Phan Hoàng Sơn \| ub0000000000000000000000000000002, Sơn ĐMX-24939/);
-  assert.match(msg, /116719 \| Quỳnh Nga \| uc0000000000000000000000000000003, Quỳnh Nga\/116719/);
+  assert.match(msg, /^24939 \| ub0000000000000000000000000000002$/m);
+  assert.match(msg, /^293044 \| uc0000000000000000000000000000003$/m);
+  assert.doesNotMatch(msg, /24939 \| .*Sơn/);
   assert.match(msg, /Quản Lý: ud0000000000000000000000000000004/);
 });
 
@@ -549,10 +542,10 @@ test("end-to-end /layid pushes paste-ready list via Bot OA AND 1:1 DM directly t
     const oaPushes = lines.find((x) => x.oaPushes)?.oaPushes || [];
     const sentTexts = lines.find((x) => x.sentTexts)?.sentTexts || [];
 
-    // 1. /layid đã đẩy danh sách paste-ready sang Bot OA gửi riêng cho Admin
+    // 1. /layid đã đẩy danh sách CHỈ gồm MSNV | LINE_ID sang Bot OA gửi riêng cho Admin
     assert.equal(oaPushes.length, 1);
-    assert.match(oaPushes[0].text, /24939 \| Phan Hoàng Sơn \| ub0000000000000000000000000000002, Sơn ĐMX-24939/);
-    assert.match(oaPushes[0].text, /116719 \| Đinh Thị Quỳnh Nga \| uc0000000000000000000000000000003, Quỳnh Nga\/116719/);
+    assert.match(oaPushes[0].text, /^24939 \| ub0000000000000000000000000000002$/m);
+    assert.match(oaPushes[0].text, /^116719 \| uc0000000000000000000000000000003$/m);
 
     // 2. Sơn nhắn riêng trực tiếp cho Bot VPS ("dt" và "sk 116719")
     const sonDMs = sentTexts.filter((m) => m.to === "ub0000000000000000000000000000002");

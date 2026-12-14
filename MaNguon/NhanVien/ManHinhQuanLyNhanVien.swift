@@ -229,12 +229,12 @@ final class ManHinhQuanLyNhanVien: UITableViewController {
 
     private func hienDanNhanhNhanVien() {
         let hop = UIAlertController(
-            title: "Dán nhanh nhiều nhân viên",
-            message: "Dán nguyên tin nhắn từ lệnh /layid của Bot OA, hoặc theo mẫu:\n24939 | Phan Hoàng Sơn | u1234..., Tên LINE",
+            title: "Dán nhanh ID / Nhân viên",
+            message: "Dán nguyên tin nhắn từ lệnh /layid của Bot OA (dạng MSNV | LINE_ID) để tự động khớp mã số và điền ID cho nhân viên có sẵn, hoặc dán MSNV - Họ tên để thêm mới.",
             preferredStyle: .alert
         )
         hop.addTextField { tf in
-            tf.placeholder = "24939 - Phan Hoàng Sơn - u1234..."
+            tf.placeholder = "24939 | u123456... hoặc 24939 - Phan Hoàng Sơn"
             if let clip = UIPasteboard.general.string, !clip.isEmpty {
                 tf.text = clip
             }
@@ -248,6 +248,11 @@ final class ManHinhQuanLyNhanVien: UITableViewController {
         present(hop, animated: true)
     }
 
+    private func laLineId(_ chuoi: String) -> Bool {
+        let sach = chuoi.trimmingCharacters(in: .whitespacesAndNewlines)
+        return sach.range(of: "^[uU][0-9a-fA-F]{16,64}$", options: .regularExpression) != nil
+    }
+
     private func xuLyChuoiDanNhanh(_ chuoi: String) {
         let cacDong = chuoi
             .components(separatedBy: .newlines)
@@ -255,16 +260,33 @@ final class ManHinhQuanLyNhanVien: UITableViewController {
             .filter { !$0.isEmpty }
         guard !cacDong.isEmpty else { return }
 
+        var capNhatIdTheoMa: [(ma: String, lineId: String)] = []
         var nvMoi: [NhanVienQuanLy] = []
+
+        // Ưu tiên 1: Dạng 2 cột MSNV + LINE_ID (VD: 24939 | u1234..., 24939 - u1234..., 24939: u1234..., 24939 u1234...)
+        let regMaVaId = try? NSRegularExpression(pattern: "^(\\d{3,10})\\s*(?:[-–:\\t|/,]\\s*|\\s+)([uU][0-9a-fA-F]{16,64})$")
+        // Dạng đảo ngược LINE_ID + MSNV
+        let regIdVaMa = try? NSRegularExpression(pattern: "^([uU][0-9a-fA-F]{16,64})\\s*(?:[-–:\\t|/,]\\s*|\\s+)(\\d{3,10})$")
+        // Dạng 3 cột: MSNV | Họ tên | LINE_ID
         let regBaCotPipe = try? NSRegularExpression(pattern: "^(\\d{3,10})\\s*\\|\\s*(.+?)\\s*\\|\\s*(.+)$")
         let regBaCot = try? NSRegularExpression(pattern: "^(\\d{3,10})\\s*[-–:\\t|,]\\s*(.+?)\\s*[-–:\\t|,]\\s*(.+)$")
+        // Dạng 2 cột: MSNV - Họ tên hoặc Họ tên - MSNV
         let regDau = try? NSRegularExpression(pattern: "^(\\d{3,10})\\s*[-–:\\t|/,]\\s*(.+)$")
         let regCuoi = try? NSRegularExpression(pattern: "^(.+?)\\s*[-–:\\t|/,]\\s*(\\d{3,10})$")
 
         for dong in cacDong {
             let ns = dong as NSString
             let range = NSRange(location: 0, length: ns.length)
-            if let m = regBaCotPipe?.firstMatch(in: dong, range: range) {
+
+            if let m = regMaVaId?.firstMatch(in: dong, range: range) {
+                let ma = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+                let lineId = NhanVienQuanLy.chuanHoaTaiKhoanLine(ns.substring(with: m.range(at: 2)))
+                capNhatIdTheoMa.append((ma: ma, lineId: lineId))
+            } else if let m = regIdVaMa?.firstMatch(in: dong, range: range) {
+                let lineId = NhanVienQuanLy.chuanHoaTaiKhoanLine(ns.substring(with: m.range(at: 1)))
+                let ma = ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
+                capNhatIdTheoMa.append((ma: ma, lineId: lineId))
+            } else if let m = regBaCotPipe?.firstMatch(in: dong, range: range) {
                 let ma = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
                 let ten = ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
                 let lineId = NhanVienQuanLy.chuanHoaTaiKhoanLine(ns.substring(with: m.range(at: 3)))
@@ -276,27 +298,69 @@ final class ManHinhQuanLyNhanVien: UITableViewController {
                 nvMoi.append(NhanVienQuanLy(maNV: ma, hoTen: ten, taiKhoanLine: lineId))
             } else if let m = regDau?.firstMatch(in: dong, range: range) {
                 let ma = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
-                let ten = ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
-                nvMoi.append(NhanVienQuanLy(maNV: ma, hoTen: ten))
+                let phanHai = ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
+                if laLineId(phanHai) {
+                    capNhatIdTheoMa.append((ma: ma, lineId: NhanVienQuanLy.chuanHoaTaiKhoanLine(phanHai)))
+                } else {
+                    nvMoi.append(NhanVienQuanLy(maNV: ma, hoTen: phanHai))
+                }
             } else if let m = regCuoi?.firstMatch(in: dong, range: range) {
-                let ten = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+                let phanMot = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
                 let ma = ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
-                nvMoi.append(NhanVienQuanLy(maNV: ma, hoTen: ten))
+                if laLineId(phanMot) {
+                    capNhatIdTheoMa.append((ma: ma, lineId: NhanVienQuanLy.chuanHoaTaiKhoanLine(phanMot)))
+                } else {
+                    nvMoi.append(NhanVienQuanLy(maNV: ma, hoTen: phanMot))
+                }
             }
         }
-        guard !nvMoi.isEmpty else { return }
 
+        guard !capNhatIdTheoMa.isEmpty || !nvMoi.isEmpty else { return }
+
+        var soDaDienId = 0
+        var maKhongKhop: [String] = []
+        for item in capNhatIdTheoMa {
+            if let i = danhSach.firstIndex(where: { $0.maNV == item.ma }) {
+                danhSach[i] = NhanVienQuanLy(
+                    maNV: danhSach[i].maNV,
+                    hoTen: danhSach[i].hoTen,
+                    taiKhoanLine: item.lineId
+                )
+                soDaDienId += 1
+            } else if !maKhongKhop.contains(item.ma) {
+                maKhongKhop.append(item.ma)
+            }
+        }
+
+        var soThemHoacCapNhat = 0
         for nv in nvMoi {
             if let i = danhSach.firstIndex(where: { $0.maNV == nv.maNV }) {
                 let giuLine = nv.taiKhoanLine.isEmpty ? danhSach[i].taiKhoanLine : nv.taiKhoanLine
-                danhSach[i] = NhanVienQuanLy(maNV: nv.maNV, hoTen: nv.hoTen, taiKhoanLine: giuLine)
+                let giuTen = danhSach[i].hoTen.isEmpty ? nv.hoTen : danhSach[i].hoTen
+                danhSach[i] = NhanVienQuanLy(maNV: nv.maNV, hoTen: giuTen, taiKhoanLine: giuLine)
             } else {
                 danhSach.append(nv)
             }
+            soThemHoacCapNhat += 1
         }
+
         danhSach = NhanVienQuanLy.sapXepAZ(danhSach)
         title = "Nhân viên (\(danhSach.count))"
         tableView.reloadData()
+
+        if !capNhatIdTheoMa.isEmpty {
+            var thongBao = "Đã tự động khớp mã số và điền LINE ID cho \(soDaDienId) nhân viên."
+            if soThemHoacCapNhat > 0 {
+                thongBao += "\nĐã cập nhật thêm \(soThemHoacCapNhat) nhân viên."
+            }
+            if !maKhongKhop.isEmpty {
+                thongBao += "\n\n⚠️ Bỏ qua \(maKhongKhop.count) mã chưa có trong danh sách: \(maKhongKhop.joined(separator: ", "))"
+            }
+            thongBao += "\n\n👉 Nhấn nút Lưu ở góc trên phải để đồng bộ lên Bot."
+            let tb = UIAlertController(title: "Kết quả dán LINE ID", message: thongBao, preferredStyle: .alert)
+            tb.addAction(UIAlertAction(title: "Đã hiểu", style: .default))
+            present(tb, animated: true)
+        }
     }
 
     @objc private func napMau() {

@@ -889,10 +889,20 @@ async function donDuLieuTamHetHan(env) {
 function parseMemberNameAndMsnvOA(displayName) {
   const raw = String(displayName || "").trim();
   if (!raw) return null;
-  const tailMatch = /^(.+?)\s*[-–—/]\s*(\d{3,10})\s*$/.exec(raw);
-  if (tailMatch) return { maNV: tailMatch[2].trim(), namePart: tailMatch[1].trim(), displayName: raw };
-  const headMatch = /^(\d{3,10})\s*[-–—/]\s*(.+)$/.exec(raw);
-  if (headMatch) return { maNV: headMatch[1].trim(), namePart: headMatch[2].trim(), displayName: raw };
+  const tail4 = /^(.+?)[\s]*[-–—/\s]\s*(\d{4,10})\s*$/.exec(raw);
+  if (tail4) return { maNV: tail4[2].trim(), namePart: tail4[1].trim(), displayName: raw };
+  const head4 = /^(\d{4,10})\s*[-–—/]\s*(.+)$/.exec(raw);
+  if (head4) return { maNV: head4[1].trim(), namePart: head4[2].trim(), displayName: raw };
+  const parts = raw.split(/\s*[-–—/]\s*/).map(s => s.trim()).filter(Boolean);
+  for (let i = parts.length - 1; i >= 0; i--) {
+    if (/^\d{4,10}$/.test(parts[i])) {
+      const maNV = parts[i];
+      const namePart = parts.filter((_, idx) => idx !== i).join(" / ").trim() || raw;
+      return { maNV, namePart, displayName: raw };
+    }
+  }
+  const tail3 = /^(.+?)\s*[-–—/]\s*(\d{3})\s*$/.exec(raw);
+  if (tail3) return { maNV: tail3[2].trim(), namePart: tail3[1].trim(), displayName: raw };
   return null;
 }
 
@@ -977,38 +987,29 @@ async function tryFetchAllGroupMembersOA(accessToken, groupId) {
   return { ok: true, status: 200, members };
 }
 
-function formatPasteReadyStaffIdsOA(groupName, members, danhSachNhanVien = []) {
-  const staffByMa = new Map();
-  for (const nv of Array.isArray(danhSachNhanVien) ? danhSachNhanVien : []) {
-    const ma = String(nv?.maNV || "").trim().toUpperCase();
-    if (ma) staffByMa.set(ma, nv);
-  }
+function formatPasteReadyStaffIdsOA(groupName, members) {
   const matchedLines = [];
   const unmatchedLines = [];
   for (const m of members) {
     const disp = String(m.displayName || "").trim();
     const parsed = parseMemberNameAndMsnvOA(disp);
-    const idTokens = [String(m.mid).trim()];
-    if (disp && !idTokens.includes(disp)) idTokens.push(disp);
-    const idField = idTokens.join(", ");
+    const cleanMid = String(m.mid).trim();
     if (parsed) {
-      const existing = staffByMa.get(parsed.maNV.toUpperCase());
-      const hoTen = String(existing?.hoTen || parsed.namePart).trim();
-      matchedLines.push(`${parsed.maNV} | ${hoTen} | ${idField}`);
+      matchedLines.push(`${parsed.maNV} | ${cleanMid}`);
     } else {
-      unmatchedLines.push(`• ${disp || "Thành viên"}: ${m.mid}`);
+      unmatchedLines.push(`• ${disp || "Thành viên"}: ${cleanMid}`);
     }
   }
   matchedLines.sort((a, b) => a.localeCompare(b, "vi"));
   const blocks = [
-    `📋 DANH SÁCH ID + MSNV — ${groupName || "Nhóm LINE"}`,
-    `Copy nguyên đoạn dưới → App ĐMX Hub → Quản lý nhân viên → 📋 Dán nhanh → Lưu:`,
+    `📋 DANH SÁCH MSNV + LINE ID — ${groupName || "Nhóm LINE"}`,
+    `Copy nguyên đoạn dưới → App ĐMX Hub → Quản lý nhân viên → 📋 Dán nhanh → Lưu (App tự khớp MSNV điền ID):`,
     "",
   ];
   if (matchedLines.length) blocks.push(...matchedLines);
-  else blocks.push("(Chưa có thành viên nào đặt tên theo dạng Tên-MSNV hoặc Tên/MSNV)");
+  else blocks.push("(Chưa có thành viên nào có MSNV trong tên LINE)");
   if (unmatchedLines.length) {
-    blocks.push("", `⚠️ Chưa có MSNV trong tên LINE (${unmatchedLines.length} người):`, ...unmatchedLines);
+    blocks.push("", `⚠️ Chưa tách được MSNV từ tên LINE (${unmatchedLines.length} người):`, ...unmatchedLines);
   }
   return blocks.join("\n").slice(0, 4800);
 }
@@ -1032,8 +1033,10 @@ async function findStaffForDirectMessageOA(env, lineUserId, displayName = "") {
 
   const cleanUid = String(lineUserId || "").trim().toLowerCase();
   const normDisp = normalizeLineKeyOA(displayName);
+  const parsedMsnv = parseMemberNameAndMsnvOA(displayName)?.maNV?.toUpperCase() || "";
   const idMatches = [];
   const nameMatches = [];
+  const msnvMatches = [];
 
   for (const row of results || []) {
     const caiDat = safeJsonParse(row.cai_dat, {});
@@ -1064,7 +1067,18 @@ async function findStaffForDirectMessageOA(env, lineUserId, displayName = "") {
             caiDat,
             employee: nv,
           });
+          continue;
         }
+      }
+
+      if (parsedMsnv && String(nv?.maNV || "").trim().toUpperCase() === parsedMsnv) {
+        msnvMatches.push({
+          nguoiDungId: String(row.nguoi_dung_id),
+          sieuThiId: String(row.sieu_thi_id),
+          tenSieuThi: String(row.ten_sieu_thi || ""),
+          caiDat,
+          employee: nv,
+        });
       }
     }
   }
@@ -1073,6 +1087,8 @@ async function findStaffForDirectMessageOA(env, lineUserId, displayName = "") {
   if (idMatches.length > 1) return { status: "ambiguous" };
   if (nameMatches.length === 1) return { status: "matched", ...nameMatches[0] };
   if (nameMatches.length > 1) return { status: "ambiguous" };
+  if (msnvMatches.length === 1) return { status: "matched", ...msnvMatches[0] };
+  if (msnvMatches.length > 1) return { status: "ambiguous" };
   return { status: "unlinked" };
 }
 

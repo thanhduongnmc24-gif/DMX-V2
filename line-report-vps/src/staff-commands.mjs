@@ -112,17 +112,37 @@ export function parseMemberNameAndMsnv(displayName) {
   const raw = String(displayName || "").trim();
   if (!raw) return null;
 
-  const tailMatch = /^(.+?)\s*[-–—/]\s*(\d{3,10})\s*$/.exec(raw);
-  if (tailMatch) {
-    const namePart = tailMatch[1].trim();
-    const maNV = tailMatch[2].trim();
+  // 1. Dạng phổ biến trong nhóm: QNG-275QT-Vĩ-293044, QNG/275/Loan /201962, QNG/275/Sơn/24939
+  const tail4 = /^(.+?)[\s]*[-–—/\s]\s*(\d{4,10})\s*$/.exec(raw);
+  if (tail4) {
+    const namePart = tail4[1].trim();
+    const maNV = tail4[2].trim();
     if (namePart && maNV) return { maNV, namePart, displayName: raw };
   }
 
-  const headMatch = /^(\d{3,10})\s*[-–—/]\s*(.+)$/.exec(raw);
-  if (headMatch) {
-    const maNV = headMatch[1].trim();
-    const namePart = headMatch[2].trim();
+  // 2. Dạng MSNV đứng đầu: 24939-Sơn hoặc 24939/Sơn
+  const head4 = /^(\d{4,10})\s*[-–—/]\s*(.+)$/.exec(raw);
+  if (head4) {
+    const maNV = head4[1].trim();
+    const namePart = head4[2].trim();
+    if (namePart && maNV) return { maNV, namePart, displayName: raw };
+  }
+
+  // 3. Dạng MSNV nằm giữa các dấu - hoặc /: QNG/275/24939/Sơn (ưu tiên số 4-10 chữ số cuối cùng để bỏ qua mã siêu thị 3 số)
+  const parts = raw.split(/\s*[-–—/]\s*/).map((s) => s.trim()).filter(Boolean);
+  for (let i = parts.length - 1; i >= 0; i--) {
+    if (/^\d{4,10}$/.test(parts[i])) {
+      const maNV = parts[i];
+      const namePart = parts.filter((_, idx) => idx !== i).join(" / ").trim() || raw;
+      return { maNV, namePart, displayName: raw };
+    }
+  }
+
+  // 4. Dự phòng MSNV 3 chữ số ở cuối sau dấu - hoặc /
+  const tail3 = /^(.+?)\s*[-–—/]\s*(\d{3})\s*$/.exec(raw);
+  if (tail3) {
+    const namePart = tail3[1].trim();
+    const maNV = tail3[2].trim();
     if (namePart && maNV) return { maNV, namePart, displayName: raw };
   }
 
@@ -130,20 +150,14 @@ export function parseMemberNameAndMsnv(displayName) {
 }
 
 /**
- * Tạo tin nhắn gửi riêng cho Admin (qua Bot OA hoặc dự phòng Bot VPS) với danh sách
- * `MSNV | Họ tên | LINE_ID, Tên hiển thị` sẵn sàng copy-paste thẳng vào mục
- * "Dán nhanh nhiều nhân viên" trên App ĐMX Hub.
+ * Tạo tin nhắn gửi riêng cho Admin (qua Bot OA hoặc dự phòng Bot VPS) CHỈ gồm
+ * `MSNV | LINE_ID` để dán vào mục "Dán nhanh nhiều nhân viên" trên App ĐMX Hub;
+ * App sẽ tự khớp MSNV với danh sách nhân viên có sẵn và điền ID vào đúng người.
  */
-export function formatPasteReadyStaffIdsMessage({ groupName = "Nhóm LINE", members = [], danhSachNhanVien = [] } = {}) {
+export function formatPasteReadyStaffIdsMessage({ groupName = "Nhóm LINE", members = [] } = {}) {
   const list = (Array.isArray(members) ? members : []).filter((m) => m?.mid);
   if (list.length === 0) {
     return `⚠️ Không đọc được danh sách thành viên của nhóm "${groupName}".`;
-  }
-
-  const staffByMa = new Map();
-  for (const nv of Array.isArray(danhSachNhanVien) ? danhSachNhanVien : []) {
-    const ma = normalizeMaNV(nv?.maNV);
-    if (ma) staffByMa.set(ma, nv);
   }
 
   const matchedLines = [];
@@ -153,38 +167,32 @@ export function formatPasteReadyStaffIdsMessage({ groupName = "Nhóm LINE", memb
     const rawName = String(m.overrideName || m.displayName || "").trim();
     const altName = String(m.displayName || "").trim();
     const parsed = parseMemberNameAndMsnv(rawName) || (altName !== rawName ? parseMemberNameAndMsnv(altName) : null);
-
-    const idTokens = [String(m.mid).trim()];
-    if (altName && !idTokens.includes(altName)) idTokens.push(altName);
-    if (rawName && rawName !== altName && !idTokens.includes(rawName)) idTokens.push(rawName);
-    const idField = idTokens.join(", ");
+    const cleanMid = String(m.mid).trim();
 
     if (parsed) {
-      const existing = staffByMa.get(normalizeMaNV(parsed.maNV));
-      const hoTen = String(existing?.hoTen || parsed.namePart).trim();
-      matchedLines.push(`${parsed.maNV} | ${hoTen} | ${idField}`);
+      matchedLines.push(`${parsed.maNV} | ${cleanMid}`);
     } else {
-      unmatchedLines.push(`• ${rawName || "Thành viên"}: ${m.mid}`);
+      unmatchedLines.push(`• ${rawName || "Thành viên"}: ${cleanMid}`);
     }
   }
 
   matchedLines.sort((a, b) => a.localeCompare(b, "vi"));
 
   const blocks = [
-    `📋 DANH SÁCH ID + MSNV — ${groupName}`,
-    `Copy nguyên đoạn dưới → App ĐMX Hub → Quản lý nhân viên → 📋 Dán nhanh → Lưu:`,
+    `📋 DANH SÁCH MSNV + LINE ID — ${groupName}`,
+    `Copy nguyên đoạn dưới → App ĐMX Hub → Quản lý nhân viên → 📋 Dán nhanh → Lưu (App tự khớp MSNV điền ID):`,
     "",
   ];
 
   if (matchedLines.length > 0) {
     blocks.push(...matchedLines);
   } else {
-    blocks.push("(Chưa có thành viên nào đặt tên theo dạng Tên-MSNV hoặc Tên/MSNV)");
+    blocks.push("(Chưa có thành viên nào có MSNV trong tên LINE)");
   }
 
   if (unmatchedLines.length > 0) {
     blocks.push("");
-    blocks.push(`⚠️ Chưa có MSNV trong tên LINE (${unmatchedLines.length} người):`);
+    blocks.push(`⚠️ Chưa tách được MSNV từ tên LINE (${unmatchedLines.length} người):`);
     blocks.push(...unmatchedLines);
   }
 
