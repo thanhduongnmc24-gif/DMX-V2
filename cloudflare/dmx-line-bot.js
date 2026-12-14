@@ -885,6 +885,383 @@ async function donDuLieuTamHetHan(env) {
 // LINE BOT OA WEBHOOK (COMMANDS-ONLY)
 // ==========================================
 
+
+function parseMemberNameAndMsnvOA(displayName) {
+  const raw = String(displayName || "").trim();
+  if (!raw) return null;
+  const tailMatch = /^(.+?)\s*[-–—/]\s*(\d{3,10})\s*$/.exec(raw);
+  if (tailMatch) return { maNV: tailMatch[2].trim(), namePart: tailMatch[1].trim(), displayName: raw };
+  const headMatch = /^(\d{3,10})\s*[-–—/]\s*(.+)$/.exec(raw);
+  if (headMatch) return { maNV: headMatch[1].trim(), namePart: headMatch[2].trim(), displayName: raw };
+  return null;
+}
+
+function normalizeLineKeyOA(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "d")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractLineTokensOA(raw) {
+  return String(raw || "")
+    .split(/[,;\n|]+/)
+    .map(p => p.trim().replace(/^@+/, "").trim())
+    .filter(Boolean);
+}
+
+async function getLineUserProfile(accessToken, userId) {
+  if (!accessToken || !userId) return null;
+  try {
+    const res = await fetch(`https://api.line.me/v2/bot/profile/${encodeURIComponent(userId)}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return {
+      userId: String(data?.userId || userId),
+      displayName: String(data?.displayName || "").trim(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function getGroupMemberProfileOA(accessToken, groupId, userId) {
+  if (!accessToken || !groupId || !userId) return null;
+  try {
+    const res = await fetch(
+      `https://api.line.me/v2/bot/group/${encodeURIComponent(groupId)}/member/${encodeURIComponent(userId)}`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    return {
+      userId: String(data?.userId || userId),
+      displayName: String(data?.displayName || "").trim(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function tryFetchAllGroupMembersOA(accessToken, groupId) {
+  const ids = [];
+  let start = "";
+  for (let page = 0; page < 5; page++) {
+    const url = new URL(`https://api.line.me/v2/bot/group/${encodeURIComponent(groupId)}/members/ids`);
+    if (start) url.searchParams.set("start", start);
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+    if (!res.ok) {
+      return { ok: false, status: res.status, members: [] };
+    }
+    const data = await res.json();
+    if (Array.isArray(data?.memberIds)) ids.push(...data.memberIds);
+    if (!data?.next) break;
+    start = String(data.next);
+  }
+  const members = [];
+  for (let i = 0; i < ids.length; i += 10) {
+    const chunk = ids.slice(i, i + 10);
+    const profiles = await Promise.all(chunk.map(uid => getGroupMemberProfileOA(accessToken, groupId, uid)));
+    for (let j = 0; j < chunk.length; j++) {
+      members.push({
+        mid: chunk[j],
+        displayName: profiles[j]?.displayName || "",
+      });
+    }
+  }
+  return { ok: true, status: 200, members };
+}
+
+function formatPasteReadyStaffIdsOA(groupName, members, danhSachNhanVien = []) {
+  const staffByMa = new Map();
+  for (const nv of Array.isArray(danhSachNhanVien) ? danhSachNhanVien : []) {
+    const ma = String(nv?.maNV || "").trim().toUpperCase();
+    if (ma) staffByMa.set(ma, nv);
+  }
+  const matchedLines = [];
+  const unmatchedLines = [];
+  for (const m of members) {
+    const disp = String(m.displayName || "").trim();
+    const parsed = parseMemberNameAndMsnvOA(disp);
+    const idTokens = [String(m.mid).trim()];
+    if (disp && !idTokens.includes(disp)) idTokens.push(disp);
+    const idField = idTokens.join(", ");
+    if (parsed) {
+      const existing = staffByMa.get(parsed.maNV.toUpperCase());
+      const hoTen = String(existing?.hoTen || parsed.namePart).trim();
+      matchedLines.push(`${parsed.maNV} | ${hoTen} | ${idField}`);
+    } else {
+      unmatchedLines.push(`• ${disp || "Thành viên"}: ${m.mid}`);
+    }
+  }
+  matchedLines.sort((a, b) => a.localeCompare(b, "vi"));
+  const blocks = [
+    `📋 DANH SÁCH ID + MSNV — ${groupName || "Nhóm LINE"}`,
+    `Copy nguyên đoạn dưới → App ĐMX Hub → Quản lý nhân viên → 📋 Dán nhanh → Lưu:`,
+    "",
+  ];
+  if (matchedLines.length) blocks.push(...matchedLines);
+  else blocks.push("(Chưa có thành viên nào đặt tên theo dạng Tên-MSNV hoặc Tên/MSNV)");
+  if (unmatchedLines.length) {
+    blocks.push("", `⚠️ Chưa có MSNV trong tên LINE (${unmatchedLines.length} người):`, ...unmatchedLines);
+  }
+  return blocks.join("\n").slice(0, 4800);
+}
+
+/**
+ * Tìm đúng 1 nhân viên trong các siêu thị đang bật Bot khớp với tài khoản LINE đang nhắn riêng cho Bot OA.
+ * Ưu tiên khớp chính xác `lineUserId` (`U...`), dự phòng khớp chuẩn hóa `displayName` trong `taiKhoanLine`.
+ */
+async function findStaffForDirectMessageOA(env, lineUserId, displayName = "") {
+  const db = getDb(env);
+  const { results } = await db
+    .prepare(
+      `SELECT s.id AS sieu_thi_id, s.nguoi_dung_id, s.ten_sieu_thi, s.cai_dat
+       FROM dmx_sieu_thi s
+       INNER JOIN dmx_users u ON u.id = s.nguoi_dung_id
+       WHERE u.is_active = 1 AND (u.cho_dung_bot = 1 OR u.username = ?)
+       LIMIT 100`
+    )
+    .bind(DMX_ROOT_ADMIN)
+    .all();
+
+  const cleanUid = String(lineUserId || "").trim().toLowerCase();
+  const normDisp = normalizeLineKeyOA(displayName);
+  const idMatches = [];
+  const nameMatches = [];
+
+  for (const row of results || []) {
+    const caiDat = safeJsonParse(row.cai_dat, {});
+    const dsNV = Array.isArray(caiDat?.danhSachNhanVien) ? caiDat.danhSachNhanVien : [];
+    for (const nv of dsNV) {
+      const rawLine = nv?.taiKhoanLine ?? nv?.tai_khoan_line ?? nv?.lineId ?? nv?.line_id ?? "";
+      const tokens = extractLineTokensOA(rawLine);
+      if (!tokens.length) continue;
+
+      if (cleanUid && tokens.some(t => /^[uU][0-9a-f]{16,64}$/.test(t) && t.toLowerCase() === cleanUid)) {
+        idMatches.push({
+          nguoiDungId: String(row.nguoi_dung_id),
+          sieuThiId: String(row.sieu_thi_id),
+          tenSieuThi: String(row.ten_sieu_thi || ""),
+          caiDat,
+          employee: nv,
+        });
+        continue;
+      }
+
+      if (normDisp) {
+        const nonIdTokens = tokens.filter(t => !/^[uU][0-9a-f]{16,64}$/.test(t));
+        if (nonIdTokens.some(t => normalizeLineKeyOA(t) === normDisp)) {
+          nameMatches.push({
+            nguoiDungId: String(row.nguoi_dung_id),
+            sieuThiId: String(row.sieu_thi_id),
+            tenSieuThi: String(row.ten_sieu_thi || ""),
+            caiDat,
+            employee: nv,
+          });
+        }
+      }
+    }
+  }
+
+  if (idMatches.length === 1) return { status: "matched", ...idMatches[0] };
+  if (idMatches.length > 1) return { status: "ambiguous" };
+  if (nameMatches.length === 1) return { status: "matched", ...nameMatches[0] };
+  if (nameMatches.length > 1) return { status: "ambiguous" };
+  return { status: "unlinked" };
+}
+
+function isArgForbiddenForStaffOA(arg, employee) {
+  const cleanArg = String(arg || "").trim();
+  if (!cleanArg) return false;
+  const ownMa = String(employee?.maNV || "").trim().toUpperCase();
+  if (ownMa && cleanArg.toUpperCase() === ownMa) return false;
+  const ownName = normalizeLineKeyOA(employee?.hoTen || "");
+  if (ownName && normalizeLineKeyOA(cleanArg) === ownName) return false;
+  return true;
+}
+
+function formatStaffPersonalRevenueOA(duLieu, ngay, tenSieuThi, employee, { realtimeOnly = false } = {}) {
+  const maTarget = String(employee?.maNV || "").trim().toUpperCase();
+  const hoTen = String(employee?.hoTen || `NV ${maTarget}`).trim();
+  const ngayStr = hienThiNgay(ngay);
+  const listLK = danhSach(duLieu?.doanhThuNhanVien);
+  const listRT = danhSach(duLieu?.doanhThuNhanVienRealtime);
+  const skMap = doiTuong(duLieu?.sucKhoeBoSungNhanVien);
+
+  const recLK = listLK.find(r => chuoi(r?.maNV).trim().toUpperCase() === maTarget) || null;
+  const recRT = listRT.find(r => chuoi(r?.maNV).trim().toUpperCase() === maTarget) || null;
+  const sk = doiTuong(skMap[employee?.maNV] || skMap[maTarget]);
+
+  const dtQDLK = recLK && Math.abs(so(recLK.doanhThuQD)) > 0.0001 ? so(recLK.doanhThuQD) : so(sk.doanhThuQDSucKhoe);
+  const dtThucLK = recLK ? so(recLK.doanhThuThuc) : 0;
+  const targetLK = recLK ? so(recLK.target) : 0;
+  const ptHTLK = targetLK > 0 ? (dtQDLK / targetLK) * 100 : so(recLK?.phanTramHT);
+  const slLK = recLK && Math.abs(so(recLK.soLuong)) > 0.0001 ? so(recLK.soLuong) : so(sk.soLuotBillBanHang);
+  const ptTraGop = so(recLK?.phanTramTraGop) || so(sk.phanTramTraGop);
+  const gioCong = so(recLK?.gioCong) || so(sk.gioCong);
+  const nangSuat = so(recLK?.nangSuat) || (gioCong > 0 && dtQDLK > 0 ? dtQDLK / gioCong : 0);
+
+  const dtQDRT = recRT ? so(recRT.doanhThuQD) : 0;
+  const dtThucRT = recRT ? so(recRT.doanhThuThuc) : 0;
+  const targetRT = recRT ? so(recRT.target) : 0;
+  const ptHTRT = targetRT > 0 ? (dtQDRT / targetRT) * 100 : so(recRT?.phanTramHT);
+  const slRT = recRT ? so(recRT.soLuong) : 0;
+
+  if (realtimeOnly) {
+    const lines = [
+      `⚡ DOANH THU REALTIME CÁ NHÂN${ngayStr ? ` (${ngayStr})` : ""}`,
+      `👤 ${hoTen} (${employee?.maNV || maTarget})${tenSieuThi ? ` • ${tenSieuThi}` : ""}`,
+      "━━━━━━━━━━━━━━━━━━",
+    ];
+    if (!recRT) {
+      lines.push("• Chưa có dữ liệu Realtime hôm nay cho bạn.");
+    } else {
+      lines.push(`• DT Quy đổi: ${dinhDangSo(dtQDRT)}${targetRT > 0 ? ` / Target ${dinhDangSo(targetRT)} (${dinhDangPhanTram(ptHTRT)})` : ""}`);
+      if (dtThucRT > 0) lines.push(`• DT Thực: ${dinhDangSo(dtThucRT)}`);
+      lines.push(`• Số lượng / Bill: ${dinhDangSo(slRT, 0)}`);
+    }
+    return lines.join("\n");
+  }
+
+  const lines = [
+    `📊 KẾT QUẢ CÁ NHÂN${ngayStr ? ` (${ngayStr})` : ""}`,
+    `👤 ${hoTen} (${employee?.maNV || maTarget})${tenSieuThi ? ` • ${tenSieuThi}` : ""}`,
+    "━━━━━━━━━━━━━━━━━━",
+    "🔹 LŨY KẾ THÁNG:",
+  ];
+  if (!recLK && dtQDLK === 0 && slLK === 0) {
+    lines.push("• Chưa có dữ liệu lũy kế cho bạn.");
+  } else {
+    lines.push(`• DT Quy đổi: ${dinhDangSo(dtQDLK)}${targetLK > 0 ? ` / Target ${dinhDangSo(targetLK)} (${dinhDangPhanTram(ptHTLK)})` : ""}`);
+    if (dtThucLK > 0) lines.push(`• DT Thực: ${dinhDangSo(dtThucLK)}`);
+    lines.push(`• Số lượng / Bill: ${dinhDangSo(slLK, 0)}`);
+    if (ptTraGop > 0) lines.push(`• Tỷ lệ Trả góp: ${dinhDangPhanTram(ptTraGop)}`);
+    if (gioCong > 0) lines.push(`• Giờ công: ${dinhDangSo(gioCong, 1)}h${nangSuat > 0 ? ` • Năng suất: ${dinhDangSo(nangSuat)}` : ""}`);
+  }
+  lines.push("", "⚡ REALTIME HÔM NAY:");
+  if (!recRT) {
+    lines.push("• Chưa có số Realtime hôm nay.");
+  } else {
+    lines.push(`• DT Quy đổi: ${dinhDangSo(dtQDRT)}${targetRT > 0 ? ` / Target ${dinhDangSo(targetRT)} (${dinhDangPhanTram(ptHTRT)})` : ""}`);
+    if (dtThucRT > 0) lines.push(`• DT Thực: ${dinhDangSo(dtThucRT)}`);
+    lines.push(`• Số lượng / Bill: ${dinhDangSo(slRT, 0)}`);
+  }
+  lines.push("━━━━━━━━━━━━━━━━━━", "💡 Gõ sk để xem ảnh Hồ sơ sức khỏe chi tiết của riêng bạn.");
+  return lines.join("\n");
+}
+
+function staffMenuReportOA(employee = null) {
+  const buttons = [
+    ["Sức khỏe cá nhân", "sk"],
+    ["Doanh thu cá nhân", "dt"],
+    ["Realtime hôm nay", "rt"],
+    ["Mã LINE của tôi", "myid"],
+  ];
+  const header = employee
+    ? `📋 LỆNH TRA CỨU CÁ NHÂN — ${employee.hoTen} (${employee.maNV})`
+    : "📋 LỆNH TRA CỨU CÁ NHÂN (BOT OA)";
+  return {
+    text: [
+      header,
+      "• sk / suckhoe — Xem ảnh Hồ sơ sức khỏe của riêng bạn",
+      "• dt / doanhthu — Xem doanh thu Lũy kế & Realtime của bạn",
+      "• rt / realtime — Xem doanh thu Realtime hôm nay của bạn",
+      "• myid — Xem LINE ID để gửi Quản lý gắn vào App",
+      "🔒 Bạn có thể nhắn riêng cho Bot OA hoặc Bot VPS đều được. Kết quả chỉ trả riêng cho chính bạn.",
+    ].join("\n"),
+    quickReply: {
+      items: buttons.map(([label, text]) => ({
+        type: "action",
+        action: { type: "message", label, text },
+      })),
+    },
+  };
+}
+
+async function handleStaffDirectMessageOA(env, rawCommand, lineUserId) {
+  const cleaned = String(rawCommand || "").trim().replace(/^\/+/, "").trim();
+  const parts = cleaned.split(/\s+/);
+  const cmd = (parts[0] || "").toLowerCase();
+  const arg = parts.slice(1).join(" ").trim();
+
+  const profile = await getLineUserProfile(env.LINE_CHANNEL_ACCESS_TOKEN, lineUserId);
+  const displayName = profile?.displayName || "";
+  const match = await findStaffForDirectMessageOA(env, lineUserId, displayName);
+
+  if (cmd === "myid" || cmd === "id") {
+    const lines = [
+      "🆔 THÔNG TIN LINE CỦA BẠN (BOT OA)",
+      `• LINE ID: ${lineUserId}`,
+    ];
+    if (displayName) lines.push(`• Tên hiển thị: ${displayName}`);
+    if (match.status === "matched") {
+      lines.push(`• Đang gắn với NV: ${match.employee.maNV} - ${match.employee.hoTen}`);
+    } else {
+      lines.push("• Trạng thái: Chưa gắn nhân viên (gửi LINE ID hoặc Tên hiển thị cho Quản lý nhập vào Quản lý nhân viên).");
+    }
+    return { text: lines.join("\n") };
+  }
+
+  if (rawCommand === "/" || ["menu", "help", "trogiup", "lenh"].includes(cmd)) {
+    return staffMenuReportOA(match.status === "matched" ? match.employee : null);
+  }
+
+  const staffCmds = ["sk", "suckhoe", "hoso", "dt", "doanhthu", "luyke", "lk", "msnv", "rt", "realtime"];
+  const managerOnlyCmds = ["tongquan", "nhanvien", "nvrealtime", "thidua", "bieudo", "bieudorealtime"];
+
+  if (managerOnlyCmds.includes(cmd)) {
+    return { text: "⛔ Lệnh này chỉ dành cho Quản lý. Bạn có thể gõ sk, dt hoặc rt để xem kết quả cá nhân của chính mình." };
+  }
+  if (!staffCmds.includes(cmd)) {
+    return null;
+  }
+
+  if (match.status === "unlinked") {
+    return {
+      text: [
+        "🔒 Tài khoản LINE của bạn chưa được gắn với nhân viên nào trong App ĐMX Hub.",
+        displayName ? `👤 Tên LINE: ${displayName}` : null,
+        `🆔 LINE ID: ${lineUserId}`,
+        "👉 Báo Quản lý gõ /layid trong nhóm hoặc nhập Tên/ID LINE của bạn vào mục Quản lý nhân viên.",
+      ].filter(Boolean).join("\n"),
+    };
+  }
+  if (match.status === "ambiguous") {
+    return { text: "⚠️ Tài khoản LINE của bạn đang bị gắn trùng cho nhiều nhân viên trong App ĐMX Hub. Vui lòng báo Quản lý kiểm tra lại." };
+  }
+
+  const emp = match.employee;
+  if (isArgForbiddenForStaffOA(arg, emp)) {
+    return { text: `⛔ Bạn chỉ được xem kết quả của chính mình (${emp.maNV} - ${emp.hoTen}), không thể tra cứu số liệu của nhân viên khác.` };
+  }
+
+  const { ngay, duLieu } = await docDuLieuNgay(env, match.nguoiDungId, match.sieuThiId, "");
+  if (["sk", "suckhoe", "hoso"].includes(cmd)) {
+    const anhSan = await layAnhBaoCaoDaTaoSan(env, match.nguoiDungId, "sk", match.sieuThiId, ngay, emp.maNV);
+    const summaryText = formatStaffPersonalRevenueOA(duLieu, ngay, match.tenSieuThi, emp, { realtimeOnly: false });
+    if (anhSan?.url) {
+      return {
+        imageUrl: anhSan.url,
+        previewImageUrl: anhSan.url,
+        text: `📋 Hồ sơ sức khỏe cá nhân: ${emp.hoTen} (${emp.maNV})`,
+      };
+    }
+    return { text: summaryText };
+  }
+
+  if (["rt", "realtime"].includes(cmd)) {
+    return { text: formatStaffPersonalRevenueOA(duLieu, ngay, match.tenSieuThi, emp, { realtimeOnly: true }) };
+  }
+
+  return { text: formatStaffPersonalRevenueOA(duLieu, ngay, match.tenSieuThi, emp, { realtimeOnly: false }) };
+}
+
 async function handleLineEvent(event, env) {
   const sourceType = event.source?.type || "";
   const groupId = event.source?.groupId || event.source?.roomId || "";
@@ -904,6 +1281,57 @@ async function handleLineEvent(event, env) {
       const tenNhom = await getGroupName(env.LINE_CHANNEL_ACCESS_TOKEN, groupId);
       const report = await bindGroup(env, groupId, matchGanNhomOa[1], tenNhom);
       await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, report);
+      return;
+    }
+
+    // Lệnh /layid, /idnv, /dsid trong nhóm: Admin lấy danh sách ID + MSNV gửi riêng qua Bot OA
+    if (["layid", "idnv", "dsid"].includes(command) && groupId && lineUserId) {
+      const db = getDb(env);
+      const adminLink = await db
+        .prepare("SELECT nguoi_dung_id FROM dmx_line_lien_ket WHERE line_user_id = ? LIMIT 1")
+        .bind(lineUserId)
+        .first();
+      if (!adminLink?.nguoi_dung_id) return;
+
+      const oaMembers = await tryFetchAllGroupMembersOA(env.LINE_CHANNEL_ACCESS_TOKEN, groupId);
+      if (oaMembers.ok && oaMembers.members.length > 0) {
+        const tenNhom = await getGroupName(env.LINE_CHANNEL_ACCESS_TOKEN, groupId);
+        const sieuThiId = await laySieuThiBaoCao(env, String(adminLink.nguoi_dung_id), "", groupId).catch(() => "");
+        let dsNV = [];
+        if (sieuThiId) {
+          const st = await db
+            .prepare("SELECT cai_dat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1")
+            .bind(sieuThiId, String(adminLink.nguoi_dung_id))
+            .first();
+          dsNV = Array.isArray(safeJsonParse(st?.cai_dat, {})?.danhSachNhanVien)
+            ? safeJsonParse(st?.cai_dat, {}).danhSachNhanVien
+            : [];
+        }
+        const dmText = formatPasteReadyStaffIdsOA(tenNhom, oaMembers.members, dsNV);
+        const pushed = await pushReport(env.LINE_CHANNEL_ACCESS_TOKEN, lineUserId, { text: dmText });
+        await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
+          text: pushed
+            ? "✅ Bot OA đã gửi riêng danh sách ID + MSNV cho Admin để copy-paste vào App."
+            : "⚠️ Chưa gửi riêng được cho Admin. Hãy kiểm tra đã kết bạn với Bot OA chưa.",
+        });
+      }
+      // Nếu OA chưa Verified (403), nhường cho Bot VPS quét thành viên nhóm và đẩy qua /api/vps/push-staff-ids để Bot OA gửi riêng cho Admin.
+      return;
+    }
+  }
+
+  // Chat riêng 1:1 với Bot OA: nếu không phải Admin đã liên kết (`dmx_line_lien_ket`), chạy chế độ Nhân viên cô lập tuyệt đối
+  if (sourceType === "user" && lineUserId && !["lienket", "taikhoan", "huyketnoi", "ping"].includes(command)) {
+    const db = getDb(env);
+    const adminLink = await db
+      .prepare("SELECT nguoi_dung_id FROM dmx_line_lien_ket WHERE line_user_id = ? LIMIT 1")
+      .bind(lineUserId)
+      .first();
+    if (!adminLink?.nguoi_dung_id) {
+      const staffReport = await handleStaffDirectMessageOA(env, rawCommand, lineUserId);
+      if (staffReport) {
+        await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, staffReport);
+      }
       return;
     }
   }
@@ -2349,6 +2777,28 @@ async function handleVpsApi(request, env, url) {
         prepareBumpSyncMetaStmt(db, { sched: true, isoNow }),
       ]);
       return jsonResponse({ ok: true, nguoi_dung_id: String(maGan.nguoi_dung_id) });
+    }
+
+    // 6b. Bot VPS nhờ Bot OA gửi riêng danh sách ID + MSNV cho Admin (sau lệnh /layid trong nhóm)
+    if (method === "POST" && path === "/api/vps/push-staff-ids") {
+      const body = await request.json().catch(() => ({}));
+      const nguoiDungId = String(body?.nguoi_dung_id || "").trim();
+      const text = String(body?.text || "").trim().slice(0, 4800);
+      if (!nguoiDungId || !text) {
+        return jsonResponse({ loi: "Thiếu nguoi_dung_id hoặc nội dung danh sách." }, 400);
+      }
+      if (!env.LINE_CHANNEL_ACCESS_TOKEN) {
+        return jsonResponse({ pushed: false, reason: "missing_oa_token" });
+      }
+      const adminLink = await db
+        .prepare("SELECT line_user_id FROM dmx_line_lien_ket WHERE nguoi_dung_id = ? ORDER BY ngay_cap_nhat DESC LIMIT 1")
+        .bind(nguoiDungId)
+        .first();
+      if (!adminLink?.line_user_id) {
+        return jsonResponse({ pushed: false, reason: "admin_not_linked_oa" });
+      }
+      const pushed = await pushReport(env.LINE_CHANNEL_ACCESS_TOKEN, String(adminLink.line_user_id), { text });
+      return jsonResponse({ pushed, reason: pushed ? "ok" : "line_push_failed" });
     }
 
     // 7. Kiểm tra / đánh dấu phiên bản ảnh đã gửi trong ngày

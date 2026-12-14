@@ -283,3 +283,205 @@ test("end-to-end scheduler.mjs isolates personal commands per sender via private
     if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
   }
 });
+
+test("parseMemberNameAndMsnv and formatPasteReadyStaffIdsMessage parse xxxxx-MSNV and xxxxx/MSNV into paste-ready lines", async () => {
+  const { parseMemberNameAndMsnv, formatPasteReadyStaffIdsMessage } = await import("./staff-commands.mjs");
+  assert.deepEqual(parseMemberNameAndMsnv("Phan Hoàng Sơn-24939"), {
+    maNV: "24939",
+    namePart: "Phan Hoàng Sơn",
+    displayName: "Phan Hoàng Sơn-24939",
+  });
+  assert.deepEqual(parseMemberNameAndMsnv("Ngọc Anh / 116719"), {
+    maNV: "116719",
+    namePart: "Ngọc Anh",
+    displayName: "Ngọc Anh / 116719",
+  });
+  assert.equal(parseMemberNameAndMsnv("Khách Không Có Mã"), null);
+
+  const msg = formatPasteReadyStaffIdsMessage({
+    groupName: "ĐMX 275",
+    members: [
+      { mid: "ub0000000000000000000000000000002", displayName: "Sơn ĐMX-24939" },
+      { mid: "uc0000000000000000000000000000003", displayName: "Quỳnh Nga/116719" },
+      { mid: "ud0000000000000000000000000000004", displayName: "Quản Lý" },
+    ],
+    danhSachNhanVien: [
+      { maNV: "24939", hoTen: "Phan Hoàng Sơn" },
+    ],
+  });
+  assert.match(msg, /24939 \| Phan Hoàng Sơn \| ub0000000000000000000000000000002, Sơn ĐMX-24939/);
+  assert.match(msg, /116719 \| Quỳnh Nga \| uc0000000000000000000000000000003, Quỳnh Nga\/116719/);
+  assert.match(msg, /Quản Lý: ud0000000000000000000000000000004/);
+});
+
+test("end-to-end /layid pushes paste-ready list via Bot OA AND 1:1 DM directly to Bot VPS works with strict isolation", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "dmx-layid-dm-"));
+  try {
+    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs", "staff-commands.mjs"]) {
+      const content = await readFile(join(srcDir, file), "utf8");
+      await writeFile(join(folder, file), content);
+    }
+    await writeFile(join(folder, "renderer.mjs"), `
+      export const CORE_REPORT_TYPES = ["luyke_du_kien"];
+      export function listEmployeeHealthTypes() { return []; }
+      export function normalizeReportType(t) { return String(t || "").toLowerCase(); }
+      export function mergeMonthDataset(days, store) {
+        return {
+          empty: false,
+          ngay: days[0]?.ngay || "2026-12-14",
+          tenSieuThi: store?.ten_sieu_thi || "ĐMX 275",
+          caiDat: store?.cai_dat || {},
+          duLieu: days[0]?.du_lieu || {},
+        };
+      }
+      export async function renderReportJpeg(type) {
+        return { reportType: type, date: "2026-12-14", buffer: Buffer.from("FAKE_JPG_" + type), text: type };
+      }
+    `);
+
+    const now = Date.now();
+    const stateFile = join(folder, "state.json");
+    await writeFile(
+      stateFile,
+      JSON.stringify({
+        groupBinders: {
+          "c-store275": { binderMid: "ua0000000000000000000000000000001", binderName: "Admin", groupName: "ĐMX 275" },
+        },
+        groupLastSeen: {},
+        groupCommandLastSeen: {
+          "c-store275": { createdTime: now - 60_000, messageId: "m0" },
+        },
+        dmCommandLastSeen: {},
+        trackedMentions: [],
+      })
+    );
+
+    await writeFile(join(folder, "api.mjs"), `
+      import { appendFileSync } from "node:fs";
+      const oaPushes = [];
+      process.on("exit", () => appendFileSync(process.env.DMX_TEST_OUT, JSON.stringify({ oaPushes }) + "\\n"));
+      export function isVpsR2UploadConfigured() { return false; }
+      export async function uploadRenderedImageToR2() { return { ok: false, skipped: true }; }
+      export async function vpsFetchSchedulesAndReminders() {
+        return {
+          schedules: [],
+          reminders: [],
+          groups: [{ line_group_id: "c-store275", nguoi_dung_id: "uid-1", sieu_thi_id: "sid-1", ten_nhom: "ĐMX 275" }],
+        };
+      }
+      export async function vpsPushStaffIdsToAdminOA(payload) {
+        oaPushes.push(payload);
+        return { pushed: true, reason: "ok" };
+      }
+      export async function vpsCheckScheduleActive() { return false; }
+      export async function vpsMarkScheduleSent() {}
+      export async function vpsBindGroup() { throw new Error("Unexpected"); }
+      export async function vpsCheckSentImage() { return null; }
+      export async function vpsMarkSentImage() {}
+      export async function vpsFetchSyncCandidates() { return []; }
+      export async function vpsLoadStoreDataset() {
+        return {
+          store: {
+            id: "sid-1",
+            ten_sieu_thi: "ĐMX 275",
+            cai_dat: {
+              danhSachNhanVien: [
+                { maNV: "24939", hoTen: "Phan Hoàng Sơn", taiKhoanLine: "ub0000000000000000000000000000002, Sơn ĐMX-24939" },
+                { maNV: "116719", hoTen: "Đinh Thị Quỳnh Nga", taiKhoanLine: "uc0000000000000000000000000000003, Quỳnh Nga/116719" },
+              ],
+            },
+          },
+          days: [{
+            ngay: "2026-12-14",
+            du_lieu: {
+              doanhThuNhanVien: [
+                { maNV: "24939", hoTen: "Phan Hoàng Sơn", doanhThuQD: 185.5, target: 200, soLuong: 22 },
+                { maNV: "116719", hoTen: "Đinh Thị Quỳnh Nga", doanhThuQD: 499.9, target: 300, soLuong: 55 },
+              ],
+            },
+          }],
+        };
+      }
+    `);
+
+    await writeFile(join(folder, "client.mjs"), `
+      import { appendFileSync } from "node:fs";
+      const sentTexts = [];
+      process.on("exit", () => appendFileSync(process.env.DMX_TEST_OUT, JSON.stringify({ sentTexts }) + "\\n"));
+      const now = ${now};
+      export async function createLineClient() {
+        const chat = {
+          mid: "c-store275",
+          name: "ĐMX 275",
+          raw: {
+            extra: {
+              groupExtra: {
+                memberMids: {
+                  u_bot: 1,
+                  ua0000000000000000000000000000001: 1,
+                  ub0000000000000000000000000000002: 1,
+                  uc0000000000000000000000000000003: 1,
+                },
+              },
+            },
+          },
+          fetchMessages: async () => [
+            // Admin gõ /layid trong nhóm
+            { id: "m1", text: "/layid", from: { id: "ua0000000000000000000000000000001" }, raw: { id: "m1", from: "ua0000000000000000000000000000001", createdTime: now - 15_000 } },
+          ],
+        };
+        return {
+          base: {
+            profile: { mid: "u_bot" },
+            talk: {
+              getAllChatMids: async () => ({ invitedChatMids: [] }),
+              getContacts: async () => [
+                { mid: "ua0000000000000000000000000000001", displayName: "Admin" },
+                { mid: "ub0000000000000000000000000000002", displayName: "Sơn ĐMX-24939" },
+                { mid: "uc0000000000000000000000000000003", displayName: "Quỳnh Nga/116719" },
+              ],
+              getRecentMessagesV2: async ({ messageBoxId }) => {
+                if (messageBoxId === "ub0000000000000000000000000000002") {
+                  return [
+                    { id: "dm1", text: "dt", from: "ub0000000000000000000000000000002", createdTime: now - 10_000 },
+                    { id: "dm2", text: "sk 116719", from: "ub0000000000000000000000000000002", createdTime: now - 5_000 },
+                  ];
+                }
+                return [];
+              },
+              sendMessage: async (input) => { sentTexts.push(input); return {}; },
+            },
+          },
+          client: { fetchJoinedChats: async () => [chat] },
+        };
+      }
+    `);
+
+    const output = join(folder, "result.jsonl");
+    const run = spawnSync(process.execPath, [join(folder, "scheduler.mjs"), "--once"], {
+      encoding: "utf8",
+      env: { ...process.env, DMX_TEST_OUT: output, DMX_STATE_PATH: stateFile },
+      timeout: 10_000,
+    });
+    assert.equal(run.status, 0, run.stderr);
+
+    const lines = (await readFile(output, "utf8")).trim().split("\n").map(JSON.parse);
+    const oaPushes = lines.find((x) => x.oaPushes)?.oaPushes || [];
+    const sentTexts = lines.find((x) => x.sentTexts)?.sentTexts || [];
+
+    // 1. /layid đã đẩy danh sách paste-ready sang Bot OA gửi riêng cho Admin
+    assert.equal(oaPushes.length, 1);
+    assert.match(oaPushes[0].text, /24939 \| Phan Hoàng Sơn \| ub0000000000000000000000000000002, Sơn ĐMX-24939/);
+    assert.match(oaPushes[0].text, /116719 \| Đinh Thị Quỳnh Nga \| uc0000000000000000000000000000003, Quỳnh Nga\/116719/);
+
+    // 2. Sơn nhắn riêng trực tiếp cho Bot VPS ("dt" và "sk 116719")
+    const sonDMs = sentTexts.filter((m) => m.to === "ub0000000000000000000000000000002");
+    assert.equal(sonDMs.length, 2);
+    assert.match(sonDMs[0].text, /Phan Hoàng Sơn \(24939\)/);
+    assert.match(sonDMs[0].text, /185,5/);
+    assert.doesNotMatch(sonDMs[0].text, /499,9|Quỳnh Nga/);
+    assert.match(sonDMs[1].text, /chỉ được xem kết quả của chính mình/i);
+  } finally {
+    if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
+  }
+});

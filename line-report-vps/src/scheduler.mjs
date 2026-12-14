@@ -814,9 +814,10 @@ function resolveStaffReplyTarget(senderMid, sourceGroupMid) {
   return mid;
 }
 
-async function handleStaffInteractiveCommand({ chat, senderMid, parsedCmd, groupStoreInfo }) {
+async function handleStaffInteractiveCommand({ chat = null, senderMid, parsedCmd, groupStoreInfo, preloadedDataset = null }) {
   if (!senderMid || !parsedCmd) return;
-  const replyTarget = resolveStaffReplyTarget(senderMid, chat.mid);
+  const sourceGroupMid = chat?.mid || "";
+  const replyTarget = resolveStaffReplyTarget(senderMid, sourceGroupMid);
   if (!replyTarget) return;
 
   const getName = await resolveContactNames([senderMid]);
@@ -824,34 +825,75 @@ async function handleStaffInteractiveCommand({ chat, senderMid, parsedCmd, group
   const senderDisplayName = getName(senderMid, "");
   const senderNames = [cachedContact?.overrideName, cachedContact?.displayName].filter(Boolean);
 
-  // 1. Lệnh /idnv — chỉ chủ gắn nhóm (Quản lý) mới dùng được để lấy danh sách LINE ID thành viên nhóm (gửi riêng DM)
+  // 1. Lệnh /layid, /idnv, /dsid — chỉ chủ gắn nhóm (Admin) dùng trong nhóm -> tách Tên-MSNV / Tên/MSNV,
+  // ưu tiên nhờ Bot OA gửi tin nhắn riêng cho Admin (sẵn sàng copy-paste vào App), dự phòng gửi qua DM Bot VPS.
   if (parsedCmd.kind === "list_member_ids") {
+    if (!chat) return;
     const binder = getBinderForGroup(state, chat.mid);
     if (!binder?.binderMid || senderMid !== binder.binderMid) return;
-    const dmTarget = resolvePrivateReportTarget(binder.binderMid, chat.mid) || replyTarget;
+
+    let dsNV = [];
+    if (groupStoreInfo?.nguoiDungId && groupStoreInfo?.sieuThiId) {
+      try {
+        const ds = await loadDatasetForStaffCommand(groupStoreInfo.nguoiDungId, groupStoreInfo.sieuThiId);
+        dsNV = Array.isArray(ds?.caiDat?.danhSachNhanVien) ? ds.caiDat.danhSachNhanVien : [];
+      } catch {
+        dsNV = [];
+      }
+    }
+
     const members = (await getGroupMembers(chat)).filter((m) => !botMid || m.mid !== botMid);
-    const dmText = formatGroupMemberIdsDM(chat.name, members);
+    const dmText = formatGroupMemberIdsDM(chat.name, members, dsNV);
+
+    let pushedViaOA = false;
+    if (
+      groupStoreInfo?.nguoiDungId &&
+      typeof vpsApi.vpsPushStaffIdsToAdminOA === "function"
+    ) {
+      try {
+        const res = await vpsApi.vpsPushStaffIdsToAdminOA({
+          lineGroupId: chat.mid,
+          nguoiDungId: groupStoreInfo.nguoiDungId,
+          sieuThiId: groupStoreInfo.sieuThiId || "",
+          groupName: chat.name,
+          text: dmText,
+        });
+        pushedViaOA = Boolean(res?.pushed);
+      } catch (err) {
+        console.warn(`STAFF_LAYID_OA_PUSH_FAILED=${chat.mid}`, err?.message || err);
+      }
+    }
+
+    if (pushedViaOA) {
+      console.log(`STAFF_LAYID_PUSHED_VIA_OA=${chat.mid} members=${members.length}`);
+      return;
+    }
+
+    const dmTarget = resolvePrivateReportTarget(binder.binderMid, chat.mid) || replyTarget;
     await sendTextToTarget(dmTarget, dmText).catch((err) =>
       console.error(`STAFF_IDNV_DM_FAILED=${dmTarget}`, err)
     );
+    console.log(`STAFF_LAYID_DM_VPS=${chat.mid} to=${dmTarget} members=${members.length}`);
     return;
   }
 
-  // Nạp dữ liệu siêu thị gắn với nhóm (nếu nhóm đã gắn siêu thị)
-  let dataset = null;
+  // Nạp dữ liệu siêu thị gắn với nhóm / nhân viên
+  let dataset = preloadedDataset || null;
   let matchResult = { status: "unlinked" };
-  if (groupStoreInfo?.nguoiDungId && groupStoreInfo?.sieuThiId) {
+  if (!dataset && groupStoreInfo?.nguoiDungId && groupStoreInfo?.sieuThiId) {
     try {
       dataset = await loadDatasetForStaffCommand(groupStoreInfo.nguoiDungId, groupStoreInfo.sieuThiId);
-      const dsNV = Array.isArray(dataset?.caiDat?.danhSachNhanVien) ? dataset.caiDat.danhSachNhanVien : [];
-      matchResult = matchEmployeeForSender({
-        senderMid,
-        senderNames,
-        danhSachNhanVien: dsNV,
-      });
     } catch (err) {
-      console.error(`STAFF_CMD_DATASET_FAILED=${chat.mid}`, err);
+      console.error(`STAFF_CMD_DATASET_FAILED=${sourceGroupMid || senderMid}`, err);
     }
+  }
+  if (dataset) {
+    const dsNV = Array.isArray(dataset?.caiDat?.danhSachNhanVien) ? dataset.caiDat.danhSachNhanVien : [];
+    matchResult = matchEmployeeForSender({
+      senderMid,
+      senderNames,
+      danhSachNhanVien: dsNV,
+    });
   }
 
   const sendPrivateOrHint = async (text, jpegBuffer = null, imageFilename = "report.jpg") => {
@@ -866,7 +908,7 @@ async function handleStaffInteractiveCommand({ chat, senderMid, parsedCmd, group
     } catch (err) {
       console.error(`STAFF_DM_FAILED=${replyTarget} cmd=${parsedCmd.cmd}`, err);
       // Tuyệt đối KHÔNG gửi số liệu cá nhân ra nhóm công khai nếu DM lỗi; chỉ nhắc nhân viên kết bạn với Bot.
-      if (replyTarget !== chat.mid) {
+      if (chat && replyTarget !== chat.mid) {
         const mentionLabel = senderDisplayName ? `@${senderDisplayName}` : "Bạn";
         await sendGroupTextWithMentions(
           chat,
@@ -885,7 +927,7 @@ async function handleStaffInteractiveCommand({ chat, senderMid, parsedCmd, group
       employee: matchResult.status === "matched" ? matchResult.employee : null,
     });
     await sendPrivateOrHint(msg);
-    console.log(`STAFF_CMD_MYID=${chat.mid} sender=${senderMid} matched=${matchResult.status}`);
+    console.log(`STAFF_CMD_MYID=${sourceGroupMid || "DM"} sender=${senderMid} matched=${matchResult.status}`);
     return;
   }
 
@@ -903,12 +945,12 @@ async function handleStaffInteractiveCommand({ chat, senderMid, parsedCmd, group
 
   if (matchResult.status === "unlinked") {
     await sendPrivateOrHint(formatUnlinkedEmployeeMessage({ senderMid, senderDisplayName }));
-    console.log(`STAFF_CMD_UNLINKED=${chat.mid} sender=${senderMid} cmd=${parsedCmd.cmd}`);
+    console.log(`STAFF_CMD_UNLINKED=${sourceGroupMid || "DM"} sender=${senderMid} cmd=${parsedCmd.cmd}`);
     return;
   }
   if (matchResult.status === "ambiguous") {
     await sendPrivateOrHint(formatAmbiguousEmployeeMessage());
-    console.warn(`STAFF_CMD_AMBIGUOUS=${chat.mid} sender=${senderMid} cmd=${parsedCmd.cmd}`);
+    console.warn(`STAFF_CMD_AMBIGUOUS=${sourceGroupMid || "DM"} sender=${senderMid} cmd=${parsedCmd.cmd}`);
     return;
   }
 
@@ -917,7 +959,7 @@ async function handleStaffInteractiveCommand({ chat, senderMid, parsedCmd, group
   // Chặn tuyệt đối trường hợp nhân viên cố tình gõ mã NV / tên của người khác (VD: /sk 116719)
   if (isArgForbiddenForEmployee(parsedCmd.arg, employee)) {
     await sendPrivateOrHint(formatForbiddenOtherEmployeeMessage(employee));
-    console.log(`STAFF_CMD_FORBIDDEN_OTHER=${chat.mid} sender=${senderMid} own=${employee.maNV} arg=${parsedCmd.arg}`);
+    console.log(`STAFF_CMD_FORBIDDEN_OTHER=${sourceGroupMid || "DM"} sender=${senderMid} own=${employee.maNV} arg=${parsedCmd.arg}`);
     return;
   }
 
@@ -941,10 +983,10 @@ async function handleStaffInteractiveCommand({ chat, senderMid, parsedCmd, group
         rendered.buffer,
         `${reportKey}.jpg`
       );
-      console.log(`STAFF_CMD_SENT_SK=${chat.mid} nv=${employee.maNV} to=${replyTarget}`);
+      console.log(`STAFF_CMD_SENT_SK=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${replyTarget}`);
     } else {
       await sendPrivateOrHint(summaryText);
-      console.log(`STAFF_CMD_SENT_SK_TEXT_FALLBACK=${chat.mid} nv=${employee.maNV} to=${replyTarget}`);
+      console.log(`STAFF_CMD_SENT_SK_TEXT_FALLBACK=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${replyTarget}`);
     }
     return;
   }
@@ -952,14 +994,14 @@ async function handleStaffInteractiveCommand({ chat, senderMid, parsedCmd, group
   if (parsedCmd.kind === "personal_realtime") {
     const text = formatPersonalRevenueText(dataset, employee, { realtimeOnly: true });
     await sendPrivateOrHint(text);
-    console.log(`STAFF_CMD_SENT_RT=${chat.mid} nv=${employee.maNV} to=${replyTarget}`);
+    console.log(`STAFF_CMD_SENT_RT=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${replyTarget}`);
     return;
   }
 
   if (parsedCmd.kind === "personal_revenue") {
     const text = formatPersonalRevenueText(dataset, employee, { realtimeOnly: false });
     await sendPrivateOrHint(text);
-    console.log(`STAFF_CMD_SENT_DT=${chat.mid} nv=${employee.maNV} to=${replyTarget}`);
+    console.log(`STAFF_CMD_SENT_DT=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${replyTarget}`);
   }
 }
 
@@ -1228,6 +1270,144 @@ async function scanChatMessages(chat, reminderConfig, groupStoreInfo, stateChang
   }
 }
 
+
+const DM_FRESH_INIT_WINDOW_MS = 120_000;
+
+async function scanDirectMessages(groupStoreMap, stateChangedRef) {
+  if (typeof base.talk?.getRecentMessagesV2 !== "function") return;
+  const uniqueStores = [];
+  const seenStoreKeys = new Set();
+  for (const info of groupStoreMap.values()) {
+    const key = `${info.nguoiDungId}:${info.sieuThiId}`;
+    if (seenStoreKeys.has(key)) continue;
+    seenStoreKeys.add(key);
+    uniqueStores.push(info);
+  }
+  if (uniqueStores.length === 0) return;
+
+  // Nạp dataset các siêu thị (có cache 60s) để gom danh sách LINE MID (`u...`) nhân viên đã gắn
+  const loadedStores = [];
+  const candidateUserMids = new Set();
+  for (const info of uniqueStores) {
+    try {
+      const ds = await loadDatasetForStaffCommand(info.nguoiDungId, info.sieuThiId);
+      loadedStores.push({ info, dataset: ds });
+      const dsNV = Array.isArray(ds?.caiDat?.danhSachNhanVien) ? ds.caiDat.danhSachNhanVien : [];
+      for (const nv of dsNV) {
+        const rawLine = String(nv?.taiKhoanLine ?? nv?.tai_khoan_line ?? nv?.lineId ?? "");
+        for (const part of rawLine.split(/[,;\n|]+/)) {
+          const tok = part.trim().replace(/^@+/, "");
+          if (/^u[0-9a-f]{16,64}$/i.test(tok) && (!botMid || tok !== botMid)) {
+            candidateUserMids.add(tok);
+          }
+        }
+      }
+    } catch {
+      // Bỏ qua siêu thị lỗi tạm
+    }
+  }
+
+  // Bổ sung các hộp chat riêng 1:1 gần nhất (kể cả nhân viên chưa gắn MID nhưng đã gắn theo Tên LINE)
+  if (typeof base.talk?.getMessageBoxCompactWrapUpListV2 === "function") {
+    try {
+      const wrap = await base.talk.getMessageBoxCompactWrapUpListV2({ start: 0, messageBoxCountLimit: 40 });
+      const list = Array.isArray(wrap?.messageBoxWrapUpList) ? wrap.messageBoxWrapUpList : [];
+      for (const item of list) {
+        const mid = String(item?.messageBox?.id || "").trim();
+        if (/^u[0-9a-f]{16,64}$/i.test(mid) && (!botMid || mid !== botMid)) {
+          candidateUserMids.add(mid);
+        }
+      }
+    } catch {
+      // Không chặn luồng nếu phiên LINE không hỗ trợ wrapUpList
+    }
+  }
+
+  if (candidateUserMids.size === 0) return;
+  if (!state.dmCommandLastSeen) state.dmCommandLastSeen = {};
+
+  for (const userMid of candidateUserMids) {
+    let rawMessages = [];
+    try {
+      rawMessages = await base.talk.getRecentMessagesV2({ messageBoxId: userMid, messagesCount: 6 });
+    } catch {
+      continue;
+    }
+    const messages = sortMessagesOldestFirst(rawMessages);
+    if (messages.length === 0) continue;
+
+    const lastSeen = state.dmCommandLastSeen[userMid];
+    const now = Date.now();
+    let newestTime = Number(lastSeen?.createdTime || 0);
+    let newestId = String(lastSeen?.messageId || "");
+
+    if (!lastSeen) {
+      // Lần đầu thấy hộp DM: chỉ bỏ qua tin cũ > 2 phút, vẫn xử lý nếu nhân viên vừa nhắn ngay lúc này
+      const cutoff = now - DM_FRESH_INIT_WINDOW_MS;
+      const older = messages.filter((m) => Number(m?.raw?.createdTime ?? m?.createdTime ?? 0) < cutoff);
+      const anchor = older.length > 0 ? older[older.length - 1] : null;
+      if (anchor) {
+        newestTime = Number(anchor?.raw?.createdTime ?? anchor?.createdTime ?? 0);
+        newestId = String(anchor?.raw?.id ?? anchor?.id ?? "");
+      } else {
+        newestTime = cutoff - 1;
+        newestId = "";
+      }
+      state.dmCommandLastSeen[userMid] = { createdTime: newestTime, messageId: newestId };
+      stateChangedRef.dirty = true;
+    }
+
+    let updated = false;
+    for (const message of messages) {
+      const msgId = String(message?.raw?.id ?? message?.id ?? "");
+      const msgTime = Number(message?.raw?.createdTime ?? message?.createdTime ?? 0);
+      const isNewer = msgTime > newestTime || (msgTime === newestTime && msgId && msgId !== newestId);
+      if (!isNewer) continue;
+      newestTime = msgTime;
+      newestId = msgId;
+      updated = true;
+
+      const senderMid = String(message?.from?.id || message?.raw?.from || message?.from || "").trim();
+      if (!senderMid || senderMid === botMid || message?.isMyMessage) continue;
+
+      const text = String(message?.text ?? message?.raw?.text ?? "").trim();
+      const parsedCmd = parseStaffCommand(text, { allowNoSlash: true });
+      if (!parsedCmd || parsedCmd.kind === "list_member_ids") continue;
+
+      // Tìm siêu thị có nhân viên khớp với người nhắn riêng này
+      const getName = await resolveContactNames([senderMid]);
+      const cachedContact = contactNameCache.get(senderMid);
+      const senderNames = [cachedContact?.overrideName, cachedContact?.displayName, getName(senderMid, "")].filter(Boolean);
+
+      let matchedStore = null;
+      for (const entry of loadedStores) {
+        const dsNV = Array.isArray(entry.dataset?.caiDat?.danhSachNhanVien)
+          ? entry.dataset.caiDat.danhSachNhanVien
+          : [];
+        const mr = matchEmployeeForSender({ senderMid, senderNames, danhSachNhanVien: dsNV });
+        if (mr.status === "matched" || mr.status === "ambiguous") {
+          matchedStore = entry;
+          break;
+        }
+      }
+
+      const fallbackStore = matchedStore || loadedStores[0];
+      await handleStaffInteractiveCommand({
+        chat: null,
+        senderMid,
+        parsedCmd,
+        groupStoreInfo: fallbackStore?.info || null,
+        preloadedDataset: fallbackStore?.dataset || null,
+      });
+    }
+
+    if (updated) {
+      state.dmCommandLastSeen[userMid] = { createdTime: newestTime, messageId: newestId };
+      stateChangedRef.dirty = true;
+    }
+  }
+}
+
 async function processDueMentionReports(chatByMid, stateChangedRef) {
   const now = Date.now();
   for (const rec of state.trackedMentions) {
@@ -1339,6 +1519,13 @@ async function runSingleTick() {
         console.error(`GROUP_SCAN_FAILED=${chat.mid}`, error);
       }
     }
+  }
+
+  // 1b. Quét tin nhắn riêng 1:1 gửi trực tiếp cho Bot VPS từ nhân viên
+  try {
+    await scanDirectMessages(groupStoreMap, stateChangedRef);
+  } catch (error) {
+    console.error("DM_SCAN_FAILED", error);
   }
 
   // 2. Gửi báo cáo riêng (DM) cho tài khoản gắn nhóm đối với các tin @tag đã quá hạn chưa có người trả lời

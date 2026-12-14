@@ -160,3 +160,21 @@ export async function uploadRenderedImageToR2({ userId, sieuThiId, loai, ngay, j
   }
   return await res.json().catch(() => ({ ok: true }));
 }
+
+/**
+ * Nhờ Cloudflare Worker (Bot OA) gửi tin nhắn riêng danh sách `MSNV | Họ tên | LINE_ID`
+ * tới đúng tài khoản LINE của Admin (đã liên kết qua lệnh `lienket`).
+ */
+export async function vpsPushStaffIdsToAdminOA({ lineGroupId, nguoiDungId, sieuThiId, groupName, text }) {
+  const data = await vpsJsonRequest("/api/vps/push-staff-ids", {
+    method: "POST",
+    body: {
+      line_group_id: String(lineGroupId || ""),
+      nguoi_dung_id: String(nguoiDungId || ""),
+      sieu_thi_id: String(sieuThiId || ""),
+      group_name: String(groupName || "Nhóm LINE").slice(0, 120),
+      text: String(text || "").slice(0, 4800),
+    },
+  });
+  return { pushed: Boolean(data?.pushed), reason: String(data?.reason || "") };
+}

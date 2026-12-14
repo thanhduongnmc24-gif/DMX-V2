@@ -153,7 +153,7 @@ final class ManHinhQuanLyNhanVien: UITableViewController {
     private func hienDanNhanhNhanVien() {
         let hop = UIAlertController(
             title: "Dán nhanh nhiều nhân viên",
-            message: "Dán theo mẫu:\n24939 - Phan Hoàng Sơn\nhoặc kèm ID LINE (Bot VPS):\n24939 - Phan Hoàng Sơn - u123456...",
+            message: "Dán nguyên tin nhắn từ lệnh /layid của Bot OA, hoặc theo mẫu:\n24939 | Phan Hoàng Sơn | u1234..., Tên LINE",
             preferredStyle: .alert
         )
         hop.addTextField { tf in
@@ -179,14 +179,20 @@ final class ManHinhQuanLyNhanVien: UITableViewController {
         guard !cacDong.isEmpty else { return }
 
         var nvMoi: [NhanVienQuanLy] = []
+        let regBaCotPipe = try? NSRegularExpression(pattern: "^(\\d{3,10})\\s*\\|\\s*(.+?)\\s*\\|\\s*(.+)$")
         let regBaCot = try? NSRegularExpression(pattern: "^(\\d{3,10})\\s*[-–:\\t|,]\\s*(.+?)\\s*[-–:\\t|,]\\s*(.+)$")
-        let regDau = try? NSRegularExpression(pattern: "^(\\d{3,10})\\s*[-–:\\t|,]\\s*(.+)$")
-        let regCuoi = try? NSRegularExpression(pattern: "^(.+?)\\s*[-–:\\t|,]\\s*(\\d{3,10})$")
+        let regDau = try? NSRegularExpression(pattern: "^(\\d{3,10})\\s*[-–:\\t|/,]\\s*(.+)$")
+        let regCuoi = try? NSRegularExpression(pattern: "^(.+?)\\s*[-–:\\t|/,]\\s*(\\d{3,10})$")
 
         for dong in cacDong {
             let ns = dong as NSString
             let range = NSRange(location: 0, length: ns.length)
-            if let m = regBaCot?.firstMatch(in: dong, range: range) {
+            if let m = regBaCotPipe?.firstMatch(in: dong, range: range) {
+                let ma = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+                let ten = ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
+                let lineId = NhanVienQuanLy.chuanHoaTaiKhoanLine(ns.substring(with: m.range(at: 3)))
+                nvMoi.append(NhanVienQuanLy(maNV: ma, hoTen: ten, taiKhoanLine: lineId))
+            } else if let m = regBaCot?.firstMatch(in: dong, range: range) {
                 let ma = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
                 let ten = ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
                 let lineId = NhanVienQuanLy.chuanHoaTaiKhoanLine(ns.substring(with: m.range(at: 3)))

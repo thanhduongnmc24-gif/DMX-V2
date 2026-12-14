@@ -1,6 +1,6 @@
 /**
  * Nhận diện nhân viên theo cấu hình `taiKhoanLine` trong mục Quản lý nhân viên của App ĐMX Hub
- * và xử lý các lệnh tra cứu cá nhân trên Bot VPS.
+ * và xử lý các lệnh tra cứu cá nhân trên Bot VPS (cả trong nhóm lẫn chat riêng 1:1).
  *
  * Nguyên tắc bảo mật tuyệt đối:
  * - Nhân viên chỉ được xem dữ liệu của CHÍNH MÌNH (theo tài khoản LINE đã gắn).
@@ -9,7 +9,7 @@
 
 import { normalizeMentionKey } from "./mentions.mjs";
 
-const LINE_MID_REGEX = /^u[0-9a-f]{16,64}$/i;
+const LINE_MID_REGEX = /^[uU][0-9a-f]{16,64}$/;
 
 function num(v) {
   const n = typeof v === "number" ? v : Number(v);
@@ -53,8 +53,98 @@ export function isLineMidToken(token) {
 }
 
 /**
+ * Tách Tên và Mã số nhân viên từ tên hiển thị LINE dạng:
+ * - `xxxxx-mã số nhân viên` (VD: `Phan Hoàng Sơn-24939`, `Sơn ĐMX - 24939`)
+ * - `xxxxx/mã số nhân viên` (VD: `Phan Hoàng Sơn/24939`, `Ngọc Anh / 116719`)
+ * - Hoặc đảo ngược `24939 - Phan Hoàng Sơn` / `24939 / Phan Hoàng Sơn`
+ */
+export function parseMemberNameAndMsnv(displayName) {
+  const raw = String(displayName || "").trim();
+  if (!raw) return null;
+
+  const tailMatch = /^(.+?)\s*[-–—/]\s*(\d{3,10})\s*$/.exec(raw);
+  if (tailMatch) {
+    const namePart = tailMatch[1].trim();
+    const maNV = tailMatch[2].trim();
+    if (namePart && maNV) return { maNV, namePart, displayName: raw };
+  }
+
+  const headMatch = /^(\d{3,10})\s*[-–—/]\s*(.+)$/.exec(raw);
+  if (headMatch) {
+    const maNV = headMatch[1].trim();
+    const namePart = headMatch[2].trim();
+    if (namePart && maNV) return { maNV, namePart, displayName: raw };
+  }
+
+  return null;
+}
+
+/**
+ * Tạo tin nhắn gửi riêng cho Admin (qua Bot OA hoặc dự phòng Bot VPS) với danh sách
+ * `MSNV | Họ tên | LINE_ID, Tên hiển thị` sẵn sàng copy-paste thẳng vào mục
+ * "Dán nhanh nhiều nhân viên" trên App ĐMX Hub.
+ */
+export function formatPasteReadyStaffIdsMessage({ groupName = "Nhóm LINE", members = [], danhSachNhanVien = [] } = {}) {
+  const list = (Array.isArray(members) ? members : []).filter((m) => m?.mid);
+  if (list.length === 0) {
+    return `⚠️ Không đọc được danh sách thành viên của nhóm "${groupName}".`;
+  }
+
+  const staffByMa = new Map();
+  for (const nv of Array.isArray(danhSachNhanVien) ? danhSachNhanVien : []) {
+    const ma = normalizeMaNV(nv?.maNV);
+    if (ma) staffByMa.set(ma, nv);
+  }
+
+  const matchedLines = [];
+  const unmatchedLines = [];
+
+  for (const m of list) {
+    const rawName = String(m.overrideName || m.displayName || "").trim();
+    const altName = String(m.displayName || "").trim();
+    const parsed = parseMemberNameAndMsnv(rawName) || (altName !== rawName ? parseMemberNameAndMsnv(altName) : null);
+
+    // Gộp LINE MID + Tên hiển thị (để cả Bot VPS lẫn Bot OA đều nhận diện chính xác khi nhân viên nhắn riêng)
+    const idTokens = [String(m.mid).trim()];
+    if (altName && !idTokens.includes(altName)) idTokens.push(altName);
+    if (rawName && rawName !== altName && !idTokens.includes(rawName)) idTokens.push(rawName);
+    const idField = idTokens.join(", ");
+
+    if (parsed) {
+      const existing = staffByMa.get(normalizeMaNV(parsed.maNV));
+      const hoTen = String(existing?.hoTen || parsed.namePart).trim();
+      matchedLines.push(`${parsed.maNV} | ${hoTen} | ${idField}`);
+    } else {
+      unmatchedLines.push(`• ${rawName || "Thành viên"}: ${m.mid}`);
+    }
+  }
+
+  matchedLines.sort((a, b) => a.localeCompare(b, "vi"));
+
+  const blocks = [
+    `📋 DANH SÁCH ID + MSNV — ${groupName}`,
+    `Copy nguyên đoạn dưới → App ĐMX Hub → Quản lý nhân viên → 📋 Dán nhanh → Lưu:`,
+    "",
+  ];
+
+  if (matchedLines.length > 0) {
+    blocks.push(...matchedLines);
+  } else {
+    blocks.push("(Chưa có thành viên nào đặt tên theo dạng Tên-MSNV hoặc Tên/MSNV)");
+  }
+
+  if (unmatchedLines.length > 0) {
+    blocks.push("");
+    blocks.push(`⚠️ Chưa có MSNV trong tên LINE (${unmatchedLines.length} người):`);
+    blocks.push(...unmatchedLines);
+  }
+
+  return blocks.join("\n").slice(0, 4800);
+}
+
+/**
  * Khớp người gửi tin nhắn LINE với đúng 1 nhân viên trong `danhSachNhanVien`.
- * - Ưu tiên 1: khớp chính xác LINE MID (`u...`) -> an toàn tuyệt đối, không thể giả mạo bằng đổi tên.
+ * - Ưu tiên 1: khớp chính xác LINE ID (`u...` cho Bot VPS hoặc `U...` cho Bot OA) -> an toàn tuyệt đối.
  * - Ưu tiên 2: khớp tên hiển thị / biệt danh LINE (không phân biệt dấu & hoa thường).
  * - Nếu có >= 2 nhân viên trùng cấu hình -> trả về `ambiguous` (từ chối trả số liệu).
  * - Nếu không khớp ai -> trả về `unlinked` (không đoán bừa theo `hoTen`).
@@ -70,7 +160,7 @@ export function matchEmployeeForSender({ senderMid = "", senderNames = [], danhS
   );
   const staffList = Array.isArray(danhSachNhanVien) ? danhSachNhanVien : [];
 
-  // 1. Ưu tiên khớp chính xác LINE MID (`u...`)
+  // 1. Ưu tiên khớp chính xác LINE ID (`u...` / `U...`)
   if (cleanMid) {
     const midMatches = [];
     for (const nv of staffList) {
@@ -114,12 +204,17 @@ export function matchEmployeeForSender({ senderMid = "", senderNames = [], danhS
 }
 
 /**
- * Phân tích lệnh tương tác nhân viên trên Bot VPS (bắt buộc có dấu `/` ở đầu để không bắt nhầm chat thường).
+ * Phân tích lệnh tương tác nhân viên trên Bot VPS.
+ * - Trong nhóm: bắt buộc có dấu `/` ở đầu để không bắt nhầm chat thường (`allowNoSlash = false`).
+ * - Trong chat riêng 1:1: chấp nhận cả có `/` lẫn không có `/` (`allowNoSlash = true`).
  */
-export function parseStaffCommand(rawText) {
+export function parseStaffCommand(rawText, { allowNoSlash = false } = {}) {
   const text = String(rawText || "").trim();
-  if (!text.startsWith("/")) return null;
-  const match = /^\/([a-zA-Z0-9_]+)(?:\s+([\s\S]+))?$/.exec(text);
+  if (!text) return null;
+  if (!allowNoSlash && !text.startsWith("/")) return null;
+  const match = allowNoSlash
+    ? /^\/?([a-zA-Z0-9_]+)(?:\s+([\s\S]+))?$/.exec(text)
+    : /^\/([a-zA-Z0-9_]+)(?:\s+([\s\S]+))?$/.exec(text);
   if (!match) return null;
 
   const cmd = match[1].toLowerCase();
@@ -128,7 +223,7 @@ export function parseStaffCommand(rawText) {
   if (cmd === "myid" || cmd === "id") {
     return { kind: "myid", cmd, arg };
   }
-  if (cmd === "idnv" || cmd === "dsid") {
+  if (cmd === "idnv" || cmd === "dsid" || cmd === "layid") {
     return { kind: "list_member_ids", cmd, arg };
   }
   if (cmd === "menu" || cmd === "help" || cmd === "lenh") {
@@ -194,14 +289,14 @@ export function formatForbiddenOtherEmployeeMessage(employee) {
 export function formatStaffHelpText(employee = null) {
   const header = employee
     ? `📋 LỆNH TRA CỨU CÁ NHÂN — ${employee.hoTen} (${employee.maNV})`
-    : "📋 LỆNH TRA CỨU CÁ NHÂN (BOT VPS)";
+    : "📋 LỆNH TRA CỨU CÁ NHÂN (BOT VPS & BOT OA)";
   return [
     header,
-    "• /sk hoặc /suckhoe — Xem ảnh hồ sơ sức khỏe cá nhân",
-    "• /dt hoặc /doanhthu — Xem doanh thu Lũy kế & Realtime cá nhân",
-    "• /rt hoặc /realtime — Xem doanh thu Realtime hôm nay của bạn",
+    "• /sk hoặc suckhoe — Xem ảnh hồ sơ sức khỏe cá nhân",
+    "• /dt hoặc doanhthu — Xem doanh thu Lũy kế & Realtime cá nhân",
+    "• /rt hoặc realtime — Xem doanh thu Realtime hôm nay của bạn",
     "• /myid — Lấy mã LINE ID để gắn vào Quản lý nhân viên",
-    "🔒 Kết quả luôn gửi riêng cho chính bạn, không xem được số liệu của người khác.",
+    "🔒 Bạn có thể nhắn riêng cho Bot OA hoặc Bot VPS đều được. Kết quả chỉ trả riêng cho chính bạn.",
   ].join("\n");
 }
 
@@ -221,21 +316,8 @@ export function formatMyIdText({ senderMid, senderDisplayName, employee = null }
   return lines.join("\n");
 }
 
-export function formatGroupMemberIdsDM(groupName, members = []) {
-  const list = (Array.isArray(members) ? members : []).filter((m) => m?.mid);
-  if (list.length === 0) {
-    return `⚠️ Không đọc được danh sách thành viên của nhóm "${groupName || "Nhóm LINE"}".`;
-  }
-  const lines = [
-    `🆔 DANH SÁCH LINE ID THÀNH VIÊN — ${groupName || "Nhóm LINE"} (${list.length} người)`,
-    "Copy dòng LINE ID (u...) dán vào ô Bot VPS trong mục Quản lý nhân viên:",
-    "",
-  ];
-  for (const m of list) {
-    const label = m.overrideName || m.displayName || "Thành viên";
-    lines.push(`• ${label}: ${m.mid}`);
-  }
-  return lines.join("\n").slice(0, 4800);
+export function formatGroupMemberIdsDM(groupName, members = [], danhSachNhanVien = []) {
+  return formatPasteReadyStaffIdsMessage({ groupName, members, danhSachNhanVien });
 }
 
 /**
@@ -315,6 +397,6 @@ export function formatPersonalRevenueText(dataset, employee, { realtimeOnly = fa
   }
 
   lines.push("━━━━━━━━━━━━━━━━━━");
-  lines.push("💡 Gõ /sk để xem ảnh Hồ sơ sức khỏe chi tiết của riêng bạn.");
+  lines.push("💡 Gõ sk để xem ảnh Hồ sơ sức khỏe chi tiết của riêng bạn.");
   return lines.join("\n");
 }
