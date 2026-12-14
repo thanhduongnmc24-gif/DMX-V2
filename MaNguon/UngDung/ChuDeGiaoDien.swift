@@ -65,7 +65,7 @@ enum BangMauBCTD {
     static var phienBanApp: String {
         let ver = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return ver.isEmpty ? "2.2.4" : ver
+        return ver.isEmpty ? "2.2.5" : ver
     }
     private static let khoaLuuGiaoDien = "dmx.giaoDienHienThi"
 
