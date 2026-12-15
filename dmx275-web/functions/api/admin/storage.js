@@ -10,7 +10,7 @@ export async function onRequestGet(context) {
   const tenantId = getUserTenantId(auth.user);
   const { maxBytes, targetBytes } = getR2Limits(env);
   const [usedBytes, imgRow, postRow, userRow] = await Promise.all([
-    getTotalStorageBytes(env),
+    getTotalStorageBytes(env, tenantId),
     env.DB.prepare('SELECT COUNT(*) AS cnt FROM post_images WHERE tenant_id = ?').bind(tenantId).first(),
     env.DB.prepare('SELECT COUNT(*) AS cnt FROM posts WHERE tenant_id = ?').bind(tenantId).first(),
     env.DB.prepare('SELECT COUNT(*) AS cnt FROM users WHERE tenant_id = ?').bind(tenantId).first(),
@@ -42,7 +42,8 @@ export async function onRequestPost(context) {
   const auth = await requireAdmin(request, env);
   if (auth.error) return auth.error;
 
-  const result = await enforceR2Quota(env);
+  const tenantId = getUserTenantId(auth.user);
+  const result = await enforceR2Quota(env, tenantId);
   return jsonResponse({
     ok: true,
     ...result,

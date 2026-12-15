@@ -1,5 +1,6 @@
 import { requireManagerOrAdmin } from '../../_lib/auth.js';
 import { getGooglePlacesApiKey } from '../../_lib/area-map.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 /**
  * GET /api/map/place-photo?ref=<google_photo_reference>
@@ -16,7 +17,8 @@ export async function onRequestGet(context) {
     return new Response('Missing photo reference', { status: 400 });
   }
 
-  const googleKey = await getGooglePlacesApiKey(env).catch(() => '');
+  const tenantId = getUserTenantId(auth.user);
+  const googleKey = await getGooglePlacesApiKey(env, tenantId).catch(() => '');
   if (!googleKey) {
     return new Response('Google API key not configured', { status: 404 });
   }

@@ -37,10 +37,10 @@ export async function onRequestGet(context) {
   const { results: imgs } = await env.DB.prepare(
     `SELECT id, post_id, r2_key, filename, content_type, size_bytes, created_at
      FROM post_images
-     WHERE post_id = ?
+     WHERE post_id = ? AND tenant_id = ?
      ORDER BY created_at ASC, id ASC`
   )
-    .bind(postId)
+    .bind(postId, tenantId)
     .all();
 
   return jsonResponse({
@@ -114,7 +114,7 @@ export async function onRequestPut(context) {
       .split(',')
       .map((x) => Number(x.trim()))
       .filter((n) => Number.isInteger(n) && n > 0);
-    await deleteImagesByIds(env, postId, removeIds);
+    await deleteImagesByIds(env, postId, removeIds, tenantId);
   }
 
   for (const imgData of validatedImages) {
@@ -128,15 +128,15 @@ export async function onRequestPut(context) {
     .bind(title, content, category, now, postId, tenantId)
     .run();
 
-  const quota = await enforceR2Quota(env);
+  const quota = await enforceR2Quota(env, tenantId);
 
   const { results: imgs } = await env.DB.prepare(
     `SELECT id, post_id, r2_key, filename, content_type, size_bytes, created_at
      FROM post_images
-     WHERE post_id = ?
+     WHERE post_id = ? AND tenant_id = ?
      ORDER BY created_at ASC, id ASC`
   )
-    .bind(postId)
+    .bind(postId, tenantId)
     .all();
 
   return jsonResponse({
@@ -177,7 +177,7 @@ export async function onRequestDelete(context) {
     return jsonResponse({ error: 'Bạn không có quyền xóa bài viết này.' }, 403);
   }
 
-  await deleteImagesByPostId(env, postId);
+  await deleteImagesByPostId(env, postId, tenantId);
   await env.DB.prepare('DELETE FROM posts WHERE id = ? AND tenant_id = ?').bind(postId, tenantId).run();
 
   return jsonResponse({ ok: true });

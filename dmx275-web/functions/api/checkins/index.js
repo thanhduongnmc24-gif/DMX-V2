@@ -231,7 +231,7 @@ export async function onRequestPost(context) {
     .run();
 
   const checkinId = insertRes.meta.last_row_id;
-  await enforceR2Quota(env);
+  await enforceR2Quota(env, tenantId);
 
   return jsonResponse(
     {

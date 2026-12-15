@@ -182,13 +182,20 @@ export async function uploadCheckinImageToR2(env, file, ymFolder = '', tenantId 
   };
 }
 
-export async function getTotalStorageBytes(env) {
-  const postRow = await env.DB.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS total FROM post_images').first();
+export async function getTotalStorageBytes(env, tenantId = DEFAULT_TENANT_ID) {
+  const tid = normalizeTenantId(tenantId);
+  const postRow = await env.DB.prepare(
+    'SELECT COALESCE(SUM(size_bytes), 0) AS total FROM post_images WHERE tenant_id = ?'
+  )
+    .bind(tid)
+    .first();
   let checkinTotal = 0;
   try {
     const ciRow = await env.DB.prepare(
-      "SELECT COALESCE(SUM(photo_size_bytes), 0) AS total FROM checkins WHERE r2_key != ''"
-    ).first();
+      "SELECT COALESCE(SUM(photo_size_bytes), 0) AS total FROM checkins WHERE tenant_id = ? AND r2_key != ''"
+    )
+      .bind(tid)
+      .first();
     checkinTotal = Number(ciRow?.total || 0);
   } catch {
     checkinTotal = 0;
@@ -197,12 +204,13 @@ export async function getTotalStorageBytes(env) {
 }
 
 /**
- * Kiểm tra tổng dung lượng ảnh trong R2 (bao gồm cả ảnh bài viết & ảnh check-in).
- * Nếu vượt ngưỡng 2 GB, tự động xóa các ảnh cũ nhất (FIFO) cho đến khi xuống dưới mức target (1.8 GB).
+ * Kiểm tra tổng dung lượng ảnh trong R2 (bao gồm cả ảnh bài viết & ảnh check-in) CỦA RIÊNG CỤM (tenant_id).
+ * Nếu vượt ngưỡng 2 GB, chỉ tự động xóa các ảnh cũ nhất (FIFO) của đúng cụm đó cho đến khi xuống dưới mức target (1.8 GB).
  */
-export async function enforceR2Quota(env) {
+export async function enforceR2Quota(env, tenantId = DEFAULT_TENANT_ID) {
+  const tid = normalizeTenantId(tenantId);
   const { maxBytes, targetBytes } = getR2Limits(env);
-  let totalBytes = await getTotalStorageBytes(env);
+  let totalBytes = await getTotalStorageBytes(env, tid);
 
   if (totalBytes <= maxBytes) {
     return {
@@ -219,14 +227,18 @@ export async function enforceR2Quota(env) {
 
   for (let round = 0; round < 10 && totalBytes > targetBytes; round++) {
     const { results: postImgs } = await env.DB.prepare(
-      'SELECT id, r2_key, size_bytes, created_at FROM post_images ORDER BY created_at ASC, id ASC LIMIT 80'
-    ).all();
+      'SELECT id, r2_key, size_bytes, created_at FROM post_images WHERE tenant_id = ? ORDER BY created_at ASC, id ASC LIMIT 80'
+    )
+      .bind(tid)
+      .all();
 
     let checkinImgs = [];
     try {
       const ciRes = await env.DB.prepare(
-        "SELECT id, r2_key, photo_size_bytes AS size_bytes, created_at FROM checkins WHERE r2_key != '' ORDER BY created_at ASC, id ASC LIMIT 80"
-      ).all();
+        "SELECT id, r2_key, photo_size_bytes AS size_bytes, created_at FROM checkins WHERE tenant_id = ? AND r2_key != '' ORDER BY created_at ASC, id ASC LIMIT 80"
+      )
+        .bind(tid)
+        .all();
       checkinImgs = ciRes.results || [];
     } catch {
       checkinImgs = [];
@@ -262,12 +274,14 @@ export async function enforceR2Quota(env) {
 
     if (postIdsToDelete.length > 0) {
       const ph = postIdsToDelete.map(() => '?').join(',');
-      await env.DB.prepare(`DELETE FROM post_images WHERE id IN (${ph})`).bind(...postIdsToDelete).run();
+      await env.DB.prepare(`DELETE FROM post_images WHERE tenant_id = ? AND id IN (${ph})`)
+        .bind(tid, ...postIdsToDelete)
+        .run();
     }
     if (checkinIdsToClear.length > 0) {
       const ph = checkinIdsToClear.map(() => '?').join(',');
-      await env.DB.prepare(`UPDATE checkins SET r2_key = '', photo_size_bytes = 0 WHERE id IN (${ph})`)
-        .bind(...checkinIdsToClear)
+      await env.DB.prepare(`UPDATE checkins SET r2_key = '', photo_size_bytes = 0 WHERE tenant_id = ? AND id IN (${ph})`)
+        .bind(tid, ...checkinIdsToClear)
         .run();
     }
   }
@@ -281,36 +295,60 @@ export async function enforceR2Quota(env) {
   };
 }
 
-export async function deleteImagesByPostId(env, postId) {
-  const { results } = await env.DB.prepare('SELECT id, r2_key FROM post_images WHERE post_id = ?')
-    .bind(postId)
-    .all();
+export async function deleteImagesByPostId(env, postId, tenantId = null) {
+  const hasTenant = tenantId !== null && tenantId !== undefined && String(tenantId).trim() !== '';
+  const tid = hasTenant ? normalizeTenantId(tenantId) : null;
+  const { results } = tid
+    ? await env.DB.prepare('SELECT id, r2_key FROM post_images WHERE post_id = ? AND tenant_id = ?')
+        .bind(postId, tid)
+        .all()
+    : await env.DB.prepare('SELECT id, r2_key FROM post_images WHERE post_id = ?').bind(postId).all();
 
   if (results && results.length > 0) {
     const keys = results.map((r) => r.r2_key);
     await env.BUCKET.delete(keys);
-    await env.DB.prepare('DELETE FROM post_images WHERE post_id = ?').bind(postId).run();
+    if (tid) {
+      await env.DB.prepare('DELETE FROM post_images WHERE post_id = ? AND tenant_id = ?').bind(postId, tid).run();
+    } else {
+      await env.DB.prepare('DELETE FROM post_images WHERE post_id = ?').bind(postId).run();
+    }
   }
 }
 
-export async function deleteImagesByIds(env, postId, imageIds) {
+export async function deleteImagesByIds(env, postId, imageIds, tenantId = null) {
   const cleanIds = imageIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0);
   if (cleanIds.length === 0) return;
 
+  const hasTenant = tenantId !== null && tenantId !== undefined && String(tenantId).trim() !== '';
+  const tid = hasTenant ? normalizeTenantId(tenantId) : null;
   const placeholders = cleanIds.map(() => '?').join(',');
-  const { results } = await env.DB.prepare(
-    `SELECT id, r2_key FROM post_images WHERE post_id = ? AND id IN (${placeholders})`
-  )
-    .bind(postId, ...cleanIds)
-    .all();
+  const { results } = tid
+    ? await env.DB.prepare(
+        `SELECT id, r2_key FROM post_images WHERE post_id = ? AND tenant_id = ? AND id IN (${placeholders})`
+      )
+        .bind(postId, tid, ...cleanIds)
+        .all()
+    : await env.DB.prepare(
+        `SELECT id, r2_key FROM post_images WHERE post_id = ? AND id IN (${placeholders})`
+      )
+        .bind(postId, ...cleanIds)
+        .all();
 
   if (results && results.length > 0) {
     const keys = results.map((r) => r.r2_key);
     await env.BUCKET.delete(keys);
-    await env.DB.prepare(
-      `DELETE FROM post_images WHERE post_id = ? AND id IN (${placeholders})`
-    )
-      .bind(postId, ...cleanIds)
-      .run();
+    if (tid) {
+      await env.DB.prepare(
+        `DELETE FROM post_images WHERE post_id = ? AND tenant_id = ? AND id IN (${placeholders})`
+      )
+        .bind(postId, tid, ...cleanIds)
+        .run();
+    } else {
+      await env.DB.prepare(
+        `DELETE FROM post_images WHERE post_id = ? AND id IN (${placeholders})`
+      )
+        .bind(postId, ...cleanIds)
+        .run();
+    }
   }
 }

@@ -1,6 +1,7 @@
 import { jsonResponse, requireManagerOrAdmin } from '../../_lib/auth.js';
 import { getGooglePlacesApiKey, haversineMeters } from '../../_lib/area-map.js';
 import { ensurePGAndCheckinTables } from '../../_lib/pg-schedule.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 
 function proxyImgUrl(rawUrl) {
   return `/api/map/img-proxy?u=${encodeURIComponent(rawUrl)}`;
@@ -20,6 +21,7 @@ export async function onRequestGet(context) {
   const { request, env } = context;
   const auth = await requireManagerOrAdmin(request, env);
   if (auth.error) return auth.error;
+  const tenantId = getUserTenantId(auth.user);
 
   const url = new URL(request.url);
   const name = (url.searchParams.get('name') || '').trim().slice(0, 140);
@@ -50,7 +52,7 @@ export async function onRequestGet(context) {
   }
 
   // 2. Ảnh Google Places API (chính xác nhất khi đã nhập Key GG)
-  const googleKey = await getGooglePlacesApiKey(env).catch(() => '');
+  const googleKey = await getGooglePlacesApiKey(env, tenantId).catch(() => '');
   if (googleKey) {
     const refs = refsRaw
       .split(',')
@@ -96,11 +98,11 @@ export async function onRequestGet(context) {
     const ciRows = await env.DB.prepare(
       `SELECT ho_ten, dia_diem, lat, lng, r2_key
        FROM checkins
-       WHERE r2_key != '' AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?
+       WHERE tenant_id = ? AND r2_key != '' AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?
        ORDER BY created_at DESC
        LIMIT 10`
     )
-      .bind(lat - dLat, lat + dLat, lng - dLng, lng + dLng)
+      .bind(tenantId, lat - dLat, lat + dLat, lng - dLng, lng + dLng)
       .all();
 
     for (const r of ciRows?.results || []) {

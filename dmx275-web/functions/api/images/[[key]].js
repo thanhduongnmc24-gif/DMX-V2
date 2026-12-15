@@ -35,11 +35,13 @@ export async function onRequestGet(context) {
     signedAccessOk = await verifyCheckinImageSignature(r2Key, expParam, sigParam, env);
   }
 
+  let requestTenantId = null;
   if (!signedAccessOk) {
     const auth = await requireAuth(request, env);
     if (auth.error) return auth.error;
 
     const tenantId = getUserTenantId(auth.user);
+    requestTenantId = tenantId;
     const isGuest = auth.user.role === 'guest' || auth.user.role === 'pg_manager';
 
     // Tài khoản Khách (PG) tuyệt đối không được đọc ảnh bài viết/đơn nội bộ, và chỉ xem được ảnh check-in nhóm PG cùng cụm
@@ -48,6 +50,11 @@ export async function onRequestGet(context) {
     }
 
     if (r2Key.startsWith('checkins/')) {
+      // Nếu key theo chuẩn mới checkins/<tenant>/<YYYY-MM>/..., chặn ngay nếu khác cụm
+      const segs = r2Key.split('/');
+      if (segs.length >= 4 && !/^\d{4}-\d{2}$/.test(segs[1]) && segs[1] !== tenantId) {
+        return new Response('Forbidden', { status: 403 });
+      }
       const ci = await env.DB.prepare('SELECT nhom, user_id, tenant_id FROM checkins WHERE r2_key = ? LIMIT 1')
         .bind(r2Key)
         .first()
@@ -86,6 +93,11 @@ export async function onRequestGet(context) {
   const object = await env.BUCKET.get(r2Key);
   if (!object) {
     return new Response('Ảnh không tồn tại hoặc đã bị dọn dẹp tự động.', { status: 404 });
+  }
+
+  // Lớp bảo vệ dự phòng bằng customMetadata.tenantId (chống lộ kể cả khi bản ghi DB đã bị xóa mồ côi)
+  if (requestTenantId && object.customMetadata?.tenantId && object.customMetadata.tenantId !== requestTenantId) {
+    return new Response('Forbidden', { status: 403 });
   }
 
   const headers = new Headers();

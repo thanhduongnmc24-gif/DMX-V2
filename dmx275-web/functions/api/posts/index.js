@@ -61,10 +61,10 @@ export async function onRequestGet(context) {
     const { results: imgs } = await env.DB.prepare(
       `SELECT id, post_id, r2_key, filename, content_type, size_bytes, created_at
        FROM post_images
-       WHERE post_id IN (${placeholders})
+       WHERE tenant_id = ? AND post_id IN (${placeholders})
        ORDER BY created_at ASC, id ASC`
     )
-      .bind(...ids)
+      .bind(tenantId, ...ids)
       .all();
 
     for (const img of imgs || []) {
@@ -165,7 +165,7 @@ export async function onRequestPost(context) {
     );
   }
 
-  const quota = await enforceR2Quota(env);
+  const quota = await enforceR2Quota(env, tenantId);
 
   const createdPost = {
     id: postId,

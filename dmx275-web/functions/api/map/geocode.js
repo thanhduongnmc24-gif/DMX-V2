@@ -1,4 +1,5 @@
 import { jsonResponse, requireManagerOrAdmin } from '../../_lib/auth.js';
+import { getUserTenantId } from '../../_lib/tenant.js';
 import {
   extractFirstUrl,
   extractPlaceNameFromMapUrl,
@@ -94,7 +95,8 @@ export async function onRequestGet(context) {
 
   const q = searchQuery.slice(0, 220);
   const queryText = q.toLowerCase().includes('việt nam') || q.toLowerCase().includes('vietnam') ? q : `${q}, Việt Nam`;
-  const googleKey = await getGooglePlacesApiKey(env).catch(() => '');
+  const tenantId = getUserTenantId(auth.user);
+  const googleKey = await getGooglePlacesApiKey(env, tenantId).catch(() => '');
 
   // 3a. Google Places Text Search (nếu đã cấu hình Key GG -> chính xác nhất tại VN)
   const googlePromise = (async () => {
