@@ -195,9 +195,66 @@ function closeDrawer() {
   $('drawer-backdrop').classList.add('hidden');
 }
 
+const DRAWER_GROUP_STORAGE_KEY = 'dmx275_drawer_groups_v1';
+
+function loadDrawerGroupStates() {
+  try {
+    return JSON.parse(localStorage.getItem(DRAWER_GROUP_STORAGE_KEY) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+
+function saveDrawerGroupStates(map) {
+  try {
+    localStorage.setItem(DRAWER_GROUP_STORAGE_KEY, JSON.stringify(map));
+  } catch {}
+}
+
+function syncDrawerGroups() {
+  const saved = loadDrawerGroupStates();
+  document.querySelectorAll('.drawer-group').forEach((grp) => {
+    const key = grp.dataset.group || '';
+    const hasVisibleChild = Array.from(grp.querySelectorAll('.drawer-item')).some(
+      (btn) => !btn.classList.contains('hidden')
+    );
+    grp.classList.toggle('hidden', !hasVisibleChild);
+    if (!hasVisibleChild) return;
+    // Mặc định thu gọn nhóm Hệ thống cho gọn menu, các nhóm nghiệp vụ mở sẵn
+    const defaultCollapsed = key === 'system';
+    const isCollapsed = typeof saved[key] === 'boolean' ? saved[key] : defaultCollapsed;
+    grp.classList.toggle('collapsed', isCollapsed);
+    const toggleBtn = grp.querySelector('.drawer-group-toggle');
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+  });
+}
+
+document.querySelectorAll('.drawer-group-toggle').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const grp = btn.closest('.drawer-group');
+    if (!grp) return;
+    const isCollapsed = grp.classList.toggle('collapsed');
+    btn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+    const saved = loadDrawerGroupStates();
+    if (grp.dataset.group) {
+      saved[grp.dataset.group] = isCollapsed;
+      saveDrawerGroupStates(saved);
+    }
+  });
+});
+
 function setActiveNav(key) {
   document.querySelectorAll('.drawer-item[data-nav]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.nav === key);
+    const isAct = btn.dataset.nav === key;
+    btn.classList.toggle('active', isAct);
+    if (isAct) {
+      const grp = btn.closest('.drawer-group');
+      if (grp && grp.classList.contains('collapsed')) {
+        grp.classList.remove('collapsed');
+        const toggleBtn = grp.querySelector('.drawer-group-toggle');
+        if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
+      }
+    }
   });
 }
 
@@ -298,6 +355,7 @@ function enterApp() {
   $('nav-checkin').classList.remove('hidden');
   $('nav-area-map')?.classList.toggle('hidden', !canViewMap);
   $('nav-admin').classList.toggle('hidden', !isAdmin);
+  syncDrawerGroups();
   const settingsLbl = $('nav-settings-label');
   if (settingsLbl) settingsLbl.textContent = isGuest ? 'Cài đặt giao diện' : 'Cài đặt';
 

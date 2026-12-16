@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v54';
+const CACHE_NAME = 'dmx275-pwa-v55';
 const APP_SHELL = [
   '/',
   '/index.html',

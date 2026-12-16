@@ -116,6 +116,123 @@
   let rows = [newRow()];
   let initialized = false;
 
+  // Tìm kiếm sản phẩm từ kho D1 & web Điện Máy Xanh (giống mục Báo giá)
+  const SEARCH_CACHE_MS = 5 * 60 * 1000;
+  const searchCache = new Map();
+  const searchTimers = new Map();
+  const searchAborts = new Map();
+  const searchResults = new Map();
+
+  function hideSuggest(idx) {
+    const box = document.querySelector(`.hd-suggest[data-hd-suggest="${idx}"]`);
+    if (box) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+    }
+  }
+
+  function renderSuggest(idx, status, products) {
+    const box = document.querySelector(`.hd-suggest[data-hd-suggest="${idx}"]`);
+    if (!box) return;
+    if (status === 'loading') {
+      box.innerHTML = '<div class="hd-suggest-msg">⏳ Đang tìm sản phẩm ĐMX...</div>';
+      box.classList.remove('hidden');
+      return;
+    }
+    if (status === 'error') {
+      box.innerHTML = '<div class="hd-suggest-msg">⚠️ Không tìm được lúc này. Bạn có thể nhập tay.</div>';
+      box.classList.remove('hidden');
+      return;
+    }
+    if (!products || !products.length) {
+      box.innerHTML = '<div class="hd-suggest-msg">Không thấy sản phẩm khớp. Tiếp tục nhập tay bình thường.</div>';
+      box.classList.remove('hidden');
+      return;
+    }
+    searchResults.set(idx, products);
+    box.innerHTML = products
+      .map((p, pIdx) => {
+        const salePrice = Number(p.price) || 0;
+        const oldPrice = Number(p.oldPrice) || 0;
+        const hasDiscount = oldPrice > salePrice && salePrice > 0;
+        return `<button type="button" class="hd-suggest-item" data-hd-pick-row="${idx}" data-hd-pick-idx="${pIdx}">
+          <span class="hd-suggest-name">${esc(p.name || '')}</span>
+          <span class="hd-suggest-prices">
+            <strong class="hd-suggest-sale">${money(salePrice || oldPrice)}</strong>
+            ${hasDiscount ? `<span class="hd-suggest-old">${money(oldPrice)}</span>` : ''}
+          </span>
+        </button>`;
+      })
+      .join('');
+    box.classList.remove('hidden');
+  }
+
+  function triggerProductSearch(idx, rawQuery) {
+    const q = String(rawQuery || '').trim();
+    if (searchTimers.has(idx)) {
+      clearTimeout(searchTimers.get(idx));
+      searchTimers.delete(idx);
+    }
+    if (searchAborts.has(idx)) {
+      try { searchAborts.get(idx).abort(); } catch {}
+      searchAborts.delete(idx);
+    }
+    if (q.length < 2) {
+      hideSuggest(idx);
+      return;
+    }
+    const cacheKey = q.toLowerCase();
+    const cached = searchCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < SEARCH_CACHE_MS) {
+      renderSuggest(idx, 'done', cached.products);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      renderSuggest(idx, 'loading', []);
+      const controller = new AbortController();
+      searchAborts.set(idx, controller);
+      try {
+        const res = await fetch(`/api/quotation/search?q=${encodeURIComponent(q)}&limit=10`, {
+          credentials: 'same-origin',
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          renderSuggest(idx, 'error', []);
+          return;
+        }
+        const data = await res.json();
+        const products = Array.isArray(data.products) ? data.products : [];
+        if (products.length > 0) {
+          searchCache.set(cacheKey, { ts: Date.now(), products });
+        }
+        if (!rows[idx] || String(rows[idx].name || '').trim() !== q) return;
+        renderSuggest(idx, 'done', products);
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        renderSuggest(idx, 'error', []);
+      }
+    }, 250);
+    searchTimers.set(idx, timer);
+  }
+
+  function pickProductForRow(rowIdx, prodIdx) {
+    const list = searchResults.get(rowIdx) || [];
+    const prod = list[prodIdx];
+    if (!prod || !rows[rowIdx]) return;
+    const salePrice = Number(prod.price) || 0;
+    const oldPrice = Number(prod.oldPrice) || 0;
+    rows[rowIdx].name = prod.name || rows[rowIdx].name;
+    if (oldPrice > salePrice && salePrice > 0) {
+      rows[rowIdx].price = oldPrice;
+      rows[rowIdx].discount = oldPrice - salePrice;
+    } else {
+      rows[rowIdx].price = salePrice || oldPrice || 0;
+      rows[rowIdx].discount = 0;
+    }
+    hideSuggest(rowIdx);
+    renderRows();
+  }
+
   function getBranch() {
     const prov = $('hd-province')?.value;
     return DATA.branches.find((b) => b.province === prov) || DATA.branches[0];
@@ -292,9 +409,10 @@
           <strong>Hàng hóa ${i + 1}</strong>
           <button type="button" class="btn btn-ghost btn-sm" data-hd-remove="${i}" ${rows.length === 1 ? 'disabled' : ''}>Xóa</button>
         </div>
-        <label class="hd-field">
-          <span>Mô tả hàng hóa</span>
-          <textarea data-hd-i="${i}" data-hd-k="name" maxlength="2000" placeholder="Tên sản phẩm, model, thông số…">${esc(r.name)}</textarea>
+        <label class="hd-field hd-name-wrap">
+          <span>Mô tả hàng hóa <small class="hd-search-tip">(gõ tên/model để tìm nhanh từ ĐMX)</small></span>
+          <textarea data-hd-i="${i}" data-hd-k="name" maxlength="2000" placeholder="Gõ tên sản phẩm, model để tìm từ ĐMX hoặc nhập tay…">${esc(r.name)}</textarea>
+          <div class="hd-suggest hidden" data-hd-suggest="${i}"></div>
         </label>
         <div class="hd-itemgrid">
           <label class="hd-field">
@@ -1098,6 +1216,9 @@
       if (k && rows[i]) {
         rows[i][k] = e.target.value;
         updateTotals();
+        if (k === 'name') {
+          triggerProductSearch(Number(i), e.target.value);
+        }
       }
     });
     itemsBox?.addEventListener('change', (e) => {
@@ -1109,12 +1230,22 @@
       }
     });
     itemsBox?.addEventListener('click', (e) => {
+      const pickBtn = e.target.closest('[data-hd-pick-row]');
+      if (pickBtn) {
+        pickProductForRow(Number(pickBtn.dataset.hdPickRow), Number(pickBtn.dataset.hdPickIdx));
+        return;
+      }
       const btn = e.target.closest('[data-hd-remove]');
       if (!btn) return;
       const i = Number(btn.dataset.hdRemove);
       if (Number.isFinite(i) && rows.length > 1) {
         rows.splice(i, 1);
         renderRows();
+      }
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.hd-name-wrap')) {
+        document.querySelectorAll('.hd-suggest').forEach((el) => el.classList.add('hidden'));
       }
     });
 
