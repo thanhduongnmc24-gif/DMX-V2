@@ -13,7 +13,16 @@ const {
   vpsMarkSentImage,
 } = vpsApi;
 import { createLineClient } from "./client.mjs";
-import { processNextVpsScanJob } from "./gemini-scanner.mjs";
+let cachedGeminiScannerMod = undefined;
+async function loadGeminiScannerMod() {
+  if (cachedGeminiScannerMod !== undefined) return cachedGeminiScannerMod;
+  try {
+    cachedGeminiScannerMod = await import("./gemini-scanner.mjs");
+  } catch {
+    cachedGeminiScannerMod = null;
+  }
+  return cachedGeminiScannerMod;
+}
 import {
   buildMentionPayload,
   extractIncomingMentions,
@@ -1584,7 +1593,10 @@ async function runSingleTick() {
 
   // 0. Xử lý các job quét ảnh Gemini đang chờ trên hàng đợi VPS (nếu có)
   try {
-    await processNextVpsScanJob();
+    const scannerMod = await loadGeminiScannerMod();
+    if (scannerMod?.processNextVpsScanJob) {
+      await scannerMod.processNextVpsScanJob();
+    }
   } catch (err) {
     console.error("VPS_SCAN_JOB_TICK_ERROR:", err?.message || err);
   }
