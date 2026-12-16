@@ -4,20 +4,48 @@ import UIKit
 final class DichVuQuetAnhGemini {
     static let dungChung = DichVuQuetAnhGemini()
     private let khoaModel404 = NSLock()
-    /// Lưu khóa `"key|model"` trả về 404 theo từng key (tránh key mới báo 404 làm khóa luôn key cũ).
+    private static let khoaCache404UD = "dmx.gemini.cache404.v1"
+    private static let ttlCache404: TimeInterval = 24 * 3600
+    /// Lưu khóa `"key|model"` trả về 404 theo từng key (có lưu bền trong UserDefaults 24h để lần mở app sau không phải thử lại model 404).
     private var cacCapKhongHoTro = Set<String>()
-    /// Phiên mạng riêng tối ưu tốc độ: mở tối đa 12 kết nối song song tới Google, không lưu cache thừa, timeout nhanh 15s kết hợp hedge 7.5s.
+    private var thoiDiem404TheoCap: [String: TimeInterval] = [:]
+    /// Phiên mạng riêng tối ưu tốc độ: mở tối đa 12 kết nối song song tới Google, timeout 28s đủ cho ảnh bảng lớn kết hợp hedge 14s.
     private let phienMang: URLSession
 
     private init() {
         let cfg = URLSessionConfiguration.ephemeral
         cfg.httpMaximumConnectionsPerHost = 12
-        cfg.timeoutIntervalForRequest = 15
-        cfg.timeoutIntervalForResource = 38
+        cfg.timeoutIntervalForRequest = 28
+        cfg.timeoutIntervalForResource = 65
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
         cfg.urlCache = nil
         cfg.waitsForConnectivity = false
         self.phienMang = URLSession(configuration: cfg)
+        napCache404TuUserDefaults()
+    }
+
+    private func napCache404TuUserDefaults() {
+        guard let raw = UserDefaults.standard.dictionary(forKey: Self.khoaCache404UD) as? [String: TimeInterval] else { return }
+        let now = Date().timeIntervalSince1970
+        let hopLe = raw.filter { now - $0.value < Self.ttlCache404 }
+        khoaModel404.lock()
+        thoiDiem404TheoCap = hopLe
+        cacCapKhongHoTro = Set(hopLe.keys)
+        khoaModel404.unlock()
+        if hopLe.count != raw.count {
+            UserDefaults.standard.set(hopLe, forKey: Self.khoaCache404UD)
+        }
+    }
+
+    private func ghiNhanCap404(_ khoaCap: String) {
+        let now = Date().timeIntervalSince1970
+        khoaModel404.lock()
+        cacCapKhongHoTro.insert(khoaCap)
+        thoiDiem404TheoCap[khoaCap] = now
+        let snapshot = thoiDiem404TheoCap.filter { now - $0.value < Self.ttlCache404 }
+        thoiDiem404TheoCap = snapshot
+        khoaModel404.unlock()
+        UserDefaults.standard.set(snapshot, forKey: Self.khoaCache404UD)
     }
 
     private enum CauHinhThinkingGemini {
@@ -26,17 +54,22 @@ final class DichVuQuetAnhGemini {
         case budget(Int)
     }
 
-    /// Ưu tiên các model Gemini 3.5/3.6 Flash nhanh và ổn định nhất trên v1beta (đã kiểm chứng thực tế HTTP 200 ~3.7s với JSON nén),
-    /// dùng `thinkingLevel` chuẩn cho dòng Gemini 3.x (tránh gửi `thinkingBudget: 0` gây HTTP 400 trên 3.5-flash-lite).
+    /// Bỏ gemini-2.5-flash (đã deprecated từ 01/12/2026); mặc định ưu tiên gemini-3.6-flash / gemini-3.5-flash-lite (thinkingLevel: "minimal"),
+    /// đồng thời đưa model người dùng chọn trong Cài đặt lên vị trí đầu tiên nếu khác "auto".
     private func danhSachModelHopLe() -> [(model: String, thinking: CauHinhThinkingGemini)] {
-        [
-            ("gemini-3.5-flash", .level("minimal")),
+        var ds: [(model: String, thinking: CauHinhThinkingGemini)] = [
             ("gemini-3.6-flash", .level("minimal")),
             ("gemini-3.5-flash-lite", .level("minimal")),
-            ("gemini-3.7-flash", .level("low")),
-            ("gemini-3.8-flash", .level("low")),
-            ("gemini-2.5-flash", .budget(0))
+            ("gemini-3.5-flash", .level("minimal")),
+            ("gemini-3.7-flash", .level("minimal")),
+            ("gemini-3.8-flash", .level("minimal"))
         ]
+        let uuTien = CaiDatDMX.chuanHoaModelQuetAnh(KhoDuLieu.dungChung.caiDat.geminiModel)
+        if uuTien != CaiDatDMX.geminiModelMacDinh, let idx = ds.firstIndex(where: { $0.model == uuTien }), idx > 0 {
+            let item = ds.remove(at: idx)
+            ds.insert(item, at: 0)
+        }
+        return ds
     }
 
     private struct CauHinhThuGemini {
@@ -369,8 +402,8 @@ final class DichVuQuetAnhGemini {
             }
         }
 
-        // Watchdog chống treo tuyệt đối sau 42 giây
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 42) {
+        // Watchdog chống treo tuyệt đối sau 70 giây
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 70) {
             ketThucNeuCan(doTimeout: true)
         }
 
@@ -584,16 +617,15 @@ final class DichVuQuetAnhGemini {
             return
         }
 
-        var req = URLRequest(url: url, timeoutInterval: 15)
+        var req = URLRequest(url: url, timeoutInterval: 28)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue(cap.key, forHTTPHeaderField: "x-goog-api-key")
         req.httpBody = bodyData
 
-        // Chống treo đuôi (tail latency 20-35s): nếu yêu cầu chính chưa xong sau 7.5s, tự động bắn thêm 1 yêu cầu dự phòng sang model & key khác.
+        // Chống treo đuôi (tail latency): chỉ bắn thêm 1 yêu cầu dự phòng sau 14s khi có API key khác để tránh tự làm nghẽn mạng / dính 429.
         if coTheDatHedge, chiSo + 1 < cacCap.count {
             let chiSoHedge = cacCap[(chiSo + 1)...].firstIndex(where: { $0.model != cap.model && $0.key != cap.key })
-                ?? cacCap[(chiSo + 1)...].firstIndex(where: { $0.model != cap.model })
             if let chiSoHedge {
                 let workHedge = DispatchWorkItem { [weak self] in
                     guard let self, phien.thuKichHoatHedge(choChiSoChinh: chiSo, chiSoHedge: chiSoHedge) else { return }
@@ -607,7 +639,7 @@ final class DichVuQuetAnhGemini {
                     )
                 }
                 phien.datLichHedge(workHedge)
-                DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 7.5, execute: workHedge)
+                DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 14.0, execute: workHedge)
             }
         }
 
@@ -615,9 +647,7 @@ final class DichVuQuetAnhGemini {
             guard let self, !phien.daXong else { return }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status == 404 {
-                self.khoaModel404.lock()
-                self.cacCapKhongHoTro.insert("\(cap.key)|\(cap.model)")
-                self.khoaModel404.unlock()
+                self.ghiNhanCap404("\(cap.key)|\(cap.model)")
             }
 
             func timChiSoKeTiep(nhayModelKhac: Bool) -> Int {
@@ -718,7 +748,7 @@ final class DichVuQuetAnhGemini {
             return
         }
 
-        var req = URLRequest(url: url, timeoutInterval: 15)
+        var req = URLRequest(url: url, timeoutInterval: 28)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue(cap.key, forHTTPHeaderField: "x-goog-api-key")
@@ -731,9 +761,7 @@ final class DichVuQuetAnhGemini {
             }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status == 404 {
-                self.khoaModel404.lock()
-                self.cacCapKhongHoTro.insert("\(cap.key)|\(cap.model)")
-                self.khoaModel404.unlock()
+                self.ghiNhanCap404("\(cap.key)|\(cap.model)")
             }
             guard error == nil, status == 200,
                   let data,
@@ -855,7 +883,19 @@ final class DichVuQuetAnhGemini {
         """
         Bạn là hệ thống OCR chuyên dụng đọc bảng số liệu Điện Máy Xanh (ĐMX). Hãy đọc ảnh được gửi, bỏ qua hoàn toàn chữ chìm watermark nghiêng (ví dụ: "54453", "Dũng Nguyễn Thanh"), giữ nguyên dấu âm, số thập phân và phần trăm. Chế độ hiện tại: \(cheDo.tieuDe).
         Trả về ĐÚNG MỘT đối tượng JSON nén 1 dòng (minified, không xuống dòng, không thụt lề, không khoảng trắng thừa, không giải thích). Chỉ xuất các mục gốc thực sự có dữ liệu trong ảnh (bỏ qua các mảng/đối tượng gốc trống không xuất hiện trên ảnh như doanhThu/nganhHang/nhanVien/gioCongNhanVien/thiDuaNhanVien), nhưng BÊN TRONG mỗi dòng dữ liệu PHẢI giữ đầy đủ mọi cột và con số (kể cả số 0 như 0.00 và số âm):
-        {"capNhatLuc":"","thongTinDonVi":"","doanhThu":{"doanhThuThuc":0,"targetThuc":0,"duKienThuc":0,"phanTramHTThuc":0,"doanhThuQuyDoi":0,"targetQuyDoi":0,"duKienQuyDoi":0,"phanTramHTQuyDoi":0},"nganhHang":[{"ten":"","loai":"DT hoặc SL","thucHien":0,"target":0,"phanTramHT":0,"duKien":0,"phanTramDuKien":0}],"nhanVien":[{"maNV":"","hoTen":"","soLuong":0,"doanhThuQD":0,"dtKhoanVay":0,"phanTramTiTrong":0,"gioCongTaiST":0,"gioCongHoTro":0}],"gioCongNhanVien":[{"maNV":"","hoTen":"","gioCongTaiST":0,"gioCongHoTro":0}],"thiDuaNhanVien":[{"tenNganhHang":"","danhSach":[{"maNV":"","hoTen":"","thucHien":0,"target":0}]}]}
+        {"capNhatLuc":"","thongTinDonVi":"","doanhThu":{"doanhThuThuc":0,"targetThuc":0,"duKienThuc":0,"phanTramHTThuc":0,"doanhThuQuyDoi":0,"targetQuyDoi":0,"duKienQuyDoi":0,"phanTramHTQuyDoi":0,"phanTramTraGop":0,"luotKhach":0,"soBill":0,"phanTramPVTC":0,"tangGiamCungKy":0,"coTangGiam":false,"tb3Thang":0,"soNgayDaQua":0,"tongSoNgay":0,"phanTramTienDoThang":0},"nganhHang":[{"ten":"","loai":"DT hoặc SL","thucHien":0,"target":0,"phanTramHT":0,"duKien":0,"phanTramDuKien":0}],"nhanVien":[{"maNV":"","hoTen":"","soLuong":0,"doanhThuQD":0,"dtKhoanVay":0,"phanTramTiTrong":0,"gioCongTaiST":0,"gioCongHoTro":0}],"gioCongNhanVien":[{"maNV":"","hoTen":"","gioCongTaiST":0,"gioCongHoTro":0}],"thiDuaNhanVien":[{"tenNganhHang":"","danhSach":[{"maNV":"","hoTen":"","thucHien":0,"target":0}]}]}
+
+        Quy tắc bắt buộc khi đọc Màn hình Doanh thu hợp nhất / Lưới thẻ KPI (đối tượng "doanhThu"):
+        0. Nếu ảnh là màn hình "Doanh thu hợp nhất" dạng lưới thẻ KPI (có các ô: DT quy đổi, DT dự kiến, % HT target DT, TT vs TB 3 tháng, TLPVTC lũy kế, Tỷ trọng trả chậm, Quỹ thời gian...):
+           - LƯU Ý SỐ HÀNG NGHÌN: trên màn hình này dấu phẩy "," là phân cách hàng nghìn (ví dụ "8,163" = 8163, "16,106" = 16106, "11,481" = 11481, "1,354" = 1354, "12,497" = 12497, "7,784" = 7784). Hãy xuất số thuần dạng JSON number KHÔNG có dấu phẩy hàng nghìn!
+           - "DT quy đổi" -> "doanhThuQuyDoi" (nếu tab đang chọn "DT thực" thì đưa vào "doanhThuThuc").
+           - "DT dự kiến" -> "duKienQuyDoi" (hoặc "duKienThuc" nếu là DT thực).
+           - "% HT target DT": con số % lớn (ví dụ 140.3%) -> "phanTramHTQuyDoi": 140.3; dòng phụ "Dự kiến · target 11,481" -> "targetQuyDoi": 11481.
+           - "TT vs TB 3 tháng": con số % có dấu +/- (ví dụ +4.9% -> 4.9, -3.2% -> -3.2) -> "tangGiamCungKy" và đặt "coTangGiam": true; dòng phụ "TB3T cùng cửa sổ: 7,784" -> "tb3Thang": 7784.
+           - "TLPVTC lũy kế" (hoặc TLPVTC): con số % lớn (ví dụ 10.8%) -> "phanTramPVTC": 10.8; dòng phụ "1,354 bill / 12,497 khách" -> "soBill": 1354, "luotKhach": 12497.
+           - "Tỷ trọng trả chậm": nếu có số % -> "phanTramTraGop" (nếu là "—" thì 0).
+           - "Quỹ thời gian: 15/31 ngày" và "48%" -> "soNgayDaQua": 15, "tongSoNgay": 31, "phanTramTienDoThang": 48.
+           - "Cập nhật lúc: ..." ở góc trên -> "capNhatLuc".
 
         Quy tắc bắt buộc khi đọc Bảng Thi Đua (mảng "nganhHang"):
         1. Hỗ trợ đầy đủ 3 định dạng ảnh Thi Đua Lũy kế (Bảng ngang, Bảng dọc, Lưới thẻ) và Bảng Realtime:
@@ -904,7 +944,12 @@ final class DichVuQuetAnhGemini {
                 chuoi = chuoi.replacingOccurrences(of: ",", with: "")
             }
         } else if chuoi.contains(",") {
-            chuoi = chuoi.replacingOccurrences(of: ",", with: ".")
+            // Nếu khớp định dạng hàng nghìn kiểu Anh (VD: "8,163", "12,497", "1,234,567") thì bỏ dấu phẩy thay vì biến thành dấu thập phân
+            if chuoi.range(of: #"^-?\d{1,3}(,\d{3})+$"#, options: .regularExpression) != nil {
+                chuoi = chuoi.replacingOccurrences(of: ",", with: "")
+            } else {
+                chuoi = chuoi.replacingOccurrences(of: ",", with: ".")
+            }
         }
         return Double(chuoi)
     }
@@ -922,6 +967,8 @@ final class DichVuQuetAnhGemini {
         kq.capNhatLuc = json["capNhatLuc"] as? String ?? ""
         kq.thongTinDonVi = json["thongTinDonVi"] as? String ?? ""
         if let d = json["doanhThu"] as? [String: Any], !d.isEmpty {
+            let tangGiam = so(d, "tangGiamCungKy")
+            let coTG = (d["coTangGiam"] as? Bool) ?? (abs(tangGiam) > 0.0001)
             let dt = ThongTinDoanhThu(
                 doanhThuThuc: so(d, "doanhThuThuc"),
                 targetThuc: so(d, "targetThuc"),
@@ -930,7 +977,18 @@ final class DichVuQuetAnhGemini {
                 doanhThuQuyDoi: so(d, "doanhThuQuyDoi"),
                 targetQuyDoi: so(d, "targetQuyDoi"),
                 duKienQuyDoi: so(d, "duKienQuyDoi"),
-                phanTramHTQuyDoi: so(d, "phanTramHTQuyDoi")
+                phanTramHTQuyDoi: so(d, "phanTramHTQuyDoi"),
+                phanTramTraGop: so(d, "phanTramTraGop"),
+                doanhThuTraGop: so(d, "doanhThuTraGop"),
+                luotKhach: so(d, "luotKhach"),
+                soBill: so(d, "soBill"),
+                phanTramPVTC: so(d, "phanTramPVTC"),
+                tangGiamCungKy: tangGiam,
+                coTangGiam: coTG,
+                tb3Thang: so(d, "tb3Thang"),
+                soNgayDaQua: Int(so(d, "soNgayDaQua").rounded()),
+                tongSoNgay: Int(so(d, "tongSoNgay").rounded()),
+                phanTramTienDoThang: so(d, "phanTramTienDoThang")
             )
             if dt.coDuLieu { kq.doanhThu = dt; kq.soAnhDoanhThu = 1 }
         }

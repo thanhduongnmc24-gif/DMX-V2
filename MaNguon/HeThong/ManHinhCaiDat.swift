@@ -17,6 +17,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
     private let nutLuuGeminiKey = UIButton(type: .system)
     private let nutDungKeyCoSan = UIButton(type: .system)
     private let nutKiemTraGeminiKey = UIButton(type: .system)
+    private let nutChonModelGemini = UIButton(type: .system)
 
     // Cấu hình Kho ảnh báo cáo (chuyển từ tab Báo cáo sang tab Cài đặt)
     private let chonKhoAnh = UISegmentedControl(items: KhoAnhBaoCaoBot.allCases.map(\.tieuDe))
@@ -121,6 +122,34 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
             nhanTrangThaiGeminiKey.text = "🔑 Đang dùng đúng \(dsKeyNhap.count) Key Gemini Flash: \(tomTat)"
             nhanTrangThaiGeminiKey.textColor = BangMauBCTD.xanhChuDaoDam
         }
+        let tenModel = CaiDatDMX.tenHienThiModelQuetAnh(cd.geminiModel)
+        nutChonModelGemini.setTitle("🤖 Model quét ảnh ưu tiên: \(tenModel) ▾", for: .normal)
+    }
+
+    @objc private func bamChonModelGemini() {
+        let cd = KhoDuLieu.dungChung.caiDat
+        let hienTai = CaiDatDMX.chuanHoaModelQuetAnh(cd.geminiModel)
+        let ac = UIAlertController(
+            title: "Chọn Model Gemini quét ảnh",
+            message: "Model được chọn sẽ chạy đầu tiên; nếu lỗi mạng/hết hạn mức app vẫn tự dự phòng sang các model còn lại.",
+            preferredStyle: .actionSheet
+        )
+        for item in CaiDatDMX.danhSachModelQuetAnh {
+            let nhan = (item.id == hienTai) ? "✓ \(item.ten)" : item.ten
+            ac.addAction(UIAlertAction(title: nhan, style: .default) { [weak self] _ in
+                UserDefaults.standard.set(item.id, forKey: CaiDatDMX.khoaUserDefaultsModelGemini)
+                KhoDuLieu.dungChung.capNhatCaiDat { caiDat in
+                    caiDat.geminiModel = item.id
+                }
+                self?.capNhatHienThiGeminiKey(tu: KhoDuLieu.dungChung.caiDat, giuNguyenONhap: true)
+            })
+        }
+        ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        if let pop = ac.popoverPresentationController {
+            pop.sourceView = nutChonModelGemini
+            pop.sourceRect = nutChonModelGemini.bounds
+        }
+        present(ac, animated: true)
     }
 
     private func capNhatThongBaoHeThong() {
@@ -380,13 +409,24 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         hangNutGemini.spacing = 6
         hangNutGemini.distribution = .fillProportionally
 
+        nutChonModelGemini.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        nutChonModelGemini.backgroundColor = BangMauBCTD.nenThePhu
+        nutChonModelGemini.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
+        nutChonModelGemini.layer.cornerRadius = 8
+        nutChonModelGemini.layer.borderWidth = 1
+        nutChonModelGemini.layer.borderColor = BangMauBCTD.vienThe.cgColor
+        nutChonModelGemini.contentHorizontalAlignment = .left
+        nutChonModelGemini.contentEdgeInsets = UIEdgeInsets(top: 9, left: 10, bottom: 9, right: 10)
+        nutChonModelGemini.addTarget(self, action: #selector(bamChonModelGemini), for: .touchUpInside)
+
         let nganGemini = UIStackView(arrangedSubviews: [
             nhanTieuDeGemini,
             nhanTrangThaiGeminiKey,
             oNhapGeminiKey,
             oNhapGeminiKey2,
             oNhapGeminiKey3,
-            hangNutGemini
+            hangNutGemini,
+            nutChonModelGemini
         ])
         nganGemini.axis = .vertical
         nganGemini.spacing = 6

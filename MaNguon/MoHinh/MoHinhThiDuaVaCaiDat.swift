@@ -590,7 +590,29 @@ struct MucLenhBotNhanVien: Hashable {
 struct CaiDatDMX: Codable {
     static let khoaKhongChonMonThiDua = "__KHONG_CHON_MON_NAO__"
     static let geminiKeyMacDinh = ""
-    static let geminiModelMacDinh = "gemini-3.5-flash"
+    static let geminiModelMacDinh = "auto"
+    static let khoaUserDefaultsModelGemini = "dmx.caiDat.geminiModelUuTien"
+    static let danhSachModelQuetAnh: [(id: String, ten: String)] = [
+        ("auto", "Tự động (3.6 Flash → 3.5 Lite)"),
+        ("gemini-3.6-flash", "Gemini 3.6 Flash"),
+        ("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite (Nhanh nhất)"),
+        ("gemini-3.5-flash", "Gemini 3.5 Flash"),
+        ("gemini-3.7-flash", "Gemini 3.7 Flash"),
+        ("gemini-3.8-flash", "Gemini 3.8 Flash")
+    ]
+
+    static func chuanHoaModelQuetAnh(_ raw: String) -> String {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if danhSachModelQuetAnh.contains(where: { $0.id == s }) {
+            return s
+        }
+        return geminiModelMacDinh
+    }
+
+    static func tenHienThiModelQuetAnh(_ id: String) -> String {
+        let chuan = chuanHoaModelQuetAnh(id)
+        return danhSachModelQuetAnh.first(where: { $0.id == chuan })?.ten ?? "Tự động (3.6 Flash → 3.5 Lite)"
+    }
 
     var kieuHienThi: KieuHienThiBaoCao = .bangChiTiet
     var phuongPhapQuetThiDua: PhuongPhapQuetThiDua = .bangDoc
@@ -746,7 +768,7 @@ struct CaiDatDMX: Codable {
         self.geminiApiKey = geminiApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Self.geminiKeyMacDinh : geminiApiKey
         self.geminiApiKey2 = geminiApiKey2.trimmingCharacters(in: .whitespacesAndNewlines)
         self.geminiApiKey3 = geminiApiKey3.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.geminiModel = Self.geminiModelMacDinh
+        self.geminiModel = Self.chuanHoaModelQuetAnh(geminiModel)
         self.dungGeminiQuetAnh = dungGeminiQuetAnh
         self.hienThiNangSuatNhanVien = hienThiNangSuatNhanVien
         self.kieuSapXepThiDua = kieuSapXepThiDua
@@ -815,7 +837,9 @@ struct CaiDatDMX: Codable {
         let luuKey3UD = UserDefaults.standard.string(forKey: "dmx.caiDat.geminiApiKey3")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         geminiApiKey3 = !luuKey3UD.isEmpty ? luuKey3UD : rawKey3
 
-        geminiModel = Self.geminiModelMacDinh
+        let rawModel = (try? c.decode(String.self, forKey: .geminiModel))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let luuModelUD = UserDefaults.standard.string(forKey: Self.khoaUserDefaultsModelGemini)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        geminiModel = Self.chuanHoaModelQuetAnh(!luuModelUD.isEmpty ? luuModelUD : rawModel)
         dungGeminiQuetAnh = (try? c.decode(Bool.self, forKey: .dungGeminiQuetAnh)) ?? (phuongPhapQuetThiDua == .gemini)
         if let hienNS = try? c.decode(Bool.self, forKey: .hienThiNangSuatNhanVien) {
             hienThiNangSuatNhanVien = hienNS
