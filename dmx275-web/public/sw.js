@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v53';
+const CACHE_NAME = 'dmx275-pwa-v54';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -13,6 +13,8 @@ const APP_SHELL = [
   '/order-processing.js',
   '/sticker-studio.js',
   '/quotation.js',
+  '/contract-data.js',
+  '/contract.js',
   '/assets/logo-dmx.png',
   '/assets/logo-tgdd.jpg',
   '/manifest.json',

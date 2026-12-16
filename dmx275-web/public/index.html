@@ -1637,34 +1637,184 @@
         </div>
       </section>
 
-      <!-- View: Hợp đồng mua bán (Google Apps Script) -->
+      <!-- View: Lập hợp đồng mua bán (Tích hợp trực tiếp 7 tỉnh & 264 siêu thị) -->
       <section id="view-contract" class="view-section hidden">
-        <div class="contract-head">
-          <div class="contract-title-wrap">
-            <h2 class="contract-title">📄 Hợp đồng mua bán</h2>
-            <p class="contract-sub">Biểu mẫu tạo &amp; quản lý hợp đồng mua bán trực tuyến</p>
+        <div class="hd-banner">
+          <div>
+            <div class="hd-banner-title">HỢP ĐỒNG MUA BÁN</div>
+            <div class="hd-banner-sub">7 TỈNH · 264 SIÊU THỊ · XEM TRƯỚC A4 · IN / PDF · XUẤT FILE WORD</div>
           </div>
-          <div class="contract-actions">
-            <button type="button" id="btn-contract-reload" class="btn btn-ghost btn-sm">↻ Tải lại</button>
-            <a
-              id="btn-contract-open-tab"
-              class="btn btn-primary btn-sm"
-              href="https://script.google.com/macros/s/AKfycbydxwQAlRp7FZslxLA34-bz_korNrJhuCJZ-tjXQlS__70Fdx_nfzEoESg4DOaE9_YD/exec"
-              target="_blank"
-              rel="noopener noreferrer"
-            >Mở tab mới ↗</a>
+          <div class="hd-banner-badge">Mẫu cập nhật 01/12/2026</div>
+        </div>
+
+        <form id="hd-form" class="hd-layout" novalidate>
+          <div class="hd-editor">
+            <!-- 01: Hợp đồng & bên bán -->
+            <div class="hd-card">
+              <h2 class="hd-h2"><span class="hd-step">01</span> Hợp đồng &amp; bên bán</h2>
+              <div class="hd-grid">
+                <label class="hd-field">
+                  <span>Tỉnh</span>
+                  <select id="hd-province"></select>
+                </label>
+                <label class="hd-field">
+                  <span>Mã siêu thị</span>
+                  <input id="hd-storeCode" list="hd-storeList" inputmode="numeric" placeholder="Nhập mã siêu thị" autocomplete="off" />
+                  <span id="hd-storeStatus" class="hd-status bad">Nhập mã siêu thị thuộc tỉnh đã chọn</span>
+                </label>
+                <datalist id="hd-storeList"></datalist>
+
+                <label class="hd-field">
+                  <span>Số hợp đồng</span>
+                  <input id="hd-number" maxlength="40" placeholder="VD: 001" />
+                  <span class="hd-hint">In ra: <span id="hd-numberPreview">…</span></span>
+                </label>
+                <label class="hd-field">
+                  <span>Ngày ký</span>
+                  <input id="hd-date" type="date" />
+                </label>
+              </div>
+
+              <div class="hd-seller" id="hd-seller"></div>
+
+              <div class="hd-grid" style="margin-top:16px">
+                <label class="hd-field"><span>Chủ tài khoản Bên B</span><input id="hd-sbOwner" maxlength="300" /></label>
+                <label class="hd-field"><span>Số tài khoản Bên B</span><input id="hd-sbAccount" maxlength="100" /></label>
+                <label class="hd-field"><span>Ngân hàng / chi nhánh Bên B</span><input id="hd-sbBank" maxlength="300" /></label>
+                <label class="hd-field"><span>Địa chỉ ngân hàng Bên B</span><input id="hd-sbAddress" maxlength="500" /></label>
+              </div>
+              <p class="hd-hint">Tài khoản Bên B: để trống = dùng mặc định theo hợp đồng của tỉnh (chữ mờ). Chỉ nhập khi siêu thị muốn đổi; áp dụng cho cả bảng bên B, Điều 3 và thư yêu cầu thanh toán.</p>
+            </div>
+
+            <!-- 02: Thông tin bên mua -->
+            <div class="hd-card">
+              <h2 class="hd-h2"><span class="hd-step">02</span> Thông tin bên mua</h2>
+              <div class="hd-grid">
+                <label class="hd-field hd-wide"><span>Tên công ty / tổ chức *</span><input id="hd-bName" maxlength="300" /></label>
+                <label class="hd-field hd-wide"><span>Trụ sở đăng ký</span><input id="hd-bAddress" maxlength="500" /></label>
+                <label class="hd-field"><span>Mã số thuế</span><input id="hd-bTaxId" maxlength="50" /></label>
+                <label class="hd-field"><span>Điện thoại – Fax</span><input id="hd-bPhone" maxlength="100" /></label>
+                <label class="hd-field"><span>Số tài khoản</span><input id="hd-bAccount" maxlength="100" /></label>
+                <label class="hd-field"><span>Tại ngân hàng</span><input id="hd-bBank" maxlength="300" /></label>
+                <label class="hd-field">
+                  <span>Người đại diện</span>
+                  <div class="hd-rep-row">
+                    <select id="hd-bRepPrefix">
+                      <option value="Ông/bà">Ông/bà</option>
+                      <option value="Ông">Ông</option>
+                      <option value="Bà">Bà</option>
+                    </select>
+                    <input id="hd-bRep" maxlength="150" />
+                  </div>
+                </label>
+                <label class="hd-field"><span>Chức vụ</span><input id="hd-bPosition" maxlength="150" /></label>
+              </div>
+              <p class="hd-hint">Chỉ bắt buộc tên bên mua; ô nào để trống sẽ in trống để điền tay.</p>
+            </div>
+
+            <!-- 03: Hàng hóa & giao hàng -->
+            <div class="hd-card">
+              <h2 class="hd-h2"><span class="hd-step">03</span> Hàng hóa &amp; giao hàng</h2>
+              <p class="hd-hint" style="margin:-8px 0 12px">Nhập đơn giá <b>đã có VAT</b>. Hệ thống tự tách tiền chưa thuế và thuế GTGT theo thuế suất từng dòng. Nếu hóa đơn có số khác, sửa tay ở khung bên dưới danh sách hàng.</p>
+              <div id="hd-items"></div>
+              <button type="button" id="hd-addRow" class="btn btn-ghost btn-sm">+ Thêm hàng hóa</button>
+
+              <div class="hd-item" style="margin-top:14px">
+                <strong>Số tiền tổng (sửa tay cho khớp hóa đơn)</strong>
+                <p class="hd-hint" style="margin:6px 0 10px">Hệ thống tự tính và làm tròn về đồng. Nếu hóa đơn có số khác thì nhập vào ô tương ứng; <b>ô để trống là tự tính</b>. Chỉ nhập 1 hoặc 2 ô thì ô còn lại tự suy ra từ tổng.</p>
+                <div class="hd-ov-grid">
+                  <label class="hd-field"><span>Tiền chưa thuế (₫)</span><input id="hd-ovPre" type="number" min="0" step="any" placeholder="tự tính" /></label>
+                  <label class="hd-field"><span>Tiền thuế GTGT (₫)</span><input id="hd-ovVat" type="number" min="0" step="any" placeholder="tự tính" /></label>
+                  <label class="hd-field"><span>Tổng thanh toán (₫)</span><input id="hd-ovTotal" type="number" min="0" step="any" placeholder="tự tính" /></label>
+                </div>
+                <label class="hd-check">
+                  <input type="checkbox" id="hd-exact" />
+                  <span>Cho phép số lẻ (không làm tròn về đồng)</span>
+                </label>
+              </div>
+
+              <div class="hd-grid" style="margin-top:18px">
+                <label class="hd-field">
+                  <span>Giao hàng tại</span>
+                  <select id="hd-deliveryType">
+                    <option value="store">Siêu thị bán hàng</option>
+                    <option value="other">Địa chỉ khác</option>
+                  </select>
+                </label>
+                <label class="hd-field">
+                  <span>Thời gian giao hàng (trong vòng…)</span>
+                  <input id="hd-deliveryDays" maxlength="100" placeholder="Để trống để điền tay, VD: ba (03) ngày" />
+                </label>
+                <label class="hd-field hd-wide hidden" id="hd-deliveryLabel">
+                  <span>Địa chỉ giao hàng *</span>
+                  <input id="hd-delivery" maxlength="500" />
+                </label>
+              </div>
+            </div>
+
+            <!-- 04: Biên bản đi kèm -->
+            <div class="hd-card">
+              <h2 class="hd-h2"><span class="hd-step">04</span> Biên bản đi kèm</h2>
+              <label class="hd-field">
+                <span>Văn bản cần xuất</span>
+                <select id="hd-mode">
+                  <option value="contract">Chỉ hợp đồng mua bán</option>
+                  <option value="bundle">Trọn bộ: HĐMB + biên bản giao nhận + biên bản thanh lý</option>
+                  <option value="handover">Chỉ biên bản nghiệm thu, giao nhận hàng hóa</option>
+                  <option value="liquidation">Chỉ biên bản thanh lý hợp đồng</option>
+                </select>
+              </label>
+              <div id="hd-recordFields" class="hidden">
+                <div class="hd-grid" style="margin-top:14px">
+                  <label class="hd-field"><span>Số biên bản giao nhận</span><input id="hd-handoverNumber" maxlength="40" placeholder="Để trống = theo số HĐ" /></label>
+                  <label class="hd-field"><span>Ngày bàn giao *</span><input id="hd-handoverDate" type="date" /></label>
+                  <label class="hd-field" id="hd-liqNumLabel"><span>Số biên bản thanh lý</span><input id="hd-liquidationNumber" maxlength="40" placeholder="Để trống = theo số HĐ" /></label>
+                  <label class="hd-field" id="hd-liqDateLabel"><span>Ngày thanh lý *</span><input id="hd-liquidationDate" type="date" /></label>
+                </div>
+              </div>
+            </div>
+
+            <!-- 05: Thư yêu cầu thanh toán -->
+            <div class="hd-card">
+              <h2 class="hd-h2"><span class="hd-step">05</span> Thư yêu cầu thanh toán</h2>
+              <label class="hd-field">
+                <span>In thư yêu cầu thanh toán?</span>
+                <select id="hd-letterMode">
+                  <option value="no">Không in</option>
+                  <option value="append">Có – in kèm văn bản đang chọn</option>
+                  <option value="only">Có – chỉ in thư yêu cầu thanh toán</option>
+                </select>
+              </label>
+              <div id="hd-letterFields" class="hidden">
+                <div class="hd-grid" style="margin-top:14px">
+                  <label class="hd-field"><span>Địa điểm lập thư</span><input id="hd-letterPlace" maxlength="150" /></label>
+                  <label class="hd-field"><span>Ngày lập thư</span><input id="hd-letterDate" type="date" /></label>
+                  <label class="hd-field"><span>Thanh toán trước ngày</span><input id="hd-letterDeadline" type="date" /></label>
+                  <label class="hd-field"><span>SWIFT code (nếu có)</span><input id="hd-letterSwift" maxlength="50" /></label>
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
-        <div class="contract-frame-wrap">
-          <iframe
-            id="contract-iframe"
-            class="contract-iframe"
-            title="Hợp đồng mua bán"
-            data-src="https://script.google.com/macros/s/AKfycbydxwQAlRp7FZslxLA34-bz_korNrJhuCJZ-tjXQlS__70Fdx_nfzEoESg4DOaE9_YD/exec"
-            allow="clipboard-read; clipboard-write"
-            referrerpolicy="no-referrer-when-downgrade"
-          ></iframe>
-        </div>
+
+          <!-- Cột phải: Giá trị hợp đồng & Nút thao tác -->
+          <aside class="hd-aside">
+            <h2 class="hd-h2" style="margin-bottom:8px">Giá trị hợp đồng</h2>
+            <div class="hd-sum"><span>Chưa thuế</span><span id="hd-sumSub">0 ₫</span></div>
+            <div class="hd-sum"><span>Thuế GTGT</span><span id="hd-sumVat">0 ₫</span></div>
+            <div class="hd-sum hd-total">
+              <span>Tổng thanh toán</span>
+              <strong id="hd-sumTotal">0 ₫</strong>
+              <span class="hd-words" id="hd-sumWords">Không đồng</span>
+            </div>
+            <button type="button" class="hd-btn hd-btn-primary" id="hd-previewBtn">👁️ Xem trước</button>
+            <button type="button" class="hd-btn hd-btn-green" id="hd-wordBtn">📄 Tải file Word (.doc)</button>
+            <button type="button" class="hd-btn" id="hd-printBtn">🖨️ In / Lưu PDF</button>
+            <button type="button" class="hd-btn" id="hd-saveDraft">💾 Lưu nháp trên máy này</button>
+            <button type="button" class="hd-btn" id="hd-openDraft">📂 Mở bản nháp</button>
+            <button type="button" class="hd-btn" id="hd-resetBtn">↻ Làm hợp đồng mới</button>
+            <div id="hd-msg" class="hd-result"></div>
+          </aside>
+        </form>
       </section>
     </main>
   </div>
@@ -2474,6 +2624,24 @@
     </div>
   </div>
 
+  <!-- Modal: Xem trước Hợp đồng mua bán chuẩn A4 -->
+  <div id="contract-preview-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="hd-modal-backdrop"></div>
+    <div class="modal-dialog hd-preview-dialog">
+      <div class="modal-head">
+        <h3>📄 Bản xem trước Hợp đồng</h3>
+        <div class="hd-modal-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="hd-modal-print">🖨️ In / Lưu PDF</button>
+          <button type="button" class="btn btn-primary btn-sm" id="hd-modal-word">📄 Tải Word (.doc)</button>
+          <button type="button" class="icon-btn" id="hd-modal-close" aria-label="Đóng">&times;</button>
+        </div>
+      </div>
+      <div class="modal-body hd-preview-scroll">
+        <div id="hd-paper" class="hd-paper"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Thông báo nổi -->
   <div id="toast" class="toast hidden"></div>
 
@@ -2486,5 +2654,7 @@
   <script src="/order-processing.js"></script>
   <script src="/sticker-studio.js"></script>
   <script src="/quotation.js"></script>
+  <script src="/contract-data.js"></script>
+  <script src="/contract.js"></script>
 </body>
 </html>

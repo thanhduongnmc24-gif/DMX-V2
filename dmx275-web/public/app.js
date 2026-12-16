@@ -420,10 +420,7 @@ async function handleRoute() {
   if (hash === '#contract' && !isGuest) {
     showView('view-contract');
     setActiveNav('contract');
-    const iframe = $('contract-iframe');
-    if (iframe && !iframe.getAttribute('src') && iframe.dataset.src) {
-      iframe.setAttribute('src', iframe.dataset.src);
-    }
+    if (window.DMX275Contract) window.DMX275Contract.openContractView();
     return;
   }
 
@@ -1426,12 +1423,6 @@ $('nav-quotation')?.addEventListener('click', () => {
 $('nav-contract')?.addEventListener('click', () => {
   closeDrawer();
   window.location.hash = '#contract';
-});
-$('btn-contract-reload')?.addEventListener('click', () => {
-  const iframe = $('contract-iframe');
-  if (iframe && iframe.dataset.src) {
-    iframe.setAttribute('src', iframe.dataset.src);
-  }
 });
 $('nav-staff-schedule')?.addEventListener('click', () => {
   closeDrawer();
