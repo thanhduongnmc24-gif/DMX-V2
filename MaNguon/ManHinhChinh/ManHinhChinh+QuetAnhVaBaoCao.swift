@@ -726,135 +726,162 @@ extension ManHinhChinh {
         tieuDePopup: String? = nil,
         dongMoDau: String? = nil
     ) {
-        let tenCheDo = cheDoTab.tieuDe
-        let laRT = (cheDoTab == .realtime)
+        var cacNhomCanNap: [(LoaiCheDoDoanhThu, KetQuaQuetTatCaAnh)] = []
+        if !kq.ketQuaPhanLoaiTheoCheDo.isEmpty {
+            for cheDoMuc in [LoaiCheDoDoanhThu.luyKe, .realtime] {
+                if let kqMuc = kq.ketQuaPhanLoaiTheoCheDo[cheDoMuc], kqMuc.coDuLieu {
+                    cacNhomCanNap.append((cheDoMuc, kqMuc))
+                }
+            }
+        }
+        if cacNhomCanNap.isEmpty {
+            cacNhomCanNap = [(kq.cheDoAnhNhanDien ?? cheDoTab, kq)]
+        }
+
         var dl = KhoDuLieu.dungChung.duLieu(cho: ngay)
         var cacMucDaDien: [String] = []
         if let dongMoDau, !dongMoDau.isEmpty {
             cacMucDaDien.append(dongMoDau)
         }
 
-        if let dt = kq.doanhThu, dt.coDuLieu {
-            if laRT {
-                dl.doanhThuRealtime = dl.doanhThuRealtime.gop(voi: dt, laRealtime: true)
-                cacMucDaDien.append("• Doanh thu Realtime (\(kq.soAnhDoanhThu) ảnh): QĐ \(dl.doanhThuRealtime.doanhThuQuyDoi.chuoiSoGonVN) | HT \(dl.doanhThuRealtime.phanTramHTQDDuKienHienThi.chuoiPhanTram)")
-            } else {
-                dl.doanhThu = dl.doanhThu.gop(voi: dt, laRealtime: false)
-                cacMucDaDien.append("• Doanh thu Lũy kế (\(kq.soAnhDoanhThu) ảnh): QĐ \(dl.doanhThu.doanhThuQuyDoi.chuoiSoGonVN) | HT \(dl.doanhThu.phanTramHTQDDuKienHienThi.chuoiPhanTram)")
+        let coNhieuCheDo = cacNhomCanNap.count > 1
+        for (cheDoMuc, kqMuc) in cacNhomCanNap {
+            let tenCheDo = cheDoMuc.tieuDe
+            let laRT = (cheDoMuc == .realtime)
+            if coNhieuCheDo {
+                cacMucDaDien.append("— \(tenCheDo.uppercased()) —")
             }
-        }
 
-        if !kq.danhSachThiDua.isEmpty {
-            let gop = KhoDuLieu.gopDanhSachThiDua(cu: [], moi: kq.danhSachThiDua)
-            dl.ganDanhSachThiDua(gop, theo: cheDoTab)
-            KhoDuLieu.dungChung.dongBoThiDuaNhanVienTheoDanhSachMon(vao: &dl, cheDo: cheDoTab)
-            var cd = KhoDuLieu.dungChung.caiDat
-            let dangTheoDoi = cd.khoaMonTheoDoi(cho: cheDoTab)
-            if !dangTheoDoi.isEmpty && dangTheoDoi != [CaiDatDMX.khoaKhongChonMonThiDua] {
-                cd.ganKhoaMonTheoDoi([], cho: cheDoTab)
-                KhoDuLieu.dungChung.luuCaiDat(cd)
-            }
-            cacMucDaDien.append("• Thi đua \(tenCheDo) (\(kq.soAnhThiDua) ảnh): \(gop.count) ngành hàng (danh sách mới)")
-        }
-
-        if !kq.doanhThuNhanVien.isEmpty {
-            let dsQuanLy = KhoDuLieu.dungChung.caiDat.danhSachNhanVien
-            var mapDTNV: [String: DoanhThuNhanVienItem] = [:]
-            if cheDoTab == .realtime || kq.doanhThuNhanVien.count < max(15, dsQuanLy.count - 1) {
-                for item in KhoDuLieu.locSachDanhSachDTNV(dl.doanhThuNhanVien(theo: cheDoTab)) {
-                    let ma = KhoDuLieu.chuanHoaMaNV(item.maNV)
-                    if !ma.isEmpty { mapDTNV[ma] = item }
-                }
-            }
-            var daQuetTrongDot = Set<String>()
-            for item in kq.doanhThuNhanVien {
-                let ma: String
-                let ten: String
-                if !dsQuanLy.isEmpty {
-                    guard let nvKhop = KhoDuLieu.khopNhanVienQuetVoiQuanLy(maQuet: item.maNV, tenQuet: item.hoTen, dsQuanLy: dsQuanLy) else { continue }
-                    ma = nvKhop.maNV
-                    ten = nvKhop.hoTen
+            if let dt = kqMuc.doanhThu, dt.coDuLieu {
+                if laRT {
+                    dl.doanhThuRealtime = dl.doanhThuRealtime.gop(voi: dt, laRealtime: true)
+                    cacMucDaDien.append("• Doanh thu Realtime (\(kqMuc.soAnhDoanhThu) ảnh): QĐ \(dl.doanhThuRealtime.doanhThuQuyDoi.chuoiSoGonVN) | HT \(dl.doanhThuRealtime.phanTramHTQDDuKienHienThi.chuoiPhanTram)")
                 } else {
-                    ma = KhoDuLieu.chuanHoaMaNV(item.maNV)
-                    ten = item.hoTen
+                    dl.doanhThu = dl.doanhThu.gop(voi: dt, laRealtime: false)
+                    cacMucDaDien.append("• Doanh thu Lũy kế (\(kqMuc.soAnhDoanhThu) ảnh): QĐ \(dl.doanhThu.doanhThuQuyDoi.chuoiSoGonVN) | HT \(dl.doanhThu.phanTramHTQDDuKienHienThi.chuoiPhanTram)")
                 }
-                guard !ma.isEmpty else { continue }
-                var capNhat = item
-                capNhat.maNV = ma
-                capNhat.hoTen = ten
-                if daQuetTrongDot.contains(ma), let daCo = mapDTNV[ma] {
-                    let daCoSo = abs(daCo.doanhThuQD) > 0.001 || abs(daCo.soLuong) > 0.001 || abs(daCo.phanTramQuyDoi) > 0.01
-                    let moiCoSo = abs(capNhat.doanhThuQD) > 0.001 || abs(capNhat.soLuong) > 0.001 || abs(capNhat.phanTramQuyDoi) > 0.01
-                    if daCoSo && !moiCoSo { continue }
-                    if abs(daCo.doanhThuQD) > abs(capNhat.doanhThuQD) && abs(daCo.phanTramQuyDoi) >= abs(capNhat.phanTramQuyDoi) {
-                        continue
+            }
+
+            if !kqMuc.danhSachThiDua.isEmpty {
+                let gop = KhoDuLieu.gopDanhSachThiDua(cu: [], moi: kqMuc.danhSachThiDua)
+                dl.ganDanhSachThiDua(gop, theo: cheDoMuc)
+                KhoDuLieu.dungChung.dongBoThiDuaNhanVienTheoDanhSachMon(vao: &dl, cheDo: cheDoMuc)
+                var cd = KhoDuLieu.dungChung.caiDat
+                let dangTheoDoi = cd.khoaMonTheoDoi(cho: cheDoMuc)
+                if !dangTheoDoi.isEmpty && dangTheoDoi != [CaiDatDMX.khoaKhongChonMonThiDua] {
+                    cd.ganKhoaMonTheoDoi([], cho: cheDoMuc)
+                    KhoDuLieu.dungChung.luuCaiDat(cd)
+                }
+                cacMucDaDien.append("• Thi đua \(tenCheDo) (\(kqMuc.soAnhThiDua) ảnh): \(gop.count) ngành hàng (danh sách mới)")
+            }
+
+            if !kqMuc.doanhThuNhanVien.isEmpty {
+                let dsQuanLy = KhoDuLieu.dungChung.caiDat.danhSachNhanVien
+                var mapDTNV: [String: DoanhThuNhanVienItem] = [:]
+                if kqMuc.doanhThuNhanVien.count < max(15, dsQuanLy.count - 1) {
+                    for item in KhoDuLieu.locSachDanhSachDTNV(dl.doanhThuNhanVien(theo: cheDoMuc)) {
+                        let ma = KhoDuLieu.chuanHoaMaNV(item.maNV)
+                        if !ma.isEmpty { mapDTNV[ma] = item }
                     }
                 }
-                if let cu = mapDTNV[ma] {
-                    if capNhat.gioCong <= 0.0001 && cu.gioCong > 0.0001 { capNhat.gioCong = cu.gioCong }
-                    if capNhat.gioCongHoTro <= 0.0001 && cu.gioCongHoTro > 0.0001 { capNhat.gioCongHoTro = cu.gioCongHoTro }
+                var daQuetTrongDot = Set<String>()
+                for item in kqMuc.doanhThuNhanVien {
+                    let ma: String
+                    let ten: String
+                    if !dsQuanLy.isEmpty {
+                        guard let nvKhop = KhoDuLieu.khopNhanVienQuetVoiQuanLy(maQuet: item.maNV, tenQuet: item.hoTen, dsQuanLy: dsQuanLy) else { continue }
+                        ma = nvKhop.maNV
+                        ten = nvKhop.hoTen
+                    } else {
+                        ma = KhoDuLieu.chuanHoaMaNV(item.maNV)
+                        ten = item.hoTen
+                    }
+                    guard !ma.isEmpty else { continue }
+                    var capNhat = item
+                    capNhat.maNV = ma
+                    capNhat.hoTen = ten
+                    if daQuetTrongDot.contains(ma), let daCo = mapDTNV[ma] {
+                        let daCoSo = abs(daCo.doanhThuQD) > 0.001 || abs(daCo.soLuong) > 0.001 || abs(daCo.phanTramQuyDoi) > 0.01
+                        let moiCoSo = abs(capNhat.doanhThuQD) > 0.001 || abs(capNhat.soLuong) > 0.001 || abs(capNhat.phanTramQuyDoi) > 0.01
+                        if daCoSo && !moiCoSo { continue }
+                        if abs(daCo.doanhThuQD) > abs(capNhat.doanhThuQD) && abs(daCo.phanTramQuyDoi) >= abs(capNhat.phanTramQuyDoi) {
+                            continue
+                        }
+                    }
+                    if let cu = mapDTNV[ma] {
+                        if capNhat.gioCong <= 0.0001 && cu.gioCong > 0.0001 { capNhat.gioCong = cu.gioCong }
+                        if capNhat.gioCongHoTro <= 0.0001 && cu.gioCongHoTro > 0.0001 { capNhat.gioCongHoTro = cu.gioCongHoTro }
+                    }
+                    daQuetTrongDot.insert(ma)
+                    mapDTNV[ma] = capNhat
+                    if cheDoMuc == .luyKe {
+                        var skNV = dl.sucKhoeBoSungNhanVien[ma] ?? DuLieuSucKhoeBoSungNV()
+                        skNV.doanhThuQDSucKhoe = capNhat.doanhThuQD
+                        skNV.soLuotBillBanHang = capNhat.soLuong
+                        skNV.phanTramQuyDoi = capNhat.phanTramQuyDoi
+                        if capNhat.gioCong > 0.0001 { skNV.gioCongTaiST = capNhat.gioCong }
+                        if capNhat.gioCongHoTro > 0.0001 { skNV.gioCongHoTroSTKhac = capNhat.gioCongHoTro }
+                        dl.sucKhoeBoSungNhanVien[ma] = skNV
+                    }
                 }
-                daQuetTrongDot.insert(ma)
-                mapDTNV[ma] = capNhat
-                if cheDoTab == .luyKe {
-                    var skNV = dl.sucKhoeBoSungNhanVien[ma] ?? DuLieuSucKhoeBoSungNV()
-                    skNV.doanhThuQDSucKhoe = capNhat.doanhThuQD
-                    skNV.soLuotBillBanHang = capNhat.soLuong
-                    skNV.phanTramQuyDoi = capNhat.phanTramQuyDoi
-                    if capNhat.gioCong > 0.0001 { skNV.gioCongTaiST = capNhat.gioCong }
-                    if capNhat.gioCongHoTro > 0.0001 { skNV.gioCongHoTroSTKhac = capNhat.gioCongHoTro }
-                    dl.sucKhoeBoSungNhanVien[ma] = skNV
-                }
+                dl.ganDoanhThuNhanVien(Array(mapDTNV.values), theo: cheDoMuc)
+                cacMucDaDien.append("• Doanh thu Nhân viên \(tenCheDo) (\(kqMuc.soAnhDoanhThuNV) ảnh): \(mapDTNV.count) NV (Đã thay thế dữ liệu cũ)")
             }
-            dl.ganDoanhThuNhanVien(Array(mapDTNV.values), theo: cheDoTab)
-            cacMucDaDien.append("• Doanh thu Nhân viên \(tenCheDo) (\(kq.soAnhDoanhThuNV) ảnh): \(mapDTNV.count) NV (Đã thay thế dữ liệu cũ)")
-        }
 
-        if !kq.gioCongNhanVien.isEmpty {
-            let soNVGC = KhoDuLieu.dungChung.apDungGioCongNhanVienQuetDuoc(
-                kq.gioCongNhanVien,
-                vao: &dl,
-                ngay: ngay,
-                cheDo: cheDoTab
-            )
-            cacMucDaDien.append("• Giờ công Nhân viên \(tenCheDo) (\(max(1, kq.soAnhGioCongNV)) ảnh): \(soNVGC) NV (Giờ công tại ST & Hỗ trợ ST khác)")
-        }
+            if !kqMuc.gioCongNhanVien.isEmpty {
+                let soNVGC = KhoDuLieu.dungChung.apDungGioCongNhanVienQuetDuoc(
+                    kqMuc.gioCongNhanVien,
+                    vao: &dl,
+                    ngay: ngay,
+                    cheDo: cheDoMuc
+                )
+                cacMucDaDien.append("• Giờ công Nhân viên \(tenCheDo) (\(max(1, kqMuc.soAnhGioCongNV)) ảnh): \(soNVGC) NV (Giờ công tại ST & Hỗ trợ ST khác)")
+            }
 
-        if !kq.thiDuaNhanVien.isEmpty {
-            KhoDuLieu.dungChung.boSungDanhSachThiDuaTuKhoiNhanVien(
-                mangKhoiNV: kq.thiDuaNhanVien,
-                vao: &dl,
-                cheDo: cheDoTab
-            )
-            let bangNVMoi = KhoDuLieu.dungChung.gopKetQuaThiDuaNhanVien(
-                hienTai: dl.thiDuaNhanVien(theo: cheDoTab),
-                mangKhoiNV: kq.thiDuaNhanVien,
-                ngay: ngay,
-                cheDo: cheDoTab
-            )
-            dl.ganThiDuaNhanVien(bangNVMoi, theo: cheDoTab)
-            let soMonDuyNhat = Set(kq.thiDuaNhanVien.map { KhoDuLieu.chuanHoaKhoaSoSanh($0.tenNganhHang) }).count
-            cacMucDaDien.append("• Thi đua Nhân viên \(tenCheDo) (\(kq.soAnhThiDuaNV) ảnh): \(soMonDuyNhat) chương trình")
-        }
+            if !kqMuc.thiDuaNhanVien.isEmpty {
+                KhoDuLieu.dungChung.boSungDanhSachThiDuaTuKhoiNhanVien(
+                    mangKhoiNV: kqMuc.thiDuaNhanVien,
+                    vao: &dl,
+                    cheDo: cheDoMuc
+                )
+                let bangNVMoi = KhoDuLieu.dungChung.gopKetQuaThiDuaNhanVien(
+                    hienTai: dl.thiDuaNhanVien(theo: cheDoMuc),
+                    mangKhoiNV: kqMuc.thiDuaNhanVien,
+                    ngay: ngay,
+                    cheDo: cheDoMuc
+                )
+                dl.ganThiDuaNhanVien(bangNVMoi, theo: cheDoMuc)
+                let soMonDuyNhat = Set(kqMuc.thiDuaNhanVien.map { KhoDuLieu.chuanHoaKhoaSoSanh($0.tenNganhHang) }).count
+                cacMucDaDien.append("• Thi đua Nhân viên \(tenCheDo) (\(kqMuc.soAnhThiDuaNV) ảnh): \(soMonDuyNhat) chương trình")
+            }
 
-        if !kq.sucKhoeNhanVien.isEmpty {
-            KhoDuLieu.dungChung.apDungSucKhoeNhanVienQuetDuoc(
-                kq.sucKhoeNhanVien,
-                vao: &dl,
-                ngay: ngay,
-                cheDo: cheDoTab
-            )
-            cacMucDaDien.append("• Sức khỏe & Thi đua cá nhân NV (\(kq.soAnhSucKhoeNV) ảnh): \(kq.sucKhoeNhanVien.count) NV (Đủ 6 mục Doanh thu, 3 mục Năng suất & các môn Thi đua)")
-        }
+            if !kqMuc.sucKhoeNhanVien.isEmpty {
+                KhoDuLieu.dungChung.apDungSucKhoeNhanVienQuetDuoc(
+                    kqMuc.sucKhoeNhanVien,
+                    vao: &dl,
+                    ngay: ngay,
+                    cheDo: cheDoMuc
+                )
+                cacMucDaDien.append("• Sức khỏe & Thi đua cá nhân NV (\(kqMuc.soAnhSucKhoeNV) ảnh): \(kqMuc.sucKhoeNhanVien.count) NV (Đủ 6 mục Doanh thu, 3 mục Năng suất & các môn Thi đua)")
+            }
 
-        if !kq.capNhatLuc.isEmpty { dl.capNhatLuc = kq.capNhatLuc }
-        if !kq.thongTinDonVi.isEmpty { dl.thongTinDonVi = kq.thongTinDonVi }
+            if !kqMuc.capNhatLuc.isEmpty { dl.capNhatLuc = kqMuc.capNhatLuc }
+            if !kqMuc.thongTinDonVi.isEmpty { dl.thongTinDonVi = kqMuc.thongTinDonVi }
+        }
 
         KhoDuLieu.dungChung.luu(dl)
         self.napDuLieu()
 
+        let tieuDeMacDinh: String = {
+            if cacNhomCanNap.count > 1 {
+                return "✅ Đã nạp Lũy kế & Realtime"
+            }
+            let tenCheDo = (cacNhomCanNap.first?.0 ?? cheDoTab).tieuDe
+            return "✅ Đã nạp vào phần \(tenCheDo)"
+        }()
+
         let tb = UIAlertController(
-            title: tieuDePopup ?? "✅ Đã nạp vào phần \(tenCheDo)",
+            title: tieuDePopup ?? tieuDeMacDinh,
             message: cacMucDaDien.joined(separator: "\n"),
             preferredStyle: .alert
         )

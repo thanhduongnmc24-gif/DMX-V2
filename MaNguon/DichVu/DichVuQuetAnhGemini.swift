@@ -346,48 +346,68 @@ final class DichVuQuetAnhGemini {
                 p.huyNeuChuaXong()
             }
 
-            var kqTong = KetQuaQuetTatCaAnh()
-            var dtGop = ThongTinDoanhThu()
-            let laRT = (cheDo == .realtime)
-
-            for kq in cacKetQua {
-                if kqTong.capNhatLuc.isEmpty && !kq.capNhatLuc.isEmpty {
-                    kqTong.capNhatLuc = kq.capNhatLuc
-                }
-                if kqTong.thongTinDonVi.isEmpty && !kq.thongTinDonVi.isEmpty {
-                    kqTong.thongTinDonVi = kq.thongTinDonVi
-                }
-                if let dt = kq.doanhThu, dt.coDuLieu {
-                    dtGop = dtGop.gop(voi: dt, laRealtime: laRT)
-                    kqTong.soAnhDoanhThu += max(1, kq.soAnhDoanhThu)
-                }
-                if !kq.danhSachThiDua.isEmpty {
-                    kqTong.danhSachThiDua = KhoDuLieu.gopDanhSachThiDua(cu: kqTong.danhSachThiDua, moi: kq.danhSachThiDua)
-                    kqTong.soAnhThiDua += max(1, kq.soAnhThiDua)
-                }
-                if !kq.doanhThuNhanVien.isEmpty {
-                    kqTong.doanhThuNhanVien.append(contentsOf: kq.doanhThuNhanVien)
-                    kqTong.soAnhDoanhThuNV += max(1, kq.soAnhDoanhThuNV)
-                }
-                if !kq.thiDuaNhanVien.isEmpty {
-                    kqTong.thiDuaNhanVien = self.gopVaLamSachKhoiThiDuaNhanVien(kqTong.thiDuaNhanVien + kq.thiDuaNhanVien)
-                    kqTong.soAnhThiDuaNV += max(1, kq.soAnhThiDuaNV)
-                }
-                if !kq.sucKhoeNhanVien.isEmpty {
-                    for (ma, sk) in kq.sucKhoeNhanVien {
-                        if let cu = kqTong.sucKhoeNhanVien[ma] {
-                            kqTong.sucKhoeNhanVien[ma] = cu.gop(voi: sk)
-                        } else {
-                            kqTong.sucKhoeNhanVien[ma] = sk
-                        }
+            func gopDanhSachKetQua(_ ds: [KetQuaQuetTatCaAnh], cheDoMuc: LoaiCheDoDoanhThu) -> KetQuaQuetTatCaAnh {
+                var kqGop = KetQuaQuetTatCaAnh()
+                var dtGop = ThongTinDoanhThu()
+                let laRT = (cheDoMuc == .realtime)
+                for kq in ds {
+                    if kqGop.capNhatLuc.isEmpty && !kq.capNhatLuc.isEmpty {
+                        kqGop.capNhatLuc = kq.capNhatLuc
                     }
-                    kqTong.soAnhSucKhoeNV += max(1, kq.soAnhSucKhoeNV)
+                    if kqGop.thongTinDonVi.isEmpty && !kq.thongTinDonVi.isEmpty {
+                        kqGop.thongTinDonVi = kq.thongTinDonVi
+                    }
+                    if let dt = kq.doanhThu, dt.coDuLieu {
+                        dtGop = dtGop.gop(voi: dt, laRealtime: laRT)
+                        kqGop.soAnhDoanhThu += max(1, kq.soAnhDoanhThu)
+                    }
+                    if !kq.danhSachThiDua.isEmpty {
+                        kqGop.danhSachThiDua = KhoDuLieu.gopDanhSachThiDua(cu: kqGop.danhSachThiDua, moi: kq.danhSachThiDua)
+                        kqGop.soAnhThiDua += max(1, kq.soAnhThiDua)
+                    }
+                    if !kq.doanhThuNhanVien.isEmpty {
+                        kqGop.doanhThuNhanVien.append(contentsOf: kq.doanhThuNhanVien)
+                        kqGop.soAnhDoanhThuNV += max(1, kq.soAnhDoanhThuNV)
+                    }
+                    if !kq.gioCongNhanVien.isEmpty {
+                        kqGop.gioCongNhanVien.append(contentsOf: kq.gioCongNhanVien)
+                        kqGop.soAnhGioCongNV += max(1, kq.soAnhGioCongNV)
+                    }
+                    if !kq.thiDuaNhanVien.isEmpty {
+                        kqGop.thiDuaNhanVien = self.gopVaLamSachKhoiThiDuaNhanVien(kqGop.thiDuaNhanVien + kq.thiDuaNhanVien)
+                        kqGop.soAnhThiDuaNV += max(1, kq.soAnhThiDuaNV)
+                    }
+                    if !kq.sucKhoeNhanVien.isEmpty {
+                        for (ma, sk) in kq.sucKhoeNhanVien {
+                            if let cu = kqGop.sucKhoeNhanVien[ma] {
+                                kqGop.sucKhoeNhanVien[ma] = cu.gop(voi: sk)
+                            } else {
+                                kqGop.sucKhoeNhanVien[ma] = sk
+                            }
+                        }
+                        kqGop.soAnhSucKhoeNV += max(1, kq.soAnhSucKhoeNV)
+                    }
                 }
+                if dtGop.coDuLieu {
+                    kqGop.doanhThu = dtGop
+                }
+                kqGop.cheDoAnhNhanDien = cheDoMuc
+                return kqGop
             }
 
-            if dtGop.coDuLieu {
-                kqTong.doanhThu = dtGop
+            let dsLuyKe = cacKetQua.filter { ($0.cheDoAnhNhanDien ?? cheDo) == .luyKe }
+            let dsRealtime = cacKetQua.filter { ($0.cheDoAnhNhanDien ?? cheDo) == .realtime }
+            let kqLK = gopDanhSachKetQua(dsLuyKe, cheDoMuc: .luyKe)
+            let kqRT = gopDanhSachKetQua(dsRealtime, cheDoMuc: .realtime)
+
+            var kqTong: KetQuaQuetTatCaAnh
+            if cheDo == .realtime {
+                kqTong = kqRT.coDuLieu ? kqRT : kqLK
+            } else {
+                kqTong = kqLK.coDuLieu ? kqLK : kqRT
             }
+            if kqLK.coDuLieu { kqTong.ketQuaPhanLoaiTheoCheDo[.luyKe] = kqLK }
+            if kqRT.coDuLieu { kqTong.ketQuaPhanLoaiTheoCheDo[.realtime] = kqRT }
 
             DispatchQueue.main.async {
                 if kqTong.coDuLieu {
@@ -866,23 +886,26 @@ final class DichVuQuetAnhGemini {
 
     private func prompt(cheDo: LoaiCheDoDoanhThu) -> String {
         """
-        Bạn là hệ thống OCR chuyên dụng đọc bảng số liệu Điện Máy Xanh (ĐMX). Hãy đọc ảnh được gửi, bỏ qua hoàn toàn chữ chìm watermark nghiêng (ví dụ: "54453", "Dũng Nguyễn Thanh"), giữ nguyên dấu âm, số thập phân và phần trăm. Chế độ hiện tại: \(cheDo.tieuDe).
+        Bạn là hệ thống OCR chuyên dụng đọc bảng số liệu Điện Máy Xanh (ĐMX). Hãy đọc ảnh được gửi, bỏ qua hoàn toàn chữ chìm watermark nghiêng (ví dụ: "54453", "Dũng Nguyễn Thanh"), giữ nguyên dấu âm, số thập phân và phần trăm. Chế độ gợi ý (nếu ảnh không ghi rõ): \(cheDo.tieuDe).
         Trả về ĐÚNG MỘT đối tượng JSON nén 1 dòng (minified, không xuống dòng, không thụt lề, không khoảng trắng thừa, không giải thích).
-        BẮT BUỘC PHÂN LOẠI ẢNH TRƯỚC KHI ĐỌC:
-        - Bước 1: Đặt trường "loaiAnh" bằng đúng 1 trong 7 giá trị: "doanh_thu" (màn hình Doanh thu hợp nhất / lưới thẻ KPI), "thi_dua" (bảng/lưới thẻ các môn thi đua siêu thị), "doanh_thu_nv" (bảng Doanh thu Nhân viên), "thi_dua_nv" (ma trận/bảng Thi đua Nhân viên), "suc_khoe_nv" (phiếu Sức khỏe cá nhân 1 NV), "gio_cong_nv" (bảng Giờ công NV 3 cột), hoặc "hon_hop" (chỉ khi 1 ảnh chứa từ 2 loại bảng khác nhau).
-        - Bước 2: CHỈ xuất đúng đối tượng/mảng thuộc "loaiAnh" đó (tuyệt đối không suy diễn hay điền sang mục khác), nhưng BÊN TRONG mỗi dòng dữ liệu PHẢI giữ đầy đủ mọi cột và con số (kể cả số 0 như 0.00 và số âm):
-        {"loaiAnh":"","capNhatLuc":"","thongTinDonVi":"","doanhThu":{"doanhThuThuc":0,"targetThuc":0,"duKienThuc":0,"phanTramHTThuc":0,"doanhThuQuyDoi":0,"targetQuyDoi":0,"duKienQuyDoi":0,"phanTramHTQuyDoi":0,"phanTramTraGop":0,"luotKhach":0,"soBill":0,"phanTramPVTC":0,"tangGiamCungKy":0,"coTangGiam":false,"tb3Thang":0,"soNgayDaQua":0,"tongSoNgay":0,"phanTramTienDoThang":0},"nganhHang":[{"ten":"","loai":"DT hoặc SL","thucHien":0,"target":0,"phanTramHT":0,"duKien":0,"phanTramDuKien":0}],"nhanVien":[{"maNV":"","hoTen":"","soLuong":0,"doanhThuQD":0,"dtKhoanVay":0,"phanTramTiTrong":0,"gioCongTaiST":0,"gioCongHoTro":0}],"gioCongNhanVien":[{"maNV":"","hoTen":"","gioCongTaiST":0,"gioCongHoTro":0}],"maTranThiDuaNV":{"cot":[""],"tong":[0],"hang":[["maNV","hoTen",[0]]]},"thiDuaNhanVien":[{"tenNganhHang":"","danhSach":[{"maNV":"","hoTen":"","thucHien":0,"target":0}]}]}
+        BẮT BUỘC PHÂN LOẠI CHẾ ĐỘ (LŨY KẾ vs REALTIME) VÀ LOẠI ẢNH TRƯỚC KHI ĐỌC:
+        - Bước 1: Đặt trường "cheDoAnh" bằng đúng 1 trong 2 giá trị DỰA TRÊN CHỮ THỰC TẾ TRONG ẢNH:
+          + "realtime": Khi ảnh có BẤT KỲ dấu hiệu nào sau đây: tiêu đề chứa "Realtime" (vd: "BC Thi đua · Tháng 12/2026 · Realtime", "Doanh thu hợp nhất · Nhân viên · Realtime", "số trong ngày"), tab "Realtime" sáng xanh, thanh tiến độ ghi "THỜI GIAN LÀM VIỆC: 08:00 - 22:00", thẻ KPI ghi "DT dự kiến ngày" / "% HT target ngày" / "Target ngày ..." / "TLPVTC hôm nay" / "SSG hôm nay", hoặc bảng thi đua có cột "TARGET NGÀY" và "% HT NGÀY".
+          + "luy_ke": Khi ảnh có tiêu đề chứa "Lũy kế" / "lũy kế tới hết ngày", tab "Lũy kế" sáng xanh, thanh "Quỹ thời gian: XX/31 ngày", thẻ KPI ghi "DT dự kiến" / "% HT target DT" / "TLPVTC lũy kế" / "SSG lũy kế", bảng thi đua có cột "TARGET" và "% DỰ KIẾN HOÀN THÀNH", hoặc là ảnh "Ma trận theo Nhân viên" / Giờ công NV / Sức khỏe NV.
+        - Bước 2: Đặt trường "loaiAnh" bằng đúng 1 trong 7 giá trị: "doanh_thu" (màn hình Doanh thu hợp nhất / lưới thẻ KPI), "thi_dua" (bảng/lưới thẻ các môn thi đua siêu thị), "doanh_thu_nv" (bảng Doanh thu Nhân viên), "thi_dua_nv" (ma trận/bảng Thi đua Nhân viên), "suc_khoe_nv" (phiếu Sức khỏe cá nhân 1 NV), "gio_cong_nv" (bảng Giờ công NV 3 cột), hoặc "hon_hop" (chỉ khi 1 ảnh chứa từ 2 loại bảng khác nhau).
+        - Bước 3: CHỈ xuất đúng đối tượng/mảng thuộc "loaiAnh" đó (tuyệt đối không suy diễn hay điền sang mục khác), nhưng BÊN TRONG mỗi dòng dữ liệu PHẢI giữ đầy đủ mọi cột và con số (kể cả số 0 như 0.00 và số âm):
+        {"cheDoAnh":"luy_ke","loaiAnh":"","capNhatLuc":"","thongTinDonVi":"","doanhThu":{"doanhThuThuc":0,"targetThuc":0,"duKienThuc":0,"phanTramHTThuc":0,"doanhThuQuyDoi":0,"targetQuyDoi":0,"duKienQuyDoi":0,"phanTramHTQuyDoi":0,"phanTramTraGop":0,"luotKhach":0,"soBill":0,"phanTramPVTC":0,"tangGiamCungKy":0,"coTangGiam":false,"tb3Thang":0,"soNgayDaQua":0,"tongSoNgay":0,"phanTramTienDoThang":0},"nganhHang":[{"ten":"","loai":"DT hoặc SL","thucHien":0,"target":0,"phanTramHT":0,"duKien":0,"phanTramDuKien":0}],"nhanVien":[{"maNV":"","hoTen":"","soLuong":0,"doanhThuQD":0,"dtKhoanVay":0,"phanTramTiTrong":0,"gioCongTaiST":0,"gioCongHoTro":0}],"gioCongNhanVien":[{"maNV":"","hoTen":"","gioCongTaiST":0,"gioCongHoTro":0}],"maTranThiDuaNV":{"cot":[""],"tong":[0],"hang":[["maNV","hoTen",[0]]]},"thiDuaNhanVien":[{"tenNganhHang":"","danhSach":[{"maNV":"","hoTen":"","thucHien":0,"target":0}]}]}
 
-        Quy tắc bắt buộc khi đọc Màn hình Doanh thu hợp nhất / Lưới thẻ KPI (đối tượng "doanhThu"):
-        0. Nếu ảnh là màn hình "Doanh thu hợp nhất" dạng lưới thẻ KPI (có các ô: DT quy đổi, DT dự kiến, % HT target DT, TT vs TB 3 tháng, TLPVTC lũy kế, Tỷ trọng trả chậm, Quỹ thời gian...):
-           - LƯU Ý SỐ HÀNG NGHÌN: trên màn hình này dấu phẩy "," là phân cách hàng nghìn (ví dụ "8,163" = 8163, "16,106" = 16106, "11,481" = 11481, "1,354" = 1354, "12,497" = 12497, "7,784" = 7784). Hãy xuất số thuần dạng JSON number KHÔNG có dấu phẩy hàng nghìn!
+        Quy tắc bắt buộc khi đọc Màn hình Doanh thu hợp nhất / Lưới thẻ KPI (đối tượng "doanhThu" — hỗ trợ cả Lũy kế và Realtime):
+        0. Nếu ảnh là màn hình "Doanh thu hợp nhất" dạng lưới thẻ KPI (có các ô: DT quy đổi, DT dự kiến / DT dự kiến ngày, % HT target DT / % HT target ngày, TT vs TB 3 tháng, TLPVTC lũy kế / hôm nay, Tỷ trọng trả chậm, Quỹ thời gian / Thời gian làm việc...):
+           - LƯU Ý SỐ HÀNG NGHÌN: trên màn hình này dấu phẩy "," là phân cách hàng nghìn (ví dụ "8,163" = 8163, "16,106" = 16106, "11,481" = 11481, "1,354" = 1354, "12,497" = 12497, "1,356" = 1356, "7,784" = 7784). Hãy xuất số thuần dạng JSON number KHÔNG có dấu phẩy hàng nghìn!
            - "DT quy đổi" -> "doanhThuQuyDoi" (nếu tab đang chọn "DT thực" thì đưa vào "doanhThuThuc").
-           - "DT dự kiến" -> "duKienQuyDoi" (hoặc "duKienThuc" nếu là DT thực).
-           - "% HT target DT": con số % lớn (ví dụ 140.3%) -> "phanTramHTQuyDoi": 140.3; dòng phụ "Dự kiến · target 11,481" -> "targetQuyDoi": 11481.
-           - "TT vs TB 3 tháng": con số % có dấu +/- (ví dụ +4.9% -> 4.9, -3.2% -> -3.2) -> "tangGiamCungKy" và đặt "coTangGiam": true; dòng phụ "TB3T cùng cửa sổ: 7,784" -> "tb3Thang": 7784.
-           - "TLPVTC lũy kế" (hoặc TLPVTC): con số % lớn (ví dụ 10.8%) -> "phanTramPVTC": 10.8; dòng phụ "1,354 bill / 12,497 khách" -> "soBill": 1354, "luotKhach": 12497.
+           - "DT dự kiến" hoặc "DT dự kiến ngày" -> "duKienQuyDoi" (hoặc "duKienThuc" nếu là DT thực).
+           - "% HT target DT" hoặc "% HT target ngày": con số % lớn (vd 140.3% hoặc 8.8%) -> "phanTramHTQuyDoi"; dòng phụ "Dự kiến · target 11,481" hoặc "Target ngày 320" -> "targetQuyDoi": 11481 hoặc 320.
+           - "TT vs TB 3 tháng": con số % có dấu +/- (ví dụ +4.9% -> 4.9, -94.5% -> -94.5) -> "tangGiamCungKy" và đặt "coTangGiam": true; dòng phụ "TB3T cùng cửa sổ: 7,784" hoặc "519" -> "tb3Thang".
+           - "TLPVTC lũy kế" hoặc "TLPVTC hôm nay": con số % lớn (vd 10.8% hoặc 13.5%) -> "phanTramPVTC"; dòng phụ "1,354 bill / 12,497 khách" hoặc "183 bill / 1,356 khách" -> "soBill", "luotKhach".
            - "Tỷ trọng trả chậm": nếu có số % -> "phanTramTraGop" (nếu là "—" thì 0).
-           - "Quỹ thời gian: 15/31 ngày" và "48%" -> "soNgayDaQua": 15, "tongSoNgay": 31, "phanTramTienDoThang": 48.
+           - Lũy kế "Quỹ thời gian: 15/31 ngày" và "48%" -> "soNgayDaQua": 15, "tongSoNgay": 31, "phanTramTienDoThang": 48; Realtime "THỜI GIAN LÀM VIỆC: 08:00 - 22:00" và "17%" -> "phanTramTienDoThang": 17.
            - "Cập nhật lúc: ..." ở góc trên -> "capNhatLuc".
 
         Quy tắc bắt buộc khi đọc Bảng Thi Đua (mảng "nganhHang"):
@@ -952,8 +975,20 @@ final class DichVuQuetAnhGemini {
         return 0
     }
 
-    func chuyenKetQuaTuJsonVPS(_ json: [String: Any], cheDo: LoaiCheDoDoanhThu) -> KetQuaQuetTatCaAnh {
+    private func docCheDoAnh(tu json: [String: Any], macDinh: LoaiCheDoDoanhThu) -> LoaiCheDoDoanhThu {
+        let raw = (json["cheDoAnh"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if raw == "realtime" || raw == "rt" || raw.contains("real") || raw.contains("ngay") || raw.contains("ngày") {
+            return .realtime
+        }
+        if raw == "luy_ke" || raw == "luyke" || raw == "lk" || raw.contains("luy") || raw.contains("lũy") {
+            return .luyKe
+        }
+        return macDinh
+    }
+
+    private func chuyenMotBucketTuJsonVPS(_ json: [String: Any], cheDo: LoaiCheDoDoanhThu) -> KetQuaQuetTatCaAnh {
         var kq = chuyen(json: json, cheDo: cheDo, luoiO: nil)
+        kq.cheDoAnhNhanDien = cheDo
         if let n = json["soAnhDoanhThu"] as? Int, n > 0 { kq.soAnhDoanhThu = n }
         if let n = json["soAnhThiDua"] as? Int, n > 0 { kq.soAnhThiDua = n }
         if let n = json["soAnhDoanhThuNV"] as? Int, n > 0 { kq.soAnhDoanhThuNV = n }
@@ -963,8 +998,34 @@ final class DichVuQuetAnhGemini {
         return kq
     }
 
+    func chuyenKetQuaTuJsonVPS(_ json: [String: Any], cheDo: LoaiCheDoDoanhThu) -> KetQuaQuetTatCaAnh {
+        let jsonLK = json["luyKe"] as? [String: Any]
+        let jsonRT = json["realtime"] as? [String: Any]
+        if jsonLK != nil || jsonRT != nil {
+            let kqLK = jsonLK.map { chuyenMotBucketTuJsonVPS($0, cheDo: .luyKe) }
+            let kqRT = jsonRT.map { chuyenMotBucketTuJsonVPS($0, cheDo: .realtime) }
+            var kqTong: KetQuaQuetTatCaAnh
+            if cheDo == .realtime {
+                kqTong = (kqRT?.coDuLieu == true ? kqRT : kqLK) ?? KetQuaQuetTatCaAnh()
+            } else {
+                kqTong = (kqLK?.coDuLieu == true ? kqLK : kqRT) ?? KetQuaQuetTatCaAnh()
+            }
+            if let kqLK, kqLK.coDuLieu { kqTong.ketQuaPhanLoaiTheoCheDo[.luyKe] = kqLK }
+            if let kqRT, kqRT.coDuLieu { kqTong.ketQuaPhanLoaiTheoCheDo[.realtime] = kqRT }
+            return kqTong
+        }
+
+        var kq = chuyenMotBucketTuJsonVPS(json, cheDo: cheDo)
+        if kq.coDuLieu {
+            kq.ketQuaPhanLoaiTheoCheDo[cheDo] = kq
+        }
+        return kq
+    }
+
     private func chuyen(json: [String: Any], cheDo: LoaiCheDoDoanhThu, luoiO: ThongTinLuoiMaTranAnh? = nil) -> KetQuaQuetTatCaAnh {
         var kq = KetQuaQuetTatCaAnh()
+        let cheDoHieuLuc = docCheDoAnh(tu: json, macDinh: cheDo)
+        kq.cheDoAnhNhanDien = cheDoHieuLuc
         let loaiAnh = (json["loaiAnh"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let laAnhThuanNhanVien = (loaiAnh == "doanh_thu_nv" || loaiAnh == "thi_dua_nv" || loaiAnh == "gio_cong_nv" || loaiAnh == "suc_khoe_nv")
         let coMaTran = (json["maTranThiDuaNV"] as? [String: Any]) != nil
@@ -1021,9 +1082,9 @@ final class DichVuQuetAnhGemini {
 
                 let phanTramDuBaoGoc: Double?
                 let duKienGoc: Double?
-                if cheDo == .realtime || abs(db) <= 0.0001 {
+                if cheDoHieuLuc == .realtime || abs(db) <= 0.0001 {
                     phanTramDuBaoGoc = ht
-                    duKienGoc = (dk > 0 && cheDo == .luyKe) ? dk : nil
+                    duKienGoc = (dk > 0 && cheDoHieuLuc == .luyKe) ? dk : nil
                 } else {
                     phanTramDuBaoGoc = db
                     if dk <= 0 && tg > 0 {

@@ -49,25 +49,44 @@ function buildOrderedModels(preferredModel) {
 
 function buildScanPrompt(cheDo) {
   const tenCheDo = cheDo === "realtime" ? "Realtime" : "Lũy kế";
-  return `Bạn là hệ thống OCR chuyên dụng đọc bảng số liệu Điện Máy Xanh (ĐMX). Hãy đọc ảnh được gửi, bỏ qua hoàn toàn chữ chìm watermark nghiêng (ví dụ: "54453", "Dũng Nguyễn Thanh"), giữ nguyên dấu âm, số thập phân và phần trăm. Chế độ hiện tại: ${tenCheDo}.
-QUAN TRỌNG VỀ PHÂN LOẠI ẢNH:
-Bước 1: Xác định chính xác trường "loaiAnh" thuộc 1 trong 7 giá trị:
-  - "doanh_thu": Màn hình Doanh thu hợp nhất / Lưới thẻ KPI doanh thu (DT quy đổi, DT dự kiến, % HT target DT, TT vs TB 3 tháng, TLPVTC lũy kế, bill/khách, trả chậm, quỹ thời gian).
-  - "thi_dua": Bảng hoặc lưới thẻ các môn thi đua siêu thị (CHƯƠNG TRÌNH | THỰC HIỆN | TARGET | % DỰ KIẾN HOÀN THÀNH, không có danh sách nhân viên).
-  - "doanh_thu_nv": Bảng Doanh thu Nhân viên (5-6 cột: Nhân viên + mã NV, Số lượng, Doanh thu QĐ, DT khoản vay, % Tỉ trọng).
+  return `Bạn là hệ thống OCR chuyên dụng đọc bảng số liệu Điện Máy Xanh (ĐMX). Hãy đọc ảnh được gửi, bỏ qua hoàn toàn chữ chìm watermark nghiêng (ví dụ: "54453", "Dũng Nguyễn Thanh"), giữ nguyên dấu âm, số thập phân và phần trăm. Chế độ gợi ý (khi ảnh không ghi rõ): ${tenCheDo}.
+QUAN TRỌNG VỀ PHÂN LOẠI ẢNH VÀ CHẾ ĐỘ (LŨY KẾ vs REALTIME):
+Bước 1: Xác định chính xác trường "cheDoAnh" thuộc 1 trong 2 giá trị DỰA TRÊN CHỮ THỰC TẾ TRONG ẢNH:
+  - "realtime": Khi ảnh có BẤT KỲ dấu hiệu nào sau đây:
+    + Tiêu đề chứa chữ "Realtime" (vd: "BC Thi đua · Tháng 12/2026 · Realtime", "Doanh thu hợp nhất · Nhân viên · Realtime", "số trong ngày"), HOẶC tab "Realtime" đang được chọn sáng màu xanh.
+    + Thanh tiến độ ghi "THỜI GIAN LÀM VIỆC: 08:00 - 22:00".
+    + Thẻ KPI ghi "DT dự kiến ngày", "% HT target ngày", "Target ngày ...", "TLPVTC hôm nay", "SSG hôm nay".
+    + Bảng thi đua có cột "TARGET NGÀY" và "% HT NGÀY".
+  - "luy_ke": Khi ảnh có BẤT KỲ dấu hiệu nào sau đây:
+    + Tiêu đề chứa chữ "Lũy kế" (vd: "BC Thi đua · Tháng 12/2026 · Lũy kế", "Doanh thu hợp nhất · Nhân viên · Lũy kế", "lũy kế tới hết ngày"), HOẶC tab "Lũy kế" đang được chọn sáng màu xanh.
+    + Thanh tiến độ ghi "Quỹ thời gian: XX/31 ngày".
+    + Thẻ KPI ghi "DT dự kiến", "% HT target DT", "TLPVTC lũy kế", "SSG lũy kế".
+    + Bảng thi đua có cột "TARGET" và "% DỰ KIẾN HOÀN THÀNH", HOẶC ảnh là "Ma trận theo Nhân viên", Giờ công NV, Sức khỏe NV.
+Bước 2: Xác định chính xác trường "loaiAnh" thuộc 1 trong 7 giá trị:
+  - "doanh_thu": Màn hình Doanh thu hợp nhất / Lưới thẻ KPI doanh thu (DT quy đổi, DT dự kiến / DT dự kiến ngày, % HT target DT / % HT target ngày, TT vs TB 3 tháng, TLPVTC lũy kế / hôm nay, bill/khách, trả chậm, quỹ thời gian / thời gian làm việc).
+  - "thi_dua": Bảng hoặc lưới thẻ các môn thi đua siêu thị (Lũy kế: CHƯƠNG TRÌNH | THỰC HIỆN | TARGET | % DỰ KIẾN HOÀN THÀNH; Realtime: CHƯƠNG TRÌNH | THỰC HIỆN | TARGET NGÀY | % HT NGÀY; không có danh sách nhân viên).
+  - "doanh_thu_nv": Bảng Doanh thu Nhân viên (5-6 cột: Nhân viên + mã NV, Số lượng, Doanh thu QĐ, DT khoản vay, % Tỉ trọng — cả Lũy kế lẫn Realtime).
   - "thi_dua_nv": Ma trận Thi đua theo Nhân viên ("Ma trận theo Nhân viên", có cột STT + NHÂN VIÊN + hàng TỔNG + nhiều cột chương trình Nhóm DV/ICT/CE) HOẶC bảng mở rộng 1 môn thi đua có danh sách nhân viên.
   - "suc_khoe_nv": Phiếu Sức khỏe & Thi đua cá nhân 1 nhân viên (khối Doanh thu 6 mục, Năng suất 3 mục, Thi đua lưới thẻ %).
   - "gio_cong_nv": Bảng Giờ công Nhân viên 3 cột (Nhân viên + id, Giờ công tại ST, Giờ công hỗ trợ ST khác).
   - "hon_hop": Chỉ dùng khi 1 ảnh chứa đồng thời từ 2 loại bảng trên.
-Bước 2: CHỈ xuất đúng đối tượng/mảng thuộc "loaiAnh" đó (tuyệt đối KHÔNG tự suy diễn hay điền sang các mục khác).
+Bước 3: CHỈ xuất đúng đối tượng/mảng thuộc "loaiAnh" đó (tuyệt đối KHÔNG tự suy diễn hay điền sang các mục khác).
 
 Trả về ĐÚNG MỘT đối tượng JSON nén 1 dòng (minified, không giải thích):
-{"loaiAnh":"","capNhatLuc":"","thongTinDonVi":"","doanhThu":{"doanhThuThuc":0,"targetThuc":0,"duKienThuc":0,"phanTramHTThuc":0,"doanhThuQuyDoi":0,"targetQuyDoi":0,"duKienQuyDoi":0,"phanTramHTQuyDoi":0,"phanTramTraGop":0,"luotKhach":0,"soBill":0,"phanTramPVTC":0,"tangGiamCungKy":0,"coTangGiam":false,"tb3Thang":0,"soNgayDaQua":0,"tongSoNgay":0,"phanTramTienDoThang":0},"nganhHang":[{"ten":"","loai":"DT hoặc SL","thucHien":0,"target":0,"phanTramHT":0,"duKien":0,"phanTramDuKien":0}],"nhanVien":[{"maNV":"","hoTen":"","soLuong":0,"doanhThuQD":0,"dtKhoanVay":0,"phanTramTiTrong":0,"gioCongTaiST":0,"gioCongHoTro":0}],"gioCongNhanVien":[{"maNV":"","hoTen":"","gioCongTaiST":0,"gioCongHoTro":0}],"maTranThiDuaNV":{"cot":[""],"tong":[0],"hang":[["maNV","hoTen",[0]]]},"thiDuaNhanVien":[{"tenNganhHang":"","thucHienNganhGoiY":0,"targetNganhGoiY":0,"danhSach":[{"maNV":"","hoTen":"","thucHien":0,"target":0,"laPhanTram":false}]}],"sucKhoeNhanVien":[{"maNV":"","hoTen":"","doanhThuQD":0,"tbDoanhThuQD":0,"phanTramTarget":0,"tbPhanTramTarget":0,"mucTieuTargetQD":0,"soLuotBill":0,"tbSoLuotBill":0,"phanTramQuyDoi":0,"tbPhanTramQuyDoi":0,"phanTramTraCham":0,"tbPhanTramTraCham":0,"phanTramBanKem":0,"tbPhanTramBanKem":0,"diemThuongERP":0,"tbDiemThuongERP":0,"diemThuongGioCong":0,"tbDiemThuongGioCong":0,"dtqdGioCong":0,"tbDtqdGioCong":0,"thiDua":[{"ten":"","phanTram":0}]}]}
+{"cheDoAnh":"luy_ke","loaiAnh":"","capNhatLuc":"","thongTinDonVi":"","doanhThu":{"doanhThuThuc":0,"targetThuc":0,"duKienThuc":0,"phanTramHTThuc":0,"doanhThuQuyDoi":0,"targetQuyDoi":0,"duKienQuyDoi":0,"phanTramHTQuyDoi":0,"phanTramTraGop":0,"luotKhach":0,"soBill":0,"phanTramPVTC":0,"tangGiamCungKy":0,"coTangGiam":false,"tb3Thang":0,"soNgayDaQua":0,"tongSoNgay":0,"phanTramTienDoThang":0},"nganhHang":[{"ten":"","loai":"DT hoặc SL","thucHien":0,"target":0,"phanTramHT":0,"duKien":0,"phanTramDuKien":0}],"nhanVien":[{"maNV":"","hoTen":"","soLuong":0,"doanhThuQD":0,"dtKhoanVay":0,"phanTramTiTrong":0,"gioCongTaiST":0,"gioCongHoTro":0}],"gioCongNhanVien":[{"maNV":"","hoTen":"","gioCongTaiST":0,"gioCongHoTro":0}],"maTranThiDuaNV":{"cot":[""],"tong":[0],"hang":[["maNV","hoTen",[0]]]},"thiDuaNhanVien":[{"tenNganhHang":"","thucHienNganhGoiY":0,"targetNganhGoiY":0,"danhSach":[{"maNV":"","hoTen":"","thucHien":0,"target":0,"laPhanTram":false}]}],"sucKhoeNhanVien":[{"maNV":"","hoTen":"","doanhThuQD":0,"tbDoanhThuQD":0,"phanTramTarget":0,"tbPhanTramTarget":0,"mucTieuTargetQD":0,"soLuotBill":0,"tbSoLuotBill":0,"phanTramQuyDoi":0,"tbPhanTramQuyDoi":0,"phanTramTraCham":0,"tbPhanTramTraCham":0,"phanTramBanKem":0,"tbPhanTramBanKem":0,"diemThuongERP":0,"tbDiemThuongERP":0,"diemThuongGioCong":0,"tbDiemThuongGioCong":0,"dtqdGioCong":0,"tbDtqdGioCong":0,"thiDua":[{"ten":"","phanTram":0}]}]}
 
 Lưu ý chi tiết:
-- Màn hình Doanh thu hợp nhất (lưới thẻ KPI): dấu phẩy "," là phân cách hàng nghìn (vd "8,163" = 8163, "16,106" = 16106, "11,481" = 11481, "1,354" = 1354, "12,497" = 12497, "7,784" = 7784) -> xuất JSON number KHÔNG có dấu phẩy hàng nghìn. "DT quy đổi" -> doanhThuQuyDoi; "DT dự kiến" -> duKienQuyDoi; "% HT target DT" -> phanTramHTQuyDoi và "target 11,481" -> targetQuyDoi; "TT vs TB 3 tháng" (+4.9% / -3.2%) -> tangGiamCungKy + coTangGiam: true và "TB3T cùng cửa sổ" -> tb3Thang; "TLPVTC lũy kế" -> phanTramPVTC và "1,354 bill / 12,497 khách" -> soBill, luotKhach; "Tỷ trọng trả chậm" -> phanTramTraGop; "Quỹ thời gian: 15/31 ngày (48%)" -> soNgayDaQua, tongSoNgay, phanTramTienDoThang.
-- Bảng Thi đua siêu thị ("nganhHang"): giữ nguyên văn tên môn (bỏ dấu "+", sao ⭐, tách nhãn DT/SL vào "loai"), đọc đủ tất cả các dòng, giữ nguyên số âm. Cột "% DỰ KIẾN HOÀN THÀNH": số % nhỏ phía trên thanh là "phanTramHT", số % lớn in đậm bên phải là "phanTramDuKien".
-- Bảng Doanh thu Nhân viên ("nhanVien"): đọc ĐỦ từ dòng đầu tiên đến dòng cuối cùng, tách đúng "maNV" (chỉ giữ số, bỏ "id:") và "hoTen", "soLuong", "doanhThuQD", "dtKhoanVay", "phanTramTiTrong".
+- Màn hình Doanh thu hợp nhất (lưới thẻ KPI — cả Lũy kế lẫn Realtime): dấu phẩy "," là phân cách hàng nghìn (vd "8,163" = 8163, "16,106" = 16106, "11,481" = 11481, "1,354" = 1354, "12,497" = 12497, "1,356" = 1356, "7,784" = 7784) -> xuất JSON number KHÔNG có dấu phẩy hàng nghìn.
+  + "DT quy đổi" -> doanhThuQuyDoi; "DT dự kiến" hoặc "DT dự kiến ngày" -> duKienQuyDoi;
+  + "% HT target DT" hoặc "% HT target ngày" -> phanTramHTQuyDoi, và dòng phụ "target 11,481" hoặc "Target ngày 320" -> targetQuyDoi;
+  + "TT vs TB 3 tháng" (+4.9% / -94.5%) -> tangGiamCungKy + coTangGiam: true và "TB3T cùng cửa sổ" -> tb3Thang;
+  + "TLPVTC lũy kế" hoặc "TLPVTC hôm nay" -> phanTramPVTC và "1,354 bill / 12,497 khách" hoặc "183 bill / 1,356 khách" -> soBill, luotKhach;
+  + "Tỷ trọng trả chậm" -> phanTramTraGop;
+  + Lũy kế "Quỹ thời gian: 15/31 ngày (48%)" -> soNgayDaQua: 15, tongSoNgay: 31, phanTramTienDoThang: 48; Realtime "THỜI GIAN LÀM VIỆC: 08:00 - 22:00 (17%)" -> phanTramTienDoThang: 17.
+- Bảng Thi đua siêu thị ("nganhHang"): giữ nguyên văn tên môn (bỏ dấu "+", sao ⭐, tách nhãn DT/SL vào "loai"), đọc ĐỦ TẤT CẢ các dòng kể cả dòng có 0.00 và 0%, giữ nguyên số âm.
+  + Nếu là Lũy kế (cột "% DỰ KIẾN HOÀN THÀNH"): số % nhỏ phía trên thanh là "phanTramHT", số % lớn in đậm bên phải là "phanTramDuKien".
+  + Nếu là Realtime (cột "TARGET NGÀY" và "% HT NGÀY"): cột TARGET NGÀY -> "target", số % bên phải thanh tiến độ ở cột "% HT NGÀY" -> "phanTramHT", đặt "phanTramDuKien": 0, "duKien": 0.
+- Bảng Doanh thu Nhân viên ("nhanVien" — cả Lũy kế lẫn Realtime): đọc ĐỦ từ dòng đầu tiên đến dòng cuối cùng (kể cả nhân viên có 0), tách đúng "maNV" (chỉ giữ số, bỏ "id:") và "hoTen", "soLuong", "doanhThuQD", "dtKhoanVay", "phanTramTiTrong".
 - Ma trận Thi đua theo Nhân viên (có cột STT, NHÂN VIÊN, hàng TỔNG và 4..13 cột chương trình như Nhóm DV / Nhóm ICT / Nhóm CE): BẮT BUỘC dùng định dạng gọn "maTranThiDuaNV" (KHÔNG cần lặp vào "thiDuaNhanVien"):
   + "cot": mảng tên tất cả các cột chương trình từ trái sang phải (bỏ sao ⭐ và nhãn "(DT)"/"(SL)" ở cuối tên cột).
   + "tong": mảng số ở hàng TỔNG tương ứng đúng thứ tự từng cột trong "cot" (bỏ dấu phẩy hàng nghìn như 1,385.91 -> 1385.91).
@@ -269,10 +288,19 @@ async function callGeminiSingleImage({ buffer, mimeType, cheDo, apiKeys, models 
   return { ok: false, error: lastError };
 }
 
-function filterByLoaiAnh(parsed) {
+function normalizeCheDoAnh(rawCheDo, fallbackCheDo) {
+  const s = String(rawCheDo || "").trim().toLowerCase();
+  if (s === "realtime" || s === "rt" || s.includes("real") || s.includes("ngay") || s.includes("ngày")) return "realtime";
+  if (s === "luy_ke" || s === "luyke" || s === "lk" || s.includes("luy") || s.includes("lũy")) return "luy_ke";
+  return fallbackCheDo === "realtime" ? "realtime" : "luy_ke";
+}
+
+function filterByLoaiAnh(parsed, fallbackCheDo) {
   if (!parsed || typeof parsed !== "object") return {};
   const loai = String(parsed.loaiAnh || "").trim().toLowerCase();
+  const cheDoAnh = normalizeCheDoAnh(parsed.cheDoAnh, fallbackCheDo);
   const out = {
+    cheDoAnh,
     loaiAnh: loai,
     capNhatLuc: typeof parsed.capNhatLuc === "string" ? parsed.capNhatLuc : "",
     thongTinDonVi: typeof parsed.thongTinDonVi === "string" ? parsed.thongTinDonVi : "",
@@ -309,8 +337,8 @@ function filterByLoaiAnh(parsed) {
   return out;
 }
 
-function mergeParsedImages(results) {
-  const merged = {
+function createEmptyBucket() {
+  return {
     capNhatLuc: "",
     thongTinDonVi: "",
     doanhThu: {},
@@ -326,63 +354,105 @@ function mergeParsedImages(results) {
     soAnhThiDuaNV: 0,
     soAnhSucKhoeNV: 0,
   };
+}
 
-  for (const raw of results) {
-    const item = filterByLoaiAnh(raw);
-    if (!merged.capNhatLuc && item.capNhatLuc) merged.capNhatLuc = item.capNhatLuc;
-    if (!merged.thongTinDonVi && item.thongTinDonVi) merged.thongTinDonVi = item.thongTinDonVi;
+function bucketHasData(b) {
+  return (
+    b.soAnhDoanhThu > 0 ||
+    b.soAnhThiDua > 0 ||
+    b.soAnhDoanhThuNV > 0 ||
+    b.soAnhGioCongNV > 0 ||
+    b.soAnhThiDuaNV > 0 ||
+    b.soAnhSucKhoeNV > 0
+  );
+}
 
-    if (item.doanhThu && typeof item.doanhThu === "object") {
-      let hasVal = false;
-      for (const [k, v] of Object.entries(item.doanhThu)) {
-        if (typeof v === "boolean") {
-          if (v) { merged.doanhThu[k] = true; hasVal = true; }
-        } else {
-          const n = Number(v);
-          if (Number.isFinite(n) && Math.abs(n) > 0.0001) {
-            merged.doanhThu[k] = n;
-            hasVal = true;
-          }
+function appendItemToBucket(bucket, item) {
+  if (!bucket.capNhatLuc && item.capNhatLuc) bucket.capNhatLuc = item.capNhatLuc;
+  if (!bucket.thongTinDonVi && item.thongTinDonVi) bucket.thongTinDonVi = item.thongTinDonVi;
+
+  if (item.doanhThu && typeof item.doanhThu === "object") {
+    let hasVal = false;
+    for (const [k, v] of Object.entries(item.doanhThu)) {
+      if (typeof v === "boolean") {
+        if (v) { bucket.doanhThu[k] = true; hasVal = true; }
+      } else {
+        const n = Number(v);
+        if (Number.isFinite(n) && Math.abs(n) > 0.0001) {
+          bucket.doanhThu[k] = n;
+          hasVal = true;
         }
       }
-      if (hasVal) merged.soAnhDoanhThu += 1;
     }
-
-    if (Array.isArray(item.nganhHang) && item.nganhHang.length) {
-      merged.nganhHang.push(...item.nganhHang);
-      merged.soAnhThiDua += 1;
-    }
-    if (Array.isArray(item.nhanVien) && item.nhanVien.length) {
-      merged.nhanVien.push(...item.nhanVien);
-      merged.soAnhDoanhThuNV += 1;
-    }
-    if (Array.isArray(item.gioCongNhanVien) && item.gioCongNhanVien.length) {
-      merged.gioCongNhanVien.push(...item.gioCongNhanVien);
-      merged.soAnhGioCongNV += 1;
-    }
-    if (Array.isArray(item.thiDuaNhanVien) && item.thiDuaNhanVien.length) {
-      merged.thiDuaNhanVien.push(...item.thiDuaNhanVien);
-      merged.soAnhThiDuaNV += 1;
-    }
-    if (Array.isArray(item.sucKhoeNhanVien) && item.sucKhoeNhanVien.length) {
-      merged.sucKhoeNhanVien.push(...item.sucKhoeNhanVien);
-      merged.soAnhSucKhoeNV += 1;
-    }
+    if (hasVal) bucket.soAnhDoanhThu += 1;
   }
 
-  return merged;
+  if (Array.isArray(item.nganhHang) && item.nganhHang.length) {
+    bucket.nganhHang.push(...item.nganhHang);
+    bucket.soAnhThiDua += 1;
+  }
+  if (Array.isArray(item.nhanVien) && item.nhanVien.length) {
+    bucket.nhanVien.push(...item.nhanVien);
+    bucket.soAnhDoanhThuNV += 1;
+  }
+  if (Array.isArray(item.gioCongNhanVien) && item.gioCongNhanVien.length) {
+    bucket.gioCongNhanVien.push(...item.gioCongNhanVien);
+    bucket.soAnhGioCongNV += 1;
+  }
+  if (Array.isArray(item.thiDuaNhanVien) && item.thiDuaNhanVien.length) {
+    bucket.thiDuaNhanVien.push(...item.thiDuaNhanVien);
+    bucket.soAnhThiDuaNV += 1;
+  }
+  if (Array.isArray(item.sucKhoeNhanVien) && item.sucKhoeNhanVien.length) {
+    bucket.sucKhoeNhanVien.push(...item.sucKhoeNhanVien);
+    bucket.soAnhSucKhoeNV += 1;
+  }
+}
+
+function mergeParsedImages(results, fallbackCheDo = "luy_ke") {
+  const luyKe = createEmptyBucket();
+  const realtime = createEmptyBucket();
+
+  for (const raw of results) {
+    const item = filterByLoaiAnh(raw, fallbackCheDo);
+    const target = item.cheDoAnh === "realtime" ? realtime : luyKe;
+    appendItemToBucket(target, item);
+  }
+
+  // Giữ trường top-level tương thích ngược với bản app cũ (ưu tiên nhóm có dữ liệu theo fallbackCheDo)
+  const primary = fallbackCheDo === "realtime"
+    ? (bucketHasData(realtime) ? realtime : luyKe)
+    : (bucketHasData(luyKe) ? luyKe : realtime);
+
+  return {
+    ...primary,
+    luyKe: bucketHasData(luyKe) ? luyKe : null,
+    realtime: bucketHasData(realtime) ? realtime : null,
+  };
+}
+
+function buildBucketLines(bucket, label) {
+  if (!bucket || !bucketHasData(bucket)) return [];
+  const out = [`[${label}]`];
+  if (bucket.soAnhDoanhThu > 0) out.push(`• Doanh thu (${bucket.soAnhDoanhThu} ảnh)`);
+  if (bucket.soAnhThiDua > 0) out.push(`• Thi đua (${bucket.soAnhThiDua} ảnh): ${bucket.nganhHang.length} dòng ngành hàng`);
+  if (bucket.soAnhDoanhThuNV > 0) out.push(`• Doanh thu NV (${bucket.soAnhDoanhThuNV} ảnh): ${bucket.nhanVien.length} dòng NV`);
+  if (bucket.soAnhThiDuaNV > 0) out.push(`• Thi đua NV (${bucket.soAnhThiDuaNV} ảnh): ${bucket.thiDuaNhanVien.length} khối`);
+  if (bucket.soAnhSucKhoeNV > 0) out.push(`• Sức khỏe cá nhân (${bucket.soAnhSucKhoeNV} ảnh): ${bucket.sucKhoeNhanVien.length} phiếu`);
+  if (bucket.soAnhGioCongNV > 0) out.push(`• Giờ công NV (${bucket.soAnhGioCongNV} ảnh): ${bucket.gioCongNhanVien.length} NV`);
+  return out;
 }
 
 function buildSummaryText(merged, totalImages, okImages, cheDo) {
-  const tenCheDo = cheDo === "realtime" ? "Realtime" : "Lũy kế";
-  const lines = [`VPS đã quét xong ${okImages}/${totalImages} ảnh (${tenCheDo}):`];
-  if (merged.soAnhDoanhThu > 0) lines.push(`• Doanh thu (${merged.soAnhDoanhThu} ảnh)`);
-  if (merged.soAnhThiDua > 0) lines.push(`• Thi đua (${merged.soAnhThiDua} ảnh): ${merged.nganhHang.length} dòng ngành hàng`);
-  if (merged.soAnhDoanhThuNV > 0) lines.push(`• Doanh thu NV (${merged.soAnhDoanhThuNV} ảnh): ${merged.nhanVien.length} dòng NV`);
-  if (merged.soAnhThiDuaNV > 0) lines.push(`• Thi đua NV (${merged.soAnhThiDuaNV} ảnh): ${merged.thiDuaNhanVien.length} khối`);
-  if (merged.soAnhSucKhoeNV > 0) lines.push(`• Sức khỏe cá nhân (${merged.soAnhSucKhoeNV} ảnh): ${merged.sucKhoeNhanVien.length} phiếu`);
-  if (merged.soAnhGioCongNV > 0) lines.push(`• Giờ công NV (${merged.soAnhGioCongNV} ảnh): ${merged.gioCongNhanVien.length} NV`);
-  if (lines.length === 1) lines.push("• Chưa nhận diện được bảng số liệu hợp lệ trong ảnh.");
+  const lines = [`VPS đã quét xong ${okImages}/${totalImages} ảnh:`];
+  const lkLines = buildBucketLines(merged.luyKe, "Lũy kế");
+  const rtLines = buildBucketLines(merged.realtime, "Realtime");
+  if (lkLines.length) lines.push(...lkLines);
+  if (rtLines.length) lines.push(...rtLines);
+  if (lines.length === 1) {
+    const tenCheDo = cheDo === "realtime" ? "Realtime" : "Lũy kế";
+    lines.push(`• Chưa nhận diện được bảng số liệu hợp lệ (${tenCheDo}).`);
+  }
   return lines.join("\n");
 }
 
@@ -467,7 +537,7 @@ export async function processNextVpsScanJob() {
       return true;
     }
 
-    const merged = mergeParsedImages(parsedList);
+    const merged = mergeParsedImages(parsedList, job.che_do);
     const tomTat = buildSummaryText(merged, imageKeys.length, parsedList.length, job.che_do);
     await vpsCompleteScanJob({
       id: job.id,

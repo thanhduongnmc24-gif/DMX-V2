@@ -46,6 +46,8 @@ struct KetQuaQuetTatCaAnh {
 
     var capNhatLuc: String = ""
     var thongTinDonVi: String = ""
+    var cheDoAnhNhanDien: LoaiCheDoDoanhThu? = nil
+    var ketQuaPhanLoaiTheoCheDo: [LoaiCheDoDoanhThu: KetQuaQuetTatCaAnh] = [:]
 
     var coDuLieu: Bool {
         (doanhThu?.coDuLieu ?? false) ||
@@ -53,7 +55,8 @@ struct KetQuaQuetTatCaAnh {
         !doanhThuNhanVien.isEmpty ||
         !gioCongNhanVien.isEmpty ||
         !thiDuaNhanVien.isEmpty ||
-        !sucKhoeNhanVien.isEmpty
+        !sucKhoeNhanVien.isEmpty ||
+        ketQuaPhanLoaiTheoCheDo.values.contains(where: { $0.coDuLieu })
     }
 }
 
