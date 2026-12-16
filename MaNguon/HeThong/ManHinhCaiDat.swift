@@ -138,9 +138,9 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
             let nhan = (item.id == hienTai) ? "✓ \(item.ten)" : item.ten
             ac.addAction(UIAlertAction(title: nhan, style: .default) { [weak self] _ in
                 UserDefaults.standard.set(item.id, forKey: CaiDatDMX.khoaUserDefaultsModelGemini)
-                KhoDuLieu.dungChung.capNhatCaiDat { caiDat in
-                    caiDat.geminiModel = item.id
-                }
+                var moi = KhoDuLieu.dungChung.caiDat
+                moi.geminiModel = item.id
+                KhoDuLieu.dungChung.luuCaiDat(moi)
                 self?.capNhatHienThiGeminiKey(tu: KhoDuLieu.dungChung.caiDat, giuNguyenONhap: true)
             })
         }
