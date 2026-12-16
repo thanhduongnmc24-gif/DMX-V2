@@ -117,6 +117,7 @@ final class ManHinhChiTietNganhHang: UIViewController, UITableViewDataSource, UI
         nutQuetAnhNV.layer.cornerRadius = 9
         nutQuetAnhNV.contentEdgeInsets = UIEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
         nutQuetAnhNV.addTarget(self, action: #selector(bamQuetAnhNV), for: .touchUpInside)
+        nutQuetAnhNV.isHidden = (cheDo == .luyKe)
 
         let nutChiaTarget = UIButton(type: .system)
         nutChiaTarget.setImage(UIImage(systemName: "person.2.badge.gearshape"), for: .normal)

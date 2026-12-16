@@ -533,7 +533,7 @@ final class DichVuQuetAnhGemini {
         ]
         var genConfig: [String: Any] = [
             "temperature": 0.0,
-            "maxOutputTokens": 8192,
+            "maxOutputTokens": 32768,
             "responseMimeType": "application/json"
         ]
         switch thinking {
@@ -871,7 +871,7 @@ final class DichVuQuetAnhGemini {
         BẮT BUỘC PHÂN LOẠI ẢNH TRƯỚC KHI ĐỌC:
         - Bước 1: Đặt trường "loaiAnh" bằng đúng 1 trong 7 giá trị: "doanh_thu" (màn hình Doanh thu hợp nhất / lưới thẻ KPI), "thi_dua" (bảng/lưới thẻ các môn thi đua siêu thị), "doanh_thu_nv" (bảng Doanh thu Nhân viên), "thi_dua_nv" (ma trận/bảng Thi đua Nhân viên), "suc_khoe_nv" (phiếu Sức khỏe cá nhân 1 NV), "gio_cong_nv" (bảng Giờ công NV 3 cột), hoặc "hon_hop" (chỉ khi 1 ảnh chứa từ 2 loại bảng khác nhau).
         - Bước 2: CHỈ xuất đúng đối tượng/mảng thuộc "loaiAnh" đó (tuyệt đối không suy diễn hay điền sang mục khác), nhưng BÊN TRONG mỗi dòng dữ liệu PHẢI giữ đầy đủ mọi cột và con số (kể cả số 0 như 0.00 và số âm):
-        {"loaiAnh":"","capNhatLuc":"","thongTinDonVi":"","doanhThu":{"doanhThuThuc":0,"targetThuc":0,"duKienThuc":0,"phanTramHTThuc":0,"doanhThuQuyDoi":0,"targetQuyDoi":0,"duKienQuyDoi":0,"phanTramHTQuyDoi":0,"phanTramTraGop":0,"luotKhach":0,"soBill":0,"phanTramPVTC":0,"tangGiamCungKy":0,"coTangGiam":false,"tb3Thang":0,"soNgayDaQua":0,"tongSoNgay":0,"phanTramTienDoThang":0},"nganhHang":[{"ten":"","loai":"DT hoặc SL","thucHien":0,"target":0,"phanTramHT":0,"duKien":0,"phanTramDuKien":0}],"nhanVien":[{"maNV":"","hoTen":"","soLuong":0,"doanhThuQD":0,"dtKhoanVay":0,"phanTramTiTrong":0,"gioCongTaiST":0,"gioCongHoTro":0}],"gioCongNhanVien":[{"maNV":"","hoTen":"","gioCongTaiST":0,"gioCongHoTro":0}],"thiDuaNhanVien":[{"tenNganhHang":"","danhSach":[{"maNV":"","hoTen":"","thucHien":0,"target":0}]}]}
+        {"loaiAnh":"","capNhatLuc":"","thongTinDonVi":"","doanhThu":{"doanhThuThuc":0,"targetThuc":0,"duKienThuc":0,"phanTramHTThuc":0,"doanhThuQuyDoi":0,"targetQuyDoi":0,"duKienQuyDoi":0,"phanTramHTQuyDoi":0,"phanTramTraGop":0,"luotKhach":0,"soBill":0,"phanTramPVTC":0,"tangGiamCungKy":0,"coTangGiam":false,"tb3Thang":0,"soNgayDaQua":0,"tongSoNgay":0,"phanTramTienDoThang":0},"nganhHang":[{"ten":"","loai":"DT hoặc SL","thucHien":0,"target":0,"phanTramHT":0,"duKien":0,"phanTramDuKien":0}],"nhanVien":[{"maNV":"","hoTen":"","soLuong":0,"doanhThuQD":0,"dtKhoanVay":0,"phanTramTiTrong":0,"gioCongTaiST":0,"gioCongHoTro":0}],"gioCongNhanVien":[{"maNV":"","hoTen":"","gioCongTaiST":0,"gioCongHoTro":0}],"maTranThiDuaNV":{"cot":[""],"tong":[0],"hang":[["maNV","hoTen",[0]]]},"thiDuaNhanVien":[{"tenNganhHang":"","danhSach":[{"maNV":"","hoTen":"","thucHien":0,"target":0}]}]}
 
         Quy tắc bắt buộc khi đọc Màn hình Doanh thu hợp nhất / Lưới thẻ KPI (đối tượng "doanhThu"):
         0. Nếu ảnh là màn hình "Doanh thu hợp nhất" dạng lưới thẻ KPI (có các ô: DT quy đổi, DT dự kiến, % HT target DT, TT vs TB 3 tháng, TLPVTC lũy kế, Tỷ trọng trả chậm, Quỹ thời gian...):
@@ -904,11 +904,13 @@ final class DichVuQuetAnhGemini {
            - ĐỊNH DẠNG D — BẢNG THI ĐUA THEO NGÀY / REALTIME (5 CỘT): [CHƯƠNG TRÌNH | THỰC HIỆN | TARGET NGÀY | % HT NGÀY | HẠNG VÙNG] -> đọc chính xác cột THỰC HIỆN vào "thucHien", TARGET NGÀY vào "target", con số phần trăm bên phải thanh tiến độ ở cột % HT NGÀY vào "phanTramHT", đặt "phanTramDuKien": 0 và "duKien": 0. ĐẶC BIỆT CHÚ Ý GIỮ NGUYÊN DẤU ÂM (-) của các số âm ở cả cột THỰC HIỆN và % HT NGÀY (ví dụ: thucHien: -0.94, target: 5.93, phanTramHT: -15.8).
         2. Đọc ĐẦY ĐỦ TẤT CẢ các dòng môn thi đua từ trên xuống dưới và GIỮ NGUYÊN VĂN TÊN CHƯƠNG TRÌNH IN TRÊN ẢNH (ví dụ: "T12 - Điện thoại Vivo & Realme", "T12 - CE Samsung", "T12 - Bảo hiểm NCC", "T12 - Sim + VAS", "T12 - Máy giặt, Máy sấy, Máy rửa chén"...). Tuyệt đối KHÔNG tự đổi tên, KHÔNG cắt bớt thương hiệu, KHÔNG gộp hay tách môn; giữ nguyên số âm (như -0.94, -15.8%) và dòng có Thực hiện = 0, Target = 0. Không đưa nhãn DT, SL, CE, ICT, DV hay dấu + vào trong "ten".
         3. Với bảng Doanh thu Nhân viên (hỗ trợ cả bảng 6 cột [NHÂN VIÊN / NGÀNH HÀNG BI / NHÓM HÀNG BI | SỐ LƯỢNG | DOANH THU QĐ | DT QĐ KHOẢN VAY | % TỈ TRỌNG | % HIỆU QUẢ TRẢ GÓP] và bảng 5 cột): đọc ĐẦY ĐỦ TẤT CẢ các dòng nhân viên bắt đầu từ DÒNG NHÂN VIÊN ĐẦU TIÊN ngay sát dưới thanh tiêu đề bảng (tuyệt đối không bỏ sót nhân viên đầu tiên ở đầu bảng như Nguyễn Ngọc Đẩu id: 23986 hay Hồ Ngọc Châu Ánh id: 285681) đến dòng cuối cùng của ảnh; trích đúng "maNV" (bỏ tiền tố id:), "hoTen", "soLuong", "doanhThuQD", "dtKhoanVay", "phanTramTiTrong" vào mảng "nhanVien".
-        4. Với bảng Thi đua Nhân viên (mảng "thiDuaNhanVien"), hỗ trợ cả 2 mẫu:
-           - MẪU 1 — MA TRẬN THEO NHÂN VIÊN ("Ma trận theo Nhân viên · 4/5/6/13 chương trình"):
-             + Hỗ trợ 2 kiểu bố cục ma trận:
-               * KIỂU DỌC (mới): Hai cột đầu bên trái là "STT" (đánh số thứ tự 1..N, ví dụ 1..24) và "NHÂN VIÊN" (dạng "<maNV> - <hoTen>"), hàng đầu tiên dưới tiêu đề là "TỔNG", phía trên 13 cột chương trình có nhãn phân nhóm ("Nhóm CE", "Nhóm DV", "Nhóm ICT"). Mỗi ô chỉ có 1 con số thực hiện (GIỮ NGUYÊN SỐ ÂM như -0.54, tuyệt đối không làm tròn về 0; chỉ khi ô là dấu gạch ngang "—" đứng một mình, trống hoặc 0/0.00 mới đặt "thucHien": 0), không có cột target riêng (đặt "target": 0). Với mỗi cột chương trình, tạo 1 phần tử trong "thiDuaNhanVien" với "tenNganhHang", "thucHienNganhGoiY" (lấy từ hàng TỔNG), "targetNganhGoiY": 0, và "danhSach" gồm đầy đủ tất cả các hàng nhân viên (từ STT 1 đến hết bảng, kể cả các hàng cuối từ 18..24) kèm "maNV", "hoTen", "thucHien", "target": 0, "laPhanTram": false.
-               * KIỂU NGANG (cũ): Các hàng là danh sách chương trình thi đua, các cột là từng nhân viên với 2 cột con [THỰC HIỆN | TARGET].
+        4. Với bảng Thi đua Nhân viên, hỗ trợ cả 2 mẫu:
+           - MẪU 1 — MA TRẬN THEO NHÂN VIÊN ("Ma trận theo Nhân viên · 4/5/6/7/8/13 chương trình", có cột STT, NHÂN VIÊN, hàng TỔNG và nhiều cột chương trình Nhóm DV / Nhóm ICT / Nhóm CE):
+             + KIỂU DỌC (mới): BẮT BUỘC xuất vào định dạng gọn "maTranThiDuaNV" (KHÔNG cần lặp vào "thiDuaNhanVien"):
+               * "cot": mảng tên tất cả các cột chương trình từ trái sang phải (bỏ sao ⭐ và nhãn "(DT)"/"(SL)" ở cuối tên cột).
+               * "tong": mảng số ở hàng TỔNG tương ứng đúng thứ tự từng cột trong "cot" (bỏ dấu phẩy hàng nghìn như 1,385.91 -> 1385.91).
+               * "hang": mảng đầy đủ tất cả các hàng nhân viên từ STT 1 đến hết bảng (kể cả hàng 18..24), mỗi hàng dạng ["maNV","hoTen",[v1,v2,...]] với độ dài mảng số BẰNG ĐÚNG số cột trong "cot"; ô là dấu gạch ngang "—" hoặc trống đặt 0, GIỮ NGUYÊN SỐ ÂM (như -5.84, -0.54), tuyệt đối không lệch cột!
+             + KIỂU NGANG (cũ): Các hàng là danh sách chương trình thi đua, các cột là từng nhân viên với 2 cột con [THỰC HIỆN | TARGET] -> xuất vào "thiDuaNhanVien".
            - MẪU 2 — BẢNG MỞ RỘNG 1 MÔN THI ĐUA (có các dòng nhân viên kèm "id: <mã NV>" ở cột 1 và cột 2 hiển thị % đóng góp): chỉ trích các hàng có cả tên nhân viên và id vào mảng "thiDuaNhanVien", đặt "laPhanTram": true, "thucHien" là con số phần trăm, kèm "thucHienNganhGoiY" và "targetNganhGoiY".
         5. Nếu ảnh là PHIẾU SỨC KHỎE & THI ĐUA CÁ NHÂN NHÂN VIÊN 27 ĐIỂM (có tên nhân viên, mã NV 6 số, khối DOANH THU 6 mục, khối NĂNG SUẤT 3 mục, khối THI ĐUA gồm lưới thẻ % các môn): hãy trả thêm trường "sucKhoeNhanVien": [{"maNV":"293044","hoTen":"Võ Ngọc Vĩ","doanhThuQD":97.1,"tbDoanhThuQD":228.7,"phanTramTarget":46,"tbPhanTramTarget":108,"mucTieuTargetQD":703.7,"soLuotBill":33,"tbSoLuotBill":35,"phanTramQuyDoi":64,"tbPhanTramQuyDoi":43,"phanTramTraCham":45,"tbPhanTramTraCham":53,"phanTramBanKem":100,"tbPhanTramBanKem":61,"diemThuongERP":1254937,"tbDiemThuongERP":1496937,"diemThuongGioCong":17317,"tbDiemThuongGioCong":20855,"dtqdGioCong":1.34,"tbDtqdGioCong":3.20,"thiDua":[{"ten":"Phụ kiện công nghệ","phanTram":107}]}] (các môn nằm ở phần "Chưa có số liệu" đặt phanTram: 0).
         6. Nếu ảnh là BẢNG GIỜ CÔNG NHÂN VIÊN 3 CỘT [NHÂN VIÊN | GIỜ CÔNG TẠI ST LÀM VIỆC | GIỜ CÔNG HỖ TRỢ ST KHÁC] (cột 1 có Tên nhân viên, dòng "id: <mã NV>" và dòng "ST làm việc: <mã ST>"): hãy đọc đầy đủ tất cả các dòng nhân viên từ đầu bảng đến cuối bảng vào mảng "gioCongNhanVien": [{"maNV":"285688","hoTen":"Lê Tuấn","gioCongTaiST":190.7,"gioCongHoTro":14.0}].
@@ -964,12 +966,12 @@ final class DichVuQuetAnhGemini {
     private func chuyen(json: [String: Any], cheDo: LoaiCheDoDoanhThu, luoiO: ThongTinLuoiMaTranAnh? = nil) -> KetQuaQuetTatCaAnh {
         var kq = KetQuaQuetTatCaAnh()
         let loaiAnh = (json["loaiAnh"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let choPhep: (String) -> Bool = { muc in
-            loaiAnh.isEmpty || loaiAnh == "hon_hop" || loaiAnh == muc
-        }
+        let laAnhThuanNhanVien = (loaiAnh == "doanh_thu_nv" || loaiAnh == "thi_dua_nv" || loaiAnh == "gio_cong_nv" || loaiAnh == "suc_khoe_nv")
+        let coMaTran = (json["maTranThiDuaNV"] as? [String: Any]) != nil
+        let coThiDuaNVJson = !((json["thiDuaNhanVien"] as? [[String: Any]]) ?? []).isEmpty || coMaTran
         kq.capNhatLuc = json["capNhatLuc"] as? String ?? ""
         kq.thongTinDonVi = json["thongTinDonVi"] as? String ?? ""
-        if choPhep("doanh_thu"), let d = json["doanhThu"] as? [String: Any], !d.isEmpty {
+        if !laAnhThuanNhanVien, let d = json["doanhThu"] as? [String: Any], !d.isEmpty {
             let tangGiam = so(d, "tangGiamCungKy")
             let coTG = (d["coTangGiam"] as? Bool) ?? (abs(tangGiam) > 0.0001)
             let dt = ThongTinDoanhThu(
@@ -995,7 +997,7 @@ final class DichVuQuetAnhGemini {
             )
             if dt.coDuLieu { kq.doanhThu = dt; kq.soAnhDoanhThu = 1 }
         }
-        if choPhep("thi_dua"), let arr = json["nganhHang"] as? [[String: Any]] {
+        if !(loaiAnh == "thi_dua_nv" && coThiDuaNVJson), let arr = json["nganhHang"] as? [[String: Any]] {
             let dsQuet = arr.compactMap { item -> DongThiDua? in
                 guard let tenTho = item["ten"] as? String else { return nil }
                 let tenSach = KhoDuLieu.chuanHoaTenMonThiDuaChuan(tenTho)
@@ -1070,8 +1072,53 @@ final class DichVuQuetAnhGemini {
                 }
             }
         }
-        if choPhep("thi_dua_nv"), let arr = json["thiDuaNhanVien"] as? [[String: Any]] {
-            kq.thiDuaNhanVien = arr.compactMap { khoi in
+        // Ưu tiên mở rộng ma trận gọn "maTranThiDuaNV" (giảm ~8x token, chống cắt JSON và chống lệch cột dấu "—")
+        var cacKhoiTDNV: [KetQuaThiDuaNhanVienKhoi] = []
+        if let maTran = json["maTranThiDuaNV"] as? [String: Any],
+           let dsCot = maTran["cot"] as? [String], !dsCot.isEmpty,
+           let dsHang = maTran["hang"] as? [[Any]], !dsHang.isEmpty {
+            let dsTong = maTran["tong"] as? [Any] ?? []
+            let dsQuanLy = KhoDuLieu.dungChung.layCaiDatAnToan().danhSachNhanVien
+            let docSoAny: (Any) -> Double = { val in
+                if let n = val as? NSNumber { return n.doubleValue }
+                if let s = val as? String { return self.chuyenChuoiThanhSo(s) ?? 0 }
+                return 0
+            }
+            for (cIdx, tenCotTho) in dsCot.enumerated() {
+                let nganh = KhoDuLieu.chuanHoaTenMonThiDuaChuan(tenCotTho)
+                guard !nganh.isEmpty else { continue }
+                let thucHienGoiY = cIdx < dsTong.count ? docSoAny(dsTong[cIdx]) : 0
+                var dsNV: [DongThiDuaNhanVienQuet] = []
+                for row in dsHang {
+                    guard row.count >= 3 else { continue }
+                    let maTho = (row[0] as? String) ?? ((row[0] as? NSNumber)?.stringValue ?? "")
+                    let tenTho = ((row[1] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let vals = row[2] as? [Any] ?? []
+                    let nvKhop = KhoDuLieu.khopNhanVienQuetVoiQuanLy(maQuet: maTho, tenQuet: tenTho, dsQuanLy: dsQuanLy)
+                    let ma = nvKhop?.maNV ?? KhoDuLieu.chuanHoaMaNV(maTho)
+                    let ten = nvKhop?.hoTen ?? tenTho
+                    guard !ma.isEmpty || !ten.isEmpty else { continue }
+                    let thVal = cIdx < vals.count ? docSoAny(vals[cIdx]) : 0
+                    dsNV.append(DongThiDuaNhanVienQuet(
+                        maNV: ma,
+                        hoTen: ten,
+                        thucHien: thVal,
+                        target: 0,
+                        laPhanTram: false
+                    ))
+                }
+                if !dsNV.isEmpty {
+                    cacKhoiTDNV.append(KetQuaThiDuaNhanVienKhoi(
+                        tenNganhHang: nganh,
+                        danhSach: dsNV,
+                        thucHienNganhGoiY: thucHienGoiY,
+                        targetNganhGoiY: 0
+                    ))
+                }
+            }
+        }
+        if cacKhoiTDNV.isEmpty, let arr = json["thiDuaNhanVien"] as? [[String: Any]] {
+            cacKhoiTDNV = arr.compactMap { khoi in
                 let nganh = KhoDuLieu.chuanHoaTenMonThiDuaChuan((khoi["tenNganhHang"] as? String) ?? "")
                 let thucHienGoiY = so(khoi, "thucHienNganhGoiY")
                 let targetGoiY = so(khoi, "targetNganhGoiY")
@@ -1101,8 +1148,10 @@ final class DichVuQuetAnhGemini {
                 }
                 return ds.isEmpty ? nil : KetQuaThiDuaNhanVienKhoi(tenNganhHang: nganh, danhSach: ds, thucHienNganhGoiY: thucHienGoiY, targetNganhGoiY: targetGoiY)
             }
-            kq.thiDuaNhanVien = gopVaLamSachKhoiThiDuaNhanVien(kq.thiDuaNhanVien)
-            kq.soAnhThiDuaNV = kq.thiDuaNhanVien.count
+        }
+        if !cacKhoiTDNV.isEmpty {
+            kq.thiDuaNhanVien = gopVaLamSachKhoiThiDuaNhanVien(cacKhoiTDNV)
+            kq.soAnhThiDuaNV = kq.thiDuaNhanVien.isEmpty ? 0 : 1
         }
         if let arrSK = json["sucKhoeNhanVien"] as? [[String: Any]] {
             let dsQuanLy = KhoDuLieu.dungChung.layCaiDatAnToan().danhSachNhanVien

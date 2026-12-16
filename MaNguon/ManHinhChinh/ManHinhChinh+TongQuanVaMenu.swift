@@ -1554,7 +1554,7 @@ extension ManHinhChinh {
 
         let hienNutTrenNav = (mucMenuChinh == .doSoXemSo || mucMenuChinh == .tongQuan || mucMenuChinh == .nhanVien || mucMenuChinh == .baoCao || mucMenuChinh == .lichDoSo)
         nutNgay.isHidden = !hienNutTrenNav
-        nutNhapTatCa.isHidden = (mucMenuChinh != .doSoXemSo)
+        nutNhapTatCa.isHidden = (mucMenuChinh != .doSoXemSo && mucMenuChinh != .nhanVien)
         nutXuatNav.isHidden = (mucMenuChinh != .doSoXemSo && mucMenuChinh != .nhanVien && mucMenuChinh != .thiDuaTinh && mucMenuChinh != .donHangDiaChi)
         nutNguonDonHangXaNav.isHidden = (mucMenuChinh != .donHangDiaChi)
         // Tab Nhân viên đã có nút xoá riêng theo đúng ngữ cảnh dữ liệu,
@@ -1670,13 +1670,16 @@ extension ManHinhChinh {
 
         let nhanCheDo = cheDoDoanhThu.tieuDe
         if hienThanhNV {
-            nutThemAnhMoi.isHidden = false
+            // Ở Nhân viên Lũy kế dùng duy nhất icon quét ảnh trên thanh điều hướng cạnh nút xuất ảnh;
+            // Realtime/Event tạm giữ nguyên nút quét ảnh riêng.
+            let hienNutQuetNV = (cheDoDoanhThu == .realtime || dangXemEventNV)
+            nutThemAnhMoi.isHidden = !hienNutQuetNV
             nutThemAnhMoi.setTitle(nil, for: .normal)
             nutThemAnhMoi.accessibilityLabel = dangXemEventNV
                 ? "Nhập dữ liệu Nhân viên (Realtime)"
                 : "Nhập dữ liệu Nhân viên (\(nhanCheDo))"
         } else {
-            nutThemAnhMoi.isHidden = false
+            nutThemAnhMoi.isHidden = (cheDoDoanhThu == .luyKe)
             nutThemAnhMoi.setTitle(" Thêm ảnh Thi đua (\(nhanCheDo))", for: .normal)
         }
 

@@ -298,30 +298,20 @@ extension ManHinhChinh {
             },
             MucChonDMX(tieuDe: "🎯 Tùy chỉnh target các môn thi đua") { [weak self] in
                 self?.moDieuChinhTargetMonThiDua()
-            },
-            MucChonDMX(tieuDe: "📥 Nhập tất cả ảnh \(tenCheDo)") { [weak self] in
-                self?.moChonAnh(cheDo: .tatCaAnhTheoTab(cheDo), gioiHan: 0)
-            },
-            MucChonDMX(tieuDe: "📷 Ảnh doanh thu (Quy đổi)") { [weak self] in
-                self?.moChonAnh(cheDo: .doanhThu(cheDo), gioiHan: 2)
-            },
-            MucChonDMX(tieuDe: "📋 Ảnh thi đua ngành hàng") { [weak self] in
-                self?.moHuongDanQuetAnhThiDua(cheDo: cheDo)
             }
         ]
         if cheDo == .realtime {
+            cacMuc.append(MucChonDMX(tieuDe: "📥 Nhập tất cả ảnh \(tenCheDo)") { [weak self] in
+                self?.moChonAnh(cheDo: .tatCaAnhTheoTab(cheDo), gioiHan: 0)
+            })
+            cacMuc.append(MucChonDMX(tieuDe: "📷 Ảnh doanh thu (Quy đổi)") { [weak self] in
+                self?.moChonAnh(cheDo: .doanhThu(cheDo), gioiHan: 2)
+            })
+            cacMuc.append(MucChonDMX(tieuDe: "📋 Ảnh thi đua ngành hàng") { [weak self] in
+                self?.moHuongDanQuetAnhThiDua(cheDo: cheDo)
+            })
             cacMuc.append(MucChonDMX(tieuDe: "👥 Ảnh Bảng Doanh thu Nhân viên") { [weak self] in
                 self?.moChonAnh(cheDo: .doanhThuNhanVien(.realtime), gioiHan: 0)
-            })
-        } else {
-            cacMuc.append(MucChonDMX(tieuDe: "👥 Ảnh Ma trận Thi đua Nhân viên") { [weak self] in
-                self?.moChonAnh(cheDo: .thiDuaNhanVien(.luyKe), gioiHan: 0)
-            })
-            cacMuc.append(MucChonDMX(tieuDe: "💰 Ảnh Bảng Doanh thu Nhân viên") { [weak self] in
-                self?.moChonAnh(cheDo: .doanhThuNhanVien(.luyKe), gioiHan: 0)
-            })
-            cacMuc.append(MucChonDMX(tieuDe: "⏱️ Ảnh Bảng Giờ công Nhân viên") { [weak self] in
-                self?.moChonAnh(cheDo: .gioCongNhanVien(.luyKe), gioiHan: 0)
             })
         }
         cacMuc.append(MucChonDMX(tieuDe: "✏️ Nhập / Sửa tay Doanh thu & Lượt khách") { [weak self] in
@@ -330,7 +320,7 @@ extension ManHinhChinh {
         cacMuc.append(MucChonDMX(tieuDe: "Đóng", kieu: .huy))
 
         hienMenuChon(
-            tieuDe: "Nhập dữ liệu \(tenCheDo)",
+            tieuDe: cheDo == .luyKe ? "Tùy chỉnh & Sửa tay \(tenCheDo)" : "Nhập dữ liệu \(tenCheDo)",
             cacMuc: cacMuc
         )
     }

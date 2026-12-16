@@ -253,7 +253,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         tieuDeTrong.numberOfLines = 0
         tieuDeTrong.lineBreakMode = .byWordWrapping
 
-        phuDeTrong.text = "Chạm cụm doanh thu để mở tùy chọn nhập ảnh."
+        phuDeTrong.text = "Chạm vào đây hoặc nút quét ảnh góc trên để nhập ảnh."
         phuDeTrong.font = .systemFont(ofSize: 12.5, weight: .regular)
         phuDeTrong.textColor = .secondaryLabel
         phuDeTrong.textAlignment = .center

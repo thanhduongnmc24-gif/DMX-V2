@@ -358,7 +358,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         khoangTrongNav.setContentHuggingPriority(.defaultLow, for: .horizontal)
         khoangTrongNav.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let hangDieuHuong = UIStackView(arrangedSubviews: [cumTrai, khoangTrongNav, nutNguonDonHangXaNav, nutXuatNav])
+        let hangDieuHuong = UIStackView(arrangedSubviews: [cumTrai, khoangTrongNav, nutNguonDonHangXaNav, nutNhapTatCa, nutXuatNav])
         hangDieuHuong.axis = .horizontal
         hangDieuHuong.spacing = 6
         hangDieuHuong.alignment = .center
@@ -384,22 +384,21 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         ])
         navigationItem.leftBarButtonItem = nil
 
-        let cfgPhoto = UIImage.SymbolConfiguration(pointSize: 12.0, weight: .bold)
-        nutNhapTatCa.setImage(UIImage(systemName: "photo.stack.fill", withConfiguration: cfgPhoto), for: .normal)
-        nutNhapTatCa.setTitle(" Nhập tất cả", for: .normal)
-        nutNhapTatCa.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
-        nutNhapTatCa.titleLabel?.numberOfLines = 1
-        nutNhapTatCa.titleLabel?.lineBreakMode = .byTruncatingTail
-        nutNhapTatCa.titleLabel?.textAlignment = .center
-        nutNhapTatCa.titleLabel?.adjustsFontSizeToFitWidth = true
-        nutNhapTatCa.titleLabel?.minimumScaleFactor = 0.75
+        let cfgPhoto = UIImage.SymbolConfiguration(pointSize: 14, weight: .bold)
+        nutNhapTatCa.setImage(UIImage(systemName: "camera.viewfinder", withConfiguration: cfgPhoto), for: .normal)
+        nutNhapTatCa.setTitle(nil, for: .normal)
         nutNhapTatCa.backgroundColor = BangMauBCTD.xanhChuDao
         nutNhapTatCa.tintColor = .white
-        nutNhapTatCa.setTitleColor(.white, for: .normal)
-        nutNhapTatCa.layer.cornerRadius = 9
-        nutNhapTatCa.contentEdgeInsets = UIEdgeInsets(top: 6, left: 8, bottom: 6, right: 8)
-        nutNhapTatCa.setContentHuggingPriority(.required, for: .horizontal)
-        nutNhapTatCa.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nutNhapTatCa.layer.cornerRadius = 8
+        nutNhapTatCa.layer.borderWidth = 1
+        nutNhapTatCa.layer.borderColor = BangMauBCTD.xanhChuDaoDam.cgColor
+        nutNhapTatCa.contentEdgeInsets = .zero
+        nutNhapTatCa.translatesAutoresizingMaskIntoConstraints = false
+        let rongNutQuetNav = nutNhapTatCa.widthAnchor.constraint(equalToConstant: 32)
+        rongNutQuetNav.priority = .defaultHigh
+        rongNutQuetNav.isActive = true
+        nutNhapTatCa.heightAnchor.constraint(equalToConstant: 31).isActive = true
+        nutNhapTatCa.accessibilityLabel = "Quét ảnh"
         nutNhapTatCa.addTarget(self, action: #selector(bamNhapTatCaAnh), for: .touchUpInside)
 
         let cauHinhIcon = UIImage.SymbolConfiguration(pointSize: 14, weight: .bold)
@@ -587,7 +586,8 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     }
 
     @objc func bamNhapTatCaAnh() {
-        moChonAnh(cheDo: .tatCaAnhTheoTab(cheDoDoanhThu), gioiHan: 0)
+        let cheDoMucTieu: LoaiCheDoDoanhThu = (mucMenuChinh == .nhanVien && dangXemEventNV) ? .realtime : cheDoDoanhThu
+        moChonAnh(cheDo: .tatCaAnhTheoTab(cheDoMucTieu), gioiHan: 0)
     }
 
     // MARK: - Dựng giao diện chính
@@ -821,7 +821,12 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
         // 4. Sự kiện các bảng dữ liệu trong phần "1. Xem số"
         bangThiDua.khiBamQuetAnh = { [weak self] in
-            self?.bamTheDoanhThu()
+            guard let self else { return }
+            if self.cheDoDoanhThu == .luyKe {
+                self.bamNhapTatCaAnh()
+            } else {
+                self.bamTheDoanhThu()
+            }
         }
         bangThiDua.khiDoiCheDoDuKien = { [weak self] _ in
             self?.napDuLieu()

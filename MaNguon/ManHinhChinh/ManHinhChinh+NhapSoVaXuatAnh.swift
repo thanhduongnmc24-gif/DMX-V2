@@ -74,18 +74,11 @@ extension ManHinhChinh {
         ngan.addArrangedSubview(nutNhapAllLK)
         ngan.addArrangedSubview(nutNhapAllRT)
 
-        // Khung nhập từng phần Lũy kế
+        // Khung nhập tay Lũy kế (quét ảnh Lũy kế gom về nút icon quét ảnh góc trên / nút Nhập tất cả Lũy kế)
         let theLK = taoKhungNhapTungPhan(
-            tieuDe: "📊 NHẬP / SỬA TỪNG PHẦN — LŨY KẾ THÁNG",
+            tieuDe: "📊 SỬA TAY — LŨY KẾ THÁNG",
             cacNut: [
-                ("📷 Quét ảnh Doanh thu Lũy kế (Quy đổi)", #selector(bamQuetDoanhThuLK)),
-                ("✏️ Nhập / Sửa tay số liệu Doanh thu Lũy kế", #selector(bamSuaTayDoanhThuLK)),
-                ("📋 Quét ảnh Bảng Thi đua Ngành hàng Lũy kế", #selector(bamQuetThiDuaLK)),
-                ("📁 Nhập ảnh Thi đua Lũy kế từ Tệp (Files)", #selector(bamNhapTepThiDuaLK)),
-                ("💰 Quét ảnh Bảng Doanh thu Nhân viên Lũy kế", #selector(bamQuetDoanhThuNVLK)),
-                ("⏱️ Quét ảnh Bảng Giờ công Nhân viên Lũy kế", #selector(bamQuetGioCongNVLK)),
-                ("👥 Quét ảnh Bảng Thi đua Nhân viên Lũy kế", #selector(bamQuetThiDuaNVLK)),
-                ("📁 Nhập ảnh Thi đua Nhân viên Lũy kế từ Tệp (Files)", #selector(bamNhapTepThiDuaNVLK))
+                ("✏️ Nhập / Sửa tay số liệu Doanh thu Lũy kế", #selector(bamSuaTayDoanhThuLK))
             ]
         )
         ngan.addArrangedSubview(theLK)
