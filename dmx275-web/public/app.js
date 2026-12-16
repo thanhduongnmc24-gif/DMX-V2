@@ -292,6 +292,7 @@ function enterApp() {
   $('nav-orders')?.classList.toggle('hidden', isGuest);
   $('nav-sticker')?.classList.toggle('hidden', isGuest);
   $('nav-quotation')?.classList.toggle('hidden', isGuest);
+  $('nav-contract')?.classList.toggle('hidden', isGuest);
   $('nav-staff-schedule').classList.toggle('hidden', isGuest);
   $('nav-pg-schedule').classList.remove('hidden');
   $('nav-checkin').classList.remove('hidden');
@@ -323,6 +324,7 @@ function showView(viewId) {
     'view-orders',
     'view-sticker',
     'view-quotation',
+    'view-contract',
     'view-staff-schedule',
     'view-pg-schedule',
     'view-checkin',
@@ -412,6 +414,16 @@ async function handleRoute() {
     showView('view-quotation');
     setActiveNav('quotation');
     if (window.DMX275Quotation) await window.DMX275Quotation.openQuotationView();
+    return;
+  }
+
+  if (hash === '#contract' && !isGuest) {
+    showView('view-contract');
+    setActiveNav('contract');
+    const iframe = $('contract-iframe');
+    if (iframe && !iframe.getAttribute('src') && iframe.dataset.src) {
+      iframe.setAttribute('src', iframe.dataset.src);
+    }
     return;
   }
 
@@ -1410,6 +1422,16 @@ $('nav-sticker')?.addEventListener('click', () => {
 $('nav-quotation')?.addEventListener('click', () => {
   closeDrawer();
   window.location.hash = '#quotation';
+});
+$('nav-contract')?.addEventListener('click', () => {
+  closeDrawer();
+  window.location.hash = '#contract';
+});
+$('btn-contract-reload')?.addEventListener('click', () => {
+  const iframe = $('contract-iframe');
+  if (iframe && iframe.dataset.src) {
+    iframe.setAttribute('src', iframe.dataset.src);
+  }
 });
 $('nav-staff-schedule')?.addEventListener('click', () => {
   closeDrawer();
