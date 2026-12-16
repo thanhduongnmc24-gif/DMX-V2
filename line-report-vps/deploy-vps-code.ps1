@@ -15,10 +15,11 @@ $mentionsFile = Join-Path $PSScriptRoot 'src\mentions.mjs'
 $stateFile = Join-Path $PSScriptRoot 'src\state-store.mjs'
 $rendererFile = Join-Path $PSScriptRoot 'src\renderer.mjs'
 $schedulerFile = Join-Path $PSScriptRoot 'src\scheduler.mjs'
+$geminiScannerFile = Join-Path $PSScriptRoot 'src\gemini-scanner.mjs'
 $packageFile = Join-Path $PSScriptRoot 'package.json'
 $serviceFile = Join-Path $PSScriptRoot 'systemd\dmx-line-report.service'
 
-foreach ($f in @($apiFile, $mentionsFile, $stateFile, $rendererFile, $schedulerFile)) {
+foreach ($f in @($apiFile, $mentionsFile, $stateFile, $rendererFile, $schedulerFile, $geminiScannerFile)) {
     & node --check $f
     if ($LASTEXITCODE -ne 0) { throw "Syntax check failed: $f" }
 }
@@ -37,6 +38,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Upload state-store.mjs that bai.' }
 if ($LASTEXITCODE -ne 0) { throw 'Upload renderer.mjs that bai.' }
 & scp @scpOptions $schedulerFile "$($Server):/tmp/dmx-scheduler.mjs"
 if ($LASTEXITCODE -ne 0) { throw 'Upload scheduler.mjs that bai.' }
+& scp @scpOptions $geminiScannerFile "$($Server):/tmp/dmx-gemini-scanner.mjs"
+if ($LASTEXITCODE -ne 0) { throw 'Upload gemini-scanner.mjs that bai.' }
 & scp @scpOptions $packageFile "$($Server):/tmp/dmx-package.json"
 if ($LASTEXITCODE -ne 0) { throw 'Upload package.json that bai.' }
 & scp @scpOptions $serviceFile "$($Server):/tmp/dmx-line-report.service"
@@ -50,6 +53,7 @@ node --check /tmp/dmx-mentions.mjs
 node --check /tmp/dmx-state-store.mjs
 node --check /tmp/dmx-renderer.mjs
 node --check /tmp/dmx-scheduler.mjs
+node --check /tmp/dmx-gemini-scanner.mjs
 mkdir -p /opt/dmx-line-report/backup-security /var/lib/dmx-line-report
 chmod 700 /var/lib/dmx-line-report
 cp -p /opt/dmx-line-report/src/api.mjs /opt/dmx-line-report/backup-security/api.mjs.bak || true
@@ -59,9 +63,10 @@ install -m 644 /tmp/dmx-mentions.mjs /opt/dmx-line-report/src/mentions.mjs
 install -m 644 /tmp/dmx-state-store.mjs /opt/dmx-line-report/src/state-store.mjs
 install -m 644 /tmp/dmx-renderer.mjs /opt/dmx-line-report/src/renderer.mjs
 install -m 644 /tmp/dmx-scheduler.mjs /opt/dmx-line-report/src/scheduler.mjs
+install -m 644 /tmp/dmx-gemini-scanner.mjs /opt/dmx-line-report/src/gemini-scanner.mjs
 install -m 644 /tmp/dmx-package.json /opt/dmx-line-report/package.json
 install -m 644 /tmp/dmx-line-report.service /etc/systemd/system/dmx-line-report.service
-rm -f /tmp/dmx-api.mjs /tmp/dmx-mentions.mjs /tmp/dmx-state-store.mjs /tmp/dmx-renderer.mjs /tmp/dmx-scheduler.mjs /tmp/dmx-package.json /tmp/dmx-line-report.service
+rm -f /tmp/dmx-api.mjs /tmp/dmx-mentions.mjs /tmp/dmx-state-store.mjs /tmp/dmx-renderer.mjs /tmp/dmx-scheduler.mjs /tmp/dmx-gemini-scanner.mjs /tmp/dmx-package.json /tmp/dmx-line-report.service
 if [ ! -d /opt/dmx-line-report/node_modules/@resvg/resvg-js ] || [ ! -d /opt/dmx-line-report/node_modules/sharp ]; then
   cd /opt/dmx-line-report && npm install --omit=dev --no-audit --no-fund
 fi

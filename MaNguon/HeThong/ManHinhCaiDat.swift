@@ -18,6 +18,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
     private let nutDungKeyCoSan = UIButton(type: .system)
     private let nutKiemTraGeminiKey = UIButton(type: .system)
     private let nutChonModelGemini = UIButton(type: .system)
+    private let chonNoiQuetGemini = UISegmentedControl(items: ["📱 Quét trên máy", "☁️ Quét qua VPS"])
 
     // Cấu hình Kho ảnh báo cáo (chuyển từ tab Báo cáo sang tab Cài đặt)
     private let chonKhoAnh = UISegmentedControl(items: KhoAnhBaoCaoBot.allCases.map(\.tieuDe))
@@ -124,6 +125,15 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         }
         let tenModel = CaiDatDMX.tenHienThiModelQuetAnh(cd.geminiModel)
         nutChonModelGemini.setTitle("🤖 Model quét ảnh ưu tiên: \(tenModel) ▾", for: .normal)
+        chonNoiQuetGemini.selectedSegmentIndex = cd.quetAnhQuaVPS ? 1 : 0
+    }
+
+    @objc private func doiNoiQuetGemini() {
+        let dungVPS = (chonNoiQuetGemini.selectedSegmentIndex == 1)
+        UserDefaults.standard.set(dungVPS, forKey: CaiDatDMX.khoaUserDefaultsQuetQuaVPS)
+        var moi = KhoDuLieu.dungChung.caiDat
+        moi.quetAnhQuaVPS = dungVPS
+        KhoDuLieu.dungChung.luuCaiDat(moi)
     }
 
     @objc private func bamChonModelGemini() {
@@ -419,6 +429,9 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         nutChonModelGemini.contentEdgeInsets = UIEdgeInsets(top: 9, left: 10, bottom: 9, right: 10)
         nutChonModelGemini.addTarget(self, action: #selector(bamChonModelGemini), for: .touchUpInside)
 
+        chonNoiQuetGemini.selectedSegmentIndex = KhoDuLieu.dungChung.caiDat.quetAnhQuaVPS ? 1 : 0
+        chonNoiQuetGemini.addTarget(self, action: #selector(doiNoiQuetGemini), for: .valueChanged)
+
         let nganGemini = UIStackView(arrangedSubviews: [
             nhanTieuDeGemini,
             nhanTrangThaiGeminiKey,
@@ -426,7 +439,8 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
             oNhapGeminiKey2,
             oNhapGeminiKey3,
             hangNutGemini,
-            nutChonModelGemini
+            nutChonModelGemini,
+            chonNoiQuetGemini
         ])
         nganGemini.axis = .vertical
         nganGemini.spacing = 6

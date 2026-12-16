@@ -227,3 +227,25 @@ CREATE TABLE IF NOT EXISTS dmx_flyer_drafts (
   ngay_cap_nhat TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_dmx_flyer_drafts_created ON dmx_flyer_drafts(ngay_tao DESC);
+
+CREATE TABLE IF NOT EXISTS dmx_scan_jobs (
+  id TEXT PRIMARY KEY,
+  nguoi_dung_id TEXT NOT NULL,
+  sieu_thi_id TEXT NOT NULL,
+  ngay TEXT NOT NULL,
+  che_do TEXT NOT NULL DEFAULT 'luy_ke',
+  so_anh INTEGER NOT NULL DEFAULT 0,
+  image_keys_json TEXT NOT NULL DEFAULT '[]',
+  api_keys_json TEXT NOT NULL DEFAULT '[]',
+  preferred_model TEXT NOT NULL DEFAULT 'auto',
+  status TEXT NOT NULL DEFAULT 'pending',
+  tom_tat TEXT NOT NULL DEFAULT '',
+  ket_qua_json TEXT NOT NULL DEFAULT '',
+  loi TEXT NOT NULL DEFAULT '',
+  da_xem INTEGER NOT NULL DEFAULT 0,
+  ngay_tao TEXT NOT NULL,
+  ngay_cap_nhat TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_dmx_scan_jobs_status ON dmx_scan_jobs(status, ngay_tao ASC);
+CREATE INDEX IF NOT EXISTS idx_dmx_scan_jobs_user_unread ON dmx_scan_jobs(nguoi_dung_id, da_xem, status, ngay_cap_nhat DESC);

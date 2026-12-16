@@ -118,6 +118,40 @@ export async function vpsMarkSentImage({ lineGroupId, nguoiDungId, sieuThiId, lo
   });
 }
 
+export async function vpsClaimScanJob() {
+  const data = await vpsJsonRequest("/api/vps/scan-jobs/claim", { method: "POST" });
+  return data?.job || null;
+}
+
+export async function vpsDownloadScanImage(r2Key) {
+  const secret = getVpsSecret();
+  const url = new URL("/api/vps/scan-jobs/image", WORKER_URL);
+  url.searchParams.set("key", String(r2Key || ""));
+  const res = await fetch(url, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${secret}` },
+  });
+  if (!res.ok) {
+    throw new Error(`Tải ảnh tạm thất bại (${res.status})`);
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+  const contentType = res.headers.get("Content-Type") || "image/jpeg";
+  return { buffer: buf, contentType };
+}
+
+export async function vpsCompleteScanJob({ id, status, tomTat, ketQuaJson = "", loi = "" }) {
+  await vpsJsonRequest("/api/vps/scan-jobs/complete", {
+    method: "POST",
+    body: {
+      id,
+      status,
+      tom_tat: tomTat,
+      ket_qua_json: ketQuaJson,
+      loi,
+    },
+  });
+}
+
 export async function vpsLoadStoreDataset(userId, sieuThiId) {
   const data = await vpsJsonRequest("/api/vps/store-dataset", {
     query: { uid: userId, sid: sieuThiId },

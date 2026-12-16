@@ -660,8 +660,47 @@ extension ManHinhChinh {
 
     func xuLyQuetTatCaAnhTheoTab(_ cacAnh: [UIImage], cheDoTab: LoaiCheDoDoanhThu) {
         let tenCheDo = cheDoTab.tieuDe
-        let laRT = (cheDoTab == .realtime)
-        hienTienTrinh("Đang đọc & lọc \(cacAnh.count) ảnh cho \(tenCheDo)...")
+        let cd = KhoDuLieu.dungChung.caiDat
+
+        if cd.quetAnhQuaVPS && DichVuDongBo.dungChung.daDangNhap {
+            hienTienTrinh("☁️ Đang gửi \(cacAnh.count) ảnh gốc lên VPS (\(tenCheDo))...")
+            DichVuDongBo.dungChung.guiPhienQuetAnhLenVPS(
+                cacAnh: cacAnh,
+                ngay: ngayHienTai,
+                cheDo: cheDoTab,
+                apiKeys: cd.danhSachKeyNguoiDungNhap,
+                preferredModel: cd.geminiModel,
+                tienTrinh: { [weak self] tt in
+                    self?.nhanTienTrinh.text = tt
+                },
+                hoanTat: { [weak self] kq in
+                    guard let self = self else { return }
+                    self.anTienTrinh()
+                    switch kq {
+                    case .success:
+                        let tb = UIAlertController(
+                            title: "☁️ Đã gửi \(cacAnh.count) ảnh gốc lên VPS",
+                            message: "VPS đang dùng API Key của tài khoản bạn để quét ngầm cho mục \(tenCheDo).\n\nBạn có thể tắt màn hình hoặc làm việc khác — khi quét xong app sẽ tự động cập nhật số liệu và hiện thông báo.",
+                            preferredStyle: .alert
+                        )
+                        tb.addAction(UIAlertAction(title: "Đã hiểu", style: .default))
+                        self.present(tb, animated: true)
+                        self.batDauTheoDoiKetQuaQuetVPS(soLanConLai: 30)
+                    case .failure(let err):
+                        let tb = UIAlertController(
+                            title: "Chưa gửi được ảnh lên VPS",
+                            message: err.localizedDescription,
+                            preferredStyle: .alert
+                        )
+                        tb.addAction(UIAlertAction(title: "Đóng", style: .default))
+                        self.present(tb, animated: true)
+                    }
+                }
+            )
+            return
+        }
+
+        hienTienTrinh("Đang đọc & phân loại \(cacAnh.count) ảnh cho \(tenCheDo)...")
         DichVuDocAnh.dungChung.quetVaPhanLoaiTatCaAnh(
             danhSachAnh: cacAnh,
             ngay: ngayHienTai,
@@ -685,137 +724,231 @@ extension ManHinhChinh {
                     return
                 }
 
-                var dl = KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai)
-                var cacMucDaDien: [String] = []
-
-                if let dt = kq.doanhThu, dt.coDuLieu {
-                    if laRT {
-                        dl.doanhThuRealtime = dl.doanhThuRealtime.gop(voi: dt, laRealtime: true)
-                        cacMucDaDien.append("• Doanh thu Realtime (\(kq.soAnhDoanhThu) ảnh): QĐ \(dl.doanhThuRealtime.doanhThuQuyDoi.chuoiSoGonVN) | HT \(dl.doanhThuRealtime.phanTramHTQDDuKienHienThi.chuoiPhanTram)")
-                    } else {
-                        dl.doanhThu = dl.doanhThu.gop(voi: dt, laRealtime: false)
-                        cacMucDaDien.append("• Doanh thu Lũy kế (\(kq.soAnhDoanhThu) ảnh): QĐ \(dl.doanhThu.doanhThuQuyDoi.chuoiSoGonVN) | HT \(dl.doanhThu.phanTramHTQDDuKienHienThi.chuoiPhanTram)")
-                    }
-                }
-
-                if !kq.danhSachThiDua.isEmpty {
-                    let gop = KhoDuLieu.gopDanhSachThiDua(cu: [], moi: kq.danhSachThiDua)
-                    dl.ganDanhSachThiDua(gop, theo: cheDoTab)
-                    KhoDuLieu.dungChung.dongBoThiDuaNhanVienTheoDanhSachMon(vao: &dl, cheDo: cheDoTab)
-                    var cd = KhoDuLieu.dungChung.caiDat
-                    let dangTheoDoi = cd.khoaMonTheoDoi(cho: cheDoTab)
-                    if !dangTheoDoi.isEmpty && dangTheoDoi != [CaiDatDMX.khoaKhongChonMonThiDua] {
-                        cd.ganKhoaMonTheoDoi([], cho: cheDoTab)
-                        KhoDuLieu.dungChung.luuCaiDat(cd)
-                    }
-                    cacMucDaDien.append("• Thi đua \(tenCheDo) (\(kq.soAnhThiDua) ảnh): \(gop.count) ngành hàng (danh sách mới)")
-                }
-
-                if !kq.doanhThuNhanVien.isEmpty {
-                    let dsQuanLy = KhoDuLieu.dungChung.caiDat.danhSachNhanVien
-                    var mapDTNV: [String: DoanhThuNhanVienItem] = [:]
-                    if cheDoTab == .realtime || kq.doanhThuNhanVien.count < max(15, dsQuanLy.count - 1) {
-                        for item in KhoDuLieu.locSachDanhSachDTNV(dl.doanhThuNhanVien(theo: cheDoTab)) {
-                            let ma = KhoDuLieu.chuanHoaMaNV(item.maNV)
-                            if !ma.isEmpty { mapDTNV[ma] = item }
-                        }
-                    }
-                    var daQuetTrongDot = Set<String>()
-                    for item in kq.doanhThuNhanVien {
-                        let ma: String
-                        let ten: String
-                        if !dsQuanLy.isEmpty {
-                            guard let nvKhop = KhoDuLieu.khopNhanVienQuetVoiQuanLy(maQuet: item.maNV, tenQuet: item.hoTen, dsQuanLy: dsQuanLy) else { continue }
-                            ma = nvKhop.maNV
-                            ten = nvKhop.hoTen
-                        } else {
-                            ma = KhoDuLieu.chuanHoaMaNV(item.maNV)
-                            ten = item.hoTen
-                        }
-                        guard !ma.isEmpty else { continue }
-                        var capNhat = item
-                        capNhat.maNV = ma
-                        capNhat.hoTen = ten
-                        if daQuetTrongDot.contains(ma), let daCo = mapDTNV[ma] {
-                            let daCoSo = abs(daCo.doanhThuQD) > 0.001 || abs(daCo.soLuong) > 0.001 || abs(daCo.phanTramQuyDoi) > 0.01
-                            let moiCoSo = abs(capNhat.doanhThuQD) > 0.001 || abs(capNhat.soLuong) > 0.001 || abs(capNhat.phanTramQuyDoi) > 0.01
-                            if daCoSo && !moiCoSo { continue }
-                            if abs(daCo.doanhThuQD) > abs(capNhat.doanhThuQD) && abs(daCo.phanTramQuyDoi) >= abs(capNhat.phanTramQuyDoi) {
-                                continue
-                            }
-                        }
-                        if let cu = mapDTNV[ma] {
-                            if capNhat.gioCong <= 0.0001 && cu.gioCong > 0.0001 { capNhat.gioCong = cu.gioCong }
-                            if capNhat.gioCongHoTro <= 0.0001 && cu.gioCongHoTro > 0.0001 { capNhat.gioCongHoTro = cu.gioCongHoTro }
-                        }
-                        daQuetTrongDot.insert(ma)
-                        mapDTNV[ma] = capNhat
-                        if cheDoTab == .luyKe {
-                            var skNV = dl.sucKhoeBoSungNhanVien[ma] ?? DuLieuSucKhoeBoSungNV()
-                            skNV.doanhThuQDSucKhoe = capNhat.doanhThuQD
-                            skNV.soLuotBillBanHang = capNhat.soLuong
-                            skNV.phanTramQuyDoi = capNhat.phanTramQuyDoi
-                            if capNhat.gioCong > 0.0001 { skNV.gioCongTaiST = capNhat.gioCong }
-                            if capNhat.gioCongHoTro > 0.0001 { skNV.gioCongHoTroSTKhac = capNhat.gioCongHoTro }
-                            dl.sucKhoeBoSungNhanVien[ma] = skNV
-                        }
-                    }
-                    dl.ganDoanhThuNhanVien(Array(mapDTNV.values), theo: cheDoTab)
-                    cacMucDaDien.append("• Doanh thu Nhân viên \(tenCheDo) (\(kq.soAnhDoanhThuNV) ảnh): \(mapDTNV.count) NV (Đã thay thế dữ liệu cũ)")
-                }
-
-                if !kq.gioCongNhanVien.isEmpty {
-                    let soNVGC = KhoDuLieu.dungChung.apDungGioCongNhanVienQuetDuoc(
-                        kq.gioCongNhanVien,
-                        vao: &dl,
-                        ngay: self.ngayHienTai,
-                        cheDo: cheDoTab
-                    )
-                    cacMucDaDien.append("• Giờ công Nhân viên \(tenCheDo) (\(max(1, kq.soAnhGioCongNV)) ảnh): \(soNVGC) NV (Giờ công tại ST & Hỗ trợ ST khác)")
-                }
-
-                if !kq.thiDuaNhanVien.isEmpty {
-                    KhoDuLieu.dungChung.boSungDanhSachThiDuaTuKhoiNhanVien(
-                        mangKhoiNV: kq.thiDuaNhanVien,
-                        vao: &dl,
-                        cheDo: cheDoTab
-                    )
-                    let bangNVMoi = KhoDuLieu.dungChung.gopKetQuaThiDuaNhanVien(
-                        hienTai: dl.thiDuaNhanVien(theo: cheDoTab),
-                        mangKhoiNV: kq.thiDuaNhanVien,
-                        ngay: self.ngayHienTai,
-                        cheDo: cheDoTab
-                    )
-                    dl.ganThiDuaNhanVien(bangNVMoi, theo: cheDoTab)
-                    let soMonDuyNhat = Set(kq.thiDuaNhanVien.map { KhoDuLieu.chuanHoaKhoaSoSanh($0.tenNganhHang) }).count
-                    cacMucDaDien.append("• Thi đua Nhân viên \(tenCheDo) (\(kq.soAnhThiDuaNV) ảnh): \(soMonDuyNhat) chương trình")
-                }
-
-                if !kq.sucKhoeNhanVien.isEmpty {
-                    KhoDuLieu.dungChung.apDungSucKhoeNhanVienQuetDuoc(
-                        kq.sucKhoeNhanVien,
-                        vao: &dl,
-                        ngay: self.ngayHienTai,
-                        cheDo: cheDoTab
-                    )
-                    cacMucDaDien.append("• Sức khỏe & Thi đua cá nhân NV (\(kq.soAnhSucKhoeNV) ảnh): \(kq.sucKhoeNhanVien.count) NV (Đủ 6 mục Doanh thu, 3 mục Năng suất & các môn Thi đua)")
-                }
-
-                if !kq.capNhatLuc.isEmpty { dl.capNhatLuc = kq.capNhatLuc }
-                if !kq.thongTinDonVi.isEmpty { dl.thongTinDonVi = kq.thongTinDonVi }
-
-                KhoDuLieu.dungChung.luu(dl)
-                self.napDuLieu()
-
-                let tb = UIAlertController(
-                    title: "✅ Đã nạp vào phần \(tenCheDo)",
-                    message: cacMucDaDien.joined(separator: "\n"),
-                    preferredStyle: .alert
-                )
-                tb.addAction(UIAlertAction(title: "Hoàn tất", style: .default))
-                self.present(tb, animated: true)
+                self.apDungKetQuaQuetTatCaAnh(kq, ngay: self.ngayHienTai, cheDoTab: cheDoTab)
             }
         )
+    }
+
+    private func apDungKetQuaQuetTatCaAnh(
+        _ kq: KetQuaQuetTatCaAnh,
+        ngay: Date,
+        cheDoTab: LoaiCheDoDoanhThu,
+        tieuDePopup: String? = nil,
+        dongMoDau: String? = nil
+    ) {
+        let tenCheDo = cheDoTab.tieuDe
+        let laRT = (cheDoTab == .realtime)
+        var dl = KhoDuLieu.dungChung.duLieu(cho: ngay)
+        var cacMucDaDien: [String] = []
+        if let dongMoDau, !dongMoDau.isEmpty {
+            cacMucDaDien.append(dongMoDau)
+        }
+
+        if let dt = kq.doanhThu, dt.coDuLieu {
+            if laRT {
+                dl.doanhThuRealtime = dl.doanhThuRealtime.gop(voi: dt, laRealtime: true)
+                cacMucDaDien.append("• Doanh thu Realtime (\(kq.soAnhDoanhThu) ảnh): QĐ \(dl.doanhThuRealtime.doanhThuQuyDoi.chuoiSoGonVN) | HT \(dl.doanhThuRealtime.phanTramHTQDDuKienHienThi.chuoiPhanTram)")
+            } else {
+                dl.doanhThu = dl.doanhThu.gop(voi: dt, laRealtime: false)
+                cacMucDaDien.append("• Doanh thu Lũy kế (\(kq.soAnhDoanhThu) ảnh): QĐ \(dl.doanhThu.doanhThuQuyDoi.chuoiSoGonVN) | HT \(dl.doanhThu.phanTramHTQDDuKienHienThi.chuoiPhanTram)")
+            }
+        }
+
+        if !kq.danhSachThiDua.isEmpty {
+            let gop = KhoDuLieu.gopDanhSachThiDua(cu: [], moi: kq.danhSachThiDua)
+            dl.ganDanhSachThiDua(gop, theo: cheDoTab)
+            KhoDuLieu.dungChung.dongBoThiDuaNhanVienTheoDanhSachMon(vao: &dl, cheDo: cheDoTab)
+            var cd = KhoDuLieu.dungChung.caiDat
+            let dangTheoDoi = cd.khoaMonTheoDoi(cho: cheDoTab)
+            if !dangTheoDoi.isEmpty && dangTheoDoi != [CaiDatDMX.khoaKhongChonMonThiDua] {
+                cd.ganKhoaMonTheoDoi([], cho: cheDoTab)
+                KhoDuLieu.dungChung.luuCaiDat(cd)
+            }
+            cacMucDaDien.append("• Thi đua \(tenCheDo) (\(kq.soAnhThiDua) ảnh): \(gop.count) ngành hàng (danh sách mới)")
+        }
+
+        if !kq.doanhThuNhanVien.isEmpty {
+            let dsQuanLy = KhoDuLieu.dungChung.caiDat.danhSachNhanVien
+            var mapDTNV: [String: DoanhThuNhanVienItem] = [:]
+            if cheDoTab == .realtime || kq.doanhThuNhanVien.count < max(15, dsQuanLy.count - 1) {
+                for item in KhoDuLieu.locSachDanhSachDTNV(dl.doanhThuNhanVien(theo: cheDoTab)) {
+                    let ma = KhoDuLieu.chuanHoaMaNV(item.maNV)
+                    if !ma.isEmpty { mapDTNV[ma] = item }
+                }
+            }
+            var daQuetTrongDot = Set<String>()
+            for item in kq.doanhThuNhanVien {
+                let ma: String
+                let ten: String
+                if !dsQuanLy.isEmpty {
+                    guard let nvKhop = KhoDuLieu.khopNhanVienQuetVoiQuanLy(maQuet: item.maNV, tenQuet: item.hoTen, dsQuanLy: dsQuanLy) else { continue }
+                    ma = nvKhop.maNV
+                    ten = nvKhop.hoTen
+                } else {
+                    ma = KhoDuLieu.chuanHoaMaNV(item.maNV)
+                    ten = item.hoTen
+                }
+                guard !ma.isEmpty else { continue }
+                var capNhat = item
+                capNhat.maNV = ma
+                capNhat.hoTen = ten
+                if daQuetTrongDot.contains(ma), let daCo = mapDTNV[ma] {
+                    let daCoSo = abs(daCo.doanhThuQD) > 0.001 || abs(daCo.soLuong) > 0.001 || abs(daCo.phanTramQuyDoi) > 0.01
+                    let moiCoSo = abs(capNhat.doanhThuQD) > 0.001 || abs(capNhat.soLuong) > 0.001 || abs(capNhat.phanTramQuyDoi) > 0.01
+                    if daCoSo && !moiCoSo { continue }
+                    if abs(daCo.doanhThuQD) > abs(capNhat.doanhThuQD) && abs(daCo.phanTramQuyDoi) >= abs(capNhat.phanTramQuyDoi) {
+                        continue
+                    }
+                }
+                if let cu = mapDTNV[ma] {
+                    if capNhat.gioCong <= 0.0001 && cu.gioCong > 0.0001 { capNhat.gioCong = cu.gioCong }
+                    if capNhat.gioCongHoTro <= 0.0001 && cu.gioCongHoTro > 0.0001 { capNhat.gioCongHoTro = cu.gioCongHoTro }
+                }
+                daQuetTrongDot.insert(ma)
+                mapDTNV[ma] = capNhat
+                if cheDoTab == .luyKe {
+                    var skNV = dl.sucKhoeBoSungNhanVien[ma] ?? DuLieuSucKhoeBoSungNV()
+                    skNV.doanhThuQDSucKhoe = capNhat.doanhThuQD
+                    skNV.soLuotBillBanHang = capNhat.soLuong
+                    skNV.phanTramQuyDoi = capNhat.phanTramQuyDoi
+                    if capNhat.gioCong > 0.0001 { skNV.gioCongTaiST = capNhat.gioCong }
+                    if capNhat.gioCongHoTro > 0.0001 { skNV.gioCongHoTroSTKhac = capNhat.gioCongHoTro }
+                    dl.sucKhoeBoSungNhanVien[ma] = skNV
+                }
+            }
+            dl.ganDoanhThuNhanVien(Array(mapDTNV.values), theo: cheDoTab)
+            cacMucDaDien.append("• Doanh thu Nhân viên \(tenCheDo) (\(kq.soAnhDoanhThuNV) ảnh): \(mapDTNV.count) NV (Đã thay thế dữ liệu cũ)")
+        }
+
+        if !kq.gioCongNhanVien.isEmpty {
+            let soNVGC = KhoDuLieu.dungChung.apDungGioCongNhanVienQuetDuoc(
+                kq.gioCongNhanVien,
+                vao: &dl,
+                ngay: ngay,
+                cheDo: cheDoTab
+            )
+            cacMucDaDien.append("• Giờ công Nhân viên \(tenCheDo) (\(max(1, kq.soAnhGioCongNV)) ảnh): \(soNVGC) NV (Giờ công tại ST & Hỗ trợ ST khác)")
+        }
+
+        if !kq.thiDuaNhanVien.isEmpty {
+            KhoDuLieu.dungChung.boSungDanhSachThiDuaTuKhoiNhanVien(
+                mangKhoiNV: kq.thiDuaNhanVien,
+                vao: &dl,
+                cheDo: cheDoTab
+            )
+            let bangNVMoi = KhoDuLieu.dungChung.gopKetQuaThiDuaNhanVien(
+                hienTai: dl.thiDuaNhanVien(theo: cheDoTab),
+                mangKhoiNV: kq.thiDuaNhanVien,
+                ngay: ngay,
+                cheDo: cheDoTab
+            )
+            dl.ganThiDuaNhanVien(bangNVMoi, theo: cheDoTab)
+            let soMonDuyNhat = Set(kq.thiDuaNhanVien.map { KhoDuLieu.chuanHoaKhoaSoSanh($0.tenNganhHang) }).count
+            cacMucDaDien.append("• Thi đua Nhân viên \(tenCheDo) (\(kq.soAnhThiDuaNV) ảnh): \(soMonDuyNhat) chương trình")
+        }
+
+        if !kq.sucKhoeNhanVien.isEmpty {
+            KhoDuLieu.dungChung.apDungSucKhoeNhanVienQuetDuoc(
+                kq.sucKhoeNhanVien,
+                vao: &dl,
+                ngay: ngay,
+                cheDo: cheDoTab
+            )
+            cacMucDaDien.append("• Sức khỏe & Thi đua cá nhân NV (\(kq.soAnhSucKhoeNV) ảnh): \(kq.sucKhoeNhanVien.count) NV (Đủ 6 mục Doanh thu, 3 mục Năng suất & các môn Thi đua)")
+        }
+
+        if !kq.capNhatLuc.isEmpty { dl.capNhatLuc = kq.capNhatLuc }
+        if !kq.thongTinDonVi.isEmpty { dl.thongTinDonVi = kq.thongTinDonVi }
+
+        KhoDuLieu.dungChung.luu(dl)
+        self.napDuLieu()
+
+        let tb = UIAlertController(
+            title: tieuDePopup ?? "✅ Đã nạp vào phần \(tenCheDo)",
+            message: cacMucDaDien.joined(separator: "\n"),
+            preferredStyle: .alert
+        )
+        tb.addAction(UIAlertAction(title: "Hoàn tất", style: .default))
+        if self.presentedViewController == nil {
+            self.present(tb, animated: true)
+        } else {
+            self.presentedViewController?.dismiss(animated: false) {
+                self.present(tb, animated: true)
+            }
+        }
+    }
+
+    func batDauTheoDoiKetQuaQuetVPS(soLanConLai: Int) {
+        guard soLanConLai > 0, DichVuDongBo.dungChung.daDangNhap else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+            guard let self else { return }
+            self.kiemTraVaHienPopupKetQuaQuetVPS { daNhanKetQua, soDangCho in
+                if !daNhanKetQua && soDangCho > 0 {
+                    self.batDauTheoDoiKetQuaQuetVPS(soLanConLai: soLanConLai - 1)
+                }
+            }
+        }
+    }
+
+    func kiemTraVaHienPopupKetQuaQuetVPS(hoanTat: ((Bool, Int) -> Void)? = nil) {
+        guard DichVuDongBo.dungChung.daDangNhap else {
+            hoanTat?(false, 0)
+            return
+        }
+        DichVuDongBo.dungChung.kiemTraKetQuaQuetVPSChuaXem { [weak self] job, pendingCount in
+            guard let self else {
+                hoanTat?(false, pendingCount)
+                return
+            }
+            guard let job else {
+                hoanTat?(false, pendingCount)
+                return
+            }
+            DichVuDongBo.dungChung.xacNhanDaXemKetQuaVPS(jobId: job.id)
+
+            if job.status == "error" {
+                let tb = UIAlertController(
+                    title: "⚠️ Quét ảnh trên VPS chưa thành công",
+                    message: [job.tom_tat, job.loi].filter { !$0.isEmpty }.joined(separator: "\n"),
+                    preferredStyle: .alert
+                )
+                tb.addAction(UIAlertAction(title: "Đóng", style: .default))
+                if self.presentedViewController == nil {
+                    self.present(tb, animated: true)
+                }
+                hoanTat?(true, pendingCount)
+                return
+            }
+
+            let cheDoJob: LoaiCheDoDoanhThu = (job.che_do == "realtime") ? .realtime : .luyKe
+            let ngayJob = TienIchNgay.khoa.date(from: job.ngay) ?? self.ngayHienTai
+            if let data = job.ket_qua_json.data(using: .utf8),
+               let rawJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                let kq = DichVuQuetAnhGemini.dungChung.chuyenKetQuaTuJsonVPS(rawJson, cheDo: cheDoJob)
+                if kq.coDuLieu {
+                    self.apDungKetQuaQuetTatCaAnh(
+                        kq,
+                        ngay: ngayJob,
+                        cheDoTab: cheDoJob,
+                        tieuDePopup: "✅ Kết quả quét ảnh từ VPS",
+                        dongMoDau: "Đã hoàn tất quét ngầm \(job.so_anh) ảnh ngày \(TienIchNgay.hienThiNgay.string(from: ngayJob)):"
+                    )
+                    hoanTat?(true, pendingCount)
+                    return
+                }
+            }
+
+            let tb = UIAlertController(
+                title: "✅ Thông báo quét ảnh từ VPS",
+                message: job.tom_tat.isEmpty ? "Phiên quét trên VPS đã hoàn tất." : job.tom_tat,
+                preferredStyle: .alert
+            )
+            tb.addAction(UIAlertAction(title: "Hoàn tất", style: .default))
+            if self.presentedViewController == nil {
+                self.present(tb, animated: true)
+            }
+            hoanTat?(true, pendingCount)
+        }
     }
 
     func xuLyQuetGioCongNhanVien(_ cacAnh: [UIImage], loai: LoaiCheDoDoanhThu) {

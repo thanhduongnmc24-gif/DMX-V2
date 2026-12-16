@@ -275,6 +275,36 @@ async function syncWebOwnerAccount(env, { username, passwordHash, salt, isActive
   }
 }
 
+let scanJobsTableEnsured = false;
+async function ensureScanJobsTable(db) {
+  if (scanJobsTableEnsured) return;
+  await db.batch([
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS dmx_scan_jobs (
+        id TEXT PRIMARY KEY,
+        nguoi_dung_id TEXT NOT NULL,
+        sieu_thi_id TEXT NOT NULL,
+        ngay TEXT NOT NULL,
+        che_do TEXT NOT NULL DEFAULT 'luy_ke',
+        so_anh INTEGER NOT NULL DEFAULT 0,
+        image_keys_json TEXT NOT NULL DEFAULT '[]',
+        api_keys_json TEXT NOT NULL DEFAULT '[]',
+        preferred_model TEXT NOT NULL DEFAULT 'auto',
+        status TEXT NOT NULL DEFAULT 'pending',
+        tom_tat TEXT NOT NULL DEFAULT '',
+        ket_qua_json TEXT NOT NULL DEFAULT '',
+        loi TEXT NOT NULL DEFAULT '',
+        da_xem INTEGER NOT NULL DEFAULT 0,
+        ngay_tao TEXT NOT NULL,
+        ngay_cap_nhat TEXT NOT NULL
+      )`
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_dmx_scan_jobs_status ON dmx_scan_jobs(status, ngay_tao ASC)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_dmx_scan_jobs_user_unread ON dmx_scan_jobs(nguoi_dung_id, da_xem, status, ngay_cap_nhat DESC)"),
+  ]);
+  scanJobsTableEnsured = true;
+}
+
 async function ensureFlyerDraftsTable(db) {
   await db
     .prepare(
@@ -2933,6 +2963,103 @@ async function handleVpsApi(request, env, url) {
       return jsonResponse({ ok: true });
     }
 
+    // 8. Hàng đợi quét ảnh Gemini trên VPS (cách ly tuyệt đối theo nguoi_dung_id + tự xóa ảnh tạm & key sau khi xong)
+    if (method === "POST" && path === "/api/vps/scan-jobs/claim") {
+      await ensureScanJobsTable(db);
+      const nowIso = new Date().toISOString();
+      const staleIso = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+      await db
+        .prepare("UPDATE dmx_scan_jobs SET status = 'pending', ngay_cap_nhat = ? WHERE status = 'processing' AND ngay_cap_nhat < ?")
+        .bind(nowIso, staleIso)
+        .run();
+
+      const row = await db
+        .prepare("SELECT * FROM dmx_scan_jobs WHERE status = 'pending' ORDER BY ngay_tao ASC LIMIT 1")
+        .first();
+      if (!row?.id) {
+        return jsonResponse({ job: null });
+      }
+      await db
+        .prepare("UPDATE dmx_scan_jobs SET status = 'processing', ngay_cap_nhat = ? WHERE id = ?")
+        .bind(nowIso, String(row.id))
+        .run();
+
+      let imageKeys = [];
+      let apiKeys = [];
+      try { imageKeys = JSON.parse(String(row.image_keys_json || "[]")); } catch {}
+      try { apiKeys = JSON.parse(String(row.api_keys_json || "[]")); } catch {}
+      return jsonResponse({
+        job: {
+          id: String(row.id),
+          nguoi_dung_id: String(row.nguoi_dung_id),
+          sieu_thi_id: String(row.sieu_thi_id),
+          ngay: String(row.ngay),
+          che_do: String(row.che_do || "luy_ke"),
+          so_anh: Number(row.so_anh || imageKeys.length || 0),
+          image_keys: Array.isArray(imageKeys) ? imageKeys : [],
+          api_keys: Array.isArray(apiKeys) ? apiKeys : [],
+          preferred_model: String(row.preferred_model || "auto"),
+        },
+      });
+    }
+
+    if (method === "GET" && path === "/api/vps/scan-jobs/image") {
+      const key = String(url.searchParams.get("key") || "").trim();
+      if (!key.startsWith("scan-tmp/") || !env.R2_IMAGES) {
+        return jsonResponse({ loi: "Khóa ảnh tạm không hợp lệ." }, 400);
+      }
+      const obj = await env.R2_IMAGES.get(key);
+      if (!obj) {
+        return jsonResponse({ loi: "Không tìm thấy ảnh tạm trên R2." }, 404);
+      }
+      return new Response(obj.body, {
+        status: 200,
+        headers: { "Content-Type": obj.httpMetadata?.contentType || "image/jpeg" },
+      });
+    }
+
+    if (method === "POST" && path === "/api/vps/scan-jobs/complete") {
+      await ensureScanJobsTable(db);
+      const body = await request.json().catch(() => ({}));
+      const id = String(body?.id || "").trim();
+      if (!id) return jsonResponse({ loi: "Thiếu id job." }, 400);
+
+      const existing = await db
+        .prepare("SELECT id, image_keys_json FROM dmx_scan_jobs WHERE id = ? LIMIT 1")
+        .bind(id)
+        .first();
+      if (!existing?.id) return jsonResponse({ loi: "Không tìm thấy job." }, 404);
+
+      let imageKeys = [];
+      try { imageKeys = JSON.parse(String(existing.image_keys_json || "[]")); } catch {}
+      if (env.R2_IMAGES && Array.isArray(imageKeys)) {
+        await Promise.all(
+          imageKeys
+            .filter((k) => typeof k === "string" && k.startsWith("scan-tmp/"))
+            .map((k) => env.R2_IMAGES.delete(k).catch(() => {}))
+        );
+      }
+
+      const status = body?.status === "error" ? "error" : "done";
+      const tomTat = String(body?.tom_tat || "").slice(0, 2000);
+      const loi = String(body?.loi || "").slice(0, 1000);
+      const ketQuaJson = typeof body?.ket_qua_json === "string"
+        ? body.ket_qua_json
+        : (body?.ket_qua ? JSON.stringify(body.ket_qua) : "");
+      const nowIso = new Date().toISOString();
+
+      await db
+        .prepare(
+          `UPDATE dmx_scan_jobs
+           SET status = ?, tom_tat = ?, ket_qua_json = ?, loi = ?, api_keys_json = '[]', image_keys_json = '[]', da_xem = 0, ngay_cap_nhat = ?
+           WHERE id = ?`
+        )
+        .bind(status, tomTat, ketQuaJson, loi, nowIso, id)
+        .run();
+
+      return jsonResponse({ ok: true });
+    }
+
     return jsonResponse({ loi: "Không tìm thấy VPS API yêu cầu." }, 404);
   } catch (error) {
     console.error(`VPS API ${method} ${path} error`, error);
@@ -4064,6 +4191,130 @@ async function handleDmxApi(request, env, url, ctx = null) {
       }
       await db.prepare("DELETE FROM dmx_flyer_drafts WHERE id = ?").bind(draftId).run();
       return jsonResponse({ ok: true });
+    }
+
+    // --- 2c. QUÉT ẢNH GEMINI QUA VPS (CÁCH LY TUYỆT ĐỐI THEO user.id) ---
+    if (path.startsWith("/api/dmx/scan-jobs")) {
+      const db = getDb(env);
+      await ensureScanJobsTable(db);
+      const nowIso = new Date().toISOString();
+
+      if (method === "POST" && path === "/api/dmx/scan-jobs") {
+        const body = await request.json().catch(() => ({}));
+        const sieuThiId = String(body?.sieu_thi_id || "").trim();
+        const ngay = String(body?.ngay || "").trim();
+        const cheDo = String(body?.che_do || "luy_ke").trim();
+        const preferredModel = String(body?.preferred_model || "auto").trim();
+        const apiKeys = Array.isArray(body?.api_keys)
+          ? body.api_keys.map((k) => String(k || "").trim()).filter(Boolean).slice(0, 5)
+          : [];
+        if (!sieuThiId || !ngay) {
+          return jsonResponse({ loi: "Thiếu thông tin siêu thị hoặc ngày báo cáo." }, 400);
+        }
+        if (apiKeys.length === 0) {
+          return jsonResponse({ loi: "Tài khoản chưa nhập Gemini API Key trong Cài đặt." }, 400);
+        }
+        const jobId = crypto.randomUUID();
+        await db
+          .prepare(
+            `INSERT INTO dmx_scan_jobs
+              (id, nguoi_dung_id, sieu_thi_id, ngay, che_do, so_anh, image_keys_json, api_keys_json, preferred_model, status, tom_tat, ket_qua_json, loi, da_xem, ngay_tao, ngay_cap_nhat)
+             VALUES (?, ?, ?, ?, ?, 0, '[]', ?, ?, 'uploading', '', '', '', 0, ?, ?)`
+          )
+          .bind(jobId, user.id, sieuThiId, ngay, cheDo, JSON.stringify(apiKeys), preferredModel, nowIso, nowIso)
+          .run();
+        return jsonResponse({ ok: true, id: jobId });
+      }
+
+      if (method === "POST" && path === "/api/dmx/scan-jobs/upload-image") {
+        if (!env.R2_IMAGES) {
+          return jsonResponse({ loi: "Chưa cấu hình R2 lưu ảnh tạm." }, 500);
+        }
+        const jobId = String(url.searchParams.get("job_id") || "").trim();
+        const idx = Math.max(0, Math.floor(Number(url.searchParams.get("idx") || 0) || 0));
+        if (!jobId) return jsonResponse({ loi: "Thiếu job_id." }, 400);
+
+        const job = await db
+          .prepare("SELECT id, nguoi_dung_id, image_keys_json FROM dmx_scan_jobs WHERE id = ? LIMIT 1")
+          .bind(jobId)
+          .first();
+        if (!job?.id || String(job.nguoi_dung_id) !== user.id) {
+          return jsonResponse({ loi: "Không tìm thấy phiên quét của bạn." }, 404);
+        }
+
+        const bytes = await request.arrayBuffer();
+        if (!bytes || bytes.byteLength === 0) {
+          return jsonResponse({ loi: "Dữ liệu ảnh trống." }, 400);
+        }
+        const contentType = request.headers.get("Content-Type") || "image/jpeg";
+        const ext = contentType.includes("png") ? "png" : "jpg";
+        const r2Key = `scan-tmp/${user.id}/${jobId}/${idx}.${ext}`;
+        await env.R2_IMAGES.put(r2Key, bytes, { httpMetadata: { contentType } });
+
+        let keys = [];
+        try { keys = JSON.parse(String(job.image_keys_json || "[]")); } catch {}
+        if (!Array.isArray(keys)) keys = [];
+        if (!keys.includes(r2Key)) keys.push(r2Key);
+        await db
+          .prepare("UPDATE dmx_scan_jobs SET image_keys_json = ?, so_anh = ?, ngay_cap_nhat = ? WHERE id = ?")
+          .bind(JSON.stringify(keys), keys.length, nowIso, jobId)
+          .run();
+        return jsonResponse({ ok: true, key: r2Key, count: keys.length });
+      }
+
+      if (method === "POST" && path === "/api/dmx/scan-jobs/submit") {
+        const body = await request.json().catch(() => ({}));
+        const jobId = String(body?.job_id || "").trim();
+        if (!jobId) return jsonResponse({ loi: "Thiếu job_id." }, 400);
+        const job = await db
+          .prepare("SELECT id, nguoi_dung_id, so_anh FROM dmx_scan_jobs WHERE id = ? LIMIT 1")
+          .bind(jobId)
+          .first();
+        if (!job?.id || String(job.nguoi_dung_id) !== user.id) {
+          return jsonResponse({ loi: "Không tìm thấy phiên quét của bạn." }, 404);
+        }
+        await db
+          .prepare("UPDATE dmx_scan_jobs SET status = 'pending', ngay_cap_nhat = ? WHERE id = ?")
+          .bind(nowIso, jobId)
+          .run();
+        return jsonResponse({ ok: true, id: jobId, so_anh: Number(job.so_anh || 0) });
+      }
+
+      if (method === "GET" && path === "/api/dmx/scan-jobs/latest-unread") {
+        const [unread, activeRow] = await Promise.all([
+          db
+            .prepare(
+              `SELECT id, sieu_thi_id, ngay, che_do, so_anh, status, tom_tat, ket_qua_json, loi, ngay_tao, ngay_cap_nhat
+               FROM dmx_scan_jobs
+               WHERE nguoi_dung_id = ? AND da_xem = 0 AND status IN ('done', 'error')
+               ORDER BY ngay_cap_nhat DESC LIMIT 1`
+            )
+            .bind(user.id)
+            .first(),
+          db
+            .prepare(
+              `SELECT COUNT(*) AS cnt FROM dmx_scan_jobs
+               WHERE nguoi_dung_id = ? AND status IN ('pending', 'processing')`
+            )
+            .bind(user.id)
+            .first(),
+        ]);
+        return jsonResponse({
+          job: unread || null,
+          pending_count: Number(activeRow?.cnt || 0),
+        });
+      }
+
+      if (method === "POST" && path === "/api/dmx/scan-jobs/ack") {
+        const body = await request.json().catch(() => ({}));
+        const jobId = String(body?.job_id || "").trim();
+        if (!jobId) return jsonResponse({ loi: "Thiếu job_id." }, 400);
+        await db
+          .prepare("UPDATE dmx_scan_jobs SET da_xem = 1, ket_qua_json = '', ngay_cap_nhat = ? WHERE id = ? AND nguoi_dung_id = ?")
+          .bind(nowIso, jobId, user.id)
+          .run();
+        return jsonResponse({ ok: true });
+      }
     }
 
     // --- 3. ADMIN USER MANAGEMENT ROUTES (CHỈ ADMIN ĐƯỢC XÁC MINH PHÍA SERVER - D1) ---

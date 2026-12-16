@@ -2138,6 +2138,200 @@ final class DichVuDongBo {
         return try? JSONDecoder().decode(PhienDangNhapDMX.self, from: data)
     }
 
+    // MARK: - 7. Quét ảnh Gemini qua VPS (giữ nguyên độ phân giải gốc, cách ly tuyệt đối theo tài khoản)
+
+    struct KetQuaPhienQuetVPS: Codable {
+        let id: String
+        let sieu_thi_id: String
+        let ngay: String
+        let che_do: String
+        let so_anh: Int
+        let status: String
+        let tom_tat: String
+        let ket_qua_json: String
+        let loi: String
+        let ngay_tao: String
+        let ngay_cap_nhat: String
+    }
+
+    private struct PhanHoiTaoScanJob: Codable {
+        let ok: Bool?
+        let id: String?
+        let loi: String?
+    }
+
+    private struct PhanHoiScanJobChuaXem: Codable {
+        let job: KetQuaPhienQuetVPS?
+        let pending_count: Int?
+    }
+
+    func guiPhienQuetAnhLenVPS(
+        cacAnh: [UIImage],
+        ngay: Date,
+        cheDo: LoaiCheDoDoanhThu,
+        apiKeys: [String],
+        preferredModel: String,
+        tienTrinh: @escaping (String) -> Void,
+        hoanTat: @escaping (Result<String, Error>) -> Void
+    ) {
+        guard let token = phien?.accessToken, !token.isEmpty else {
+            DispatchQueue.main.async {
+                hoanTat(.failure(NSError.dmx("Bạn cần đăng nhập tài khoản DMX để dùng chế độ quét qua VPS.")))
+            }
+            return
+        }
+        let keysSach = apiKeys.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard !keysSach.isEmpty else {
+            DispatchQueue.main.async {
+                hoanTat(.failure(NSError.dmx("Chưa nhập Gemini API Key trong Cài đặt. Vui lòng nhập Key cá nhân của tài khoản bạn.")))
+            }
+            return
+        }
+        guard !cacAnh.isEmpty else {
+            DispatchQueue.main.async {
+                hoanTat(.failure(NSError.dmx("Chưa chọn ảnh để gửi lên VPS.")))
+            }
+            return
+        }
+
+        let sieuThiId = sieuThiDangChonId.isEmpty ? "default" : sieuThiDangChonId
+        let khoaNgay = TienIchNgay.khoa.string(from: ngay)
+        let maCheDo = (cheDo == .realtime) ? "realtime" : "luy_ke"
+
+        DispatchQueue.main.async {
+            tienTrinh("☁️ Đang tạo phiên quét trên VPS (\(cacAnh.count) ảnh gốc)...")
+        }
+
+        let payload: [String: Any] = [
+            "sieu_thi_id": sieuThiId,
+            "ngay": khoaNgay,
+            "che_do": maCheDo,
+            "api_keys": keysSach,
+            "preferred_model": preferredModel
+        ]
+
+        guiWorkerDMX(path: "/api/dmx/scan-jobs", method: "POST", bodyDict: payload) { [weak self] (kq: Result<PhanHoiTaoScanJob, Error>) in
+            guard let self else { return }
+            switch kq {
+            case .failure(let err):
+                DispatchQueue.main.async { hoanTat(.failure(err)) }
+            case .success(let res):
+                guard let jobId = res.id, !jobId.isEmpty else {
+                    DispatchQueue.main.async { hoanTat(.failure(NSError.dmx(res.loi ?? "Không tạo được phiên quét VPS."))) }
+                    return
+                }
+                DispatchQueue.global(qos: .userInitiated).async {
+                    self.taiCacAnhGocChoJobVPS(
+                        jobId: jobId,
+                        token: token,
+                        cacAnh: cacAnh,
+                        tienTrinh: tienTrinh,
+                        hoanTat: hoanTat
+                    )
+                }
+            }
+        }
+    }
+
+    private func taiCacAnhGocChoJobVPS(
+        jobId: String,
+        token: String,
+        cacAnh: [UIImage],
+        tienTrinh: @escaping (String) -> Void,
+        hoanTat: @escaping (Result<String, Error>) -> Void
+    ) {
+        let tong = cacAnh.count
+        var loiTai: Error?
+        let sem = DispatchSemaphore(value: 0)
+
+        for (idx, anh) in cacAnh.enumerated() {
+            if loiTai != nil { break }
+            DispatchQueue.main.async {
+                tienTrinh("☁️ Đang tải ảnh gốc lên VPS (\(idx + 1)/\(tong))...")
+            }
+
+            // Giữ nguyên độ phân giải gốc (không thu nhỏ ảnh); ưu tiên PNG nếu <= 4MB, ngược lại JPEG 0.96
+            let imgData: Data
+            let mimeType: String
+            if let png = anh.pngData(), png.count <= 4 * 1024 * 1024 {
+                imgData = png
+                mimeType = "image/png"
+            } else if let jpg = anh.jpegData(compressionQuality: 0.96) {
+                imgData = jpg
+                mimeType = "image/jpeg"
+            } else {
+                loiTai = NSError.dmx("Không đọc được dữ liệu ảnh thứ \(idx + 1).")
+                break
+            }
+
+            var comp = URLComponents(url: diaChiWorker.appendingPathComponent("/api/dmx/scan-jobs/upload-image"), resolvingAgainstBaseURL: false)!
+            comp.queryItems = [
+                URLQueryItem(name: "job_id", value: jobId),
+                URLQueryItem(name: "idx", value: "\(idx)")
+            ]
+            guard let url = comp.url else {
+                loiTai = NSError.dmx("URL tải ảnh không hợp lệ.")
+                break
+            }
+            var req = URLRequest(url: url, timeoutInterval: 45)
+            req.httpMethod = "POST"
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            req.setValue(mimeType, forHTTPHeaderField: "Content-Type")
+            req.httpBody = imgData
+
+            URLSession.shared.dataTask(with: req) { _, resp, err in
+                if let err {
+                    loiTai = err
+                } else if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    loiTai = NSError.dmx("Tải ảnh \(idx + 1) lên VPS thất bại (HTTP \(http.statusCode)).")
+                }
+                sem.signal()
+            }.resume()
+            sem.wait()
+        }
+
+        if let err = loiTai {
+            DispatchQueue.main.async { hoanTat(.failure(err)) }
+            return
+        }
+
+        DispatchQueue.main.async {
+            tienTrinh("☁️ Đang gửi lệnh quét cho VPS...")
+        }
+        guiWorkerDMXKhongCanDuLieu(path: "/api/dmx/scan-jobs/submit", method: "POST", bodyDict: ["job_id": jobId]) { kq in
+            DispatchQueue.main.async {
+                switch kq {
+                case .success:
+                    hoanTat(.success(jobId))
+                case .failure(let err):
+                    hoanTat(.failure(err))
+                }
+            }
+        }
+    }
+
+    func kiemTraKetQuaQuetVPSChuaXem(hoanTat: @escaping (KetQuaPhienQuetVPS?, Int) -> Void) {
+        guard daDangNhap else {
+            DispatchQueue.main.async { hoanTat(nil, 0) }
+            return
+        }
+        guiWorkerDMX(path: "/api/dmx/scan-jobs/latest-unread", method: "GET") { (kq: Result<PhanHoiScanJobChuaXem, Error>) in
+            DispatchQueue.main.async {
+                switch kq {
+                case .success(let res):
+                    hoanTat(res.job, res.pending_count ?? 0)
+                case .failure:
+                    hoanTat(nil, 0)
+                }
+            }
+        }
+    }
+
+    func xacNhanDaXemKetQuaVPS(jobId: String) {
+        guard daDangNhap, !jobId.isEmpty else { return }
+        guiWorkerDMXKhongCanDuLieu(path: "/api/dmx/scan-jobs/ack", method: "POST", bodyDict: ["job_id": jobId]) { _ in }
+    }
+
     private func luuKeychain(_ phien: PhienDangNhapDMX) {
         guard let data = try? JSONEncoder().encode(phien) else { return }
         xoaKeychain()

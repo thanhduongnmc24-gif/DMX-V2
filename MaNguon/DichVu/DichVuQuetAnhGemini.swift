@@ -520,24 +520,9 @@ final class DichVuQuetAnhGemini {
                 }
             }
 
-            // Giữ nguyên độ sắc nét 1800px / JPEG 0.82 như bản chuẩn (ảnh cuộn dọc siêu dài nâng tối đa 2200px để chữ số không bị mờ)
-            let gioiHan: CGFloat = (h > w * 2.6) ? min(2200, max(1800, (h / w) * 720)) : 1800
-            let canhLon = max(w, h)
-            if canhLon <= gioiHan {
-                let anhSach = DichVuDocAnh.xoaWatermarkChuChim(anh)
-                return anhSach.jpegData(compressionQuality: 0.82)
-            }
-            let tiLe = gioiHan / canhLon
-            let kichThuoc = CGSize(width: (w * tiLe).rounded(), height: (h * tiLe).rounded())
-            let dinhDang = UIGraphicsImageRendererFormat.default()
-            dinhDang.scale = 1.0
-            dinhDang.opaque = true
-            let boVe = UIGraphicsImageRenderer(size: kichThuoc, format: dinhDang)
-            let anhGon = boVe.image { _ in
-                anh.draw(in: CGRect(origin: .zero, size: kichThuoc))
-            }
-            let anhSach = DichVuDocAnh.xoaWatermarkChuChim(anhGon)
-            return anhSach.jpegData(compressionQuality: 0.82)
+            // Giữ nguyên độ phân giải gốc (không thu nhỏ ảnh, JPEG 0.95) để kết quả OCR sắc nét nhất
+            let anhSach = DichVuDocAnh.xoaWatermarkChuChim(anh)
+            return anhSach.jpegData(compressionQuality: 0.95)
         }
     }
 
@@ -882,8 +867,11 @@ final class DichVuQuetAnhGemini {
     private func prompt(cheDo: LoaiCheDoDoanhThu) -> String {
         """
         Bạn là hệ thống OCR chuyên dụng đọc bảng số liệu Điện Máy Xanh (ĐMX). Hãy đọc ảnh được gửi, bỏ qua hoàn toàn chữ chìm watermark nghiêng (ví dụ: "54453", "Dũng Nguyễn Thanh"), giữ nguyên dấu âm, số thập phân và phần trăm. Chế độ hiện tại: \(cheDo.tieuDe).
-        Trả về ĐÚNG MỘT đối tượng JSON nén 1 dòng (minified, không xuống dòng, không thụt lề, không khoảng trắng thừa, không giải thích). Chỉ xuất các mục gốc thực sự có dữ liệu trong ảnh (bỏ qua các mảng/đối tượng gốc trống không xuất hiện trên ảnh như doanhThu/nganhHang/nhanVien/gioCongNhanVien/thiDuaNhanVien), nhưng BÊN TRONG mỗi dòng dữ liệu PHẢI giữ đầy đủ mọi cột và con số (kể cả số 0 như 0.00 và số âm):
-        {"capNhatLuc":"","thongTinDonVi":"","doanhThu":{"doanhThuThuc":0,"targetThuc":0,"duKienThuc":0,"phanTramHTThuc":0,"doanhThuQuyDoi":0,"targetQuyDoi":0,"duKienQuyDoi":0,"phanTramHTQuyDoi":0,"phanTramTraGop":0,"luotKhach":0,"soBill":0,"phanTramPVTC":0,"tangGiamCungKy":0,"coTangGiam":false,"tb3Thang":0,"soNgayDaQua":0,"tongSoNgay":0,"phanTramTienDoThang":0},"nganhHang":[{"ten":"","loai":"DT hoặc SL","thucHien":0,"target":0,"phanTramHT":0,"duKien":0,"phanTramDuKien":0}],"nhanVien":[{"maNV":"","hoTen":"","soLuong":0,"doanhThuQD":0,"dtKhoanVay":0,"phanTramTiTrong":0,"gioCongTaiST":0,"gioCongHoTro":0}],"gioCongNhanVien":[{"maNV":"","hoTen":"","gioCongTaiST":0,"gioCongHoTro":0}],"thiDuaNhanVien":[{"tenNganhHang":"","danhSach":[{"maNV":"","hoTen":"","thucHien":0,"target":0}]}]}
+        Trả về ĐÚNG MỘT đối tượng JSON nén 1 dòng (minified, không xuống dòng, không thụt lề, không khoảng trắng thừa, không giải thích).
+        BẮT BUỘC PHÂN LOẠI ẢNH TRƯỚC KHI ĐỌC:
+        - Bước 1: Đặt trường "loaiAnh" bằng đúng 1 trong 7 giá trị: "doanh_thu" (màn hình Doanh thu hợp nhất / lưới thẻ KPI), "thi_dua" (bảng/lưới thẻ các môn thi đua siêu thị), "doanh_thu_nv" (bảng Doanh thu Nhân viên), "thi_dua_nv" (ma trận/bảng Thi đua Nhân viên), "suc_khoe_nv" (phiếu Sức khỏe cá nhân 1 NV), "gio_cong_nv" (bảng Giờ công NV 3 cột), hoặc "hon_hop" (chỉ khi 1 ảnh chứa từ 2 loại bảng khác nhau).
+        - Bước 2: CHỈ xuất đúng đối tượng/mảng thuộc "loaiAnh" đó (tuyệt đối không suy diễn hay điền sang mục khác), nhưng BÊN TRONG mỗi dòng dữ liệu PHẢI giữ đầy đủ mọi cột và con số (kể cả số 0 như 0.00 và số âm):
+        {"loaiAnh":"","capNhatLuc":"","thongTinDonVi":"","doanhThu":{"doanhThuThuc":0,"targetThuc":0,"duKienThuc":0,"phanTramHTThuc":0,"doanhThuQuyDoi":0,"targetQuyDoi":0,"duKienQuyDoi":0,"phanTramHTQuyDoi":0,"phanTramTraGop":0,"luotKhach":0,"soBill":0,"phanTramPVTC":0,"tangGiamCungKy":0,"coTangGiam":false,"tb3Thang":0,"soNgayDaQua":0,"tongSoNgay":0,"phanTramTienDoThang":0},"nganhHang":[{"ten":"","loai":"DT hoặc SL","thucHien":0,"target":0,"phanTramHT":0,"duKien":0,"phanTramDuKien":0}],"nhanVien":[{"maNV":"","hoTen":"","soLuong":0,"doanhThuQD":0,"dtKhoanVay":0,"phanTramTiTrong":0,"gioCongTaiST":0,"gioCongHoTro":0}],"gioCongNhanVien":[{"maNV":"","hoTen":"","gioCongTaiST":0,"gioCongHoTro":0}],"thiDuaNhanVien":[{"tenNganhHang":"","danhSach":[{"maNV":"","hoTen":"","thucHien":0,"target":0}]}]}
 
         Quy tắc bắt buộc khi đọc Màn hình Doanh thu hợp nhất / Lưới thẻ KPI (đối tượng "doanhThu"):
         0. Nếu ảnh là màn hình "Doanh thu hợp nhất" dạng lưới thẻ KPI (có các ô: DT quy đổi, DT dự kiến, % HT target DT, TT vs TB 3 tháng, TLPVTC lũy kế, Tỷ trọng trả chậm, Quỹ thời gian...):
@@ -962,11 +950,26 @@ final class DichVuQuetAnhGemini {
         return 0
     }
 
+    func chuyenKetQuaTuJsonVPS(_ json: [String: Any], cheDo: LoaiCheDoDoanhThu) -> KetQuaQuetTatCaAnh {
+        var kq = chuyen(json: json, cheDo: cheDo, luoiO: nil)
+        if let n = json["soAnhDoanhThu"] as? Int, n > 0 { kq.soAnhDoanhThu = n }
+        if let n = json["soAnhThiDua"] as? Int, n > 0 { kq.soAnhThiDua = n }
+        if let n = json["soAnhDoanhThuNV"] as? Int, n > 0 { kq.soAnhDoanhThuNV = n }
+        if let n = json["soAnhGioCongNV"] as? Int, n > 0 { kq.soAnhGioCongNV = n }
+        if let n = json["soAnhThiDuaNV"] as? Int, n > 0 { kq.soAnhThiDuaNV = n }
+        if let n = json["soAnhSucKhoeNV"] as? Int, n > 0 { kq.soAnhSucKhoeNV = n }
+        return kq
+    }
+
     private func chuyen(json: [String: Any], cheDo: LoaiCheDoDoanhThu, luoiO: ThongTinLuoiMaTranAnh? = nil) -> KetQuaQuetTatCaAnh {
         var kq = KetQuaQuetTatCaAnh()
+        let loaiAnh = (json["loaiAnh"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let choPhep: (String) -> Bool = { muc in
+            loaiAnh.isEmpty || loaiAnh == "hon_hop" || loaiAnh == muc
+        }
         kq.capNhatLuc = json["capNhatLuc"] as? String ?? ""
         kq.thongTinDonVi = json["thongTinDonVi"] as? String ?? ""
-        if let d = json["doanhThu"] as? [String: Any], !d.isEmpty {
+        if choPhep("doanh_thu"), let d = json["doanhThu"] as? [String: Any], !d.isEmpty {
             let tangGiam = so(d, "tangGiamCungKy")
             let coTG = (d["coTangGiam"] as? Bool) ?? (abs(tangGiam) > 0.0001)
             let dt = ThongTinDoanhThu(
@@ -992,7 +995,7 @@ final class DichVuQuetAnhGemini {
             )
             if dt.coDuLieu { kq.doanhThu = dt; kq.soAnhDoanhThu = 1 }
         }
-        if let arr = json["nganhHang"] as? [[String: Any]] {
+        if choPhep("thi_dua"), let arr = json["nganhHang"] as? [[String: Any]] {
             let dsQuet = arr.compactMap { item -> DongThiDua? in
                 guard let tenTho = item["ten"] as? String else { return nil }
                 let tenSach = KhoDuLieu.chuanHoaTenMonThiDuaChuan(tenTho)
@@ -1067,7 +1070,7 @@ final class DichVuQuetAnhGemini {
                 }
             }
         }
-        if let arr = json["thiDuaNhanVien"] as? [[String: Any]] {
+        if choPhep("thi_dua_nv"), let arr = json["thiDuaNhanVien"] as? [[String: Any]] {
             kq.thiDuaNhanVien = arr.compactMap { khoi in
                 let nganh = KhoDuLieu.chuanHoaTenMonThiDuaChuan((khoi["tenNganhHang"] as? String) ?? "")
                 let thucHienGoiY = so(khoi, "thucHienNganhGoiY")

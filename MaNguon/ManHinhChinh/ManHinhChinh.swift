@@ -234,6 +234,9 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
                 DichVuDongBo.dungChung.taiDuLieu()
             }
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            self?.kiemTraVaHienPopupKetQuaQuetVPS()
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -313,6 +316,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         napDuLieu()
         DichVuDongBo.dungChung.thucHienKhoiTaoAdminVaXoaTaiKhoanCuNeuCan(batBuoc: true)
         DichVuDongBo.dungChung.taiDuLieu()
+        kiemTraVaHienPopupKetQuaQuetVPS()
     }
 
     // MARK: - Thanh điều hướng trên cùng (Nút mở Menu + Chọn ngày + Nhập số / Xuất ảnh / Cài đặt)

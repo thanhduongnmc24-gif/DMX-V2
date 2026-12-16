@@ -13,6 +13,7 @@ const {
   vpsMarkSentImage,
 } = vpsApi;
 import { createLineClient } from "./client.mjs";
+import { processNextVpsScanJob } from "./gemini-scanner.mjs";
 import {
   buildMentionPayload,
   extractIncomingMentions,
@@ -1579,6 +1580,13 @@ async function runSingleTick() {
     await scanDirectMessages(groupStoreMap, stateChangedRef);
   } catch (error) {
     console.error("DM_SCAN_FAILED", error);
+  }
+
+  // 0. Xử lý các job quét ảnh Gemini đang chờ trên hàng đợi VPS (nếu có)
+  try {
+    await processNextVpsScanJob();
+  } catch (err) {
+    console.error("VPS_SCAN_JOB_TICK_ERROR:", err?.message || err);
   }
 
   // 2. Gửi báo cáo riêng (DM) cho tài khoản gắn nhóm đối với các tin @tag đã quá hạn chưa có người trả lời

@@ -592,6 +592,7 @@ struct CaiDatDMX: Codable {
     static let geminiKeyMacDinh = ""
     static let geminiModelMacDinh = "auto"
     static let khoaUserDefaultsModelGemini = "dmx.caiDat.geminiModelUuTien"
+    static let khoaUserDefaultsQuetQuaVPS = "dmx.caiDat.quetAnhQuaVPS"
     static let danhSachModelQuetAnh: [(id: String, ten: String)] = [
         ("auto", "Tự động (3.6 Flash → 3.5 Lite)"),
         ("gemini-3.6-flash", "Gemini 3.6 Flash"),
@@ -636,6 +637,7 @@ struct CaiDatDMX: Codable {
     var geminiApiKey2: String = ""
     var geminiApiKey3: String = ""
     var geminiModel: String = CaiDatDMX.geminiModelMacDinh
+    var quetAnhQuaVPS: Bool = false
     var dungGeminiQuetAnh: Bool = false
     var hienThiNangSuatNhanVien: Bool = true
     var kieuSapXepThiDua: Int = 0
@@ -666,6 +668,7 @@ struct CaiDatDMX: Codable {
         case geminiApiKey2
         case geminiApiKey3
         case geminiModel
+        case quetAnhQuaVPS
         case dungGeminiQuetAnh
         case hienThiNangSuatNhanVien
         case kieuSapXepThiDua
@@ -731,6 +734,7 @@ struct CaiDatDMX: Codable {
         geminiApiKey2: String = "",
         geminiApiKey3: String = "",
         geminiModel: String = CaiDatDMX.geminiModelMacDinh,
+        quetAnhQuaVPS: Bool = false,
         dungGeminiQuetAnh: Bool = false,
         hienThiNangSuatNhanVien: Bool = true,
         kieuSapXepThiDua: Int = 0,
@@ -769,6 +773,7 @@ struct CaiDatDMX: Codable {
         self.geminiApiKey2 = geminiApiKey2.trimmingCharacters(in: .whitespacesAndNewlines)
         self.geminiApiKey3 = geminiApiKey3.trimmingCharacters(in: .whitespacesAndNewlines)
         self.geminiModel = Self.chuanHoaModelQuetAnh(geminiModel)
+        self.quetAnhQuaVPS = quetAnhQuaVPS
         self.dungGeminiQuetAnh = dungGeminiQuetAnh
         self.hienThiNangSuatNhanVien = hienThiNangSuatNhanVien
         self.kieuSapXepThiDua = kieuSapXepThiDua
@@ -840,6 +845,11 @@ struct CaiDatDMX: Codable {
         let rawModel = (try? c.decode(String.self, forKey: .geminiModel))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let luuModelUD = UserDefaults.standard.string(forKey: Self.khoaUserDefaultsModelGemini)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         geminiModel = Self.chuanHoaModelQuetAnh(!luuModelUD.isEmpty ? luuModelUD : rawModel)
+        if UserDefaults.standard.object(forKey: Self.khoaUserDefaultsQuetQuaVPS) != nil {
+            quetAnhQuaVPS = UserDefaults.standard.bool(forKey: Self.khoaUserDefaultsQuetQuaVPS)
+        } else {
+            quetAnhQuaVPS = (try? c.decode(Bool.self, forKey: .quetAnhQuaVPS)) ?? false
+        }
         dungGeminiQuetAnh = (try? c.decode(Bool.self, forKey: .dungGeminiQuetAnh)) ?? (phuongPhapQuetThiDua == .gemini)
         if let hienNS = try? c.decode(Bool.self, forKey: .hienThiNangSuatNhanVien) {
             hienThiNangSuatNhanVien = hienNS
