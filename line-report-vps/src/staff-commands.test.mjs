@@ -742,7 +742,28 @@ test("Gemini rank cheer classifies Top / Middle / Bottom accurately, enforces mi
     generateStaffRankCheerMessage,
   } = await import("./staff-commands.mjs");
 
-  // 16 nhân viên chuẩn ĐMX: Top 1..3 = top, 4..13 = middle, 14..16 = bottom
+  // Siêu thị ít nhân sự (VD 5 NV): chỉ lấy 1 Top & 1 Bottom (hạng 2..4 là nhóm giữa)
+  assert.equal(classifyRankTier(1, 5).tier, "top");
+  assert.equal(classifyRankTier(2, 5).tier, "middle");
+  assert.equal(classifyRankTier(3, 5).tier, "middle");
+  assert.equal(classifyRankTier(4, 5).tier, "middle");
+  assert.equal(classifyRankTier(5, 5).tier, "bottom");
+
+  // 6..7 nhân viên: 2 Top & 2 Bottom
+  assert.equal(classifyRankTier(2, 6).tier, "top");
+  assert.equal(classifyRankTier(3, 6).tier, "middle");
+  assert.equal(classifyRankTier(4, 6).tier, "middle");
+  assert.equal(classifyRankTier(5, 6).tier, "bottom");
+  assert.equal(classifyRankTier(2, 7).tier, "top");
+  assert.equal(classifyRankTier(3, 7).tier, "middle");
+  assert.equal(classifyRankTier(5, 7).tier, "middle");
+  assert.equal(classifyRankTier(6, 7).tier, "bottom");
+
+  // >= 8 nhân viên chuẩn ĐMX (8 NV & 16 NV): 3 Top & 3 Bottom
+  assert.equal(classifyRankTier(3, 8).tier, "top");
+  assert.equal(classifyRankTier(4, 8).tier, "middle");
+  assert.equal(classifyRankTier(5, 8).tier, "middle");
+  assert.equal(classifyRankTier(6, 8).tier, "bottom");
   assert.equal(classifyRankTier(1, 16).tier, "top");
   assert.equal(classifyRankTier(3, 16).tier, "top");
   assert.equal(classifyRankTier(4, 16).tier, "middle");

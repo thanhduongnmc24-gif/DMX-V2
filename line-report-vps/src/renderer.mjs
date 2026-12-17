@@ -2107,10 +2107,19 @@ function buildEmployeeRankingData(dataset, { realtime = false } = {}) {
   };
 }
 
+export function getTopBottomQuota(totalCount) {
+  const n = Math.max(0, Math.floor(Number(totalCount) || 0));
+  if (n <= 0) return { topCount: 0, bottomCount: 0 };
+  if (n === 1) return { topCount: 1, bottomCount: 0 };
+  const k = n <= 5 ? 1 : n <= 7 ? 2 : 3;
+  return { topCount: k, bottomCount: k };
+}
+
 function getColumnRankBadge(rankNum, totalCount) {
   if (!rankNum || rankNum < 1) return null;
-  if (rankNum <= 3) return { text: `TOP ${rankNum}`, isTop: true };
-  if (totalCount >= 4 && rankNum > totalCount - 3) return { text: "BOTTOM", isTop: false };
+  const { topCount, bottomCount } = getTopBottomQuota(totalCount);
+  if (topCount > 0 && rankNum <= topCount) return { text: `TOP ${rankNum}`, isTop: true };
+  if (bottomCount > 0 && rankNum > totalCount - bottomCount) return { text: "BOTTOM", isTop: false };
   return null;
 }
 
@@ -2195,6 +2204,13 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
     ? `${targetLabel}   •   Tổng DT QĐ (Realtime): ${fmtNum(data.tongDTQD)}   •   Tổng SL: ${fmtInt(data.tongSL)}   •   DT QĐ Vay: ${fmtNum(data.tongVay)}`
     : `${targetLabel}   •   Tổng DT QĐ: ${fmtNum(data.tongDTQD)}   •   Tổng đơn: ${fmtInt(data.tongSL)}   •   Giờ công ST: ${fmtNum(data.tongGioST, 1)}h (HT: ${fmtNum(data.tongGioHT, 1)}h)   •   % HT TB: ${fmtPct(data.tbHT, 1)}`;
 
+  const { topCount, bottomCount } = getTopBottomQuota(list.length);
+  const topBottomNote = topCount > 0 && bottomCount > 0
+    ? `Đánh dấu nổi bật TOP ${topCount} dẫn đầu & BOTTOM ${bottomCount} cuối bảng`
+    : topCount > 0
+      ? `Đánh dấu nổi bật TOP ${topCount} dẫn đầu`
+      : "Bảng tổng hợp xếp hạng nhân viên";
+
   const hdr = drawHeader({
     width: W,
     kicker: `${dataset.donVi}  •  ${realtime ? "REALTIME" : "LŨY KẾ"}  •  NGÀY ${fmtDateVN(dataset.ngay)}${dataset.capNhatLuc ? `  •  Cập nhật: ${dataset.capNhatLuc}` : ""}`,
@@ -2202,8 +2218,8 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
       ? `BẢNG DOANH THU NHÂN VIÊN — REALTIME (${list.length} NV)`
       : `BẢNG XẾP HẠNG NHÂN VIÊN — LŨY KẾ (${list.length} NV • ${data.soMonThang} MÔN)`,
     subtitle: data.targetMoiNV > 0.0001
-      ? `Target doanh thu/NV: ${fmtNum(data.targetMoiNV, 1)} tr  •  Đánh dấu nổi bật TOP 3 dẫn đầu & BOTTOM 3 cuối bảng`
-      : `Đánh dấu nổi bật TOP 3 dẫn đầu & BOTTOM 3 cuối bảng`,
+      ? `Target doanh thu/NV: ${fmtNum(data.targetMoiNV, 1)} tr  •  ${topBottomNote}`
+      : topBottomNote,
     pillText: realtime ? "NV REALTIME" : "NV LŨY KẾ",
     pillColor: realtime ? "#F59E0B" : "#FACC15",
   });
@@ -2266,9 +2282,9 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
     list.forEach((nv, idx) => {
       const ry = y + headerH + idx * rowH;
       const hang = idx + 1;
-      const isTop3 = hang <= 3;
+      const isTop3 = topCount > 0 && hang <= topCount;
       const fromBottom = list.length - 1 - idx;
-      const isBottom3 = !isTop3 && list.length >= 4 && fromBottom < 3;
+      const isBottom3 = !isTop3 && bottomCount > 0 && fromBottom < bottomCount;
 
       const bg = isTop3
         ? topBgColors[idx]
@@ -2630,12 +2646,13 @@ function renderTeamHealthReport(dataset, fontFamily) {
   if (ds.length === 0) {
     body += `<text x="${W / 2}" y="${y + 72}" text-anchor="middle" font-size="14" font-weight="600" fill="#64748B">Chưa có dữ liệu nhân viên.</text>`;
   } else {
+    const { topCount, bottomCount } = getTopBottomQuota(ds.length);
     ds.forEach((nv, idx) => {
       const ry = y + 48 + idx * barRowH;
       const st = healthColor(nv.diem);
-      const isTop3 = idx < 3;
+      const isTop3 = topCount > 0 && idx < topCount;
       const fromBottom = ds.length - 1 - idx;
-      const isBottom3 = !isTop3 && ds.length >= 4 && fromBottom < 3;
+      const isBottom3 = !isTop3 && bottomCount > 0 && fromBottom < bottomCount;
       const rowBg = isTop3
         ? (idx === 0 ? "#FCF9CE" : idx === 1 ? "#F1F8F6" : "#FCEFDC")
         : isBottom3
@@ -3440,12 +3457,13 @@ function renderEventSvgForBot(dataset, ev, todayStr, family) {
     { bg: "#FEE2E2", fg: "#991B1B" },
   ];
 
+  const { topCount, bottomCount } = getTopBottomQuota(rows.length);
   const rowSvgs = rows.map((r, idx) => {
     const ry = tblY + headerH + idx * rowH;
     const hang = idx + 1;
-    const isTop3 = hang <= 3;
+    const isTop3 = topCount > 0 && hang <= topCount;
     const fromBottom = rows.length - 1 - idx;
-    const isBottom3 = !isTop3 && rows.length >= 4 && fromBottom < 3;
+    const isBottom3 = !isTop3 && bottomCount > 0 && fromBottom < bottomCount;
 
     const bg = isTop3
       ? topBgColors[idx]

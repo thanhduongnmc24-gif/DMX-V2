@@ -529,12 +529,13 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
 
         // Các dòng nhân viên
         let tongNV = ds.count
+        let (soTop, soBottom) = KhoDuLieu.soLuongTopBottom(tongNV: tongNV)
         var yDong: CGFloat = caoHeaderBang
         for (idx, row) in ds.enumerated() {
             let hang = idx + 1
-            let laTop3 = hang <= 3 && abs(row.tongDoanhThu) > 0.0001
+            let laTop3 = soTop > 0 && hang <= soTop && abs(row.tongDoanhThu) > 0.0001
             let viTriTuCuoi = tongNV - 1 - idx
-            let laBottom3 = (!laTop3) && (tongNV >= 4) && (viTriTuCuoi < 3) && (tongST > 0.0001)
+            let laBottom3 = (!laTop3) && (soBottom > 0) && (viTriTuCuoi < soBottom) && (tongST > 0.0001)
 
             let dongView = UIView(frame: CGRect(x: 0, y: yDong, width: rongBang, height: caoDong))
             if laTop3 {
@@ -576,7 +577,7 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
                 switch i {
                 case 0:
                     let lb = UILabel(frame: rect)
-                    lb.text = KhoDuLieu.huyChuongHang(hang)
+                    lb.text = KhoDuLieu.huyChuongHang(hang, gioiHanTop: soTop)
                     lb.font = .monospacedDigitSystemFont(ofSize: 12, weight: .bold)
                     lb.textColor = mauChuChinh
                     lb.textAlignment = .center
@@ -965,9 +966,10 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
         let caoDong: CGFloat = 48
         let hang = indexPath.row + 1
         let tongNV = danhSach.count
-        let laTop3 = hang <= 3 && abs(row.tongDoanhThu) > 0.0001
+        let (soTop, soBottom) = KhoDuLieu.soLuongTopBottom(tongNV: tongNV)
+        let laTop3 = soTop > 0 && hang <= soTop && abs(row.tongDoanhThu) > 0.0001
         let viTriTuCuoi = tongNV - 1 - indexPath.row
-        let laBottom3 = (!laTop3) && (tongNV >= 4) && (viTriTuCuoi < 3) && (tongDoanhThuSieuThi > 0.0001)
+        let laBottom3 = (!laTop3) && (soBottom > 0) && (viTriTuCuoi < soBottom) && (tongDoanhThuSieuThi > 0.0001)
         let cacRong = chieuRongCot
         let rongBang = tongChieuRongBang
 
@@ -1036,7 +1038,7 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
             switch i {
             case 0: // Hạng
                 let lb = UILabel(frame: rect)
-                lb.text = KhoDuLieu.huyChuongHang(hang)
+                lb.text = KhoDuLieu.huyChuongHang(hang, gioiHanTop: soTop)
                 lb.font = fontSo
                 lb.textColor = mauChuChinh
                 lb.textAlignment = .center
@@ -2103,13 +2105,14 @@ final class ManHinhGuiThongBaoEventNV: UIViewController, UITextViewDelegate {
             dong.append("Tổng DT Event hiện tại: \(tongDT.chuoiSoLieu) tr QĐ.")
         }
 
-        let top3 = danhSach.prefix(3).filter { abs($0.tongDoanhThu) > 0.0001 }
-        if !top3.isEmpty {
+        let soTopMau = max(1, KhoDuLieu.soLuongTopBottom(tongNV: danhSach.count).soTop)
+        let topList = danhSach.prefix(soTopMau).filter { abs($0.tongDoanhThu) > 0.0001 }
+        if !topList.isEmpty {
             let medals = ["🥇", "🥈", "🥉"]
-            let chuoiTop = top3.enumerated().map { idx, r in
-                "\(medals[idx]) \(tenNgan(r.nhanVien.hoTen)): \(r.tongDoanhThu.chuoiSoLieu)tr"
+            let chuoiTop = topList.enumerated().map { idx, r in
+                "\(medals[min(idx, medals.count - 1)]) \(tenNgan(r.nhanVien.hoTen)): \(r.tongDoanhThu.chuoiSoLieu)tr"
             }.joined(separator: " | ")
-            dong.append("Top 3: \(chuoiTop)")
+            dong.append("Top \(topList.count): \(chuoiTop)")
         }
         oNoiDung.text = dong.joined(separator: "\n")
         capNhatDemKyTu()

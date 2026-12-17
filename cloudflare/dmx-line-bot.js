@@ -1285,15 +1285,15 @@ function classifyRankTierOA(rank, total) {
     const isTop = r === 1;
     return { tier: isTop ? "top" : "bottom", tierLabel: isTop ? "🔥 TOP ĐẦU" : "🌱 NHÓM CUỐI", topCutoff: 1, bottomStart: 2 };
   }
-  if (n <= 4) {
+  if (n <= 5) {
     const tier = r <= 1 ? "top" : r >= n ? "bottom" : "middle";
-    return { tier, tierLabel: tier === "top" ? "🔥 TOP ĐẦU" : tier === "bottom" ? "🌱 NHÓM CUỐI" : "⚖️ NHÓM GIỮA", topCutoff: 1, bottomStart: n };
+    return { tier, tierLabel: tier === "top" ? "🔥 TOP 1 ĐẦU BẢNG" : tier === "bottom" ? "🌱 NHÓM CUỐI (BOTTOM)" : "⚖️ NHÓM GIỮA", topCutoff: 1, bottomStart: n };
   }
-  if (n <= 6) {
+  if (n <= 7) {
     const topCutoff = 2;
     const bottomStart = n - 1;
     const tier = r <= topCutoff ? "top" : r >= bottomStart ? "bottom" : "middle";
-    return { tier, tierLabel: tier === "top" ? "🔥 TOP ĐẦU" : tier === "bottom" ? "🌱 NHÓM CUỐI" : "⚖️ NHÓM GIỮA", topCutoff, bottomStart };
+    return { tier, tierLabel: tier === "top" ? `🔥 TOP ${r} ĐẦU BẢNG` : tier === "bottom" ? "🌱 NHÓM CUỐI (BOTTOM)" : "⚖️ NHÓM GIỮA", topCutoff, bottomStart };
   }
   const topCutoff = 3;
   const bottomStart = n - 2;

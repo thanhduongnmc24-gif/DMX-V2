@@ -1116,7 +1116,23 @@ extension KhoDuLieu {
         return nil
     }
 
-    static func huyChuongHang(_ hang: Int) -> String {
+    /// Quy tắc co giãn số lượng Top & Bottom theo quy mô nhân sự siêu thị:
+    /// - <= 0 NV: 0 Top, 0 Bottom
+    /// - 1 NV: 1 Top, 0 Bottom
+    /// - 2..5 NV: 1 Top, 1 Bottom (VD 5 NV -> 1 Top, 3 Giữa, 1 Bottom)
+    /// - 6..7 NV: 2 Top, 2 Bottom (6 NV -> 2 Top, 2 Giữa, 2 Bottom)
+    /// - >= 8 NV: 3 Top, 3 Bottom (chuẩn siêu thị đông nhân sự)
+    static func soLuongTopBottom(tongNV: Int) -> (soTop: Int, soBottom: Int) {
+        if tongNV <= 0 { return (0, 0) }
+        if tongNV == 1 { return (1, 0) }
+        let k = tongNV <= 5 ? 1 : (tongNV <= 7 ? 2 : 3)
+        return (k, k)
+    }
+
+    static func huyChuongHang(_ hang: Int, gioiHanTop: Int = 3) -> String {
+        guard gioiHanTop > 0, hang >= 1, hang <= gioiHanTop else {
+            return "\(hang)"
+        }
         switch hang {
         case 1: return "🥇"
         case 2: return "🥈"

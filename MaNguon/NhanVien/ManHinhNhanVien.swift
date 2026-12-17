@@ -594,10 +594,11 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         let row = danhSach[indexPath.row]
         let caoDong = tinhChieuCaoDongNV(row)
         let tongNV = danhSach.count
+        let (soTop, soBottom) = KhoDuLieu.soLuongTopBottom(tongNV: tongNV)
         let hang = indexPath.row + 1
-        let laTop3 = hang <= 3
+        let laTop3 = soTop > 0 && hang <= soTop
         let viTriTuCuoi = tongNV - 1 - indexPath.row // 0 = cuối bảng, 1 = áp chót, 2 = thứ 3 từ dưới lên
-        let laBottom3 = (!laTop3) && (tongNV >= 4) && (viTriTuCuoi < 3)
+        let laBottom3 = (!laTop3) && (soBottom > 0) && (viTriTuCuoi < soBottom)
         let cacRong = chieuRongCot
         let rongBang = tongChieuRongBang
         let laRT = (cheDoDoanhThu == .realtime)
@@ -672,8 +673,8 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
 
         func nhanTopBottom(choHang hangCot: Int?) -> (chu: String, laTop: Bool)? {
             guard let h = hangCot, h >= 1 else { return nil }
-            if h <= 3 { return ("TOP \(h)", true) }
-            if tongNV >= 4 && h > tongNV - 3 { return ("BOTTOM", false) }
+            if soTop > 0 && h <= soTop { return ("TOP \(h)", true) }
+            if soBottom > 0 && h > tongNV - soBottom { return ("BOTTOM", false) }
             return nil
         }
 
@@ -789,7 +790,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                 switch i {
                 case 0: // HẠNG
                     let lb = UILabel(frame: rect)
-                    lb.text = KhoDuLieu.huyChuongHang(hang)
+                    lb.text = KhoDuLieu.huyChuongHang(hang, gioiHanTop: soTop)
                     lb.font = fontDongNhat
                     lb.textColor = mauChuChinhDong
                     lb.textAlignment = .center
@@ -857,7 +858,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                 switch i {
                 case 0:
                     let lb = UILabel(frame: rect)
-                    lb.text = KhoDuLieu.huyChuongHang(hang)
+                    lb.text = KhoDuLieu.huyChuongHang(hang, gioiHanTop: soTop)
                     lb.font = fontDongNhat
                     lb.textColor = mauChuChinhDong
                     lb.textAlignment = .center

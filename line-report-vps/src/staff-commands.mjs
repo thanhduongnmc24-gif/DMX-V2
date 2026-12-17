@@ -688,30 +688,30 @@ export function classifyRankTier(rank, total) {
       bottomStart: 2,
     };
   }
-  if (n <= 4) {
+  if (n <= 5) {
     const topCutoff = 1;
     const bottomStart = n;
     const tier = r <= topCutoff ? "top" : r >= bottomStart ? "bottom" : "middle";
     return {
       tier,
-      tierLabel: tier === "top" ? "🔥 TOP ĐẦU" : tier === "bottom" ? "🌱 NHÓM CUỐI" : "⚖️ NHÓM GIỮA",
+      tierLabel: tier === "top" ? "🔥 TOP 1 ĐẦU BẢNG" : tier === "bottom" ? "🌱 NHÓM CUỐI (BOTTOM)" : "⚖️ NHÓM GIỮA",
       topCutoff,
       bottomStart,
     };
   }
-  if (n <= 6) {
+  if (n <= 7) {
     const topCutoff = 2;
     const bottomStart = n - 1;
     const tier = r <= topCutoff ? "top" : r >= bottomStart ? "bottom" : "middle";
     return {
       tier,
-      tierLabel: tier === "top" ? "🔥 TOP ĐẦU" : tier === "bottom" ? "🌱 NHÓM CUỐI" : "⚖️ NHÓM GIỮA",
+      tierLabel: tier === "top" ? `🔥 TOP ${r} ĐẦU BẢNG` : tier === "bottom" ? "🌱 NHÓM CUỐI (BOTTOM)" : "⚖️ NHÓM GIỮA",
       topCutoff,
       bottomStart,
     };
   }
 
-  // Chuẩn ĐMX (>= 7 NV): Top 3 đầu = TOP, 3 cuối = BOTTOM, khoảng giữa = MIDDLE
+  // Chuẩn ĐMX (>= 8 NV): Top 3 đầu = TOP, 3 cuối = BOTTOM, khoảng giữa = MIDDLE
   const topCutoff = 3;
   const bottomStart = n - 2;
   const tier = r <= topCutoff ? "top" : r >= bottomStart ? "bottom" : "middle";

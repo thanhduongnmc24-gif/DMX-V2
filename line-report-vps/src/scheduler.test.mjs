@@ -844,6 +844,81 @@ test("renderEmployeeRankingReport (Lũy kế & Realtime) mirrors iOS Staff tab: 
   assert.match(rt.svg, /#F9D3D2/);
 });
 
+test("renderEmployeeRankingReport & renderTeamHealthReport adapt to small stores (5 NV -> 1 TOP & 1 BOTTOM, not 3 TOP)", async () => {
+  const { getTopBottomQuota } = await import("./renderer.mjs");
+  assert.deepEqual(getTopBottomQuota(0), { topCount: 0, bottomCount: 0 });
+  assert.deepEqual(getTopBottomQuota(1), { topCount: 1, bottomCount: 0 });
+  assert.deepEqual(getTopBottomQuota(5), { topCount: 1, bottomCount: 1 });
+  assert.deepEqual(getTopBottomQuota(6), { topCount: 2, bottomCount: 2 });
+  assert.deepEqual(getTopBottomQuota(7), { topCount: 2, bottomCount: 2 });
+  assert.deepEqual(getTopBottomQuota(8), { topCount: 3, bottomCount: 3 });
+
+  const dsNV5 = [
+    { maNV: "2001", hoTen: "Nhân Viên Một" },
+    { maNV: "2002", hoTen: "Nhân Viên Hai" },
+    { maNV: "2003", hoTen: "Nhân Viên Ba" },
+    { maNV: "2004", hoTen: "Nhân Viên Bốn" },
+    { maNV: "2005", hoTen: "Nhân Viên Năm" },
+  ];
+  const dataset5 = {
+    empty: false,
+    ngay: "2026-12-04",
+    updatedAt: "2026-12-04T09:00:00Z",
+    capNhatLuc: "16:00 04/12",
+    donVi: "ĐMX MINI 5 NV",
+    caiDat: {
+      phanTramTargetLuyKe: 100,
+      phanTramTargetRealtime: 100,
+      danhSachNhanVien: dsNV5,
+      danhSachCumTuLocBo: [],
+    },
+    duLieu: {
+      doanhThu: { doanhThuQuyDoi: 300, targetQuyDoi: 500 },
+      doanhThuRealtime: { doanhThuQuyDoi: 50, targetQuyDoi: 50 },
+      danhSachThiDua: [
+        { tenNganhHang: "Tivi", tenNganhHangGoc: "Tivi", thucHien: 50, target: 50 },
+      ],
+      thiDuaNhanVien: {
+        tivi: { "2001": 20, "2002": 14, "2003": 10, "2004": 5, "2005": 1 },
+      },
+      doanhThuNhanVien: [
+        { maNV: "2001", hoTen: "Nhân Viên Một", doanhThuQD: 120, soLuong: 10, gioCong: 40 },
+        { maNV: "2002", hoTen: "Nhân Viên Hai", doanhThuQD: 85, soLuong: 8, gioCong: 40 },
+        { maNV: "2003", hoTen: "Nhân Viên Ba", doanhThuQD: 50, soLuong: 5, gioCong: 40 },
+        { maNV: "2004", hoTen: "Nhân Viên Bốn", doanhThuQD: 30, soLuong: 3, gioCong: 40 },
+        { maNV: "2005", hoTen: "Nhân Viên Năm", doanhThuQD: 15, soLuong: 2, gioCong: 40 },
+      ],
+      doanhThuNhanVienRealtime: [
+        { maNV: "2001", hoTen: "Nhân Viên Một", doanhThuQD: 20, soLuong: 2 },
+        { maNV: "2002", hoTen: "Nhân Viên Hai", doanhThuQD: 13, soLuong: 1 },
+        { maNV: "2003", hoTen: "Nhân Viên Ba", doanhThuQD: 9, soLuong: 1 },
+        { maNV: "2004", hoTen: "Nhân Viên Bốn", doanhThuQD: 5, soLuong: 1 },
+        { maNV: "2005", hoTen: "Nhân Viên Năm", doanhThuQD: 3, soLuong: 1 },
+      ],
+    },
+    monthDays: [],
+  };
+
+  const lk5 = renderReportSvg("xep_hang_nv_luyke", dataset5);
+  assert.ok(lk5?.svg);
+  assert.match(lk5.svg, /Đánh dấu nổi bật TOP 1 dẫn đầu &amp; BOTTOM 1 cuối bảng/);
+  assert.match(lk5.svg, /TOP 1/);
+  assert.doesNotMatch(lk5.svg, /TOP 2/);
+  assert.doesNotMatch(lk5.svg, /TOP 3/);
+  assert.match(lk5.svg, /#FCF9CE/);      // Hạng 1: Top 1 bg
+  assert.doesNotMatch(lk5.svg, /#F1F8F6/); // Không tô màu Top 2
+  assert.doesNotMatch(lk5.svg, /#FCEFDC/); // Không tô màu Top 3
+  assert.match(lk5.svg, /#F9D3D2/);      // Hạng 5: Bottom 1 bg
+  assert.doesNotMatch(lk5.svg, /#FAE6E7/); // Không tô màu Bottom áp chót
+  assert.doesNotMatch(lk5.svg, /#FDF3F2/); // Không tô màu Bottom thứ 3 từ dưới
+
+  const sk5 = renderReportSvg("bieu_do_suc_khoe_nv", dataset5);
+  assert.ok(sk5?.svg);
+  assert.match(sk5.svg, /TOP 1/);
+  assert.doesNotMatch(sk5.svg, /TOP 2/);
+  assert.doesNotMatch(sk5.svg, /TOP 3/);
+});
+
 test("renderSingleEmployeeHealth (sk_<maNV>) mirrors compact iOS app detail layout with 8-column competition table", () => {
   const dataset = {
     empty: false,

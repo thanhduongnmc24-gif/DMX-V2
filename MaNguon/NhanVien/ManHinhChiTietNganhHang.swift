@@ -600,8 +600,9 @@ final class ManHinhChiTietNganhHang: UIViewController, UITableViewDataSource, UI
 
         let fontDongNhat = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold)
 
+        let soTopNganh = KhoDuLieu.soLuongTopBottom(tongNV: danhSachXepHang.count).soTop
         let nhanHang = UILabel()
-        nhanHang.text = KhoDuLieu.huyChuongHang(hang)
+        nhanHang.text = KhoDuLieu.huyChuongHang(hang, gioiHanTop: soTopNganh)
         nhanHang.font = fontDongNhat
         nhanHang.textAlignment = .center
         nhanHang.numberOfLines = 0
@@ -855,7 +856,8 @@ final class ManHinhChiTietNganhHang: UIViewController, UITableViewDataSource, UI
                 UIBezierPath(roundedRect: CGRect(x: le, y: y + 3, width: pctW, height: caoDong - 6), cornerRadius: 8).fill()
 
                 let yGiua = y + (caoDong - 20) / 2
-                (KhoDuLieu.huyChuongHang(hang) as NSString).draw(in: CGRect(x: le + 6, y: yGiua, width: 28, height: 22), withAttributes: [
+                let soTopNganh = KhoDuLieu.soLuongTopBottom(tongNV: soNV).soTop
+                (KhoDuLieu.huyChuongHang(hang, gioiHanTop: soTopNganh) as NSString).draw(in: CGRect(x: le + 6, y: yGiua, width: 28, height: 22), withAttributes: [
                     .font: fontDong,
                     .foregroundColor: UIColor.darkGray,
                     .paragraphStyle: pCenter
