@@ -734,3 +734,347 @@ test("end-to-end scheduler.mjs enforces ticked lenhBotNhanVienDuocDung, rejects 
     if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
   }
 });
+
+test("Gemini rank cheer classifies Top / Middle / Bottom accurately, enforces middle warning+climb prompt, and generates distinct messages on consecutive calls", async () => {
+  const {
+    classifyRankTier,
+    evaluateEmployeeStoreRank,
+    generateStaffRankCheerMessage,
+  } = await import("./staff-commands.mjs");
+
+  // 16 nhân viên chuẩn ĐMX: Top 1..3 = top, 4..13 = middle, 14..16 = bottom
+  assert.equal(classifyRankTier(1, 16).tier, "top");
+  assert.equal(classifyRankTier(3, 16).tier, "top");
+  assert.equal(classifyRankTier(4, 16).tier, "middle");
+  assert.equal(classifyRankTier(9, 16).tier, "middle");
+  assert.equal(classifyRankTier(13, 16).tier, "middle");
+  assert.equal(classifyRankTier(14, 16).tier, "bottom");
+  assert.equal(classifyRankTier(16, 16).tier, "bottom");
+
+  const dsNV = Array.from({ length: 8 }, (_, idx) => ({
+    maNV: String(1001 + idx),
+    hoTen: `Nhân Viên ${idx + 1}`,
+  }));
+  const dataset = {
+    ngay: "2026-12-17",
+    tenSieuThi: "ĐMX 275 Quang Trung",
+    caiDat: { danhSachNhanVien: dsNV },
+    duLieu: {
+      doanhThuNhanVien: dsNV.map((nv, idx) => ({
+        maNV: nv.maNV,
+        hoTen: nv.hoTen,
+        doanhThuQD: (8 - idx) * 30, // 240, 210, 180, 150, 120, 90, 60, 30
+        soLuong: (8 - idx) * 3,
+      })),
+    },
+  };
+
+  // Top đầu (1001 - Hạng 1/8), Top giữa (1005 - Hạng 5/8: cách Top 3 = 2 bậc, cách Bottom = 1 bậc), Top cuối (1008 - Hạng 8/8)
+  const evTop = evaluateEmployeeStoreRank(dataset, dsNV[0]);
+  const evMid = evaluateEmployeeStoreRank(dataset, dsNV[4]);
+  const evBot = evaluateEmployeeStoreRank(dataset, dsNV[7]);
+
+  assert.equal(evTop.rankLK, 1);
+  assert.equal(evTop.tierLK, "top");
+  assert.equal(evMid.rankLK, 5);
+  assert.equal(evMid.tierLK, "middle");
+  assert.equal(evMid.ranksToTopLK, 2);
+  assert.equal(evMid.ranksAboveBottomLK, 1);
+  assert.equal(evBot.rankLK, 8);
+  assert.equal(evBot.tierLK, "bottom");
+
+  // Kiểm tra gọi Gemini API thật với mock fetch
+  const capturedPrompts = [];
+  let callCounter = 0;
+  const mockFetch = async (_url, init) => {
+    callCounter += 1;
+    const body = JSON.parse(init.body);
+    const userPrompt = body.contents[0].parts[0].text;
+    const sysPrompt = body.systemInstruction.parts[0].text;
+    capturedPrompts.push({ sysPrompt, userPrompt });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: `Câu Gemini hài hước lần #${callCounter} cực kỳ mới mẻ dành riêng cho bạn trên sàn Điện Máy Xanh! 🚀😂`,
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    };
+  };
+
+  const fakeKey = "AIzaSyTestGeminiKeyForStaffCheer123456";
+  const replyMid1 = await generateStaffRankCheerMessage({
+    employee: dsNV[4],
+    storeEvaluations: [evMid],
+    commandKey: "sk",
+    geminiKeys: [fakeKey],
+    fetchImpl: mockFetch,
+  });
+  const replyMid2 = await generateStaffRankCheerMessage({
+    employee: dsNV[4],
+    storeEvaluations: [evMid],
+    commandKey: "sk",
+    geminiKeys: [fakeKey],
+    fetchImpl: mockFetch,
+  });
+
+  assert.notEqual(replyMid1, replyMid2);
+  assert.match(capturedPrompts[0].userPrompt, /TOP Ở GIỮA/);
+  assert.match(capturedPrompts[0].userPrompt, /cách nhóm Top đầu 2 bậc/);
+  assert.match(capturedPrompts[0].userPrompt, /chỉ còn cách nhóm Bottom đúng 1 bậc/);
+  // Lần gọi thứ 2 phải đính kèm câu lần 1 vào danh sách cấm lặp lại
+  assert.match(capturedPrompts[1].userPrompt, /CÁC CÂU ĐÃ GỬI TRƯỚC ĐÓ/);
+  assert.match(capturedPrompts[1].userPrompt, /Câu Gemini hài hước lần #1/);
+
+  // Kiểm tra fallback offline cũng tạo ra các câu khác nhau giữa các lần gọi liên tiếp
+  const fb1 = await generateStaffRankCheerMessage({
+    employee: dsNV[0],
+    storeEvaluations: [evTop],
+    commandKey: "dt",
+    geminiKeys: [],
+  });
+  const fb2 = await generateStaffRankCheerMessage({
+    employee: dsNV[0],
+    storeEvaluations: [evTop],
+    commandKey: "dt",
+    geminiKeys: [],
+  });
+  assert.notEqual(fb1, fb2);
+});
+
+test("end-to-end multi-supermarket lookup on Bot VPS returns ALL stores data & health images for an employee assigned in multiple stores/groups", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "dmx-multistore-cmd-"));
+  try {
+    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs", "staff-commands.mjs"]) {
+      const content = await readFile(join(srcDir, file), "utf8");
+      await writeFile(join(folder, file), content);
+    }
+
+    await writeFile(
+      join(folder, "renderer.mjs"),
+      `
+      export const CORE_REPORT_TYPES = ["luyke_du_kien"];
+      export function listEmployeeHealthTypes() { return []; }
+      export function normalizeReportType(t) { return String(t || "").toLowerCase(); }
+      export function mergeMonthDataset(days, store) {
+        return {
+          empty: false,
+          ngay: days[0]?.ngay || "2026-12-17",
+          tenSieuThi: store?.ten_sieu_thi || "",
+          maSieuThi: store?.ma_sieu_thi || "",
+          caiDat: store?.cai_dat || {},
+          duLieu: days[0]?.du_lieu || {},
+        };
+      }
+      export async function renderReportJpeg(type, dataset) {
+        return {
+          reportType: type,
+          date: "2026-12-17",
+          buffer: Buffer.from("JPG_" + type + "_" + dataset.maSieuThi),
+          text: type + " - " + dataset.tenSieuThi,
+        };
+      }
+    `
+    );
+
+    const now = Date.now();
+    const stateFile = join(folder, "state.json");
+    await writeFile(
+      stateFile,
+      JSON.stringify({
+        groupBinders: {
+          "c-store275": { binderMid: "ua0000000000000000000000000000001", binderName: "QL 275", groupName: "ĐMX 275" },
+          "c-store512": { binderMid: "ua0000000000000000000000000000009", binderName: "QL 512", groupName: "ĐMX 512" },
+        },
+        groupLastSeen: {},
+        groupCommandLastSeen: {
+          "c-store275": { createdTime: now - 60_000, messageId: "m0" },
+          "c-store512": { createdTime: now - 60_000, messageId: "m0" },
+        },
+        dmCommandLastSeen: {},
+        trackedMentions: [],
+      })
+    );
+
+    await writeFile(
+      join(folder, "api.mjs"),
+      `
+      export function isVpsR2UploadConfigured() { return false; }
+      export async function uploadRenderedImageToR2() { return { ok: false, skipped: true }; }
+      export async function vpsFetchSchedulesAndReminders() {
+        return {
+          schedules: [],
+          reminders: [],
+          groups: [
+            { line_group_id: "c-store275", nguoi_dung_id: "uid-275", sieu_thi_id: "sid-275", ten_nhom: "Nhóm ĐMX 275" },
+            { line_group_id: "c-store512", nguoi_dung_id: "uid-512", sieu_thi_id: "sid-512", ten_nhom: "Nhóm ĐMX 512" },
+          ],
+          stores: [
+            { nguoi_dung_id: "uid-275", sieu_thi_id: "sid-275", ma_sieu_thi: "275QT", ten_sieu_thi: "ĐMX 275 Quang Trung" },
+            { nguoi_dung_id: "uid-512", sieu_thi_id: "sid-512", ma_sieu_thi: "512ST", ten_sieu_thi: "ĐMX 512 Sơn Tịnh" },
+          ],
+        };
+      }
+      export async function vpsCheckScheduleActive() { return false; }
+      export async function vpsMarkScheduleSent() {}
+      export async function vpsBindGroup() { throw new Error("Unexpected"); }
+      export async function vpsCheckSentImage() { return null; }
+      export async function vpsMarkSentImage() {}
+      export async function vpsFetchSyncCandidates() { return []; }
+      export async function vpsLoadStoreDataset(uid, sid) {
+        if (sid === "sid-275") {
+          return {
+            store: {
+              id: "sid-275",
+              ma_sieu_thi: "275QT",
+              ten_sieu_thi: "ĐMX 275 Quang Trung",
+              cai_dat: {
+                danhSachNhanVien: [
+                  { maNV: "24939", hoTen: "Phan Hoàng Sơn", taiKhoanLine: "ub0000000000000000000000000000002" },
+                  { maNV: "116719", hoTen: "Đinh Thị Quỳnh Nga", taiKhoanLine: "" },
+                ],
+              },
+            },
+            days: [{
+              ngay: "2026-12-17",
+              du_lieu: {
+                doanhThuNhanVien: [
+                  { maNV: "24939", hoTen: "Phan Hoàng Sơn", doanhThuQD: 210.5, target: 200, soLuong: 25 },
+                  { maNV: "116719", hoTen: "Đinh Thị Quỳnh Nga", doanhThuQD: 140.0, target: 200, soLuong: 16 },
+                ],
+                doanhThuNhanVienRealtime: [
+                  { maNV: "24939", hoTen: "Phan Hoàng Sơn", doanhThuQD: 18.2, target: 15, soLuong: 3 },
+                ],
+              },
+            }],
+          };
+        }
+        return {
+          store: {
+            id: "sid-512",
+            ma_sieu_thi: "512ST",
+            ten_sieu_thi: "ĐMX 512 Sơn Tịnh",
+            cai_dat: {
+              danhSachNhanVien: [
+                { maNV: "24939", hoTen: "Phan Hoàng Sơn", taiKhoanLine: "ub0000000000000000000000000000002" },
+                { maNV: "88801", hoTen: "Trần Văn A", taiKhoanLine: "" },
+                { maNV: "88802", hoTen: "Lê Thị B", taiKhoanLine: "" },
+              ],
+            },
+          },
+          days: [{
+            ngay: "2026-12-17",
+            du_lieu: {
+              doanhThuNhanVien: [
+                { maNV: "88801", hoTen: "Trần Văn A", doanhThuQD: 310.0, target: 250, soLuong: 30 },
+                { maNV: "24939", hoTen: "Phan Hoàng Sơn", doanhThuQD: 95.5, target: 150, soLuong: 11 },
+                { maNV: "88802", hoTen: "Lê Thị B", doanhThuQD: 40.0, target: 150, soLuong: 5 },
+              ],
+              doanhThuNhanVienRealtime: [
+                { maNV: "24939", hoTen: "Phan Hoàng Sơn", doanhThuQD: 7.3, target: 10, soLuong: 2 },
+              ],
+            },
+          }],
+        };
+      }
+    `
+    );
+
+    await writeFile(
+      join(folder, "client.mjs"),
+      `
+      import { appendFileSync } from "node:fs";
+      const sentTexts = [];
+      const sentImages = [];
+      process.on("exit", () => appendFileSync(process.env.DMX_TEST_OUT, JSON.stringify({ sentTexts, sentImages }) + "\\n"));
+      const now = ${now};
+      export async function createLineClient() {
+        const chat275 = {
+          mid: "c-store275",
+          name: "Nhóm ĐMX 275",
+          raw: { extra: { groupExtra: { memberMids: { u_bot: 1, ub0000000000000000000000000000002: 1 } } } },
+          fetchMessages: async () => [],
+        };
+        const chat512 = {
+          mid: "c-store512",
+          name: "Nhóm ĐMX 512",
+          raw: { extra: { groupExtra: { memberMids: { u_bot: 1, ub0000000000000000000000000000002: 1 } } } },
+          fetchMessages: async () => [],
+        };
+        return {
+          base: {
+            profile: { mid: "u_bot" },
+            talk: {
+              getAllChatMids: async () => ({ invitedChatMids: [] }),
+              getContacts: async () => [
+                { mid: "ub0000000000000000000000000000002", displayName: "QNG/275/Sơn/24939" },
+              ],
+              getRecentMessagesV2: async ({ messageBoxId }) => {
+                if (messageBoxId === "ub0000000000000000000000000000002") {
+                  return [
+                    { id: "dm1", text: "dt", from: "ub0000000000000000000000000000002", createdTime: now - 30_000 },
+                    { id: "dm2", text: "sk", from: "ub0000000000000000000000000000002", createdTime: now - 20_000 },
+                    { id: "dm3", text: "myid", from: "ub0000000000000000000000000000002", createdTime: now - 10_000 },
+                  ];
+                }
+                return [];
+              },
+              sendMessage: async (input) => { sentTexts.push(input); return {}; },
+            },
+            obs: {
+              uploadMediaByE2EE: async (input) => { sentImages.push({ to: input.to, filename: input.filename }); return {}; },
+            },
+          },
+          client: { fetchJoinedChats: async () => [chat275, chat512] },
+        };
+      }
+    `
+    );
+
+    const output = join(folder, "result.jsonl");
+    const run = spawnSync(process.execPath, [join(folder, "scheduler.mjs"), "--once"], {
+      encoding: "utf8",
+      env: { ...process.env, DMX_TEST_OUT: output, DMX_STATE_PATH: stateFile },
+      timeout: 10_000,
+    });
+    assert.equal(run.status, 0, run.stderr);
+
+    const res = JSON.parse((await readFile(output, "utf8")).trim());
+    const sonTexts = res.sentTexts.filter((m) => m.to === "ub0000000000000000000000000000002");
+    assert.equal(sonTexts.length, 3);
+
+    // 1. Lệnh dt trả về ĐẦY ĐỦ cả 2 siêu thị + Tổng đóng góp (210,5 + 95,5 = 306) + Lời nhắn AI Truyền Lửa
+    assert.match(sonTexts[0].text, /ĐA SIÊU THỊ \(2 siêu thị\)/);
+    assert.match(sonTexts[0].text, /306/); // Tổng DT QĐ 2 siêu thị
+    assert.match(sonTexts[0].text, /ĐMX 275 Quang Trung/);
+    assert.match(sonTexts[0].text, /210,5/);
+    assert.match(sonTexts[0].text, /ĐMX 512 Sơn Tịnh/);
+    assert.match(sonTexts[0].text, /95,5/);
+    assert.match(sonTexts[0].text, /Góc AI Truyền Lửa/);
+    // Không lộ số liệu của đồng nghiệp
+    assert.doesNotMatch(sonTexts[0].text, /Trần Văn A|Lê Thị B|Quỳnh Nga|310/);
+
+    // 2. Lệnh sk gửi ĐỦ 2 ảnh sức khỏe của cả 2 siêu thị + tin nhắn tổng hợp
+    assert.equal(res.sentImages.length, 2);
+    assert.match(sonTexts[1].text, /HỒ SƠ SỨC KHỎE ĐA SIÊU THỊ \(2 siêu thị\)/);
+    assert.match(sonTexts[1].text, /ĐMX 275 Quang Trung/);
+    assert.match(sonTexts[1].text, /ĐMX 512 Sơn Tịnh/);
+    assert.match(sonTexts[1].text, /Góc AI Truyền Lửa/);
+
+    // 3. Lệnh myid liệt kê rõ cả 2 siêu thị đang gắn
+    assert.match(sonTexts[2].text, /Đang gắn tại 2 siêu thị/);
+    assert.match(sonTexts[2].text, /ĐMX 275 Quang Trung/);
+    assert.match(sonTexts[2].text, /ĐMX 512 Sơn Tịnh/);
+  } finally {
+    if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
+  }
+});

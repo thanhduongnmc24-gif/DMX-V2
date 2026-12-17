@@ -39,17 +39,26 @@ const {
 } = rendererMod;
 const renderMultiReportJpegs = rendererMod.renderMultiReportJpegs || (async () => []);
 import {
+  appendPersonalRankCheerToStoreReport,
+  evaluateEmployeeStoreRank,
+  extractGeminiKeysFromStores,
+  filterMatchedStoresByArg,
   formatAmbiguousEmployeeMessage,
   formatForbiddenOtherEmployeeMessage,
   formatGroupMemberIdsDM,
   formatInvalidCommandMessage,
+  formatMultiStorePersonalRevenueText,
   formatMyIdText,
   formatNoPermissionMessage,
+  formatPersonalHealthCaptionText,
   formatPersonalRevenueText,
   formatStaffHelpText,
   formatUnlinkedEmployeeMessage,
+  generateStaffRankCheerMessage,
   getAllowedStaffCommands,
+  getUnionAllowedStaffCommands,
   isArgForbiddenForEmployee,
+  matchEmployeeAcrossStores,
   matchEmployeeForSender,
   parseStaffCommand,
 } from "./staff-commands.mjs";
@@ -366,6 +375,8 @@ async function loadStoreDataset(userId, sieuThiId) {
     fallbackDate: todayVN,
   });
   dataset.storeUpdatedAt = String(storeRow?.ngay_cap_nhat || "");
+  dataset.tenSieuThi = String(dataset.tenSieuThi || storeRow?.ten_sieu_thi || dataset.donVi || "").trim();
+  dataset.maSieuThi = String(storeRow?.ma_sieu_thi || dataset.maSieuThi || "").trim();
   return dataset;
 }
 
@@ -767,6 +778,8 @@ let lastSchedVer = 0;
 let cachedSchedules = [];
 let cachedReminders = [];
 let cachedGroups = [];
+let cachedStores = [];
+let currentGroupStoreMap = new Map();
 const warnedEmptyMessageBox = new Set();
 const commandDatasetCache = new Map(); // storeKey -> { dataset, expiresAt, dataVer }
 const COMMAND_DATASET_TTL_MS = 60_000;
@@ -818,6 +831,61 @@ async function loadDatasetForStaffCommand(userId, sieuThiId) {
   return dataset;
 }
 
+function collectKnownStoreInfos(groupStoreMap = currentGroupStoreMap, priorityStoreInfo = null) {
+  const unique = [];
+  const seen = new Set();
+  const pushInfo = (uidRaw, sidRaw, tenNhomRaw = "") => {
+    const uid = String(uidRaw || "").trim();
+    const sid = String(sidRaw || "").trim();
+    if (!uid || !sid) return;
+    const key = `${uid}:${sid}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    unique.push({
+      nguoiDungId: uid,
+      sieuThiId: sid,
+      tenNhom: String(tenNhomRaw || "").trim(),
+    });
+  };
+
+  if (priorityStoreInfo) {
+    pushInfo(priorityStoreInfo.nguoiDungId, priorityStoreInfo.sieuThiId, priorityStoreInfo.tenNhom);
+  }
+  if (groupStoreMap && typeof groupStoreMap.values === "function") {
+    for (const info of groupStoreMap.values()) {
+      pushInfo(info?.nguoiDungId, info?.sieuThiId, info?.tenNhom);
+    }
+  }
+  for (const st of Array.isArray(cachedStores) ? cachedStores : []) {
+    pushInfo(st?.nguoi_dung_id ?? st?.nguoiDungId, st?.sieu_thi_id ?? st?.id ?? st?.sieuThiId, st?.ten_sieu_thi ?? st?.tenNhom);
+  }
+  for (const cand of Array.isArray(pendingR2Candidates) ? pendingR2Candidates : []) {
+    pushInfo(cand?.nguoi_dung_id, cand?.id ?? cand?.sieu_thi_id, cand?.ten_sieu_thi);
+  }
+  return unique;
+}
+
+async function loadAllKnownStoreEntries(storeInfos = [], preloadedDataset = null, preloadedInfo = null) {
+  const entries = [];
+  const preKey = preloadedInfo?.nguoiDungId && preloadedInfo?.sieuThiId
+    ? `${preloadedInfo.nguoiDungId}:${preloadedInfo.sieuThiId}`
+    : "";
+  for (const info of Array.isArray(storeInfos) ? storeInfos : []) {
+    const key = `${info.nguoiDungId}:${info.sieuThiId}`;
+    if (preloadedDataset && key === preKey) {
+      entries.push({ info, dataset: preloadedDataset });
+      continue;
+    }
+    try {
+      const ds = await loadDatasetForStaffCommand(info.nguoiDungId, info.sieuThiId);
+      if (ds) entries.push({ info, dataset: ds });
+    } catch (err) {
+      console.error(`STAFF_CMD_DATASET_FAILED=${key}`, err);
+    }
+  }
+  return entries;
+}
+
 function resolveStaffReplyTarget(senderMid, sourceGroupMid) {
   const mid = String(senderMid || "").trim();
   if (!mid) return "";
@@ -827,7 +895,14 @@ function resolveStaffReplyTarget(senderMid, sourceGroupMid) {
   return mid;
 }
 
-async function handleStaffInteractiveCommand({ chat = null, senderMid, parsedCmd, groupStoreInfo, preloadedDataset = null }) {
+async function handleStaffInteractiveCommand({
+  chat = null,
+  senderMid,
+  parsedCmd,
+  groupStoreInfo,
+  preloadedDataset = null,
+  allLoadedStores = null,
+}) {
   if (!senderMid || !parsedCmd) return;
   const sourceGroupMid = chat?.mid || "";
   const replyTarget = resolveStaffReplyTarget(senderMid, sourceGroupMid);
@@ -836,7 +911,7 @@ async function handleStaffInteractiveCommand({ chat = null, senderMid, parsedCmd
   const getName = await resolveContactNames([senderMid]);
   const cachedContact = contactNameCache.get(senderMid);
   const senderDisplayName = getName(senderMid, "");
-  const senderNames = [cachedContact?.overrideName, cachedContact?.displayName].filter(Boolean);
+  const senderNames = [cachedContact?.overrideName, cachedContact?.displayName, senderDisplayName].filter(Boolean);
 
   // 1. Lệnh /layid, /idnv, /dsid — chỉ chủ gắn nhóm (Admin) dùng trong nhóm -> tách Tên-MSNV / Tên/MSNV,
   // ưu tiên nhờ Bot OA gửi tin nhắn riêng cho Admin (sẵn sàng copy-paste vào App), dự phòng gửi qua DM Bot VPS.
@@ -890,24 +965,32 @@ async function handleStaffInteractiveCommand({ chat = null, senderMid, parsedCmd
     return;
   }
 
-  // Nạp dữ liệu siêu thị gắn với nhóm / nhân viên
-  let dataset = preloadedDataset || null;
-  let matchResult = { status: "unlinked" };
-  if (!dataset && groupStoreInfo?.nguoiDungId && groupStoreInfo?.sieuThiId) {
-    try {
-      dataset = await loadDatasetForStaffCommand(groupStoreInfo.nguoiDungId, groupStoreInfo.sieuThiId);
-    } catch (err) {
-      console.error(`STAFF_CMD_DATASET_FAILED=${sourceGroupMid || senderMid}`, err);
-    }
-  }
-  if (dataset) {
-    const dsNV = Array.isArray(dataset?.caiDat?.danhSachNhanVien) ? dataset.caiDat.danhSachNhanVien : [];
-    matchResult = matchEmployeeForSender({
-      senderMid,
-      senderNames,
-      danhSachNhanVien: dsNV,
-    });
-  }
+  // Nạp TẤT CẢ siêu thị đang hoạt động để hỗ trợ nhân viên đóng góp doanh thu ở nhiều siêu thị / nhiều nhóm
+  const preferredStoreKey =
+    groupStoreInfo?.nguoiDungId && groupStoreInfo?.sieuThiId
+      ? `${groupStoreInfo.nguoiDungId}:${groupStoreInfo.sieuThiId}`
+      : "";
+  const storeEntries =
+    Array.isArray(allLoadedStores) && allLoadedStores.length > 0
+      ? allLoadedStores
+      : await loadAllKnownStoreEntries(
+          collectKnownStoreInfos(currentGroupStoreMap, groupStoreInfo),
+          preloadedDataset,
+          groupStoreInfo
+        );
+
+  const matchResult = matchEmployeeAcrossStores({
+    senderMid,
+    senderNames,
+    storeEntries,
+    preferredStoreKey,
+  });
+
+  const primaryDataset =
+    (preferredStoreKey && storeEntries.find((e) => `${e.info?.nguoiDungId}:${e.info?.sieuThiId}` === preferredStoreKey)?.dataset) ||
+    storeEntries[0]?.dataset ||
+    preloadedDataset ||
+    null;
 
   const sendPrivateOrHint = async (text, jpegBuffer = null, imageFilename = "report.jpg") => {
     try {
@@ -932,11 +1015,19 @@ async function handleStaffInteractiveCommand({ chat = null, senderMid, parsedCmd
     }
   };
 
-  const allowedSet = getAllowedStaffCommands(dataset?.caiDat);
+  const matchedStores = matchResult.status === "matched" ? matchResult.matches : [];
+  const allowedSet =
+    matchedStores.length > 0
+      ? getUnionAllowedStaffCommands(matchedStores)
+      : getAllowedStaffCommands(primaryDataset?.caiDat);
 
-  // 2. Lệnh /menu hoặc /help -> hiển thị đúng các lệnh đang được Admin tick chọn
+  // 2. Lệnh /menu hoặc /help -> hiển thị các lệnh được phép & danh sách siêu thị đang gắn
   if (parsedCmd.kind === "help") {
-    const msg = formatStaffHelpText(matchResult.status === "matched" ? matchResult.employee : null, allowedSet);
+    const msg = formatStaffHelpText(
+      matchResult.status === "matched" ? matchResult.employee : null,
+      allowedSet,
+      matchedStores
+    );
     await sendPrivateOrHint(msg);
     return;
   }
@@ -950,7 +1041,6 @@ async function handleStaffInteractiveCommand({ chat = null, senderMid, parsedCmd
 
   // 4. Lệnh quản trị (không dành cho nhân viên) -> báo "Không có quyền"
   if (parsedCmd.kind === "admin_only") {
-    // Trong nhóm: bỏ qua /gannhom, /chuatraloi, /kenhbaorieng nếu chính Admin/Bot gõ (đã có luồng riêng xử lý)
     if (chat) {
       const binder = getBinderForGroup(state, chat.mid);
       if (senderMid === botMid || (binder?.binderMid && senderMid === binder.binderMid)) return;
@@ -967,20 +1057,20 @@ async function handleStaffInteractiveCommand({ chat = null, senderMid, parsedCmd
     return;
   }
 
-  // 6. Lệnh myid (nếu được phép) -> trả mã LINE ID để gửi Quản lý nhập vào Quản lý nhân viên
+  // 6. Lệnh myid (nếu được phép) -> trả mã LINE ID + toàn bộ siêu thị đang gắn
   if (parsedCmd.kind === "command" && parsedCmd.permKey === "myid") {
     const msg = formatMyIdText({
       senderMid,
       senderDisplayName,
       employee: matchResult.status === "matched" ? matchResult.employee : null,
+      matchedStores,
     });
     await sendPrivateOrHint(msg);
-    console.log(`STAFF_CMD_MYID=${sourceGroupMid || "DM"} sender=${senderMid} matched=${matchResult.status}`);
+    console.log(`STAFF_CMD_MYID=${sourceGroupMid || "DM"} sender=${senderMid} matched=${matchResult.status} stores=${matchedStores.length}`);
     return;
   }
 
-  // Các lệnh tra cứu số liệu bắt buộc siêu thị đã gắn & người gửi phải khớp đúng 1 nhân viên
-  if (!groupStoreInfo?.nguoiDungId || !groupStoreInfo?.sieuThiId) {
+  if (storeEntries.length === 0 && (!groupStoreInfo?.nguoiDungId || !groupStoreInfo?.sieuThiId)) {
     return;
   }
 
@@ -998,69 +1088,184 @@ async function handleStaffInteractiveCommand({ chat = null, senderMid, parsedCmd
   const employee = matchResult.employee;
 
   // Chặn tuyệt đối trường hợp nhân viên cố tình gõ mã NV / tên của người khác trên lệnh cá nhân
-  if (parsedCmd.scope === "personal" && isArgForbiddenForEmployee(parsedCmd.arg, employee)) {
+  if (parsedCmd.scope === "personal" && isArgForbiddenForEmployee(parsedCmd.arg, employee, matchedStores)) {
     await sendPrivateOrHint(formatForbiddenOtherEmployeeMessage(employee));
     console.log(`STAFF_CMD_FORBIDDEN_OTHER=${sourceGroupMid || "DM"} sender=${senderMid} own=${employee.maNV} arg=${parsedCmd.arg}`);
     return;
   }
 
-  if (!dataset || dataset.empty) {
+  // Lọc các siêu thị mà nhân viên này được cấp quyền chạy lệnh tương ứng
+  let permittedStores = matchedStores.filter((m) =>
+    getAllowedStaffCommands(m.dataset?.caiDat).has(parsedCmd.permKey)
+  );
+  if (permittedStores.length === 0) {
+    await sendPrivateOrHint(formatNoPermissionMessage(allowedSet));
+    return;
+  }
+
+  if (parsedCmd.arg) {
+    const argFiltered = filterMatchedStoresByArg(permittedStores, parsedCmd.arg, employee);
+    if (argFiltered.length > 0) {
+      permittedStores = argFiltered;
+    }
+  } else if (parsedCmd.scope === "store" && chat && preferredStoreKey) {
+    // Gõ lệnh báo cáo siêu thị trong nhóm cụ thể -> ưu tiên trả báo cáo của siêu thị gắn với nhóm đó
+    const inGroupStore = permittedStores.filter((m) => m.storeKey === preferredStoreKey);
+    if (inGroupStore.length > 0) {
+      permittedStores = inGroupStore;
+    }
+  }
+
+  const validStores = permittedStores.filter((m) => m.dataset && !m.dataset.empty);
+  if (validStores.length === 0) {
     await sendPrivateOrHint("⚠️ Siêu thị hiện chưa có dữ liệu báo cáo trên hệ thống. Vui lòng thử lại sau khi Quản lý đồng bộ.");
     return;
   }
 
-  if (parsedCmd.permKey === "sk") {
-    const reportKey = `sk_${String(employee.maNV || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "")}`;
-    let rendered = null;
-    try {
-      rendered = await renderReportJpeg(reportKey, dataset);
-    } catch (err) {
-      console.error(`STAFF_CMD_RENDER_SK_FAILED=${reportKey}`, err);
+  // Gom Gemini API Keys từ các siêu thị thuộc cùng tài khoản quản lý để sinh câu khích lệ / biểu dương hài hước
+  const ownerIds = new Set(validStores.map((m) => String(m.info?.nguoiDungId || "")).filter(Boolean));
+  const siblingOwnerStores = storeEntries.filter((e) => ownerIds.has(String(e.info?.nguoiDungId || "")));
+  const geminiKeys = extractGeminiKeysFromStores([...validStores, ...siblingOwnerStores]);
+  const preferredModel = validStores.find((m) => m.dataset?.caiDat?.geminiModel)?.dataset?.caiDat?.geminiModel || "auto";
+
+  const storeEvaluations = validStores.map((m, idx) => {
+    const ev = evaluateEmployeeStoreRank(m.dataset, m.employee || employee);
+    if (!ev.tenSieuThi) {
+      ev.tenSieuThi = String(m.dataset?.tenSieuThi || m.dataset?.donVi || m.info?.tenNhom || `Siêu thị ${idx + 1}`).trim();
     }
-    const summaryText = formatPersonalRevenueText(dataset, employee, { realtimeOnly: false });
-    if (rendered?.buffer) {
-      await sendPrivateOrHint(
-        `📋 Hồ sơ sức khỏe cá nhân: ${employee.hoTen} (${employee.maNV})`,
-        rendered.buffer,
-        `${reportKey}.jpg`
-      );
-      console.log(`STAFF_CMD_SENT_SK=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${replyTarget}`);
+    return ev;
+  });
+
+  if (parsedCmd.permKey === "sk") {
+    const cheerText = await generateStaffRankCheerMessage({
+      employee,
+      storeEntries: validStores,
+      storeEvaluations,
+      commandKey: "sk",
+      geminiKeys,
+      preferredModel,
+    });
+
+    const renderedItems = [];
+    for (let i = 0; i < validStores.length; i++) {
+      const m = validStores[i];
+      const emp = m.employee || employee;
+      const reportKey = `sk_${String(emp.maNV || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "")}`;
+      let rendered = null;
+      try {
+        rendered = await renderReportJpeg(reportKey, m.dataset);
+      } catch (err) {
+        console.error(`STAFF_CMD_RENDER_SK_FAILED=${m.storeKey}:${reportKey}`, err);
+      }
+      renderedItems.push({ storeEntry: m, evalInfo: storeEvaluations[i], reportKey, rendered });
+    }
+
+    const withBuffer = renderedItems.filter((x) => x.rendered?.buffer);
+    if (validStores.length === 1) {
+      const only = renderedItems[0];
+      if (only.rendered?.buffer) {
+        const caption = formatPersonalHealthCaptionText(storeEvaluations, { cheerText });
+        await sendPrivateOrHint(caption, only.rendered.buffer, `${only.reportKey}.jpg`);
+        console.log(`STAFF_CMD_SENT_SK=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${replyTarget}`);
+      } else {
+        const fallbackText = formatMultiStorePersonalRevenueText(validStores, { realtimeOnly: false, cheerText });
+        await sendPrivateOrHint(fallbackText);
+        console.log(`STAFF_CMD_SENT_SK_TEXT_FALLBACK=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${replyTarget}`);
+      }
+      return;
+    }
+
+    // Đa siêu thị: gửi ảnh sức khỏe của TỪNG siêu thị + tin tổng hợp thứ hạng & lời nhắn hài hước Gemini
+    if (withBuffer.length > 0) {
+      for (let i = 0; i < withBuffer.length; i++) {
+        const item = withBuffer[i];
+        const isLast = i === withBuffer.length - 1;
+        const textAfter = isLast ? formatPersonalHealthCaptionText(storeEvaluations, { cheerText }) : "";
+        const sent = await sendPrivateOrHint(textAfter, item.rendered.buffer, `${item.reportKey}_${i + 1}.jpg`);
+        if (!sent) break;
+      }
+      console.log(`STAFF_CMD_SENT_MULTI_SK=${sourceGroupMid || "DM"} nv=${employee.maNV} stores=${validStores.length} images=${withBuffer.length}`);
     } else {
-      await sendPrivateOrHint(summaryText);
-      console.log(`STAFF_CMD_SENT_SK_TEXT_FALLBACK=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${replyTarget}`);
+      const fallbackText = formatMultiStorePersonalRevenueText(validStores, { realtimeOnly: false, cheerText });
+      await sendPrivateOrHint(fallbackText);
+      console.log(`STAFF_CMD_SENT_MULTI_SK_TEXT_FALLBACK=${sourceGroupMid || "DM"} nv=${employee.maNV} stores=${validStores.length}`);
     }
     return;
   }
 
   if (parsedCmd.permKey === "rt") {
-    const text = formatPersonalRevenueText(dataset, employee, { realtimeOnly: true });
+    const cheerText = await generateStaffRankCheerMessage({
+      employee,
+      storeEntries: validStores,
+      storeEvaluations,
+      commandKey: "rt",
+      geminiKeys,
+      preferredModel,
+    });
+    const text = formatMultiStorePersonalRevenueText(validStores, { realtimeOnly: true, cheerText });
     await sendPrivateOrHint(text);
-    console.log(`STAFF_CMD_SENT_RT=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${replyTarget}`);
+    console.log(`STAFF_CMD_SENT_RT=${sourceGroupMid || "DM"} nv=${employee.maNV} stores=${validStores.length} to=${replyTarget}`);
     return;
   }
 
   if (parsedCmd.permKey === "dt") {
-    const text = formatPersonalRevenueText(dataset, employee, { realtimeOnly: false });
+    const cheerText = await generateStaffRankCheerMessage({
+      employee,
+      storeEntries: validStores,
+      storeEvaluations,
+      commandKey: "dt",
+      geminiKeys,
+      preferredModel,
+    });
+    const text = formatMultiStorePersonalRevenueText(validStores, { realtimeOnly: false, cheerText });
     await sendPrivateOrHint(text);
-    console.log(`STAFF_CMD_SENT_DT=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${replyTarget}`);
+    console.log(`STAFF_CMD_SENT_DT=${sourceGroupMid || "DM"} nv=${employee.maNV} stores=${validStores.length} to=${replyTarget}`);
     return;
   }
 
   // Các lệnh toàn siêu thị (CHỈ chạy khi Admin đã tick chọn cấp quyền trong Quản lý nhân viên)
   if (parsedCmd.scope === "store" && parsedCmd.reportType) {
-    let rendered = null;
-    try {
-      rendered = await renderReportJpeg(parsedCmd.reportType, dataset);
-    } catch (err) {
-      console.error(`STAFF_CMD_RENDER_STORE_FAILED=${parsedCmd.reportType}`, err);
+    const isRankingCmd = parsedCmd.permKey === "nhanvien" || parsedCmd.permKey === "nvrealtime";
+    let cheerText = "";
+    if (isRankingCmd) {
+      cheerText = await generateStaffRankCheerMessage({
+        employee,
+        storeEntries: validStores,
+        storeEvaluations,
+        commandKey: parsedCmd.permKey,
+        geminiKeys,
+        preferredModel,
+      });
     }
-    if (rendered?.buffer) {
-      await sendPrivateOrHint(
-        String(rendered.text || `📊 Báo cáo ${parsedCmd.permKey}`).trim(),
-        rendered.buffer,
-        `${parsedCmd.reportType}.jpg`
-      );
-      console.log(`STAFF_CMD_SENT_STORE=${sourceGroupMid || "DM"} nv=${employee.maNV} perm=${parsedCmd.permKey}`);
+
+    let sentCount = 0;
+    for (let i = 0; i < validStores.length; i++) {
+      const m = validStores[i];
+      const ev = storeEvaluations[i];
+      let rendered = null;
+      try {
+        rendered = await renderReportJpeg(parsedCmd.reportType, m.dataset);
+      } catch (err) {
+        console.error(`STAFF_CMD_RENDER_STORE_FAILED=${m.storeKey}:${parsedCmd.reportType}`, err);
+      }
+      if (rendered?.buffer) {
+        const storePrefix = validStores.length > 1 && ev.tenSieuThi ? `[${ev.tenSieuThi}] ` : "";
+        const baseTitle = `${storePrefix}${String(rendered.text || `📊 Báo cáo ${parsedCmd.permKey}`).trim()}`;
+        const isLast = i === validStores.length - 1;
+        const caption = isRankingCmd
+          ? appendPersonalRankCheerToStoreReport(baseTitle, ev, {
+              realtime: parsedCmd.permKey === "nvrealtime",
+              cheerText: isLast ? cheerText : "",
+            })
+          : baseTitle;
+        const ok = await sendPrivateOrHint(caption, rendered.buffer, `${parsedCmd.reportType}.jpg`);
+        if (!ok) break;
+        sentCount += 1;
+      }
+    }
+
+    if (sentCount > 0) {
+      console.log(`STAFF_CMD_SENT_STORE=${sourceGroupMid || "DM"} nv=${employee.maNV} perm=${parsedCmd.permKey} stores=${sentCount}`);
     } else {
       await sendPrivateOrHint("⚠️ Hiện chưa dựng được ảnh báo cáo cho lệnh này. Vui lòng thử lại sau.");
     }
@@ -1337,35 +1542,24 @@ const DM_FRESH_INIT_WINDOW_MS = 120_000;
 
 async function scanDirectMessages(groupStoreMap, stateChangedRef) {
   if (typeof base.talk?.getRecentMessagesV2 !== "function") return;
-  const uniqueStores = [];
-  const seenStoreKeys = new Set();
-  for (const info of groupStoreMap.values()) {
-    const key = `${info.nguoiDungId}:${info.sieuThiId}`;
-    if (seenStoreKeys.has(key)) continue;
-    seenStoreKeys.add(key);
-    uniqueStores.push(info);
-  }
+  const uniqueStores = collectKnownStoreInfos(groupStoreMap);
   if (uniqueStores.length === 0) return;
 
-  // Nạp dataset các siêu thị (có cache 60s) để gom danh sách LINE MID (`u...`) nhân viên đã gắn
-  const loadedStores = [];
+  // Nạp dataset tất cả siêu thị (có cache 60s) để gom danh sách LINE MID (`u...`) nhân viên đã gắn ở mọi siêu thị
+  const loadedStores = await loadAllKnownStoreEntries(uniqueStores);
+  if (loadedStores.length === 0) return;
+
   const candidateUserMids = new Set();
-  for (const info of uniqueStores) {
-    try {
-      const ds = await loadDatasetForStaffCommand(info.nguoiDungId, info.sieuThiId);
-      loadedStores.push({ info, dataset: ds });
-      const dsNV = Array.isArray(ds?.caiDat?.danhSachNhanVien) ? ds.caiDat.danhSachNhanVien : [];
-      for (const nv of dsNV) {
-        const rawLine = String(nv?.taiKhoanLine ?? nv?.tai_khoan_line ?? nv?.lineId ?? "");
-        for (const part of rawLine.split(/[,;\n|]+/)) {
-          const tok = part.trim().replace(/^@+/, "");
-          if (/^u[0-9a-f]{16,64}$/i.test(tok) && (!botMid || tok !== botMid)) {
-            candidateUserMids.add(tok);
-          }
+  for (const entry of loadedStores) {
+    const dsNV = Array.isArray(entry.dataset?.caiDat?.danhSachNhanVien) ? entry.dataset.caiDat.danhSachNhanVien : [];
+    for (const nv of dsNV) {
+      const rawLine = String(nv?.taiKhoanLine ?? nv?.tai_khoan_line ?? nv?.lineId ?? "");
+      for (const part of rawLine.split(/[,;\n|]+/)) {
+        const tok = part.trim().replace(/^@+/, "");
+        if (/^u[0-9a-f]{16,64}$/i.test(tok) && (!botMid || tok !== botMid)) {
+          candidateUserMids.add(tok);
         }
       }
-    } catch {
-      // Bỏ qua siêu thị lỗi tạm
     }
   }
 
@@ -1404,7 +1598,6 @@ async function scanDirectMessages(groupStoreMap, stateChangedRef) {
     let newestId = String(lastSeen?.messageId || "");
 
     if (!lastSeen) {
-      // Lần đầu thấy hộp DM: chỉ bỏ qua tin cũ > 2 phút, vẫn xử lý nếu nhân viên vừa nhắn ngay lúc này
       const cutoff = now - DM_FRESH_INIT_WINDOW_MS;
       const older = messages.filter((m) => Number(m?.raw?.createdTime ?? m?.createdTime ?? 0) < cutoff);
       const anchor = older.length > 0 ? older[older.length - 1] : null;
@@ -1437,30 +1630,12 @@ async function scanDirectMessages(groupStoreMap, stateChangedRef) {
       if (!parsedCmd) continue;
       if (parsedCmd.kind === "list_member_ids") parsedCmd.kind = "admin_only";
 
-      // Tìm siêu thị có nhân viên khớp với người nhắn riêng này
-      const getName = await resolveContactNames([senderMid]);
-      const cachedContact = contactNameCache.get(senderMid);
-      const senderNames = [cachedContact?.overrideName, cachedContact?.displayName, getName(senderMid, "")].filter(Boolean);
-
-      let matchedStore = null;
-      for (const entry of loadedStores) {
-        const dsNV = Array.isArray(entry.dataset?.caiDat?.danhSachNhanVien)
-          ? entry.dataset.caiDat.danhSachNhanVien
-          : [];
-        const mr = matchEmployeeForSender({ senderMid, senderNames, danhSachNhanVien: dsNV });
-        if (mr.status === "matched" || mr.status === "ambiguous") {
-          matchedStore = entry;
-          break;
-        }
-      }
-
-      const fallbackStore = matchedStore || loadedStores[0];
       await handleStaffInteractiveCommand({
         chat: null,
         senderMid,
         parsedCmd,
-        groupStoreInfo: fallbackStore?.info || null,
-        preloadedDataset: fallbackStore?.dataset || null,
+        groupStoreInfo: loadedStores[0]?.info || null,
+        allLoadedStores: loadedStores,
       });
     }
 
@@ -1542,7 +1717,16 @@ async function runSingleTick() {
       cachedSchedules = poll.schedules || [];
       cachedReminders = poll.reminders || [];
       cachedGroups = poll.groups || [];
+      if (Array.isArray(poll.stores)) cachedStores = poll.stores;
       lastSchedVer = poll.schedVer;
+    }
+    if (Array.isArray(poll.candidates) && poll.candidates.length > 0) {
+      cachedStores = poll.candidates.map((c) => ({
+        nguoi_dung_id: c.nguoi_dung_id,
+        sieu_thi_id: c.id,
+        ma_sieu_thi: c.ma_sieu_thi,
+        ten_sieu_thi: c.ten_sieu_thi,
+      }));
     }
     if (poll.dataChanged && wantR2Sync) {
       lastDataVer = poll.dataVer;
@@ -1557,11 +1741,13 @@ async function runSingleTick() {
     cachedSchedules = fetched.schedules;
     cachedReminders = fetched.reminders;
     cachedGroups = fetched.groups || [];
+    cachedStores = fetched.stores || [];
   }
 
   const allSchedules = cachedSchedules;
   const reminderConfigs = buildCauHinhNhacMap(cachedReminders);
   const groupStoreMap = buildGroupStoreMap(cachedGroups, allSchedules);
+  currentGroupStoreMap = groupStoreMap;
   const chatByMid = new Map(chats.map((chat) => [chat.mid.toLowerCase(), chat]));
 
   // 1. Quét tin nhắn mọi nhóm mỗi 10s để nhận /gannhom, lệnh cá nhân nhân viên (/sk, /dt, /rt, /myid), /chuatraloi và theo dõi @tag tức thì
