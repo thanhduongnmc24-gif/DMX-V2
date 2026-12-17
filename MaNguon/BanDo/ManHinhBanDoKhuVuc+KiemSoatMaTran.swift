@@ -711,8 +711,9 @@ extension ManHinhBanDoKhuVuc {
                     noiDung: "\(portalUrl)\n\nGửi link này cùng tài khoản đăng nhập cho PG/NV của cụm \(tenant). Web tự tách dữ liệu hoàn toàn độc lập."
                 )
             })
-            muc.append(UIAction(title: "🌐 Mở Web vệ tinh trên Safari") { _ in
-                if let url = URL(string: portalUrl) {
+            muc.append(UIAction(title: "🌐 Mở Web vệ tinh trên Safari") { [weak self] _ in
+                let openStr = (self?.webSsoUrlCaNhan?.isEmpty == false) ? (self?.webSsoUrlCaNhan ?? portalUrl) : portalUrl
+                if let url = URL(string: openStr) {
                     UIApplication.shared.open(url)
                 }
             })

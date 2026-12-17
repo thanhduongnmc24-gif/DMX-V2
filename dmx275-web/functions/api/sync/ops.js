@@ -1,4 +1,4 @@
-import { ensureUsersSchema, jsonResponse } from '../../_lib/auth.js';
+import { SUPER_ADMIN_USERNAME, ensureUsersSchema, jsonResponse } from '../../_lib/auth.js';
 import { ensurePGAndCheckinTables, getPGTwoWeeksData } from '../../_lib/pg-schedule.js';
 import { ensureStaffSchedulesTable } from '../../_lib/staff-schedule.js';
 import { requireSyncAuth, signCheckinImageUrl } from '../../_lib/sync-bridge.js';
@@ -58,8 +58,8 @@ export async function onRequestGet(context) {
     env.DB.prepare('SELECT payload_json FROM flyer_assignments WHERE tenant_id = ?')
       .bind(tenantId)
       .first(),
-    env.DB.prepare('SELECT COUNT(*) AS cnt FROM users WHERE tenant_id = ? AND is_active = 1')
-      .bind(tenantId)
+    env.DB.prepare('SELECT COUNT(*) AS cnt FROM users WHERE tenant_id = ? AND is_active = 1 AND lower(username) <> ?')
+      .bind(tenantId, SUPER_ADMIN_USERNAME)
       .first()
       .catch(() => ({ cnt: 0 })),
   ]);

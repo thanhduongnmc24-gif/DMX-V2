@@ -9,6 +9,7 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
     private var weekLabelNV: String = ""
     private var dsTaiKhoanWeb: [DichVuDongBo.TaiKhoanWebVeTinhDMX] = []
     private var webUrl: String
+    private var webSsoUrl: String? = nil
     private var tenantId: String
     private var coThayDoi: Bool = false
     private let khiDongCoThayDoi: () -> Void
@@ -158,7 +159,8 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
     }
 
     @objc private func bamMoWeb() {
-        if let u = URL(string: webUrl) {
+        let target = (webSsoUrl?.isEmpty == false) ? webSsoUrl! : webUrl
+        if let u = URL(string: target) {
             UIApplication.shared.open(u)
         }
     }
@@ -206,9 +208,10 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
             guard let self else { return }
             switch res {
             case .success(let ph):
-                self.dsTaiKhoanWeb = ph.users ?? []
+                self.dsTaiKhoanWeb = (ph.users ?? []).filter { $0.username.lowercased() != DichVuDongBo.taiKhoanAdminGoc }
                 if let t = ph.tenantId, !t.isEmpty { self.tenantId = t }
                 if let u = ph.webUrl, !u.isEmpty { self.webUrl = u }
+                if let sso = ph.webSsoUrl, !sso.isEmpty { self.webSsoUrl = sso }
             case .failure(let loi):
                 if loiDau == nil { loiDau = loi }
             }

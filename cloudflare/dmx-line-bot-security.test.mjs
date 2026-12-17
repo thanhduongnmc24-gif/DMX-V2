@@ -250,7 +250,8 @@ test("Admin RBAC: admin can create/list/patch/delete DMX users; non-admin gets 4
   );
   assert.equal(listRes.status, 200);
   const listData = await listRes.json();
-  assert.equal(listData.users.length, 2);
+  assert.equal(listData.users.length, 1);
+  assert.equal(listData.users.some(u => u.tenDangNhap === "duongnt"), false);
 
   const delRes = await worker.fetch(
     new Request(`https://dmx-line-bot.example/api/dmx/admin/users?user_id=${created.user.id}`, {
@@ -522,12 +523,7 @@ test("OA Bot webhook msnv/sk reads verbatim names from D1 and appends stale-imag
     {}
   )).json();
   const storeId = stores.sieuThiDangChon;
-  const todayVN = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
+  const todayVN = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
   const nowIso = new Date().toISOString();
   const staleIso = new Date(Date.now() - 120_000).toISOString();
 
@@ -2175,4 +2171,169 @@ test("Admin /api/dmx/admin/users reports latest user data-activity date accurate
   assert.equal(nv.duLieuGanNhat, "10/12/2026");
   assert.equal(nv.duLieuGanNhatIso, "2026-12-09T18:30:00.000Z");
   assert.equal(nv.soNgayDuLieu, 1);
+});
+
+test("Super Account duongnt: invisible in all user lists, protected from other admins, and reads/switches all other accounts data", async () => {
+  const DB = createTestD1();
+  const R2_IMAGES = createMemoryR2();
+  const env = {
+    DB,
+    R2_IMAGES,
+    JWT_SECRET,
+    DMX_SYNC_SECRET: "super-sync-secret-2026",
+    DMX_ADMIN_INIT_PASS: "Admin#2026",
+  };
+  const superSession = (await loginAs(env, "duongnt", "Admin#2026")).data;
+
+  // Create another admin account 'quanly_a' and a regular account 'sieuthi_b'
+  const createA = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${superSession.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ ten_dang_nhap: "quanly_a", mat_khau: "PassA#123", la_admin: true, cho_dung_web: true }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(createA.status, 201);
+
+  const createB = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${superSession.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ ten_dang_nhap: "sieuthi_b", mat_khau: "PassB#123", la_admin: false, cho_dung_web: true }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(createB.status, 201);
+
+  const adminA = (await loginAs(env, "quanly_a", "PassA#123")).data;
+  const userB = (await loginAs(env, "sieuthi_b", "PassB#123")).data;
+
+  // 1. Stealth: Neither adminA nor superSession sees 'duongnt' in GET /api/dmx/admin/users
+  for (const tok of [adminA.access_token, superSession.access_token]) {
+    const r = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+        headers: { Authorization: `Bearer ${tok}` },
+      }),
+      env,
+      {}
+    );
+    assert.equal(r.status, 200);
+    const d = await r.json();
+    assert.equal(d.users.some(u => u.tenDangNhap === "duongnt"), false);
+    assert.deepEqual(d.users.map(u => u.tenDangNhap).sort(), ["quanly_a", "sieuthi_b"]);
+  }
+
+  // Other admin cannot PATCH or DELETE duongnt even if guessing UUID (returns stealth 404)
+  const patchAttempt = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${adminA.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: superSession.user_id, mat_khau_moi: "Hack#123" }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(patchAttempt.status, 404);
+
+  const delAttempt = await worker.fetch(
+    new Request(`https://dmx-line-bot.example/api/dmx/admin/users?user_id=${superSession.user_id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminA.access_token}` },
+    }),
+    env,
+    {}
+  );
+  assert.equal(delAttempt.status, 404);
+
+  // 2. User B adds real revenue data into User B's store
+  const bStores = await (await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/stores", { headers: { Authorization: `Bearer ${userB.access_token}` } }),
+    env,
+    {}
+  )).json();
+  const bStoreId = bStores.sieuThiDangChon;
+  await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/data", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${userB.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sieu_thi_id: bStoreId,
+        cai_dat: { tenDonVi: "ĐMX BÌNH SƠN" },
+        cac_ngay: { "2026-12-17": { doanhThu: { doanhThuQuyDoi: 888 } } },
+      }),
+    }),
+    env,
+    {}
+  );
+
+  // Admin A CANNOT access User B's store (403)
+  const adminABlocked = await worker.fetch(
+    new Request(`https://dmx-line-bot.example/api/dmx/data?sid=${bStoreId}`, {
+      headers: { Authorization: `Bearer ${adminA.access_token}` },
+    }),
+    env,
+    {}
+  );
+  assert.equal(adminABlocked.status, 403);
+
+  // 3. Super account 'duongnt' sees ALL accounts' stores in /api/dmx/stores, switches to User B's store, and reads User B's data + Web 275 ops!
+  const superStores = await (await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/stores", { headers: { Authorization: `Bearer ${superSession.access_token}` } }),
+    env,
+    {}
+  )).json();
+  assert.equal(superStores.sieuThi.length, 3);
+  const bEntry = superStores.sieuThi.find(s => s.id === bStoreId);
+  assert.ok(bEntry);
+  assert.equal(bEntry.chu_tai_khoan, "sieuthi_b");
+  assert.equal(bEntry.la_cua_minh, false);
+
+  const chonRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/stores", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${superSession.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ hanhDong: "chon", sieuThiId: bStoreId }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(chonRes.status, 200);
+
+  const superReadB = await (await worker.fetch(
+    new Request(`https://dmx-line-bot.example/api/dmx/data?sid=${bStoreId}`, {
+      headers: { Authorization: `Bearer ${superSession.access_token}` },
+    }),
+    env,
+    {}
+  )).json();
+  assert.equal(superReadB.caiDat.tenDonVi, "ĐMX BÌNH SƠN");
+  assert.equal(superReadB.cacNgay["2026-12-17"].doanhThu.doanhThuQuyDoi, 888);
+
+  // /api/dmx/ops/sync automatically targets 'sieuthi_b' tenant and provides signed #sso= URL for duongnt
+  const oldFetch = globalThis.fetch;
+  let capturedOpsUrl = "";
+  globalThis.fetch = async (input) => {
+    capturedOpsUrl = String(input);
+    return Response.json({ ok: true, webUserCount: 2, pg: { staff: [], weeks: [] }, staff: { weeks: [] }, checkins: [] });
+  };
+  try {
+    const opsRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/ops/sync", {
+        headers: { Authorization: `Bearer ${superSession.access_token}` },
+      }),
+      env,
+      {}
+    );
+    assert.equal(opsRes.status, 200);
+    const opsData = await opsRes.json();
+    assert.match(capturedOpsUrl, /tenant=sieuthi_b/);
+    assert.equal(opsData.webTenant, "sieuthi_b");
+    assert.equal(opsData.webUrl, "https://dmx275.pages.dev/?w=sieuthi_b");
+    assert.match(opsData.webSsoUrl, /^https:\/\/dmx275\.pages\.dev\/\?w=sieuthi_b#sso=/);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
 });

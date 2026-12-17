@@ -726,7 +726,7 @@ final class HopQuanLyCheckInPWAViewController: UIViewController {
 final class HopBanNhapTuyenToRoiViewController: UIViewController {
     private var dsBanNhap: [DichVuDongBo.BanNhapTuyenToRoiDMX] = []
     private var duocChotTuyen: Bool = DichVuDongBo.dungChung.choChotTuyenToRoi
-    private var nguoiChotTuyen: String = DichVuDongBo.taiKhoanAdminGoc
+    private var nguoiChotTuyen: String = "Admin"
 
     private let khiXemThuBanNhap: (DichVuDongBo.BanNhapTuyenToRoiDMX, KeHoachMaTranTuan) -> Void
     private let khiDuyetThanhCong: (DichVuDongBo.BanNhapTuyenToRoiDMX, KeHoachMaTranTuan?) -> Void

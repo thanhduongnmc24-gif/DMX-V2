@@ -2,6 +2,8 @@ import {
   ensureUsersSchema,
   generateSaltHex,
   hashPassword,
+  isSuperAdminUser,
+  isSuperAdminUsername,
   jsonResponse,
   mapRoleForStorage,
   requireAdmin,
@@ -28,14 +30,17 @@ export async function onRequestPatch(context) {
   if (!existing) {
     return jsonResponse({ error: 'Không tìm thấy tài khoản.' }, 404);
   }
+  if (isSuperAdminUsername(existing.username) && !isSuperAdminUser(auth.user)) {
+    return jsonResponse({ error: 'Không tìm thấy tài khoản.' }, 404);
+  }
 
   const body = await request.json().catch(() => null);
   if (!body) return jsonResponse({ error: 'Dữ liệu không hợp lệ.' }, 400);
 
   const currentRole = resolveEffectiveRole(existing);
 
-  // Chặn admin tự khóa hoặc tự hạ quyền chính mình
-  if (targetId === auth.user.id) {
+  // Chặn admin tự khóa hoặc tự hạ quyền chính mình (và bảo vệ tuyệt đối tài khoản siêu cấp)
+  if (targetId === auth.user.id || isSuperAdminUsername(existing.username)) {
     if (body.is_active === 0 || body.is_active === false) {
       return jsonResponse({ error: 'Không thể tự khóa tài khoản Admin đang đăng nhập.' }, 400);
     }
@@ -153,10 +158,10 @@ export async function onRequestDelete(context) {
     return jsonResponse({ error: 'Không thể tự xóa tài khoản Admin đang đăng nhập.' }, 400);
   }
 
-  const existing = await env.DB.prepare('SELECT id FROM users WHERE id = ? AND tenant_id = ?')
+  const existing = await env.DB.prepare('SELECT id, username FROM users WHERE id = ? AND tenant_id = ?')
     .bind(targetId, tenantId)
     .first();
-  if (!existing) {
+  if (!existing || isSuperAdminUsername(existing.username)) {
     return jsonResponse({ error: 'Không tìm thấy tài khoản trong cụm của bạn.' }, 404);
   }
 

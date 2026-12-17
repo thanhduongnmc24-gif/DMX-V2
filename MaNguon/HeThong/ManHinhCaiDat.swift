@@ -1600,7 +1600,7 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
     }
 
     private func xacNhanGiaoQuyenChotTuyen(cho tk: ThongTinTaiKhoanDMX) {
-        let nguoiCu = danhSach.first(where: \.duocChotTuyenToRoi)?.tenDangNhap ?? DichVuDongBo.taiKhoanAdminGoc
+        let nguoiCu = danhSach.first(where: \.duocChotTuyenToRoi)?.tenDangNhap ?? "Admin"
         hienHopXacNhanDMX(
             tieuDe: "👑 Giao quyền Chốt tuyến cho \"\(tk.tenDangNhap)\"?",
             noiDung: "Chỉ 1 tài khoản duy nhất được quyền chốt & đẩy tuyến chính thức lên web DMX275. Quyền này sẽ chuyển từ \"\(nguoiCu)\" sang \"\(tk.tenDangNhap)\" (các tài khoản khác chỉ tạo & gửi bản nháp).",

@@ -15,6 +15,7 @@ final class MenuDieuHuongBenTraiView: UIView {
     private let nhanTenTaiKhoan = UILabel()
     private let khungHuyHieu = UIView()
     private let nhanHuyHieu = UILabel()
+    private let nutChonSieuThiNhanh = UIButton(type: .system)
     private let cuonMenu = UIScrollView()
     private let nganDanhSach = UIStackView()
 
@@ -25,6 +26,12 @@ final class MenuDieuHuongBenTraiView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         taoGiaoDien()
+        NotificationCenter.default.addObserver(self, selector: #selector(capNhatMenuChonSieuThiNhanh), name: .sieuThiDMXDaThayDoi, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(capNhatMenuChonSieuThiNhanh), name: .duLieuDMXDaDongBo, object: nil)
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
 
     required init?(coder: NSCoder) {
@@ -65,6 +72,20 @@ final class MenuDieuHuongBenTraiView: UIView {
         nhanHuyHieu.adjustsFontSizeToFitWidth = false
         nhanHuyHieu.translatesAutoresizingMaskIntoConstraints = false
         khungHuyHieu.addSubview(nhanHuyHieu)
+
+        nutChonSieuThiNhanh.titleLabel?.font = .systemFont(ofSize: 12, weight: .bold)
+        nutChonSieuThiNhanh.titleLabel?.lineBreakMode = .byTruncatingTail
+        nutChonSieuThiNhanh.setTitleColor(.white, for: .normal)
+        nutChonSieuThiNhanh.backgroundColor = UIColor.white.withAlphaComponent(0.18)
+        nutChonSieuThiNhanh.layer.cornerRadius = 8
+        nutChonSieuThiNhanh.layer.borderWidth = 1
+        nutChonSieuThiNhanh.layer.borderColor = UIColor.white.withAlphaComponent(0.32).cgColor
+        nutChonSieuThiNhanh.contentHorizontalAlignment = .left
+        nutChonSieuThiNhanh.contentEdgeInsets = UIEdgeInsets(top: 7, left: 10, bottom: 7, right: 10)
+        nutChonSieuThiNhanh.showsMenuAsPrimaryAction = true
+        nutChonSieuThiNhanh.isHidden = true
+        nutChonSieuThiNhanh.translatesAutoresizingMaskIntoConstraints = false
+        khungDau.addSubview(nutChonSieuThiNhanh)
 
         let vachVangDau = UIView()
         vachVangDau.backgroundColor = BangMauBCTD.vangSang
@@ -123,10 +144,14 @@ final class MenuDieuHuongBenTraiView: UIView {
             nhanTenTaiKhoan.leadingAnchor.constraint(equalTo: khungDau.leadingAnchor, constant: 20),
             nhanTenTaiKhoan.trailingAnchor.constraint(equalTo: khungDau.trailingAnchor, constant: -16),
 
-            khungHuyHieu.topAnchor.constraint(equalTo: nhanTenTaiKhoan.bottomAnchor, constant: 8),
+            khungHuyHieu.topAnchor.constraint(equalTo: nhanTenTaiKhoan.bottomAnchor, constant: 6),
             khungHuyHieu.leadingAnchor.constraint(equalTo: khungDau.leadingAnchor, constant: 20),
             khungHuyHieu.trailingAnchor.constraint(lessThanOrEqualTo: khungDau.trailingAnchor, constant: -16),
-            khungHuyHieu.bottomAnchor.constraint(equalTo: khungDau.bottomAnchor, constant: -14),
+
+            nutChonSieuThiNhanh.topAnchor.constraint(equalTo: nhanTenTaiKhoan.bottomAnchor, constant: 8),
+            nutChonSieuThiNhanh.leadingAnchor.constraint(equalTo: khungDau.leadingAnchor, constant: 16),
+            nutChonSieuThiNhanh.trailingAnchor.constraint(equalTo: khungDau.trailingAnchor, constant: -16),
+            nutChonSieuThiNhanh.bottomAnchor.constraint(equalTo: khungDau.bottomAnchor, constant: -14),
 
             nhanHuyHieu.topAnchor.constraint(equalTo: khungHuyHieu.topAnchor, constant: 4),
             nhanHuyHieu.bottomAnchor.constraint(equalTo: khungHuyHieu.bottomAnchor, constant: -4),
@@ -181,6 +206,34 @@ final class MenuDieuHuongBenTraiView: UIView {
             nhanTenTaiKhoan.text = tenTK.uppercased()
         }
         nhanHuyHieu.text = ""
+        capNhatMenuChonSieuThiNhanh()
+    }
+
+    @objc func capNhatMenuChonSieuThiNhanh() {
+        let dichVu = DichVuDongBo.dungChung
+        let ds = dichVu.danhSachSieuThi
+        let laSuper = dichVu.tenDangNhap.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == DichVuDongBo.taiKhoanAdminGoc
+        guard ds.count > 1 || (laSuper && !ds.isEmpty) else {
+            nutChonSieuThiNhanh.isHidden = true
+            return
+        }
+        nutChonSieuThiNhanh.isHidden = false
+        let tenDangChon = dichVu.sieuThiDangChon?.nhanHienThiMenu ?? "Chọn siêu thị"
+        nutChonSieuThiNhanh.setTitle("🏬 \(tenDangChon) ▾", for: .normal)
+        let actions = ds.map { st in
+            UIAction(
+                title: st.nhanHienThiMenu,
+                state: st.id == dichVu.sieuThiDangChonId ? .on : .off
+            ) { [weak self] _ in
+                DichVuDongBo.dungChung.chonSieuThi(id: st.id) { _ in
+                    self?.capNhatMenuChonSieuThiNhanh()
+                }
+            }
+        }
+        nutChonSieuThiNhanh.menu = UIMenu(
+            title: laSuper ? "Chuyển siêu thị / tài khoản đang xem" : "Chọn siêu thị",
+            children: actions
+        )
     }
 
     func capNhatTrangThai(mucChinh: MucMenuChinh, mucCon: MucConDoSo) {

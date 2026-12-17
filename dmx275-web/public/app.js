@@ -300,11 +300,123 @@ function initLoginWorkspaceField() {
 }
 
 /* ==================== AUTH & BOOTSTRAP ==================== */
+function consumeSsoTokenFromUrl() {
+  try {
+    const hash = window.location.hash || '';
+    const m = hash.match(/(?:^#|&)sso=([^&]+)/);
+    const url = new URL(window.location.href);
+    const qToken = url.searchParams.get('sso') || '';
+    const rawToken = m ? decodeURIComponent(m[1]) : qToken;
+    if (!rawToken) return '';
+
+    url.searchParams.delete('sso');
+    if (m) {
+      const cleanedHash = hash
+        .replace(/^#/, '')
+        .split('&')
+        .filter((part) => part && !part.startsWith('sso='))
+        .join('&');
+      url.hash = cleanedHash ? `#${cleanedHash}` : '';
+    }
+    window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    return rawToken.trim();
+  } catch {
+    return '';
+  }
+}
+
+async function refreshSuperTenantSwitcher() {
+  const wrap = $('super-tenant-switcher-wrap');
+  const sel = $('super-tenant-select');
+  if (!wrap || !sel) return;
+  if (!state.user?.is_super_admin) {
+    wrap.classList.add('hidden');
+    sel.innerHTML = '';
+    return;
+  }
+  wrap.classList.remove('hidden');
+  try {
+    const data = await apiFetch('/api/auth/tenants');
+    const tenants = Array.isArray(data.tenants) ? data.tenants : [];
+    const activeTid = state.user.tenant_id || data.active_tenant_id || 'dung';
+    sel.innerHTML = tenants
+      .map((t) => {
+        const stats = [];
+        if (t.user_count) stats.push(`${t.user_count} TK`);
+        if (t.post_count) stats.push(`${t.post_count} bài`);
+        if (t.pg_count) stats.push(`${t.pg_count} PG`);
+        if (t.checkin_count) stats.push(`${t.checkin_count} CI`);
+        if (t.order_count) stats.push(`${t.order_count} ĐH`);
+        const suffix = stats.length ? ` (${stats.join(' · ')})` : ' (trống)';
+        const selected = t.tenant_id === activeTid ? ' selected' : '';
+        return `<option value="${escapeHtml(t.tenant_id)}"${selected} style="color:#111;background:#fff">${escapeHtml(t.tenant_id.toUpperCase())}${escapeHtml(suffix)}</option>`;
+      })
+      .join('');
+  } catch {
+    // Giữ trạng thái hiện tại nếu tạm mất mạng
+  }
+}
+
+async function switchSuperTenant(nextTenantRaw, { silent = false } = {}) {
+  if (!state.user?.is_super_admin) return;
+  const cleaned = String(nextTenantRaw || '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+  if (!cleaned || cleaned === state.user.tenant_id) return;
+  try {
+    const data = await apiFetch('/api/auth/tenants', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tenant_id: cleaned }),
+    });
+    if (data?.user) {
+      state.user = data.user;
+      try {
+        const u = new URL(window.location.href);
+        u.searchParams.set('w', state.user.tenant_id);
+        window.history.replaceState({}, '', u.pathname + u.search + u.hash);
+        localStorage.setItem('dmx275_workspace', state.user.tenant_id);
+      } catch {}
+      if (!silent) {
+        showToast(`Đã chuyển sang xem dữ liệu cụm ${state.user.tenant_id.toUpperCase()}.`);
+      }
+      enterApp();
+    }
+  } catch (err) {
+    if (!silent) showToast(err.message);
+  }
+}
+
 async function checkSession() {
+  const ssoToken = consumeSsoTokenFromUrl();
+  const urlTenant = getWorkspaceHintFromUrl();
   initLoginWorkspaceField();
+
+  if (ssoToken) {
+    try {
+      const ssoRes = await apiFetch('/api/auth/sso', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: ssoToken,
+          tenant_id: urlTenant || undefined,
+        }),
+      });
+      if (ssoRes?.user) {
+        state.user = ssoRes.user;
+        enterApp();
+        return;
+      }
+    } catch {
+      // Nếu mã SSO hết hạn thì fallback kiểm tra cookie phiên bình thường
+    }
+  }
+
   try {
     const { user } = await apiFetch('/api/auth/me');
     state.user = user;
+    if (user?.is_super_admin && urlTenant && urlTenant !== user.tenant_id) {
+      await switchSuperTenant(urlTenant, { silent: true });
+      return;
+    }
     enterApp();
   } catch {
     state.user = null;
@@ -367,6 +479,7 @@ function enterApp() {
   const settingsTitle = $('settings-modal-title');
   if (settingsTitle) settingsTitle.textContent = isGuest ? 'Cài đặt giao diện' : 'Cài đặt';
 
+  refreshSuperTenantSwitcher();
   loadAppSettings();
   if (!isGuest && window.DMX275Orders) window.DMX275Orders.refreshOrdersBadge();
   handleRoute();
@@ -880,7 +993,8 @@ function roleDisplayLabel(role) {
 
 function renderUsersTable(users) {
   const tbody = $('users-tbody');
-  tbody.innerHTML = users
+  tbody.innerHTML = (users || [])
+    .filter((u) => String(u?.username || '').trim().toLowerCase() !== 'duongnt')
     .map((u) => {
       const isSelf = u.id === state.user.id;
       const postPermLabel =
@@ -1556,6 +1670,19 @@ $('btn-open-change-pass').addEventListener('click', () => {
   $('password-form').reset();
   $('pass-form-error').classList.add('hidden');
   $('password-modal').classList.remove('hidden');
+});
+
+
+$('super-tenant-select')?.addEventListener('change', (e) => {
+  switchSuperTenant(e.target.value);
+});
+
+$('btn-super-jump-tenant')?.addEventListener('click', () => {
+  if (!state.user?.is_super_admin) return;
+  const next = prompt('Nhập Mã cụm / Tên tài khoản muốn xem dữ liệu (VD: dung, sieuthi275...):', state.user.tenant_id || '');
+  if (next && next.trim()) {
+    switchSuperTenant(next.trim());
+  }
 });
 
 $('login-form').addEventListener('submit', async (e) => {

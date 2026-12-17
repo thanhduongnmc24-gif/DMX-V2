@@ -832,6 +832,7 @@ struct KetQuaDongBoVanHanhDMX275 {
     let choDungWeb: Bool?
     let webTenant: String?
     let webUrl: String?
+    let webSsoUrl: String?
     let choChotTuyenToRoi: Bool?
     let nguoiChotTuyen: String?
     let soBanNhapChoDuyet: Int

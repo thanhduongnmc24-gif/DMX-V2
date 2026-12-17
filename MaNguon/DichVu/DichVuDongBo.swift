@@ -336,9 +336,17 @@ final class DichVuDongBo {
     }
 
     var maCumWebVeTinh: String {
-        let raw = tenDangNhap.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let tenHienTai = tenDangNhap.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789._-")
-        let filtered = String(raw.unicodeScalars.filter { allowed.contains($0) })
+        if tenHienTai == Self.taiKhoanAdminGoc,
+           sieuThiDangChon?.laCuaMinh == false,
+           let chu = sieuThiDangChon?.chuTaiKhoan?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            let chuSach = String(chu.unicodeScalars.filter { allowed.contains($0) })
+            if !chuSach.isEmpty {
+                return String(chuSach.prefix(48))
+            }
+        }
+        let filtered = String(tenHienTai.unicodeScalars.filter { allowed.contains($0) })
         return filtered.isEmpty ? Self.taiKhoanAdminGoc : String(filtered.prefix(48))
     }
 
@@ -524,7 +532,7 @@ final class DichVuDongBo {
         guiWorkerDMX(path: "/api/dmx/admin/users", method: "GET") { (kq: Result<PhanHoiDS, Error>) in
             DispatchQueue.main.async {
                 switch kq {
-                case .success(let res): hoanTat(.success(res.users))
+                case .success(let res): hoanTat(.success(res.users.filter { !$0.laAdminGoc }))
                 case .failure(let loi): hoanTat(.failure(loi))
                 }
             }
@@ -1581,6 +1589,7 @@ final class DichVuDongBo {
         let ok: Bool?
         let tenantId: String?
         let webUrl: String?
+        let webSsoUrl: String?
         let users: [TaiKhoanWebVeTinhDMX]?
     }
 

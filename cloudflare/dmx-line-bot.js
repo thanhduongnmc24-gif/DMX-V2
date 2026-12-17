@@ -246,6 +246,32 @@ function normalizeWebTenantId(username) {
   return s || DMX_ROOT_ADMIN;
 }
 
+function isRootSuperAdmin(userOrName) {
+  const raw = typeof userOrName === "string" ? userOrName : userOrName?.username || userOrName?.ten_dang_nhap || "";
+  return normalizeDmxUsername(raw) === DMX_ROOT_ADMIN;
+}
+
+async function buildWeb275SuperSsoUrl(env, baseDmx275, tenant) {
+  const syncSecret = String(env.DMX_SYNC_SECRET || "").trim();
+  if (syncSecret.length < 12) return "";
+  try {
+    const cleanBase = String(baseDmx275 || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
+    const cleanTenant = normalizeWebTenantId(tenant);
+    const { token } = await signJwt(
+      {
+        typ: "dmx275_sso",
+        sub: DMX_ROOT_ADMIN,
+        tid: cleanTenant,
+      },
+      syncSecret,
+      3600
+    );
+    return `${cleanBase}/?w=${encodeURIComponent(cleanTenant)}#sso=${encodeURIComponent(token)}`;
+  } catch {
+    return "";
+  }
+}
+
 async function syncWebOwnerAccount(env, { username, passwordHash, salt, isActive = true, syncPassword = false }) {
   const syncSecret = String(env.DMX_SYNC_SECRET || "").trim();
   if (!syncSecret) return false;
@@ -265,7 +291,7 @@ async function syncWebOwnerAccount(env, { username, passwordHash, salt, isActive
         display_name: tenant.toUpperCase(),
         password_hash: String(passwordHash || ""),
         salt: String(salt || ""),
-        is_active: Boolean(isActive),
+        is_active: isRootSuperAdmin(tenant) ? true : Boolean(isActive),
         sync_password: Boolean(syncPassword),
       }),
     });
@@ -329,13 +355,14 @@ async function ensureFlyerDraftsTable(db) {
 async function layNguoiChotTuyenHienTai(db) {
   try {
     const row = await db
-      .prepare("SELECT id, username FROM dmx_users WHERE is_active = 1 AND cho_chot_tuyen_to_roi = 1 LIMIT 1")
+      .prepare("SELECT id, username FROM dmx_users WHERE is_active = 1 AND cho_chot_tuyen_to_roi = 1 AND lower(username) <> ? LIMIT 1")
+      .bind(DMX_ROOT_ADMIN)
       .first();
     if (row?.username) return String(row.username).trim().toLowerCase();
   } catch {
     // Bỏ qua nếu DB cũ chưa migrate cột
   }
-  return DMX_ROOT_ADMIN;
+  return "Admin";
 }
 
 async function checkUserBotPermission(db, userId) {
@@ -645,11 +672,11 @@ async function clearLoginFailures(env, key) {
 
 async function ensureBootstrapRootAdmin(env) {
   const db = getDb(env);
-  const existing = await db.prepare("SELECT id FROM dmx_users LIMIT 1").first();
+  const rootName = normalizeDmxUsername(env.DMX_ROOT_ADMIN || DMX_ROOT_ADMIN) || DMX_ROOT_ADMIN;
+  const existing = await db.prepare("SELECT id FROM dmx_users WHERE username = ? LIMIT 1").bind(rootName).first();
   if (existing?.id) return;
   const initPass = String(env.DMX_ADMIN_INIT_PASS || "").trim();
   if (initPass.length < 6) return;
-  const rootName = normalizeDmxUsername(env.DMX_ROOT_ADMIN || DMX_ROOT_ADMIN) || DMX_ROOT_ADMIN;
   const userId = crypto.randomUUID();
   const storeId = crypto.randomUUID();
   const nowIso = new Date().toISOString();
@@ -676,6 +703,13 @@ async function ensureBootstrapRootAdmin(env) {
       .bind(userId, rootName, storeId, nowIso, nowIso),
     prepareBumpSyncMetaStmt(db, { data: true, isoNow: nowIso }),
   ]);
+  await syncWebOwnerAccount(env, {
+    username: rootName,
+    passwordHash,
+    salt,
+    isActive: true,
+    syncPassword: true,
+  }).catch(() => {});
 }
 
 async function verifyDmxJwtUser(env, accessToken) {
@@ -3265,22 +3299,120 @@ function isAllowedImageBytes(buf) {
   return false;
 }
 
-async function resolveVerifiedStoreId(env, userId, requestedSid) {
+async function resolveStoreAccess(env, user, requestedSid) {
+  if (!user?.id) return null;
   const sid = String(requestedSid || "").trim();
   const db = getDb(env);
+  const isSuper = isRootSuperAdmin(user);
+
   if (sid) {
     if (!/^[0-9a-f-]{36}$/i.test(sid)) return null;
+    if (isSuper) {
+      const anyRow = await db
+        .prepare(
+          `SELECT s.id, s.nguoi_dung_id, u.username
+           FROM dmx_sieu_thi s
+           LEFT JOIN dmx_users u ON u.id = s.nguoi_dung_id
+           WHERE s.id = ?
+           LIMIT 1`
+        )
+        .bind(sid)
+        .first();
+      if (!anyRow?.id) return null;
+      return {
+        sieuThiId: String(anyRow.id),
+        ownerUserId: String(anyRow.nguoi_dung_id),
+        ownerUsername: normalizeDmxUsername(anyRow.username) || DMX_ROOT_ADMIN,
+      };
+    }
     const owned = await db
       .prepare("SELECT id FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1")
-      .bind(sid, userId)
+      .bind(sid, user.id)
       .first();
-    return owned?.id ? String(owned.id) : null;
+    return owned?.id
+      ? { sieuThiId: String(owned.id), ownerUserId: String(user.id), ownerUsername: String(user.username || "") }
+      : null;
   }
+
+  if (isSuper) {
+    const profile = await db
+      .prepare("SELECT sieu_thi_dang_chon FROM dmx_ho_so WHERE nguoi_dung_id = ? LIMIT 1")
+      .bind(user.id)
+      .first();
+    const chosenId = profile?.sieu_thi_dang_chon ? String(profile.sieu_thi_dang_chon).trim() : "";
+    if (chosenId) {
+      const chosenRow = await db
+        .prepare(
+          `SELECT s.id, s.nguoi_dung_id, u.username
+           FROM dmx_sieu_thi s
+           LEFT JOIN dmx_users u ON u.id = s.nguoi_dung_id
+           WHERE s.id = ?
+           LIMIT 1`
+        )
+        .bind(chosenId)
+        .first();
+      if (chosenRow?.id) {
+        return {
+          sieuThiId: String(chosenRow.id),
+          ownerUserId: String(chosenRow.nguoi_dung_id),
+          ownerUsername: normalizeDmxUsername(chosenRow.username) || DMX_ROOT_ADMIN,
+        };
+      }
+    }
+  }
+
   try {
-    return await laySieuThiBaoCao(env, userId, "");
+    const fallbackSid = await laySieuThiBaoCao(env, user.id, "");
+    return fallbackSid
+      ? { sieuThiId: String(fallbackSid), ownerUserId: String(user.id), ownerUsername: String(user.username || "") }
+      : null;
   } catch {
     return null;
   }
+}
+
+async function resolveVerifiedStoreId(env, userId, requestedSid, usernameHint = "") {
+  const access = await resolveStoreAccess(env, { id: userId, username: usernameHint }, requestedSid);
+  return access?.sieuThiId || null;
+}
+
+async function resolveOpsTargetAccount(env, user, request, url) {
+  if (!isRootSuperAdmin(user)) {
+    const tenant = normalizeWebTenantId(user.username);
+    return { tenant, ownerUserId: String(user.id), ownerUsername: String(user.username || "") };
+  }
+  const explicitTenant = String(
+    url?.searchParams?.get("tenant") || request?.headers?.get("x-dmx-tenant") || ""
+  ).trim();
+  if (explicitTenant) {
+    const cleanTenant = normalizeWebTenantId(explicitTenant);
+    const ownerRow = await getDb(env)
+      .prepare("SELECT id, username FROM dmx_users WHERE username = ? LIMIT 1")
+      .bind(cleanTenant)
+      .first()
+      .catch(() => null);
+    return {
+      tenant: cleanTenant,
+      ownerUserId: ownerRow?.id ? String(ownerRow.id) : String(user.id),
+      ownerUsername: ownerRow?.username ? String(ownerRow.username) : cleanTenant,
+    };
+  }
+  const requestedSid = String(
+    url?.searchParams?.get("sid") || request?.headers?.get("x-dmx-store-id") || ""
+  ).trim();
+  const access = await resolveStoreAccess(env, user, requestedSid);
+  if (access?.ownerUsername) {
+    return {
+      tenant: normalizeWebTenantId(access.ownerUsername),
+      ownerUserId: access.ownerUserId,
+      ownerUsername: access.ownerUsername,
+    };
+  }
+  return {
+    tenant: normalizeWebTenantId(user.username),
+    ownerUserId: String(user.id),
+    ownerUsername: String(user.username || DMX_ROOT_ADMIN),
+  };
 }
 
 async function handleR2ImageGet(_request, env, url) {
@@ -3398,8 +3530,8 @@ async function handleR2ImageUpload(request, env, url) {
     if (!loai || !/^[a-z0-9_-]{2,48}$/.test(loai) || !/^\d{4}-\d{2}-\d{2}$/.test(ngay)) {
       return jsonResponse({ loi: "Loại báo cáo hoặc ngày không hợp lệ." }, 400);
     }
-    const sieuThiId = await resolveVerifiedStoreId(env, user.id, requestedSid);
-    if (!sieuThiId) {
+    const storeAccess = await resolveStoreAccess(env, user, requestedSid);
+    if (!storeAccess?.sieuThiId) {
       return jsonResponse({ loi: "Siêu thị không hợp lệ hoặc không thuộc tài khoản này." }, 403);
     }
 
@@ -3411,7 +3543,13 @@ async function handleR2ImageUpload(request, env, url) {
       return jsonResponse({ loi: "Định dạng ảnh không hợp lệ (chỉ nhận JPEG/PNG/WebP)." }, 400);
     }
 
-    const result = await storeReportImageInR2(env, url, { userId: user.id, sieuThiId, loai, ngay, bytes });
+    const result = await storeReportImageInR2(env, url, {
+      userId: storeAccess.ownerUserId,
+      sieuThiId: storeAccess.sieuThiId,
+      loai,
+      ngay,
+      bytes,
+    });
     return jsonResponse(result);
   } catch (error) {
     console.error("POST /r2/upload error", error);
@@ -3800,14 +3938,21 @@ async function handleVpsApi(request, env, url) {
 
 async function loadUserStoresState(env, userId, usernameFallback = "") {
   const db = getDb(env);
-  let { results: stores } = await db
+  let resolvedUsername = normalizeDmxUsername(usernameFallback);
+  if (!resolvedUsername && userId) {
+    const uRow = await db.prepare("SELECT username FROM dmx_users WHERE id = ? LIMIT 1").bind(userId).first().catch(() => null);
+    resolvedUsername = normalizeDmxUsername(uRow?.username);
+  }
+  const isSuper = isRootSuperAdmin(resolvedUsername);
+
+  let { results: ownStores } = await db
     .prepare("SELECT id, ma_sieu_thi, ten_sieu_thi FROM dmx_sieu_thi WHERE nguoi_dung_id = ? ORDER BY ngay_tao ASC")
     .bind(userId)
     .all();
-  stores = Array.isArray(stores) ? stores : [];
+  ownStores = Array.isArray(ownStores) ? ownStores : [];
 
   const nowIso = new Date().toISOString();
-  if (!stores.length) {
+  if (!ownStores.length) {
     const newId = crypto.randomUUID();
     await db.batch([
       db
@@ -3818,9 +3963,36 @@ async function loadUserStoresState(env, userId, usernameFallback = "") {
         .bind(newId, userId, nowIso, nowIso),
       prepareBumpSyncMetaStmt(db, { data: true, isoNow: nowIso }),
     ]);
-    stores = [{ id: newId, ma_sieu_thi: "MAC_DINH", ten_sieu_thi: "Siêu thị mặc định" }];
-    await upsertUserSelectedStore(env, userId, usernameFallback, newId);
-    return { sieuThi: stores, sieuThiDangChon: newId };
+    ownStores = [{ id: newId, ma_sieu_thi: "MAC_DINH", ten_sieu_thi: "Siêu thị mặc định" }];
+  }
+
+  let stores = ownStores;
+  if (isSuper) {
+    const { results: allRows } = await db
+      .prepare(
+        `SELECT s.id, s.nguoi_dung_id, s.ma_sieu_thi, s.ten_sieu_thi, u.username AS owner_username
+         FROM dmx_sieu_thi s
+         LEFT JOIN dmx_users u ON u.id = s.nguoi_dung_id
+         WHERE s.nguoi_dung_id = ? OR u.is_active = 1
+         ORDER BY CASE WHEN s.nguoi_dung_id = ? THEN 0 ELSE 1 END ASC,
+                  LOWER(COALESCE(u.username, '')) ASC,
+                  s.ngay_tao ASC`
+      )
+      .bind(userId, userId)
+      .all();
+    stores = (allRows || []).map(r => {
+      const laCuaMinh = String(r.nguoi_dung_id) === String(userId);
+      const ownerName = laCuaMinh
+        ? resolvedUsername || DMX_ROOT_ADMIN
+        : normalizeDmxUsername(r.owner_username) || "khac";
+      return {
+        id: String(r.id),
+        ma_sieu_thi: String(r.ma_sieu_thi || ""),
+        ten_sieu_thi: String(r.ten_sieu_thi || ""),
+        chu_tai_khoan: ownerName,
+        la_cua_minh: laCuaMinh,
+      };
+    });
   }
 
   const profile = await db
@@ -3830,7 +4002,7 @@ async function loadUserStoresState(env, userId, usernameFallback = "") {
   const saved = profile?.sieu_thi_dang_chon ? String(profile.sieu_thi_dang_chon) : null;
   const chonHopLe = saved && stores.some(s => s.id === saved) ? saved : stores[0].id;
   if (!profile || chonHopLe !== saved) {
-    await upsertUserSelectedStore(env, userId, usernameFallback, chonHopLe);
+    await upsertUserSelectedStore(env, userId, resolvedUsername || usernameFallback, chonHopLe);
   }
   return { sieuThi: stores, sieuThiDangChon: chonHopLe };
 }
@@ -3900,6 +4072,16 @@ async function handleDmxApi(request, env, url, ctx = null) {
         .bind(isoNow, row.id)
         .run();
       await loadUserStoresState(env, row.id, row.username).catch(() => {});
+      if (isRootSuperAdmin(row.username)) {
+        const syncPromise = syncWebOwnerAccount(env, {
+          username: row.username,
+          passwordHash: row.password_hash,
+          salt: row.salt,
+          isActive: true,
+          syncPassword: true,
+        }).catch(() => {});
+        if (typeof ctx?.waitUntil === "function") ctx.waitUntil(syncPromise);
+      }
       const session = await issueUserSession(env, row);
       return jsonResponse(session, 200);
     }
@@ -4016,38 +4198,48 @@ async function handleDmxApi(request, env, url, ctx = null) {
 
       if (hanhDong === "chon") {
         const sid = String(body?.sieuThiId || body?.sieu_thi_id || "").trim();
-        const verified = await resolveVerifiedStoreId(env, user.id, sid);
-        if (!verified) {
+        const access = await resolveStoreAccess(env, user, sid);
+        if (!access?.sieuThiId) {
           return jsonResponse({ loi: "Siêu thị không hợp lệ hoặc không thuộc tài khoản này." }, 403);
         }
-        await upsertUserSelectedStore(env, user.id, user.username, verified);
+        await upsertUserSelectedStore(env, user.id, user.username, access.sieuThiId);
         const state = await loadUserStoresState(env, user.id, user.username);
         return jsonResponse(state);
       }
 
       if (hanhDong === "xoa") {
         const sid = String(body?.sieuThiId || body?.sieu_thi_id || "").trim();
+        const access = await resolveStoreAccess(env, user, sid);
+        if (!access?.sieuThiId) {
+          return jsonResponse({ loi: "Không tìm thấy siêu thị cần xoá." }, 404);
+        }
+        const targetOwnerId = access.ownerUserId;
         const { results: allStores } = await db
           .prepare("SELECT id FROM dmx_sieu_thi WHERE nguoi_dung_id = ? ORDER BY ngay_tao ASC")
-          .bind(user.id)
+          .bind(targetOwnerId)
           .all();
         if (!allStores || allStores.length <= 1) {
-          return jsonResponse({ loi: "Tài khoản phải còn ít nhất một siêu thị." }, 400);
+          return jsonResponse({ loi: "Tài khoản sở hữu siêu thị này phải còn ít nhất một siêu thị." }, 400);
         }
         if (!allStores.some(s => s.id === sid)) {
           return jsonResponse({ loi: "Không tìm thấy siêu thị cần xoá." }, 404);
         }
         await db.batch([
-          db.prepare("DELETE FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ? AND sieu_thi_id = ?").bind(user.id, sid),
-          db.prepare("DELETE FROM dmx_line_lich_gui WHERE nguoi_dung_id = ? AND sieu_thi_id = ?").bind(user.id, sid),
-          db.prepare("DELETE FROM dmx_line_anh_bao_cao WHERE nguoi_dung_id = ? AND sieu_thi_id = ?").bind(user.id, sid),
-          db.prepare("DELETE FROM dmx_line_anh_da_gui WHERE nguoi_dung_id = ? AND sieu_thi_id = ?").bind(user.id, sid),
-          db.prepare("DELETE FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ?").bind(sid, user.id),
+          db.prepare("DELETE FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ? AND sieu_thi_id = ?").bind(targetOwnerId, sid),
+          db.prepare("DELETE FROM dmx_line_lich_gui WHERE nguoi_dung_id = ? AND sieu_thi_id = ?").bind(targetOwnerId, sid),
+          db.prepare("DELETE FROM dmx_line_anh_bao_cao WHERE nguoi_dung_id = ? AND sieu_thi_id = ?").bind(targetOwnerId, sid),
+          db.prepare("DELETE FROM dmx_line_anh_da_gui WHERE nguoi_dung_id = ? AND sieu_thi_id = ?").bind(targetOwnerId, sid),
+          db.prepare("DELETE FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ?").bind(sid, targetOwnerId),
           prepareBumpSyncMetaStmt(db, { data: true, sched: true, isoNow }),
         ]);
         const conLai = allStores.find(s => s.id !== sid)?.id || null;
-        await upsertUserSelectedStore(env, user.id, user.username, conLai);
-        await deleteR2Prefix(env, `bot-anh/${user.id}/${sid}/`).catch(() => {});
+        if (targetOwnerId === user.id) {
+          await upsertUserSelectedStore(env, user.id, user.username, conLai);
+        } else {
+          await upsertUserSelectedStore(env, targetOwnerId, access.ownerUsername, conLai);
+          await upsertUserSelectedStore(env, user.id, user.username, conLai);
+        }
+        await deleteR2Prefix(env, `bot-anh/${targetOwnerId}/${sid}/`).catch(() => {});
         const state = await loadUserStoresState(env, user.id, user.username);
         return jsonResponse(state);
       }
@@ -4057,19 +4249,20 @@ async function handleDmxApi(request, env, url, ctx = null) {
 
     if (method === "GET" && path === "/api/dmx/data") {
       const requestedSid = url.searchParams.get("sid") || request.headers.get("x-dmx-store-id") || "";
-      const sieuThiId = await resolveVerifiedStoreId(env, user.id, requestedSid);
-      if (!sieuThiId) {
+      const storeAccess = await resolveStoreAccess(env, user, requestedSid);
+      if (!storeAccess?.sieuThiId) {
         return jsonResponse({ loi: "Không xác định được siêu thị hợp lệ." }, 403);
       }
+      const { sieuThiId, ownerUserId } = storeAccess;
       const db = getDb(env);
       const [storeRow, daysRes] = await Promise.all([
         db
           .prepare("SELECT cai_dat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1")
-          .bind(sieuThiId, user.id)
+          .bind(sieuThiId, ownerUserId)
           .first(),
         db
           .prepare("SELECT ngay, du_lieu FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ? AND sieu_thi_id = ? ORDER BY ngay DESC LIMIT 366")
-          .bind(user.id, sieuThiId)
+          .bind(ownerUserId, sieuThiId)
           .all(),
       ]);
       const parsedCaiDat = safeJsonParse(storeRow?.cai_dat, null);
@@ -4087,10 +4280,11 @@ async function handleDmxApi(request, env, url, ctx = null) {
     if (method === "POST" && path === "/api/dmx/data") {
       const body = await request.json().catch(() => ({}));
       const requestedSid = String(body?.sieu_thi_id || body?.sieuThiId || request.headers.get("x-dmx-store-id") || "").trim();
-      const sieuThiId = await resolveVerifiedStoreId(env, user.id, requestedSid);
-      if (!sieuThiId) {
+      const storeAccess = await resolveStoreAccess(env, user, requestedSid);
+      if (!storeAccess?.sieuThiId) {
         return jsonResponse({ loi: "Siêu thị không thuộc tài khoản này." }, 403);
       }
+      const { sieuThiId, ownerUserId } = storeAccess;
       const db = getDb(env);
       const isoNow = new Date().toISOString();
       const stmts = [];
@@ -4100,7 +4294,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
         stmts.push(
           db
             .prepare("UPDATE dmx_sieu_thi SET cai_dat = ?, ngay_cap_nhat = ? WHERE id = ? AND nguoi_dung_id = ?")
-            .bind(JSON.stringify(caiDat), isoNow, sieuThiId, user.id)
+            .bind(JSON.stringify(caiDat), isoNow, sieuThiId, ownerUserId)
         );
       }
 
@@ -4118,7 +4312,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
                    du_lieu = excluded.du_lieu,
                    ngay_cap_nhat = excluded.ngay_cap_nhat`
               )
-              .bind(crypto.randomUUID(), user.id, sieuThiId, ngay, JSON.stringify(duLieu), isoNow, isoNow)
+              .bind(crypto.randomUUID(), ownerUserId, sieuThiId, ngay, JSON.stringify(duLieu), isoNow, isoNow)
           );
           updatedDays++;
         }
@@ -4191,19 +4385,20 @@ async function handleDmxApi(request, env, url, ctx = null) {
 
     if (method === "GET" && path === "/api/dmx/line/config") {
       const requestedSid = url.searchParams.get("sid") || request.headers.get("x-dmx-store-id") || "";
-      const sieuThiId = await resolveVerifiedStoreId(env, user.id, requestedSid);
-      if (!sieuThiId) {
+      const storeAccess = await resolveStoreAccess(env, user, requestedSid);
+      if (!storeAccess?.sieuThiId) {
         return jsonResponse({ loi: "Không xác định được siêu thị hợp lệ." }, 403);
       }
+      const { sieuThiId, ownerUserId } = storeAccess;
       const db = getDb(env);
       const [nhomRes, lichRes] = await Promise.all([
         db
           .prepare("SELECT line_group_id, ten_nhom, dang_hoat_dong FROM dmx_line_nhom WHERE nguoi_dung_id = ? ORDER BY ngay_tao ASC")
-          .bind(user.id)
+          .bind(ownerUserId)
           .all(),
         db
           .prepare("SELECT id, line_group_id, sieu_thi_id, gio, cac_thu, cac_noi_dung, kieu_gui, dang_hoat_dong FROM dmx_line_lich_gui WHERE nguoi_dung_id = ? AND sieu_thi_id = ? ORDER BY gio ASC")
-          .bind(user.id, sieuThiId)
+          .bind(ownerUserId, sieuThiId)
           .all(),
       ]);
       const dsNhomVps = (nhomRes?.results || []).filter(item => isVpsLineGroupId(item.line_group_id));
@@ -4271,14 +4466,15 @@ async function handleDmxApi(request, env, url, ctx = null) {
           400
         );
       }
-      const sieuThiId = await resolveVerifiedStoreId(env, user.id, requestedSid);
-      if (!sieuThiId) {
+      const storeAccess = await resolveStoreAccess(env, user, requestedSid);
+      if (!storeAccess?.sieuThiId) {
         return jsonResponse({ loi: "Siêu thị không thuộc tài khoản này." }, 403);
       }
+      const { sieuThiId, ownerUserId } = storeAccess;
       const db = getDb(env);
       const ownedGroup = await db
         .prepare("SELECT line_group_id FROM dmx_line_nhom WHERE line_group_id = ? AND nguoi_dung_id = ? LIMIT 1")
-        .bind(groupId, user.id)
+        .bind(groupId, ownerUserId)
         .first();
       if (!ownedGroup?.line_group_id) {
         return jsonResponse({ loi: "Nhóm LINE không thuộc tài khoản này." }, 403);
@@ -4297,7 +4493,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
                  kieu_gui = ?, dang_hoat_dong = ?, lan_gui_cuoi = NULL, ngay_cap_nhat = ?
              WHERE id = ? AND nguoi_dung_id = ?`
           )
-          .bind(groupId, sieuThiId, gioFull, JSON.stringify(cacThu), JSON.stringify(cacNoiDung), kieuGui, dangHoatDong ? 1 : 0, isoNow, editId, user.id)
+          .bind(groupId, sieuThiId, gioFull, JSON.stringify(cacThu), JSON.stringify(cacNoiDung), kieuGui, dangHoatDong ? 1 : 0, isoNow, editId, ownerUserId)
           .run();
         if (!res?.meta?.changes) {
           return jsonResponse({ loi: "Không tìm thấy lịch cần cập nhật." }, 404);
@@ -4310,7 +4506,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
               `INSERT INTO dmx_line_lich_gui (id, line_group_id, nguoi_dung_id, sieu_thi_id, gio, cac_thu, cac_noi_dung, kieu_gui, dang_hoat_dong, lan_gui_cuoi, ngay_tao, ngay_cap_nhat)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
             )
-            .bind(scheduleId, groupId, user.id, sieuThiId, gioFull, JSON.stringify(cacThu), JSON.stringify(cacNoiDung), kieuGui, dangHoatDong ? 1 : 0, isoNow, isoNow),
+            .bind(scheduleId, groupId, ownerUserId, sieuThiId, gioFull, JSON.stringify(cacThu), JSON.stringify(cacNoiDung), kieuGui, dangHoatDong ? 1 : 0, isoNow, isoNow),
           prepareBumpSyncMetaStmt(db, { sched: true, isoNow }),
         ]);
       }
@@ -4339,8 +4535,11 @@ async function handleDmxApi(request, env, url, ctx = null) {
         return jsonResponse({ loi: "Mã lịch không hợp lệ." }, 400);
       }
       const db = getDb(env);
+      const delStmt = isRootSuperAdmin(user)
+        ? db.prepare("DELETE FROM dmx_line_lich_gui WHERE id = ?").bind(id)
+        : db.prepare("DELETE FROM dmx_line_lich_gui WHERE id = ? AND nguoi_dung_id = ?").bind(id, user.id);
       await db.batch([
-        db.prepare("DELETE FROM dmx_line_lich_gui WHERE id = ? AND nguoi_dung_id = ?").bind(id, user.id),
+        delStmt,
         prepareBumpSyncMetaStmt(db, { sched: true }),
       ]);
       return jsonResponse({ ok: true });
@@ -4364,10 +4563,12 @@ async function handleDmxApi(request, env, url, ctx = null) {
         );
       }
       const db = getDb(env);
-      const ownedGroup = await db
-        .prepare("SELECT line_group_id FROM dmx_line_nhom WHERE line_group_id = ? AND nguoi_dung_id = ? LIMIT 1")
-        .bind(groupId, user.id)
-        .first();
+      const ownedGroup = isRootSuperAdmin(user)
+        ? await db.prepare("SELECT line_group_id FROM dmx_line_nhom WHERE line_group_id = ? LIMIT 1").bind(groupId).first()
+        : await db
+            .prepare("SELECT line_group_id FROM dmx_line_nhom WHERE line_group_id = ? AND nguoi_dung_id = ? LIMIT 1")
+            .bind(groupId, user.id)
+            .first();
       if (!ownedGroup?.line_group_id) {
         return jsonResponse({ loi: "Nhóm LINE không thuộc tài khoản này." }, 403);
       }
@@ -4405,8 +4606,8 @@ async function handleDmxApi(request, env, url, ctx = null) {
       if (!urlBenNgoai || !isHttpsUrl(urlBenNgoai)) {
         return jsonResponse({ loi: "URL ảnh bên ngoài phải dùng HTTPS." }, 400);
       }
-      const sieuThiId = await resolveVerifiedStoreId(env, user.id, requestedSid);
-      if (!sieuThiId) {
+      const storeAccess = await resolveStoreAccess(env, user, requestedSid);
+      if (!storeAccess?.sieuThiId) {
         return jsonResponse({ loi: "Siêu thị không thuộc tài khoản này." }, 403);
       }
       const isoNow = new Date().toISOString();
@@ -4422,7 +4623,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
              ngay_cap_nhat = excluded.ngay_cap_nhat,
              xoa_sau = NULL`
         )
-        .bind(user.id, sieuThiId, loai, ngay, nhaCungCap, urlBenNgoai, isoNow)
+        .bind(storeAccess.ownerUserId, storeAccess.sieuThiId, loai, ngay, nhaCungCap, urlBenNgoai, isoNow)
         .run();
       return jsonResponse({ ok: true });
     }
@@ -4441,15 +4642,21 @@ async function handleDmxApi(request, env, url, ctx = null) {
       if (!/^[a-z0-9_-]{2,48}$/.test(loai) || !/^\d{4}-\d{2}-\d{2}$/.test(ngay)) {
         return jsonResponse({ loi: "Loại báo cáo hoặc ngày không hợp lệ." }, 400);
       }
-      const sieuThiId = await resolveVerifiedStoreId(env, user.id, requestedSid);
-      if (!sieuThiId) {
+      const storeAccess = await resolveStoreAccess(env, user, requestedSid);
+      if (!storeAccess?.sieuThiId) {
         return jsonResponse({ loi: "Siêu thị không thuộc tài khoản này." }, 403);
       }
       const bytes = await request.arrayBuffer();
       if (!bytes || bytes.byteLength === 0 || bytes.byteLength > 10 * 1024 * 1024 || !isAllowedImageBytes(bytes)) {
         return jsonResponse({ loi: "Ảnh báo cáo không hợp lệ (JPEG/PNG/WebP tối đa 10MB)." }, 400);
       }
-      const result = await storeReportImageInR2(env, url, { userId: user.id, sieuThiId, loai, ngay, bytes });
+      const result = await storeReportImageInR2(env, url, {
+        userId: storeAccess.ownerUserId,
+        sieuThiId: storeAccess.sieuThiId,
+        loai,
+        ngay,
+        bytes,
+      });
       return jsonResponse({ ok: true, duongDanLuuTru: result.key, url: result.url });
     }
 
@@ -4467,7 +4674,8 @@ async function handleDmxApi(request, env, url, ctx = null) {
         return jsonResponse({ loi: "Worker chưa cấu hình khóa DMX_SYNC_SECRET để đồng bộ với cổng DMX275." }, 503);
       }
       const db = getDb(env);
-      const tenant = normalizeWebTenantId(user.username);
+      const opsTarget = await resolveOpsTargetAccount(env, user, request, url);
+      const tenant = opsTarget.tenant;
       const baseDmx275 = String(env.DMX275_URL || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
       const upstream = await fetch(`${baseDmx275}/api/sync/ops?tenant=${encodeURIComponent(tenant)}`, {
         method: "GET",
@@ -4482,14 +4690,14 @@ async function handleDmxApi(request, env, url, ctx = null) {
         const msg = data?.error || data?.loi || `Cổng DMX275 từ chối đồng bộ (HTTP ${upstream.status}).`;
         return jsonResponse({ loi: msg }, upstream.status >= 400 ? upstream.status : 502);
       }
-      // Tự động tạo sẵn tài khoản Admin chủ cụm trên Web nếu cụm mới chưa có tài khoản nào
-      if (Number(data.webUserCount || 0) === 0) {
+      // Tự động tạo sẵn tài khoản Admin chủ cụm trên Web nếu cụm mới chưa có tài khoản nào (trừ tài khoản ẩn duongnt để không lộ trên danh sách cụm khác)
+      if (Number(data.webUserCount || 0) === 0 && !isRootSuperAdmin(opsTarget.ownerUsername)) {
         const credRow = await db
           .prepare("SELECT username, password_hash, salt FROM dmx_users WHERE id = ? LIMIT 1")
-          .bind(user.id)
+          .bind(opsTarget.ownerUserId)
           .first()
           .catch(() => null);
-        if (credRow?.password_hash && credRow?.salt) {
+        if (credRow?.password_hash && credRow?.salt && !isRootSuperAdmin(credRow.username)) {
           const okProv = await syncWebOwnerAccount(env, {
             username: credRow.username,
             passwordHash: credRow.password_hash,
@@ -4503,21 +4711,25 @@ async function handleDmxApi(request, env, url, ctx = null) {
       let soBanNhapChoDuyet = 0;
       try {
         await ensureFlyerDraftsTable(db);
-        const cntRow = await db
-          .prepare("SELECT COUNT(*) AS cnt FROM dmx_flyer_drafts WHERE nguoi_gui_id = ? AND trang_thai = 'pending'")
-          .bind(user.id)
-          .first();
+        const cntRow = isRootSuperAdmin(user)
+          ? await db.prepare("SELECT COUNT(*) AS cnt FROM dmx_flyer_drafts WHERE trang_thai = 'pending'").first()
+          : await db
+              .prepare("SELECT COUNT(*) AS cnt FROM dmx_flyer_drafts WHERE nguoi_gui_id = ? AND trang_thai = 'pending'")
+              .bind(user.id)
+              .first();
         soBanNhapChoDuyet = Number(cntRow?.cnt || 0);
       } catch {
         // Không làm hỏng đồng bộ nếu truy vấn phụ gặp lỗi
       }
+      const webSsoUrl = isRootSuperAdmin(user) ? await buildWeb275SuperSsoUrl(env, baseDmx275, tenant) : "";
       return jsonResponse({
         ...data,
         choDungWeb: true,
         webTenant: tenant,
         webUrl: `${baseDmx275}/?w=${encodeURIComponent(tenant)}`,
+        ...(webSsoUrl ? { webSsoUrl } : {}),
         choChotTuyenToRoi: true,
-        nguoiChotTuyen: user.username,
+        nguoiChotTuyen: isRootSuperAdmin(user) ? opsTarget.ownerUsername : user.username,
         soBanNhapChoDuyet,
       }, 200);
     }
@@ -4546,11 +4758,12 @@ async function handleDmxApi(request, env, url, ctx = null) {
       if (!body || typeof body !== "object" || (!Array.isArray(body.cacPhanCong) && !Array.isArray(body.cacTuyen))) {
         return jsonResponse({ loi: "Thiếu danh sách tuyến hoặc phân công phát tờ rơi." }, 400);
       }
-      const tenant = normalizeWebTenantId(user.username);
+      const opsTarget = await resolveOpsTargetAccount(env, user, request, url);
+      const tenant = opsTarget.tenant;
       const payload = {
         ...body,
         tenantId: tenant,
-        updatedBy: user.username || "dmx-ios",
+        updatedBy: isRootSuperAdmin(user) ? "Admin" : (user.username || "dmx-ios"),
       };
       const baseDmx275 = String(env.DMX275_URL || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
       const upstream = await fetch(`${baseDmx275}/api/sync/flyer-plan?tenant=${encodeURIComponent(tenant)}`, {
@@ -4597,7 +4810,8 @@ async function handleDmxApi(request, env, url, ctx = null) {
       if (message.length > 500) {
         return jsonResponse({ loi: "Nội dung thông báo tối đa 500 ký tự." }, 400);
       }
-      const tenant = normalizeWebTenantId(user.username);
+      const opsTarget = await resolveOpsTargetAccount(env, user, request, url);
+      const tenant = opsTarget.tenant;
       const baseDmx275 = String(env.DMX275_URL || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
       const upstream = await fetch(`${baseDmx275}/api/push/broadcast?tenant=${encodeURIComponent(tenant)}`, {
         method: "POST",
@@ -4611,7 +4825,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
           title,
           message,
           includeSelf: Boolean(body?.includeSelf ?? true),
-          senderName: user.username || "Quản lý",
+          senderName: isRootSuperAdmin(user) ? "Quản lý" : (user.username || "Quản lý"),
         }),
       });
       const data = await upstream.json().catch(() => null);
@@ -4622,7 +4836,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
       return jsonResponse(data, 200);
     }
 
-    // Quản lý Bộ PG riêng trên Web vệ tinh của chính tài khoản App
+    // Quản lý Bộ PG riêng trên Web vệ tinh của chính tài khoản App (duongnt xem/chỉnh được cụm đang chọn)
     if (path === "/api/dmx/ops/pg-staff" && (method === "GET" || method === "POST" || method === "DELETE")) {
       if (!user.choDungWeb) {
         return jsonResponse({
@@ -4634,7 +4848,8 @@ async function handleDmxApi(request, env, url, ctx = null) {
       if (!syncSecret) {
         return jsonResponse({ loi: "Worker chưa cấu hình khóa DMX_SYNC_SECRET để đồng bộ với cổng DMX275." }, 503);
       }
-      const tenant = normalizeWebTenantId(user.username);
+      const opsTarget = await resolveOpsTargetAccount(env, user, request, url);
+      const tenant = opsTarget.tenant;
       const baseDmx275 = String(env.DMX275_URL || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
       const qs = new URLSearchParams({ tenant });
       if (method === "DELETE") {
@@ -4674,7 +4889,8 @@ async function handleDmxApi(request, env, url, ctx = null) {
       if (!syncSecret) {
         return jsonResponse({ loi: "Worker chưa cấu hình khóa DMX_SYNC_SECRET để đồng bộ với cổng DMX275." }, 503);
       }
-      const tenant = normalizeWebTenantId(user.username);
+      const opsTarget = await resolveOpsTargetAccount(env, user, request, url);
+      const tenant = opsTarget.tenant;
       const baseDmx275 = String(env.DMX275_URL || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
       const qs = new URLSearchParams({ tenant });
       if (method === "DELETE") {
@@ -4716,7 +4932,8 @@ async function handleDmxApi(request, env, url, ctx = null) {
       if (!syncSecret) {
         return jsonResponse({ loi: "Worker chưa cấu hình khóa DMX_SYNC_SECRET để đồng bộ với cổng DMX275." }, 503);
       }
-      const tenant = normalizeWebTenantId(user.username);
+      const opsTarget = await resolveOpsTargetAccount(env, user, request, url);
+      const tenant = opsTarget.tenant;
       const baseDmx275 = String(env.DMX275_URL || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
       const qs = new URLSearchParams({ tenant });
       if (method === "DELETE") {
@@ -4741,21 +4958,32 @@ async function handleDmxApi(request, env, url, ctx = null) {
         const msg = data?.error || data?.loi || `Không thể đồng bộ tài khoản Web (HTTP ${upstream.status}).`;
         return jsonResponse({ loi: msg }, upstream.status >= 400 ? upstream.status : 502);
       }
+      if (method === "GET" && isRootSuperAdmin(user)) {
+        const webSsoUrl = await buildWeb275SuperSsoUrl(env, baseDmx275, tenant);
+        if (webSsoUrl) data.webSsoUrl = webSsoUrl;
+      }
       return jsonResponse(data, upstream.status);
     }
 
     if (method === "GET" && path === "/api/dmx/ops/flyer-drafts") {
       const db = getDb(env);
       await ensureFlyerDraftsTable(db);
-      const q = db
-        .prepare(
-          `SELECT id, tieu_de, ghi_chu, so_tuyen, so_buoi, nguoi_gui_id, nguoi_gui_ten, payload_json, trang_thai, duyet_boi, ngay_tao, ngay_cap_nhat
-           FROM dmx_flyer_drafts
-           WHERE nguoi_gui_id = ?
-           ORDER BY CASE WHEN trang_thai = 'pending' THEN 0 ELSE 1 END ASC, ngay_tao DESC
-           LIMIT 25`
-        )
-        .bind(user.id);
+      const q = isRootSuperAdmin(user)
+        ? db.prepare(
+            `SELECT id, tieu_de, ghi_chu, so_tuyen, so_buoi, nguoi_gui_id, nguoi_gui_ten, payload_json, trang_thai, duyet_boi, ngay_tao, ngay_cap_nhat
+             FROM dmx_flyer_drafts
+             ORDER BY CASE WHEN trang_thai = 'pending' THEN 0 ELSE 1 END ASC, ngay_tao DESC
+             LIMIT 50`
+          )
+        : db
+            .prepare(
+              `SELECT id, tieu_de, ghi_chu, so_tuyen, so_buoi, nguoi_gui_id, nguoi_gui_ten, payload_json, trang_thai, duyet_boi, ngay_tao, ngay_cap_nhat
+               FROM dmx_flyer_drafts
+               WHERE nguoi_gui_id = ?
+               ORDER BY CASE WHEN trang_thai = 'pending' THEN 0 ELSE 1 END ASC, ngay_tao DESC
+               LIMIT 25`
+            )
+            .bind(user.id);
       const { results } = await q.all();
       const drafts = (results || []).map((r) => ({
         id: String(r.id),
@@ -4849,10 +5077,15 @@ async function handleDmxApi(request, env, url, ctx = null) {
       if (!draftId) {
         return jsonResponse({ loi: "Thiếu mã bản nháp cần duyệt." }, 400);
       }
-      const draftRow = await db
-        .prepare("SELECT id, tieu_de, nguoi_gui_id, nguoi_gui_ten, payload_json FROM dmx_flyer_drafts WHERE id = ? AND nguoi_gui_id = ? LIMIT 1")
-        .bind(draftId, user.id)
-        .first();
+      const draftRow = isRootSuperAdmin(user)
+        ? await db
+            .prepare("SELECT id, tieu_de, nguoi_gui_id, nguoi_gui_ten, payload_json FROM dmx_flyer_drafts WHERE id = ? LIMIT 1")
+            .bind(draftId)
+            .first()
+        : await db
+            .prepare("SELECT id, tieu_de, nguoi_gui_id, nguoi_gui_ten, payload_json FROM dmx_flyer_drafts WHERE id = ? AND nguoi_gui_id = ? LIMIT 1")
+            .bind(draftId, user.id)
+            .first();
       if (!draftRow?.id) {
         return jsonResponse({ loi: "Không tìm thấy bản nháp hoặc bản nháp đã bị xóa." }, 404);
       }
@@ -4862,11 +5095,14 @@ async function handleDmxApi(request, env, url, ctx = null) {
       } catch {
         return jsonResponse({ loi: "Nội dung bản nháp bị lỗi JSON." }, 400);
       }
-      const tenant = normalizeWebTenantId(user.username);
+      const tenant = isRootSuperAdmin(user)
+        ? normalizeWebTenantId(draftRow.nguoi_gui_ten || (await resolveOpsTargetAccount(env, user, request, url)).tenant)
+        : normalizeWebTenantId(user.username);
+      const approverLabel = isRootSuperAdmin(user) ? "Admin" : user.username;
       const publishPayload = {
         ...parsedPayload,
         tenantId: tenant,
-        updatedBy: user.username,
+        updatedBy: approverLabel,
         approvedFrom: String(draftRow.nguoi_gui_ten || ""),
         approvedDraftId: String(draftRow.id),
       };
@@ -4889,7 +5125,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
       const isoNow = new Date().toISOString();
       await db
         .prepare("UPDATE dmx_flyer_drafts SET trang_thai = 'approved', duyet_boi = ?, ngay_cap_nhat = ? WHERE id = ?")
-        .bind(user.username, isoNow, draftId)
+        .bind(approverLabel, isoNow, draftId)
         .run();
       return jsonResponse({
         ok: true,
@@ -5055,7 +5291,8 @@ async function handleDmxApi(request, env, url, ctx = null) {
       if (method === "GET" && path === "/api/dmx/admin/users") {
         const [{ results }, thongKeDuLieu] = await Promise.all([
           db
-            .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, created_at, last_sign_in_at FROM dmx_users WHERE is_active = 1")
+            .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, created_at, last_sign_in_at FROM dmx_users WHERE is_active = 1 AND lower(username) <> ?")
+            .bind(DMX_ROOT_ADMIN)
             .all(),
           layThongKePhatSinhDuLieuTheoUser(db),
         ]);
@@ -5069,7 +5306,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
               id: idStr,
               tenDangNhap: ten,
               email: String(u.email || `${ten}${DMX_EMAIL_SUFFIX}`),
-              laAdmin: ten === DMX_ROOT_ADMIN || Number(u.la_admin) === 1,
+              laAdmin: Number(u.la_admin) === 1,
               choDungBot: isUserBotAllowed(u),
               choXemThiDuaTinh: isUserThiDuaTinhAllowed(u),
               choXemDonHangXa: isUserDonHangXaAllowed(u),
@@ -5082,11 +5319,8 @@ async function handleDmxApi(request, env, url, ctx = null) {
               soNgayDuLieu: Number(tkDl?.dayCount || 0),
             };
           })
-          .filter(u => u.tenDangNhap)
+          .filter(u => u.tenDangNhap && !isRootSuperAdmin(u.tenDangNhap))
           .sort((a, b) => {
-            const aRoot = a.tenDangNhap === DMX_ROOT_ADMIN;
-            const bRoot = b.tenDangNhap === DMX_ROOT_ADMIN;
-            if (aRoot !== bRoot) return aRoot ? -1 : 1;
             if (a.laAdmin !== b.laAdmin) return a.laAdmin ? -1 : 1;
             return a.tenDangNhap.localeCompare(b.tenDangNhap, "vi");
           });
@@ -5103,12 +5337,15 @@ async function handleDmxApi(request, env, url, ctx = null) {
         if (matKhau.length < 6) {
           return jsonResponse({ loi: "Mật khẩu cần có ít nhất 6 ký tự." }, 400);
         }
+        if (isRootSuperAdmin(tenChuan) && !isRootSuperAdmin(user)) {
+          return jsonResponse({ loi: "Tên đăng nhập này đã được hệ thống bảo lưu." }, 409);
+        }
         const exists = await db
           .prepare("SELECT id FROM dmx_users WHERE username = ? LIMIT 1")
           .bind(tenChuan)
           .first();
         if (exists?.id) {
-          return jsonResponse({ loi: `Tên đăng nhập "${tenChuan}" đã tồn tại.` }, 409);
+          return jsonResponse({ loi: isRootSuperAdmin(tenChuan) ? "Tên đăng nhập này đã được hệ thống bảo lưu." : `Tên đăng nhập "${tenChuan}" đã tồn tại.` }, 409);
         }
         const email = `${tenChuan}${DMX_EMAIL_SUFFIX}`;
         const quyenAdmin = tenChuan === DMX_ROOT_ADMIN ? true : Boolean(body?.la_admin);
@@ -5210,6 +5447,9 @@ async function handleDmxApi(request, env, url, ctx = null) {
         }
         const targetUsername = String(existing.username || "").trim().toLowerCase();
         const isTargetRoot = targetUsername === DMX_ROOT_ADMIN;
+        if (isTargetRoot && !isRootSuperAdmin(user)) {
+          return jsonResponse({ loi: "Không tìm thấy tài khoản DMX." }, 404);
+        }
         let latestHash = String(existing.password_hash || "");
         let latestSalt = String(existing.salt || "");
         let passwordChanged = false;
@@ -5328,15 +5568,15 @@ async function handleDmxApi(request, env, url, ctx = null) {
           return jsonResponse({ loi: "Không tìm thấy tài khoản DMX." }, 404);
         }
         if (String(existing.username || "").trim().toLowerCase() === DMX_ROOT_ADMIN) {
-          return jsonResponse({ loi: `Không thể xóa tài khoản Admin gốc "${DMX_ROOT_ADMIN}".` }, 400);
+          return jsonResponse({ loi: isRootSuperAdmin(user) ? "Không thể xóa tài khoản quản trị hệ thống." : "Không tìm thấy tài khoản DMX." }, isRootSuperAdmin(user) ? 400 : 404);
         }
         await deleteDmxUserAndData(env, targetId);
         return jsonResponse({ ok: true });
       }
 
       if (method === "POST" && path === "/api/dmx/admin/cleanup-users") {
-        if (user.username !== DMX_ROOT_ADMIN) {
-          return jsonResponse({ loi: `Chỉ Admin gốc "${DMX_ROOT_ADMIN}" mới được dọn tài khoản cũ.` }, 403);
+        if (!isRootSuperAdmin(user)) {
+          return jsonResponse({ loi: "Chỉ Quản trị hệ thống mới được thực hiện thao tác này." }, 403);
         }
         const { results } = await db
           .prepare("SELECT id, username FROM dmx_users WHERE username <> ?")
@@ -7265,17 +7505,35 @@ async function handleDmxFacebookMessengerApi(request, env, url, user, ctx = null
   const origin = `${url.protocol}//${url.host}`;
 
   if (method === "GET" && path === "/api/dmx/fb-messenger/pages") {
-    const { results: pageRows } = await db
-      .prepare("SELECT * FROM dmx_fb_messenger_pages WHERE nguoi_dung_id = ? ORDER BY ngay_cap_nhat DESC")
-      .bind(user.id)
-      .all();
+    const isSuper = isRootSuperAdmin(user);
+    const { results: pageRows } = isSuper
+      ? await db
+          .prepare(
+            `SELECT p.*, u.username AS chu_tai_khoan
+             FROM dmx_fb_messenger_pages p
+             LEFT JOIN dmx_users u ON u.id = p.nguoi_dung_id
+             ORDER BY CASE WHEN p.nguoi_dung_id = ? THEN 0 ELSE 1 END ASC, p.ngay_cap_nhat DESC`
+          )
+          .bind(user.id)
+          .all()
+      : await db
+          .prepare("SELECT * FROM dmx_fb_messenger_pages WHERE nguoi_dung_id = ? ORDER BY ngay_cap_nhat DESC")
+          .bind(user.id)
+          .all();
     const pages = [];
     for (const row of pageRows || []) {
       const { results: threadRows } = await db
         .prepare("SELECT * FROM dmx_fb_messenger_threads WHERE page_id = ? AND sender_psid NOT LIKE '__test_sim__%' ORDER BY ngay_cap_nhat DESC LIMIT 12")
         .bind(row.page_id)
         .all();
-      pages.push(serializeFacebookPageRow(row, threadRows || []));
+      const serialized = serializeFacebookPageRow(row, threadRows || []);
+      if (isSuper && row.chu_tai_khoan && String(row.nguoi_dung_id) !== String(user.id)) {
+        serialized.chu_tai_khoan = String(row.chu_tai_khoan);
+        if (!serialized.ten_fanpage.startsWith(`[${row.chu_tai_khoan}]`)) {
+          serialized.ten_fanpage = `[${row.chu_tai_khoan}] ${serialized.ten_fanpage}`;
+        }
+      }
+      pages.push(serialized);
     }
     return jsonResponse({
       pages,
@@ -7473,10 +7731,12 @@ async function handleDmxFacebookMessengerApi(request, env, url, user, ctx = null
 
     let pageRow = null;
     if (pageId) {
-      pageRow = await db
-        .prepare("SELECT * FROM dmx_fb_messenger_pages WHERE page_id = ? AND nguoi_dung_id = ? LIMIT 1")
-        .bind(pageId, user.id)
-        .first();
+      pageRow = isRootSuperAdmin(user)
+        ? await db.prepare("SELECT * FROM dmx_fb_messenger_pages WHERE page_id = ? LIMIT 1").bind(pageId).first()
+        : await db
+            .prepare("SELECT * FROM dmx_fb_messenger_pages WHERE page_id = ? AND nguoi_dung_id = ? LIMIT 1")
+            .bind(pageId, user.id)
+            .first();
     }
     const effectivePage = {
       ten_fanpage: String(body?.ten_fanpage ?? pageRow?.ten_fanpage ?? "Fanpage Điện Máy Xanh"),

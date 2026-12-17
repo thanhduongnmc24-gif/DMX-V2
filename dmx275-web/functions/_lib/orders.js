@@ -1,4 +1,4 @@
-import { ensureUsersSchema, resolveEffectiveRole } from './auth.js';
+import { SUPER_ADMIN_USERNAME, ensureUsersSchema, isSuperAdminUsername, resolveEffectiveRole } from './auth.js';
 import { DEFAULT_TENANT_ID, normalizeTenantId } from './tenant.js';
 
 const HANDLERS_SETTING_KEY = 'order_handler_ids';
@@ -121,14 +121,15 @@ export async function listEligibleStaffUsers(env, tenantId = DEFAULT_TENANT_ID) 
   const { results } = await env.DB.prepare(
     `SELECT id, username, display_name, role, account_type, is_active
      FROM users
-     WHERE tenant_id = ? AND is_active = 1
+     WHERE tenant_id = ? AND is_active = 1 AND lower(username) <> ?
      ORDER BY CASE WHEN role = 'admin' THEN 0 WHEN role = 'manager' OR account_type = 'manager' THEN 1 ELSE 2 END,
               COALESCE(NULLIF(TRIM(display_name), ''), username) COLLATE NOCASE ASC`
   )
-    .bind(tid)
+    .bind(tid, SUPER_ADMIN_USERNAME)
     .all();
 
   return (results || [])
+    .filter((u) => !isSuperAdminUsername(u.username))
     .map((u) => ({
       id: u.id,
       username: u.username,

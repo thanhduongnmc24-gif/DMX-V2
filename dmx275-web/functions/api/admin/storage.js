@@ -1,4 +1,4 @@
-import { jsonResponse, requireAdmin } from '../../_lib/auth.js';
+import { SUPER_ADMIN_USERNAME, jsonResponse, requireAdmin } from '../../_lib/auth.js';
 import { enforceR2Quota, getR2Limits, getTotalStorageBytes } from '../../_lib/r2.js';
 import { getUserTenantId } from '../../_lib/tenant.js';
 
@@ -13,7 +13,9 @@ export async function onRequestGet(context) {
     getTotalStorageBytes(env, tenantId),
     env.DB.prepare('SELECT COUNT(*) AS cnt FROM post_images WHERE tenant_id = ?').bind(tenantId).first(),
     env.DB.prepare('SELECT COUNT(*) AS cnt FROM posts WHERE tenant_id = ?').bind(tenantId).first(),
-    env.DB.prepare('SELECT COUNT(*) AS cnt FROM users WHERE tenant_id = ?').bind(tenantId).first(),
+    env.DB.prepare('SELECT COUNT(*) AS cnt FROM users WHERE tenant_id = ? AND lower(username) <> ?')
+      .bind(tenantId, SUPER_ADMIN_USERNAME)
+      .first(),
   ]);
 
   let checkinImgCount = 0;

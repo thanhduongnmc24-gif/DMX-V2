@@ -1,8 +1,10 @@
 import {
+  SUPER_ADMIN_USERNAME,
   ensureUsersSchema,
   formatPublicUser,
   generateSaltHex,
   hashPassword,
+  isSuperAdminUsername,
   jsonResponse,
   mapRoleForStorage,
   resolveEffectiveRole,
@@ -25,7 +27,7 @@ export async function onRequestGet(context) {
   const { results } = await env.DB.prepare(
     `SELECT id, tenant_id, username, display_name, role, account_type, can_post, is_active, created_at
      FROM users
-     WHERE tenant_id = ?
+     WHERE tenant_id = ? AND lower(username) <> ?
      ORDER BY
        CASE
          WHEN role = 'admin' THEN 0
@@ -36,7 +38,7 @@ export async function onRequestGet(context) {
        END,
        created_at DESC`
   )
-    .bind(tenantId)
+    .bind(tenantId, SUPER_ADMIN_USERNAME)
     .all();
 
   const origin = new URL(request.url).origin;
@@ -44,7 +46,7 @@ export async function onRequestGet(context) {
     ok: true,
     tenantId,
     webUrl: `${origin}/?w=${encodeURIComponent(tenantId)}`,
-    users: (results || []).map(formatPublicUser),
+    users: (results || []).filter((r) => !isSuperAdminUsername(r.username)).map((r) => formatPublicUser(r)),
   });
 }
 
@@ -75,6 +77,9 @@ export async function onRequestPost(context) {
       { error: 'Tên đăng nhập dài 2–32 ký tự, chỉ gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang.' },
       400
     );
+  }
+  if (isSuperAdminUsername(username)) {
+    return jsonResponse({ error: 'Tên đăng nhập này đã được hệ thống bảo lưu.' }, 409);
   }
   if (password.length < 6) {
     return jsonResponse({ error: 'Mật khẩu phải có ít nhất 6 ký tự.' }, 400);
@@ -139,7 +144,7 @@ export async function onRequestPatch(context) {
   const existing = await env.DB.prepare('SELECT * FROM users WHERE id = ? AND tenant_id = ?')
     .bind(targetId, tenantId)
     .first();
-  if (!existing) {
+  if (!existing || isSuperAdminUsername(existing.username)) {
     return jsonResponse({ error: 'Không tìm thấy tài khoản Web này trong cụm của bạn.' }, 404);
   }
 
@@ -224,10 +229,10 @@ export async function onRequestDelete(context) {
     return jsonResponse({ error: 'ID tài khoản Web không hợp lệ.' }, 400);
   }
 
-  const existing = await env.DB.prepare('SELECT id FROM users WHERE id = ? AND tenant_id = ?')
+  const existing = await env.DB.prepare('SELECT id, username FROM users WHERE id = ? AND tenant_id = ?')
     .bind(targetId, tenantId)
     .first();
-  if (!existing) {
+  if (!existing || isSuperAdminUsername(existing.username)) {
     return jsonResponse({ error: 'Không tìm thấy tài khoản Web trong cụm của bạn.' }, 404);
   }
 

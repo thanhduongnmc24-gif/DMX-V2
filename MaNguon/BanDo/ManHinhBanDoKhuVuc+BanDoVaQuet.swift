@@ -591,6 +591,7 @@ extension ManHinhBanDoKhuVuc {
                 if let urlW = kq.webUrl, !urlW.isEmpty {
                     self.webUrlCaNhan = urlW
                 }
+                self.webSsoUrlCaNhan = kq.webSsoUrl
                 if let tenChot = kq.nguoiChotTuyen, !tenChot.isEmpty {
                     self.nguoiChotTuyenHienTai = tenChot
                 }

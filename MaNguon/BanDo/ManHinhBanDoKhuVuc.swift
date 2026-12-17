@@ -67,7 +67,8 @@ final class ManHinhBanDoKhuVuc: UIViewController, MKMapViewDelegate, CLLocationM
 
     // Trạng thái cụm Web vệ tinh riêng & Bản nháp từ DMX275
     var webUrlCaNhan: String? = nil
-    var nguoiChotTuyenHienTai: String = DichVuDongBo.taiKhoanAdminGoc
+    var webSsoUrlCaNhan: String? = nil
+    var nguoiChotTuyenHienTai: String = "Admin"
     var soBanNhapChoDuyet: Int = 0
     var keHoachChinhThucTuWeb: KeHoachMaTranTuan? = nil
     var nguoiCapNhatWebGanNhat: String? = nil

@@ -46,7 +46,7 @@
         <form id="login-form">
           <div class="field" id="login-workspace-field">
             <label for="login-workspace">Mã cụm Web <span class="muted" style="font-weight:400">(tự điền từ link ?w=... hoặc để trống)</span></label>
-            <input id="login-workspace" type="text" autocomplete="organization" placeholder="VD: dung, duongnt... (có thể bỏ trống)" />
+            <input id="login-workspace" type="text" autocomplete="organization" placeholder="VD: dung, dmx275... (có thể bỏ trống)" />
           </div>
           <div class="field">
             <label for="login-username">Tên đăng nhập</label>
@@ -91,6 +91,13 @@
         <div class="drawer-user-meta">
           <span id="current-user-name">User</span>
           <span class="role-badge" id="current-user-role">Nhân viên</span>
+        </div>
+        <div id="super-tenant-switcher-wrap" class="hidden" style="margin-top:10px;padding-top:9px;border-top:1px solid rgba(255,255,255,0.22)">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;font-size:11px;font-weight:800;opacity:0.92">
+            <span>🌐 Cụm dữ liệu đang xem</span>
+            <button type="button" id="btn-super-jump-tenant" style="background:rgba(255,255,255,0.18);color:#fff;border:1px solid rgba(255,255,255,0.32);border-radius:6px;padding:2px 7px;font-size:10.5px;font-weight:700;cursor:pointer">Nhập mã</button>
+          </div>
+          <select id="super-tenant-select" aria-label="Chọn cụm tài khoản" style="width:100%;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.35);background:rgba(10,22,58,0.36);color:#fff;font-size:12px;font-weight:700;outline:none"></select>
         </div>
       </div>
 

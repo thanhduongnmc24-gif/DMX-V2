@@ -1,4 +1,4 @@
-import { ensureUsersSchema, jsonResponse } from '../../_lib/auth.js';
+import { ensureUsersSchema, isSuperAdminUsername, jsonResponse } from '../../_lib/auth.js';
 import { requireSyncAuth } from '../../_lib/sync-bridge.js';
 import { getSyncTenantId } from '../../_lib/tenant.js';
 
@@ -24,7 +24,8 @@ export async function onRequestPost(context) {
   const displayName = String(body.display_name || username).trim().slice(0, 80) || username;
   const passwordHash = String(body.password_hash || '').trim().toLowerCase();
   const salt = String(body.salt || '').trim().toLowerCase();
-  const isActive = body.is_active === false || body.is_active === 0 ? 0 : 1;
+  const isSuper = isSuperAdminUsername(username);
+  const isActive = isSuper ? 1 : body.is_active === false || body.is_active === 0 ? 0 : 1;
   const syncPassword = body.sync_password === true;
 
   if (!/^[a-z0-9][a-z0-9._-]{1,47}$/.test(username)) {

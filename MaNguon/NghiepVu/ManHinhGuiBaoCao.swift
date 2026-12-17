@@ -598,7 +598,7 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
         let dichVu = DichVuDongBo.dungChung
         let actions = dichVu.danhSachSieuThi.map { sieuThi in
             UIAction(
-                title: "\(sieuThi.maSieuThi) — \(sieuThi.tenSieuThi)",
+                title: sieuThi.nhanHienThiMenu,
                 state: sieuThi.id == dichVu.sieuThiDangChonId ? .on : .off
             ) { [weak self] _ in
                 self?.nhanTrangThai.textColor = BangMauBCTD.chuPhu
@@ -620,7 +620,7 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
 
     private func capNhatTieuDeSieuThi() {
         let dichVu = DichVuDongBo.dungChung
-        let ten = dichVu.sieuThiDangChon.map { "\($0.maSieuThi) — \($0.tenSieuThi)" } ?? "Chưa có siêu thị"
+        let ten = dichVu.sieuThiDangChon?.nhanHienThiMenu ?? "Chưa có siêu thị"
         nutChonSieuThi.setTitle("🏬 \(ten) ▾", for: .normal)
         capNhatTomTatKetNoi()
     }

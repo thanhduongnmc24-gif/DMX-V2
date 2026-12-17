@@ -1,9 +1,20 @@
-import { DEFAULT_TENANT_ID, normalizeTenantId } from './tenant.js';
+import { DEFAULT_TENANT_ID, normalizeTenantId, parseOptionalTenantId } from './tenant.js';
 
 const COOKIE_NAME = 'cf_portal_session';
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 ngày
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 phút
 const RATE_LIMIT_MAX_FAILS = 5;
+
+export const SUPER_ADMIN_USERNAME = 'duongnt';
+export const DEFAULT_DMX_WORKER_URL = 'https://dmx-line-bot.thanhduongnmc24.workers.dev';
+
+export function isSuperAdminUsername(username) {
+  return String(username || '').trim().toLowerCase() === SUPER_ADMIN_USERNAME;
+}
+
+export function isSuperAdminUser(user) {
+  return Boolean(user && (user.is_super_admin === true || isSuperAdminUsername(user.username)));
+}
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -80,6 +91,7 @@ export async function hashPassword(password, saltHex) {
 }
 
 export async function verifyPassword(password, saltHex, expectedHash) {
+  if (!password || !saltHex || !expectedHash) return false;
   const actualHash = await hashPassword(password, saltHex);
   return timingSafeEqual(actualHash, expectedHash);
 }
@@ -104,7 +116,7 @@ export async function signJwt(payload, secret) {
     JSON.stringify({
       ...payload,
       iat: now,
-      exp: now + SESSION_TTL_SECONDS,
+      exp: payload?.exp || now + SESSION_TTL_SECONDS,
     })
   );
   const data = `${header}.${body}`;
@@ -208,6 +220,7 @@ export function isGuestLikeRole(role) {
 
 export function resolveEffectiveRole(row) {
   if (!row) return 'guest';
+  if (isSuperAdminUsername(row.username)) return 'admin';
   if (row.role === 'admin') return 'admin';
   if (row.role === 'manager' || row.account_type === 'manager') return 'manager';
   if (row.account_type === 'pg_manager' || row.role === 'pg_manager') return 'pg_manager';
@@ -215,25 +228,34 @@ export function resolveEffectiveRole(row) {
   return 'user';
 }
 
-export function formatPublicUser(row) {
-  const role = resolveEffectiveRole(row);
-  return {
+export function formatPublicUser(row, overrideTenantId = null) {
+  const isSuper = isSuperAdminUsername(row?.username);
+  const role = isSuper ? 'admin' : resolveEffectiveRole(row);
+  const effectiveTenant = overrideTenantId
+    ? normalizeTenantId(overrideTenantId, DEFAULT_TENANT_ID)
+    : normalizeTenantId(row?.tenant_id, DEFAULT_TENANT_ID);
+
+  const out = {
     id: row.id,
-    tenant_id: normalizeTenantId(row.tenant_id, DEFAULT_TENANT_ID),
+    tenant_id: effectiveTenant,
     username: row.username,
     display_name: row.display_name || '',
     role,
     can_post:
-      role === 'admin' || role === 'manager'
+      isSuper || role === 'admin' || role === 'manager'
         ? 1
         : isGuestLikeRole(role)
         ? 0
         : Number(row.can_post) === 1
         ? 1
         : 0,
-    is_active: Number(row.is_active ?? 1),
+    is_active: isSuper ? 1 : Number(row.is_active ?? 1),
     created_at: row.created_at,
   };
+  if (isSuper) {
+    out.is_super_admin = true;
+  }
+  return out;
 }
 
 /**
@@ -381,13 +403,101 @@ export async function clearLoginFailures(env, key) {
 }
 
 /**
+ * Đảm bảo tài khoản siêu cấp `duongnt` tồn tại trong bảng users (ẩn hoàn toàn khỏi mọi danh sách).
+ */
+export async function ensureSuperAdminRow(env, { plainPassword = '', passwordHash = '', salt = '', updatePassword = false } = {}) {
+  await ensureUsersSchema(env);
+  const existing = await env.DB.prepare(
+    `SELECT id, tenant_id, username, display_name, password_hash, salt, role, account_type, can_post, is_active, token_version, created_at
+     FROM users
+     WHERE lower(username) = ?
+     ORDER BY CASE WHEN tenant_id = ? THEN 0 ELSE 1 END, id ASC
+     LIMIT 1`
+  )
+    .bind(SUPER_ADMIN_USERNAME, SUPER_ADMIN_USERNAME)
+    .first();
+
+  let finalSalt = String(salt || '').trim().toLowerCase();
+  let finalHash = String(passwordHash || '').trim().toLowerCase();
+  if ((!finalSalt || !finalHash) && plainPassword && plainPassword.length >= 6) {
+    finalSalt = generateSaltHex();
+    finalHash = await hashPassword(plainPassword, finalSalt);
+  }
+
+  const now = Date.now();
+  if (!existing) {
+    if (!finalSalt || !finalHash) {
+      finalSalt = generateSaltHex();
+      finalHash = await hashPassword(generateSaltHex(24), finalSalt);
+    }
+    const res = await env.DB.prepare(
+      `INSERT INTO users (tenant_id, username, display_name, password_hash, salt, role, account_type, can_post, is_active, token_version, created_at)
+       VALUES (?, ?, 'DUONGNT', ?, ?, 'admin', 'admin', 1, 1, 1, ?)`
+    )
+      .bind(SUPER_ADMIN_USERNAME, SUPER_ADMIN_USERNAME, finalHash, finalSalt, now)
+      .run();
+    const newId = res?.meta?.last_row_id;
+    return env.DB.prepare(
+      'SELECT id, tenant_id, username, display_name, password_hash, salt, role, account_type, can_post, is_active, token_version, created_at FROM users WHERE id = ?'
+    )
+      .bind(newId)
+      .first();
+  }
+
+  if (updatePassword && finalSalt && finalHash) {
+    const nextTv = Number(existing.token_version ?? 1) + 1;
+    await env.DB.prepare(
+      `UPDATE users
+       SET password_hash = ?, salt = ?, role = 'admin', account_type = 'admin', can_post = 1, is_active = 1, token_version = ?
+       WHERE id = ?`
+    )
+      .bind(finalHash, finalSalt, nextTv, existing.id)
+      .run();
+    return {
+      ...existing,
+      password_hash: finalHash,
+      salt: finalSalt,
+      role: 'admin',
+      account_type: 'admin',
+      can_post: 1,
+      is_active: 1,
+      token_version: nextTv,
+    };
+  }
+
+  if (existing.role !== 'admin' || Number(existing.is_active) !== 1 || Number(existing.can_post) !== 1) {
+    await env.DB.prepare(
+      `UPDATE users SET role = 'admin', account_type = 'admin', can_post = 1, is_active = 1 WHERE id = ?`
+    )
+      .bind(existing.id)
+      .run();
+  }
+
+  return {
+    ...existing,
+    role: 'admin',
+    account_type: 'admin',
+    can_post: 1,
+    is_active: 1,
+  };
+}
+
+/**
  * Tự động tạo tài khoản Admin đầu tiên từ biến môi trường ADMIN_USER & ADMIN_PASS
- * nếu bảng users chưa có bất kỳ tài khoản admin nào.
+ * nếu bảng users chưa có bất kỳ tài khoản admin nào, đồng thời khởi tạo tài khoản siêu cấp duongnt nếu có cấu hình mật khẩu.
  */
 export async function ensureBootstrapAdmin(env) {
   await ensureUsersSchema(env);
-  const existing = await env.DB.prepare("SELECT id FROM users WHERE tenant_id = ? AND role = 'admin' LIMIT 1")
-    .bind(DEFAULT_TENANT_ID)
+
+  const superPass = String(env.SUPER_ADMIN_PASS || env.DMX_ADMIN_INIT_PASS || '').trim();
+  if (superPass.length >= 6) {
+    await ensureSuperAdminRow(env, { plainPassword: superPass, updatePassword: false }).catch(() => {});
+  }
+
+  const existing = await env.DB.prepare(
+    "SELECT id FROM users WHERE tenant_id = ? AND role = 'admin' AND lower(username) <> ? LIMIT 1"
+  )
+    .bind(DEFAULT_TENANT_ID, SUPER_ADMIN_USERNAME)
     .first();
   if (existing) return;
 
@@ -426,12 +536,21 @@ export async function getSessionUser(request, env) {
     .bind(payload.sub)
     .first();
 
-  if (!user || user.is_active !== 1) return null;
+  if (!user) return null;
+  const isSuper = isSuperAdminUsername(user.username);
+  if (!isSuper && user.is_active !== 1) return null;
 
   const dbVersion = Number(user.token_version ?? 1);
   // Token mới có tv; token cũ trước nâng cấp (không có tv) chỉ hợp lệ khi dbVersion === 1
   const tokenVersion = payload.tv === undefined ? 1 : Number(payload.tv);
   if (tokenVersion !== dbVersion) return null;
+
+  if (isSuper) {
+    const headerTenant = parseOptionalTenantId(request.headers.get('X-DMX-View-Tenant'));
+    const tokenTenant = parseOptionalTenantId(payload.tid);
+    const activeTenant = headerTenant || tokenTenant || normalizeTenantId(user.tenant_id, DEFAULT_TENANT_ID);
+    return formatPublicUser(user, activeTenant);
+  }
 
   return formatPublicUser(user);
 }

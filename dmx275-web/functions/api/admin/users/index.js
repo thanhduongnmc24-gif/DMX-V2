@@ -1,8 +1,10 @@
 import {
+  SUPER_ADMIN_USERNAME,
   ensureUsersSchema,
   formatPublicUser,
   generateSaltHex,
   hashPassword,
+  isSuperAdminUsername,
   jsonResponse,
   mapRoleForStorage,
   requireAdmin,
@@ -21,7 +23,7 @@ export async function onRequestGet(context) {
     `SELECT u.id, u.tenant_id, u.username, u.display_name, u.role, u.account_type, u.can_post, u.is_active, u.created_at,
             (SELECT COUNT(*) FROM posts p WHERE p.author_id = u.id AND p.tenant_id = u.tenant_id) AS post_count
      FROM users u
-     WHERE u.tenant_id = ?
+     WHERE u.tenant_id = ? AND lower(u.username) <> ?
      ORDER BY
        CASE
          WHEN u.role = 'admin' THEN 0
@@ -32,13 +34,15 @@ export async function onRequestGet(context) {
        END,
        u.created_at DESC`
   )
-    .bind(tenantId)
+    .bind(tenantId, SUPER_ADMIN_USERNAME)
     .all();
 
-  const users = (results || []).map((row) => ({
-    ...formatPublicUser(row),
-    post_count: Number(row.post_count || 0),
-  }));
+  const users = (results || [])
+    .filter((row) => !isSuperAdminUsername(row.username))
+    .map((row) => ({
+      ...formatPublicUser(row),
+      post_count: Number(row.post_count || 0),
+    }));
 
   return jsonResponse({ users, tenant_id: tenantId });
 }
@@ -72,6 +76,9 @@ export async function onRequestPost(context) {
       { error: 'Tên đăng nhập dài 3–32 ký tự, chỉ gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang.' },
       400
     );
+  }
+  if (isSuperAdminUsername(username)) {
+    return jsonResponse({ error: 'Tên đăng nhập này đã được hệ thống bảo lưu.' }, 409);
   }
   if (password.length < 6) {
     return jsonResponse({ error: 'Mật khẩu phải có ít nhất 6 ký tự.' }, 400);

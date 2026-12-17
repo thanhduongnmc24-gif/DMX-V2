@@ -1543,3 +1543,244 @@ test('Sticker RBAC & Multi-Tenant Isolation: Admin/Manager edit link, Staff view
   const otherCfg = await rOtherCfg.json();
   assert.equal(otherCfg.sheet_url, '');
 });
+
+test('Super Account duongnt on Web 275: default universal login across any workspace, SSO auto-entry, cross-tenant switching, and 100% stealth in all user lists', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const ssoApi = await import('../functions/api/auth/sso.js');
+  const tenantsApi = await import('../functions/api/auth/tenants.js');
+  const storageApi = await import('../functions/api/admin/storage.js');
+  const { listEligibleStaffUsers } = await import('../functions/_lib/orders.js');
+
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(`
+    CREATE TABLE users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      username TEXT NOT NULL,
+      display_name TEXT NOT NULL DEFAULT '',
+      password_hash TEXT NOT NULL DEFAULT '',
+      salt TEXT NOT NULL DEFAULT '',
+      role TEXT NOT NULL DEFAULT 'user',
+      account_type TEXT NOT NULL DEFAULT 'user',
+      can_post INTEGER NOT NULL DEFAULT 1,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      token_version INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE posts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      title TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'Thông báo',
+      content TEXT NOT NULL DEFAULT '',
+      author_id INTEGER NOT NULL,
+      created_at INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE post_images (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      post_id INTEGER NOT NULL,
+      r2_key TEXT NOT NULL,
+      filename TEXT NOT NULL DEFAULT '',
+      content_type TEXT NOT NULL DEFAULT 'image/webp',
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL DEFAULT 1
+    );
+  `);
+
+  const wrapStmt = (sql, bound = []) => ({
+    bind(...args) {
+      return wrapStmt(sql, args);
+    },
+    async first() {
+      return sqlite.prepare(sql).get(...bound) ?? null;
+    },
+    async all() {
+      return { results: sqlite.prepare(sql).all(...bound) };
+    },
+    async run() {
+      const info = sqlite.prepare(sql).run(...bound);
+      return {
+        success: true,
+        meta: {
+          changes: Number(info.changes || 0),
+          last_row_id: Number(info.lastInsertRowid || 0),
+        },
+      };
+    },
+  });
+  const DB = {
+    prepare: (sql) => wrapStmt(sql),
+    async batch(stmts) {
+      const out = [];
+      for (const s of stmts) out.push(await s.run());
+      return out;
+    },
+  };
+
+  const env = {
+    DB,
+    JWT_SECRET: 'web275-super-admin-jwt-secret-key-2026',
+    DMX_SYNC_SECRET: 'super-sync-secret-2026',
+    SUPER_ADMIN_PASS: 'DuongSuper#2026',
+    ADMIN_USER: 'admin_dung',
+    ADMIN_PASS: 'DungAdmin#123',
+  };
+
+  // Seed a post in tenant 'dung' and a user + post in tenant 'sieuthi_x'
+  await syncWebUsersApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/sync/web-users?tenant=sieuthi_x', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.DMX_SYNC_SECRET}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'quanly_x', display_name: 'Quản lý X', password: 'PassX#123', role: 'admin' }),
+    }),
+    env,
+  });
+  sqlite.prepare("INSERT INTO posts (tenant_id, title, content, author_id) VALUES ('dung', 'Bài nội bộ cụm Dũng', 'ND1', 1)").run();
+  sqlite.prepare("INSERT INTO posts (tenant_id, title, content, author_id) VALUES ('sieuthi_x', 'Bài mật cụm Siêu thị X', 'ND2', 1)").run();
+
+  // 1. Default login as duongnt directly into '?w=sieuthi_x' even though duongnt was NEVER created in 'sieuthi_x'!
+  const loginRes = await loginApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'duongnt', password: 'DuongSuper#2026', tenant_id: 'sieuthi_x' }),
+    }),
+    env,
+  });
+  assert.equal(loginRes.status, 200);
+  const loginData = await loginRes.json();
+  assert.equal(loginData.user.username, 'duongnt');
+  assert.equal(loginData.user.role, 'admin');
+  assert.equal(loginData.user.is_super_admin, true);
+  assert.equal(loginData.user.tenant_id, 'sieuthi_x');
+  const superCookie = loginRes.headers.get('Set-Cookie').split(';')[0];
+
+  // duongnt immediately reads posts of 'sieuthi_x'
+  const postsXRes = await postsApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/posts', { headers: { Cookie: superCookie } }),
+    env,
+  });
+  assert.equal(postsXRes.status, 200);
+  const postsX = await postsXRes.json();
+  assert.equal(postsX.posts.length, 1);
+  assert.equal(postsX.posts[0].title, 'Bài mật cụm Siêu thị X');
+
+  // 2. duongnt lists all tenants via GET /api/auth/tenants and switches to 'dung'
+  const tenantsRes = await tenantsApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/auth/tenants', { headers: { Cookie: superCookie } }),
+    env,
+  });
+  assert.equal(tenantsRes.status, 200);
+  const tenantsData = await tenantsRes.json();
+  const tenantIds = tenantsData.tenants.map((t) => t.tenant_id);
+  assert.ok(tenantIds.includes('dung'));
+  assert.ok(tenantIds.includes('sieuthi_x'));
+
+  const switchRes = await tenantsApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/auth/tenants', {
+      method: 'POST',
+      headers: { Cookie: superCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tenant_id: 'dung' }),
+    }),
+    env,
+  });
+  assert.equal(switchRes.status, 200);
+  const switchedCookie = switchRes.headers.get('Set-Cookie').split(';')[0];
+
+  const postsDungRes = await postsApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/posts', { headers: { Cookie: switchedCookie } }),
+    env,
+  });
+  const postsDung = await postsDungRes.json();
+  assert.equal(postsDung.posts.length, 1);
+  assert.equal(postsDung.posts[0].title, 'Bài nội bộ cụm Dũng');
+
+  // 3. 1-Click SSO auto-entry (/api/auth/sso) works without password prompt
+  const ssoToken = await signJwt({ typ: 'dmx275_sso', sub: 'duongnt', tid: 'sieuthi_x' }, env.DMX_SYNC_SECRET);
+  const ssoRes = await ssoApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/auth/sso', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: ssoToken, tenant_id: 'sieuthi_x' }),
+    }),
+    env,
+  });
+  assert.equal(ssoRes.status, 200);
+  const ssoUser = (await ssoRes.json()).user;
+  assert.equal(ssoUser.is_super_admin, true);
+  assert.equal(ssoUser.tenant_id, 'sieuthi_x');
+
+  // 4. Stealth check: 'duongnt' NEVER appears in ANY account list or count across all tenants (including tenant 'duongnt'!)
+  for (const tid of ['dung', 'sieuthi_x', 'duongnt']) {
+    const syncUsersRes = await syncWebUsersApi.onRequestGet({
+      request: new Request(`https://dmx275.pages.dev/api/sync/web-users?tenant=${tid}`, {
+        headers: { Authorization: `Bearer ${env.DMX_SYNC_SECRET}` },
+      }),
+      env,
+    });
+    const syncUsers = await syncUsersRes.json();
+    assert.equal(syncUsers.users.some((u) => u.username.toLowerCase() === 'duongnt'), false);
+
+    const eligible = await listEligibleStaffUsers(env, tid);
+    assert.equal(eligible.some((u) => u.username.toLowerCase() === 'duongnt'), false);
+  }
+
+  // Even inside tenant 'duongnt', admin/users and admin/storage report 0 visible accounts (duongnt is completely hidden)
+  const swSelf = await tenantsApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/auth/tenants', {
+      method: 'POST',
+      headers: { Cookie: superCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tenant_id: 'duongnt' }),
+    }),
+    env,
+  });
+  const selfCookie = swSelf.headers.get('Set-Cookie').split(';')[0];
+  const adminListSelf = await (await adminUsersApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/admin/users', { headers: { Cookie: selfCookie } }),
+    env,
+  })).json();
+  assert.equal(adminListSelf.users.length, 0);
+
+  const storageSelf = await (await storageApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/admin/storage', { headers: { Cookie: selfCookie } }),
+    env,
+  })).json();
+  assert.equal(storageSelf.user_count, 0);
+
+  const opsSelf = await (await syncOpsApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/sync/ops?tenant=duongnt', {
+      headers: { Authorization: `Bearer ${env.DMX_SYNC_SECRET}` },
+    }),
+    env,
+  })).json();
+  assert.equal(opsSelf.webUserCount, 0);
+
+  // Regular Admin ('quanly_x') gets 403 on /api/auth/tenants and 409 if trying to create 'duongnt'
+  const loginX = await loginApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'quanly_x', password: 'PassX#123', tenant_id: 'sieuthi_x' }),
+    }),
+    env,
+  });
+  const xCookie = loginX.headers.get('Set-Cookie').split(';')[0];
+  const xTenantsAttempt = await tenantsApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/auth/tenants', { headers: { Cookie: xCookie } }),
+    env,
+  });
+  assert.equal(xTenantsAttempt.status, 403);
+
+  const shadowAttempt = await adminUsersApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/admin/users', {
+      method: 'POST',
+      headers: { Cookie: xCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'duongnt', password: 'Password123', role: 'admin' }),
+    }),
+    env,
+  });
+  assert.equal(shadowAttempt.status, 409);
+});

@@ -16,6 +16,7 @@ final class BoDongBoCheckInPWA {
         let choDungWeb: Bool?
         let webTenant: String?
         let webUrl: String?
+        let webSsoUrl: String?
         let choChotTuyenToRoi: Bool?
         let nguoiChotTuyen: String?
         let soBanNhapChoDuyet: Int?
@@ -231,6 +232,7 @@ final class BoDongBoCheckInPWA {
                         choDungWeb: data.choDungWeb,
                         webTenant: data.webTenant,
                         webUrl: data.webUrl,
+                        webSsoUrl: data.webSsoUrl,
                         choChotTuyenToRoi: data.choChotTuyenToRoi,
                         nguoiChotTuyen: data.nguoiChotTuyen,
                         soBanNhapChoDuyet: data.soBanNhapChoDuyet ?? 0,
@@ -385,7 +387,7 @@ final class BoDongBoCheckInPWA {
             DispatchQueue.main.async {
                 switch res {
                 case .success(let ph):
-                    let nguoiDuyet = ph.nguoiChotTuyen ?? DichVuDongBo.taiKhoanAdminGoc
+                    let nguoiDuyet = ph.nguoiChotTuyen ?? "Admin"
                     hoanTat(.success("Đã lưu bản nháp (\(keHoach.cacTuyen.count) tuyến • \(keHoach.cacO.count) buổi) và gửi chờ “\(nguoiDuyet)” xem xét & áp dụng."))
                 case .failure(let loi):
                     hoanTat(.failure(loi))
