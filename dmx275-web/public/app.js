@@ -1014,6 +1014,134 @@ async function loadAdminDashboard() {
 }
 
 let appUsersBound = false;
+let cachedAppUsersList = [];
+let cachedWebUsersList = [];
+
+function renderAppDmxUsersCards(list) {
+  const box = $('app-users-tbody');
+  if (!box) return;
+  const q = normSearchStr($('admin-app-users-search')?.value || '');
+  const filtered = (list || []).filter((u) => !q || normSearchStr(u.username).includes(q));
+  const cntEl = $('app-users-count');
+  if (cntEl) cntEl.textContent = `${filtered.length}`;
+  if (!filtered.length) {
+    box.innerHTML = '<div class="muted" style="padding:10px">Không có tài khoản App DMX phù hợp.</div>';
+    return;
+  }
+
+  const perms = [
+    { key: 'cho_dung_bot', label: 'LINE Bot' },
+    { key: 'cho_dung_web', label: 'Web 275' },
+    { key: 'cho_xem_thi_dua_tinh', label: 'Thi đua Tỉnh' },
+    { key: 'cho_xem_don_hang_xa', label: 'Đơn xa' },
+    { key: 'cho_chot_tuyen_to_roi', label: 'Chốt tuyến' },
+    { key: 'la_admin', label: 'Admin' },
+  ];
+
+  box.innerHTML = filtered
+    .map((u) => {
+      const initial = String(u.username || '?').slice(0, 1).toUpperCase();
+      return `
+        <div class="acct-card" data-app-uid="${escapeHtml(u.id)}" data-app-uname="${escapeHtml(u.username)}">
+          <div class="acct-head">
+            <div class="acct-identity">
+              <div class="acct-avatar${u.la_admin ? ' is-admin' : ''}">${escapeHtml(initial)}</div>
+              <div class="acct-titles">
+                <div class="acct-name-row">
+                  <strong>${escapeHtml(u.username)}</strong>
+                  ${u.la_admin ? '<span class="tag tag-admin">Admin</span>' : ''}
+                </div>
+                <div class="acct-sub">${escapeHtml(u.created_at || '—')} • ${u.so_ngay_du_lieu || 0} ngày DL</div>
+              </div>
+            </div>
+            <div class="acct-head-acts">
+              <button type="button" class="btn btn-ghost btn-xs btn-app-reset-pw">Đổi MK</button>
+              <button type="button" class="btn btn-danger-outline btn-xs btn-app-del-user">Xóa</button>
+            </div>
+          </div>
+          <div class="acct-perm-row">
+            ${perms
+              .map(
+                (p) => `
+              <button type="button" class="acct-perm-chip${u[p.key] ? ' active' : ''}" data-field="${p.key}" data-val="${u[p.key] ? '1' : '0'}">
+                <span class="acct-perm-dot">${u[p.key] ? '✓' : '○'}</span> ${p.label}
+              </button>`
+              )
+              .join('')}
+          </div>
+        </div>`;
+    })
+    .join('');
+
+  box.querySelectorAll('.acct-perm-chip').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const cardEl = btn.closest('.acct-card');
+      const userId = cardEl?.dataset.appUid;
+      const uname = cardEl?.dataset.appUname;
+      const field = btn.dataset.field;
+      const nextVal = btn.dataset.val !== '1';
+      btn.disabled = true;
+      try {
+        await apiFetch('/api/hub/app-users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sub_action: 'update_permissions', user_id: userId, [field]: nextVal }),
+        });
+        const target = cachedAppUsersList.find((x) => x.id === userId);
+        if (target) target[field] = nextVal;
+        renderAppDmxUsersCards(cachedAppUsersList);
+        showToast(`Đã cập nhật quyền cho "${uname}".`);
+      } catch (err) {
+        btn.disabled = false;
+        showToast(err.message);
+      }
+    });
+  });
+
+  box.querySelectorAll('.btn-app-reset-pw').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const cardEl = btn.closest('.acct-card');
+      const userId = cardEl?.dataset.appUid;
+      const uname = cardEl?.dataset.appUname;
+      const pw = prompt(`Nhập mật khẩu mới cho tài khoản App "${uname}" (tối thiểu 6 ký tự):`);
+      if (!pw) return;
+      if (pw.length < 6) {
+        showToast('Mật khẩu cần tối thiểu 6 ký tự.');
+        return;
+      }
+      try {
+        await apiFetch('/api/hub/app-users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sub_action: 'reset_password', user_id: userId, password: pw }),
+        });
+        showToast(`Đã đổi mật khẩu cho "${uname}".`);
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  });
+
+  box.querySelectorAll('.btn-app-del-user').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const cardEl = btn.closest('.acct-card');
+      const userId = cardEl?.dataset.appUid;
+      const uname = cardEl?.dataset.appUname;
+      if (!confirm(`Xác nhận khóa & xóa tài khoản App "${uname}"?`)) return;
+      try {
+        await apiFetch('/api/hub/app-users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sub_action: 'delete', user_id: userId }),
+        });
+        showToast(`Đã xóa tài khoản App "${uname}".`);
+        await loadAppDmxUsersPanel();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  });
+}
 
 async function loadAppDmxUsersPanel() {
   const card = $('admin-app-users-card');
@@ -1026,6 +1154,11 @@ async function loadAppDmxUsersPanel() {
   if (!appUsersBound) {
     appUsersBound = true;
     $('btn-reload-app-users')?.addEventListener('click', () => loadAppDmxUsersPanel());
+    $('btn-toggle-create-app-user')?.addEventListener('click', () => {
+      $('form-create-app-user')?.classList.toggle('hidden');
+    });
+    $('admin-app-users-search')?.addEventListener('input', () => renderAppDmxUsersCards(cachedAppUsersList));
+    $('admin-users-search')?.addEventListener('input', () => renderUsersTable(cachedWebUsersList));
     $('form-create-app-user')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const username = String($('new-app-username')?.value || '').trim().toLowerCase();
@@ -1052,6 +1185,7 @@ async function loadAppDmxUsersPanel() {
         });
         $('new-app-username').value = '';
         $('new-app-password').value = '';
+        $('form-create-app-user')?.classList.add('hidden');
         showToast(`Đã tạo tài khoản App "${username}" thành công!`);
         await loadAppDmxUsersPanel();
       } catch (err) {
@@ -1060,110 +1194,20 @@ async function loadAppDmxUsersPanel() {
     });
   }
 
-  const tbody = $('app-users-tbody');
-  if (!tbody) return;
+  const box = $('app-users-tbody');
+  if (!box) return;
   try {
     const res = await apiFetch('/api/hub/app-users');
     card.classList.remove('hidden');
-    const list = Array.isArray(res.users) ? res.users : [];
-    if (!list.length) {
-      tbody.innerHTML = '<tr><td colspan="9" class="muted" style="text-align:center">Chưa có tài khoản App DMX nào.</td></tr>';
-      return;
-    }
-    tbody.innerHTML = list
-      .map(
-        (u) => `
-      <tr data-app-uid="${escapeHtml(u.id)}" data-app-uname="${escapeHtml(u.username)}">
-        <td><strong>${escapeHtml(u.username)}</strong></td>
-        <td style="text-align:center"><input type="checkbox" class="app-perm-toggle" data-field="cho_dung_bot"${u.cho_dung_bot ? ' checked' : ''} /></td>
-        <td style="text-align:center"><input type="checkbox" class="app-perm-toggle" data-field="cho_dung_web"${u.cho_dung_web ? ' checked' : ''} /></td>
-        <td style="text-align:center"><input type="checkbox" class="app-perm-toggle" data-field="cho_xem_thi_dua_tinh"${u.cho_xem_thi_dua_tinh ? ' checked' : ''} /></td>
-        <td style="text-align:center"><input type="checkbox" class="app-perm-toggle" data-field="cho_xem_don_hang_xa"${u.cho_xem_don_hang_xa ? ' checked' : ''} /></td>
-        <td style="text-align:center"><input type="checkbox" class="app-perm-toggle" data-field="cho_chot_tuyen_to_roi"${u.cho_chot_tuyen_to_roi ? ' checked' : ''} /></td>
-        <td style="text-align:center"><input type="checkbox" class="app-perm-toggle" data-field="la_admin"${u.la_admin ? ' checked' : ''} /></td>
-        <td><span class="muted">${escapeHtml(u.created_at || '—')} • ${u.so_ngay_du_lieu || 0} ngày</span></td>
-        <td style="white-space:nowrap">
-          <button type="button" class="btn btn-outline btn-sm btn-app-reset-pw">Đổi MK</button>
-          <button type="button" class="btn btn-danger btn-sm btn-app-del-user">Xóa</button>
-        </td>
-      </tr>`
-      )
-      .join('');
-
-    tbody.querySelectorAll('.app-perm-toggle').forEach((chk) => {
-      chk.addEventListener('change', async () => {
-        const tr = chk.closest('tr');
-        const userId = tr?.dataset.appUid;
-        const uname = tr?.dataset.appUname;
-        const field = chk.dataset.field;
-        const val = Boolean(chk.checked);
-        chk.disabled = true;
-        try {
-          await apiFetch('/api/hub/app-users', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ sub_action: 'update_permissions', user_id: userId, [field]: val }),
-          });
-          showToast(`Đã cập nhật quyền cho "${uname}".`);
-        } catch (err) {
-          chk.checked = !val;
-          showToast(err.message);
-        } finally {
-          chk.disabled = false;
-        }
-      });
-    });
-
-    tbody.querySelectorAll('.btn-app-reset-pw').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const tr = btn.closest('tr');
-        const userId = tr?.dataset.appUid;
-        const uname = tr?.dataset.appUname;
-        const pw = prompt(`Nhập mật khẩu mới cho tài khoản App "${uname}" (tối thiểu 6 ký tự):`);
-        if (!pw) return;
-        if (pw.length < 6) {
-          showToast('Mật khẩu cần tối thiểu 6 ký tự.');
-          return;
-        }
-        try {
-          await apiFetch('/api/hub/app-users', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ sub_action: 'reset_password', user_id: userId, password: pw }),
-          });
-          showToast(`Đã đổi mật khẩu cho "${uname}".`);
-        } catch (err) {
-          showToast(err.message);
-        }
-      });
-    });
-
-    tbody.querySelectorAll('.btn-app-del-user').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const tr = btn.closest('tr');
-        const userId = tr?.dataset.appUid;
-        const uname = tr?.dataset.appUname;
-        if (!confirm(`Xác nhận khóa & xóa tài khoản App "${uname}"?`)) return;
-        try {
-          await apiFetch('/api/hub/app-users', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ sub_action: 'delete', user_id: userId }),
-          });
-          showToast(`Đã xóa tài khoản App "${uname}".`);
-          await loadAppDmxUsersPanel();
-        } catch (err) {
-          showToast(err.message);
-        }
-      });
-    });
+    cachedAppUsersList = Array.isArray(res.users) ? res.users : [];
+    renderAppDmxUsersCards(cachedAppUsersList);
   } catch (err) {
     if (/Chỉ tài khoản Admin/i.test(String(err?.message || ''))) {
       card.classList.add('hidden');
       return;
     }
     card.classList.remove('hidden');
-    tbody.innerHTML = `<tr><td colspan="9" class="muted" style="text-align:center">Lỗi tải danh sách: ${escapeHtml(err.message)}</td></tr>`;
+    box.innerHTML = `<div class="muted" style="padding:10px">Lỗi tải danh sách: ${escapeHtml(err.message)}</div>`;
   }
 }
 
@@ -1176,68 +1220,89 @@ function roleDisplayLabel(role) {
 }
 
 function renderUsersTable(users) {
+  cachedWebUsersList = Array.isArray(users) ? users : [];
   const tbody = $('users-tbody');
-  tbody.innerHTML = (users || [])
+  const q = normSearchStr($('admin-users-search')?.value || '');
+  const list = cachedWebUsersList
     .filter((u) => String(u?.username || '').trim().toLowerCase() !== 'duongnt')
+    .filter((u) => !q || normSearchStr(`${u.username} ${u.display_name || ''} ${u.ma_nv || ''}`).includes(q));
+  const cntEl = $('web-users-count');
+  if (cntEl) cntEl.textContent = `${list.length}`;
+
+  if (!list.length) {
+    tbody.innerHTML = '<div class="muted" style="padding:10px">Không có tài khoản phù hợp.</div>';
+    return;
+  }
+
+  tbody.innerHTML = list
     .map((u) => {
       const isSelf = u.id === state.user.id;
       const postPermLabel =
         u.role === 'admin'
           ? 'Toàn quyền'
           : u.role === 'manager'
-          ? 'Bản đồ khu vực & Đăng bài (không xóa NV/Coupon)'
+          ? 'Bản đồ & Đăng bài'
           : u.role === 'pg_manager'
-          ? 'PG + Check-in + Khóa/sửa lịch PG'
+          ? 'Quản lý PG & Check-in'
           : u.role === 'guest'
-          ? 'Chỉ PG + Check-in'
+          ? 'Chỉ PG & Check-in'
           : u.can_post === 1
-          ? 'Đăng bài & dán lịch NV'
+          ? 'Đăng bài & lịch NV'
           : 'Chỉ xem';
       const roleTagClass =
         u.role === 'guest' || u.role === 'pg_manager' ? 'tag-guest' : u.role === 'manager' ? 'tag-manager' : u.role === 'admin' ? 'tag-admin' : '';
-      const maNvCell =
+      const initial = String(u.display_name || u.username || '?').trim().slice(0, 1).toUpperCase();
+      const maNvBadge =
         u.role === 'guest' || u.role === 'pg_manager'
-          ? '<span class="muted">—</span>'
+          ? ''
           : u.ma_nv
-          ? `<span class="tag">${escapeHtml(u.ma_nv)}</span>`
-          : '<span class="muted">Chưa gắn</span>';
+          ? `<span class="tag">NV: ${escapeHtml(u.ma_nv)}</span>`
+          : '';
       return `
-        <tr>
-          <td><strong>${escapeHtml(u.username)}</strong></td>
-          <td>${escapeHtml(u.display_name || '')}</td>
-          <td>${maNvCell}</td>
-          <td><span class="tag ${roleTagClass}">${roleDisplayLabel(u.role)}</span></td>
-          <td>${postPermLabel}</td>
-          <td>${u.post_count || 0}</td>
-          <td>${u.is_active === 1 ? '<span class="status-ok">Hoạt động</span>' : '<span class="status-locked">Đã khóa</span>'}</td>
-          <td>
-            <div class="action-group">
-              <button class="btn btn-ghost btn-sm" data-act="rename" data-id="${u.id}" data-name="${escapeHtml(u.username)}" data-display="${escapeHtml(u.display_name || '')}">Đổi tên</button>
-              ${
-                u.role !== 'guest' && u.role !== 'pg_manager'
-                  ? `<button class="btn btn-ghost btn-sm" data-act="set-manv" data-id="${u.id}" data-name="${escapeHtml(u.username)}" data-manv="${escapeHtml(u.ma_nv || '')}">Mã NV</button>`
-                  : ''
-              }
-              <button class="btn btn-ghost btn-sm" data-act="reset" data-id="${u.id}" data-name="${escapeHtml(u.username)}">Đổi MK</button>
-              ${
-                !isSelf
-                  ? `<button class="btn btn-ghost btn-sm" data-act="change-role" data-id="${u.id}" data-name="${escapeHtml(u.username)}" data-role="${escapeHtml(u.role)}">Loại TK</button>`
-                  : ''
-              }
-              ${
-                !isSelf && u.role === 'user'
-                  ? `<button class="btn btn-ghost btn-sm" data-act="toggle-post" data-id="${u.id}" data-val="${u.can_post === 1 ? 0 : 1}">${u.can_post === 1 ? 'Tắt đăng' : 'Bật đăng'}</button>`
-                  : ''
-              }
-              ${
-                !isSelf
-                  ? `<button class="btn btn-ghost btn-sm" data-act="toggle-lock" data-id="${u.id}" data-val="${u.is_active === 1 ? 0 : 1}">${u.is_active === 1 ? 'Khóa' : 'Mở'}</button>
-                     <button class="btn btn-danger-outline btn-sm" data-act="delete" data-id="${u.id}" data-name="${escapeHtml(u.username)}">Xóa</button>`
-                  : '<span class="muted">(Bạn)</span>'
-              }
+        <div class="acct-card${u.is_active === 1 ? '' : ' is-locked'}">
+          <div class="acct-head">
+            <div class="acct-identity">
+              <div class="acct-avatar${u.role === 'admin' ? ' is-admin' : ''}">${escapeHtml(initial)}</div>
+              <div class="acct-titles">
+                <div class="acct-name-row">
+                  <strong>${escapeHtml(u.username)}</strong>
+                  ${u.display_name && u.display_name !== u.username ? `<span class="acct-disp">${escapeHtml(u.display_name)}</span>` : ''}
+                  <span class="tag ${roleTagClass}">${roleDisplayLabel(u.role)}</span>
+                  ${maNvBadge}
+                </div>
+                <div class="acct-sub">
+                  ${u.is_active === 1 ? '<span class="status-ok">● Hoạt động</span>' : '<span class="status-locked">● Đã khóa</span>'}
+                  • ${postPermLabel} • ${u.post_count || 0} bài
+                </div>
+              </div>
             </div>
-          </td>
-        </tr>
+          </div>
+          <div class="acct-actions">
+            <button class="btn btn-ghost btn-xs" data-act="rename" data-id="${u.id}" data-name="${escapeHtml(u.username)}" data-display="${escapeHtml(u.display_name || '')}">Đổi tên</button>
+            ${
+              u.role !== 'guest' && u.role !== 'pg_manager'
+                ? `<button class="btn btn-ghost btn-xs" data-act="set-manv" data-id="${u.id}" data-name="${escapeHtml(u.username)}" data-manv="${escapeHtml(u.ma_nv || '')}">Mã NV</button>`
+                : ''
+            }
+            <button class="btn btn-ghost btn-xs" data-act="reset" data-id="${u.id}" data-name="${escapeHtml(u.username)}">Đổi MK</button>
+            ${
+              !isSelf
+                ? `<button class="btn btn-ghost btn-xs" data-act="change-role" data-id="${u.id}" data-name="${escapeHtml(u.username)}" data-role="${escapeHtml(u.role)}">Loại TK</button>`
+                : ''
+            }
+            ${
+              !isSelf && u.role === 'user'
+                ? `<button class="btn btn-ghost btn-xs" data-act="toggle-post" data-id="${u.id}" data-val="${u.can_post === 1 ? 0 : 1}">${u.can_post === 1 ? 'Tắt đăng' : 'Bật đăng'}</button>`
+                : ''
+            }
+            ${
+              !isSelf
+                ? `<button class="btn btn-ghost btn-xs" data-act="toggle-lock" data-id="${u.id}" data-val="${u.is_active === 1 ? 0 : 1}">${u.is_active === 1 ? 'Khóa' : 'Mở'}</button>
+                   <button class="btn btn-danger-outline btn-xs" data-act="delete" data-id="${u.id}" data-name="${escapeHtml(u.username)}">Xóa</button>`
+                : '<span class="muted" style="font-size:.78rem">(Bạn)</span>'
+            }
+          </div>
+        </div>
       `;
     })
     .join('');

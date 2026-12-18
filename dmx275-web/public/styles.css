@@ -9361,3 +9361,200 @@ html[data-theme='dark-neon'] .app-nv-name-txt {
 .vtb-root .data-table td.num {
   text-align: right;
 }
+
+/* ==================== COMPACT APP-STYLE ACCOUNT CARDS (ADMIN) ==================== */
+.acct-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.acct-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  background: rgba(29, 78, 216, 0.1);
+  color: var(--primary, #1d4ed8);
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.acct-search {
+  height: 34px;
+  min-width: 190px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border, #e2e8f0);
+  background: var(--surface, #fff);
+  color: var(--text, #0f172a);
+  font-size: 0.84rem;
+}
+
+.acct-create-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+  padding: 12px;
+  border: 1px dashed rgba(29, 78, 216, 0.35);
+  border-radius: 10px;
+  margin-bottom: 14px;
+  background: rgba(29, 78, 216, 0.03);
+}
+
+.acct-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.83rem;
+  cursor: pointer;
+}
+
+.acct-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 10px;
+}
+
+.acct-card {
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 12px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.acct-card:hover {
+  border-color: rgba(29, 78, 216, 0.35);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+}
+
+.acct-card.is-locked {
+  opacity: 0.72;
+  background: rgba(220, 38, 38, 0.03);
+}
+
+.acct-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.acct-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.acct-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 0.88rem;
+  background: rgba(29, 78, 216, 0.11);
+  color: var(--primary, #1d4ed8);
+}
+
+.acct-avatar.is-admin {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #fff;
+}
+
+.acct-titles {
+  min-width: 0;
+}
+
+.acct-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.92rem;
+}
+
+.acct-disp {
+  color: var(--text-muted, #64748b);
+  font-size: 0.84rem;
+}
+
+.acct-sub {
+  font-size: 0.77rem;
+  color: var(--text-muted, #64748b);
+  margin-top: 2px;
+}
+
+.acct-head-acts,
+.acct-actions,
+.acct-perm-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.btn-xs {
+  padding: 3px 8px !important;
+  font-size: 0.76rem !important;
+  border-radius: 7px !important;
+  line-height: 1.35;
+}
+
+.acct-perm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #e2e8f0);
+  background: rgba(15, 23, 42, 0.03);
+  color: var(--text-muted, #64748b);
+  font-size: 0.77rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.acct-perm-chip:hover {
+  border-color: rgba(29, 78, 216, 0.4);
+}
+
+.acct-perm-chip.active {
+  background: rgba(22, 163, 74, 0.12);
+  border-color: rgba(22, 163, 74, 0.4);
+  color: #15803d;
+}
+
+[data-theme="dark"] .acct-perm-chip.active {
+  background: rgba(34, 197, 94, 0.18);
+  color: #4ade80;
+}
+
+.acct-perm-dot {
+  font-weight: 800;
+  font-size: 0.72rem;
+}
+
+@media (max-width: 640px) {
+  .acct-grid {
+    grid-template-columns: 1fr;
+  }
+}

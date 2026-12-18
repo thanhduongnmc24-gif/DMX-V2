@@ -1698,74 +1698,50 @@
         </div>
 
         <div class="admin-card">
-          <h3>Danh sách tài khoản</h3>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Tài khoản</th>
-                  <th>Tên hiển thị</th>
-                  <th>Mã NV</th>
-                  <th>Loại TK</th>
-                  <th>Quyền đăng</th>
-                  <th>Bài viết</th>
-                  <th>Trạng thái</th>
-                  <th>Thao tác</th>
-                </tr>
-              </thead>
-              <tbody id="users-tbody"></tbody>
-            </table>
+          <div class="acct-section-head">
+            <div>
+              <h3 style="margin:0">👥 Tài khoản Web siêu thị <span id="web-users-count" class="acct-count-pill"></span></h3>
+            </div>
+            <input id="admin-users-search" type="search" class="acct-search" placeholder="Tìm tài khoản, tên, Mã NV..." />
           </div>
+          <div id="users-tbody" class="acct-grid"></div>
         </div>
 
         <div id="admin-app-users-card" class="admin-card hidden">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <div class="acct-section-head">
             <div>
-              <h3 style="margin:0">📱 Quản lý Tài khoản &amp; Phân quyền App DMX</h3>
-              <p class="muted" style="margin:4px 0 0;font-size:.84rem">Tạo tài khoản App mới &amp; bật/tắt quyền dùng Bot LINE, Web 275, Thi đua Tỉnh, Đơn hàng xa, Chốt tuyến tờ rơi (đồng bộ trực tiếp với App iOS)</p>
+              <h3 style="margin:0">📱 Tài khoản &amp; Phân quyền App DMX <span id="app-users-count" class="acct-count-pill"></span></h3>
+              <p class="muted" style="margin:3px 0 0;font-size:.82rem">Bấm trực tiếp vào từng quyền để bật/tắt (đồng bộ tức thì với App iOS &amp; Bot LINE)</p>
             </div>
-            <button type="button" class="btn btn-outline btn-sm" id="btn-reload-app-users">↻ Tải lại</button>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <input id="admin-app-users-search" type="search" class="acct-search" placeholder="Tìm tài khoản App..." />
+              <button type="button" class="btn btn-primary btn-sm" id="btn-toggle-create-app-user">+ Cấp TK App</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-reload-app-users">↻</button>
+            </div>
           </div>
 
-          <form id="form-create-app-user" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;padding:12px;border:1px solid var(--border,#e2e8f0);border-radius:10px;margin-bottom:14px;background:rgba(15,23,42,0.02)">
-            <div class="field" style="flex:1 1 160px;margin:0">
-              <label for="new-app-username">Tên đăng nhập App *</label>
-              <input id="new-app-username" type="text" required placeholder="vd: lambello hoặc dmx275" />
-            </div>
+          <form id="form-create-app-user" class="acct-create-box hidden">
             <div class="field" style="flex:1 1 150px;margin:0">
+              <label for="new-app-username">Tên đăng nhập App *</label>
+              <input id="new-app-username" type="text" required placeholder="vd: lambello" />
+            </div>
+            <div class="field" style="flex:1 1 140px;margin:0">
               <label for="new-app-password">Mật khẩu *</label>
               <input id="new-app-password" type="password" required minlength="6" placeholder="Tối thiểu 6 ký tự" />
             </div>
-            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:6px 2px">
-              <label style="display:inline-flex;align-items:center;gap:5px;font-size:.84rem;cursor:pointer"><input type="checkbox" id="new-app-perm-bot" checked /> LINE Bot</label>
-              <label style="display:inline-flex;align-items:center;gap:5px;font-size:.84rem;cursor:pointer"><input type="checkbox" id="new-app-perm-web" checked /> Web 275</label>
-              <label style="display:inline-flex;align-items:center;gap:5px;font-size:.84rem;cursor:pointer"><input type="checkbox" id="new-app-perm-tdt" /> Thi đua Tỉnh</label>
-              <label style="display:inline-flex;align-items:center;gap:5px;font-size:.84rem;cursor:pointer"><input type="checkbox" id="new-app-perm-dhx" /> Đơn hàng xa</label>
-              <label style="display:inline-flex;align-items:center;gap:5px;font-size:.84rem;cursor:pointer"><input type="checkbox" id="new-app-perm-ttr" /> Chốt tuyến</label>
-              <label style="display:inline-flex;align-items:center;gap:5px;font-size:.84rem;cursor:pointer"><input type="checkbox" id="new-app-perm-admin" /> Admin</label>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:4px 2px">
+              <label class="acct-chk"><input type="checkbox" id="new-app-perm-bot" checked /> LINE Bot</label>
+              <label class="acct-chk"><input type="checkbox" id="new-app-perm-web" checked /> Web 275</label>
+              <label class="acct-chk"><input type="checkbox" id="new-app-perm-tdt" /> Thi đua Tỉnh</label>
+              <label class="acct-chk"><input type="checkbox" id="new-app-perm-dhx" /> Đơn xa</label>
+              <label class="acct-chk"><input type="checkbox" id="new-app-perm-ttr" /> Chốt tuyến</label>
+              <label class="acct-chk"><input type="checkbox" id="new-app-perm-admin" /> Admin</label>
             </div>
-            <button type="submit" class="btn btn-primary btn-sm" style="height:38px">+ Tạo tài khoản App</button>
+            <button type="submit" class="btn btn-primary btn-sm" style="height:36px">Lưu tài khoản</button>
           </form>
 
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Tài khoản App</th>
-                  <th style="text-align:center">LINE Bot</th>
-                  <th style="text-align:center">Web 275</th>
-                  <th style="text-align:center">Thi đua Tỉnh</th>
-                  <th style="text-align:center">Đơn hàng xa</th>
-                  <th style="text-align:center">Chốt tuyến</th>
-                  <th style="text-align:center">Admin</th>
-                  <th>Ngày tạo / DL</th>
-                  <th>Thao tác</th>
-                </tr>
-              </thead>
-              <tbody id="app-users-tbody">
-                <tr><td colspan="9" class="muted" style="text-align:center">Đang tải danh sách tài khoản App...</td></tr>
-              </tbody>
-            </table>
+          <div id="app-users-tbody" class="acct-grid">
+            <div class="muted" style="padding:12px">Đang tải danh sách tài khoản App...</div>
           </div>
         </div>
       </section>

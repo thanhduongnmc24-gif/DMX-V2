@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v78-app-users-fix';
+const CACHE_NAME = 'dmx275-pwa-v79-compact-acct-cards';
 const APP_SHELL = [
   '/',
   '/index.html',
