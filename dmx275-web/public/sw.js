@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v68-nv-app-table-export-stickers';
+const CACHE_NAME = 'dmx275-pwa-v69-super-store-owner-tag';
 const APP_SHELL = [
   '/',
   '/index.html',

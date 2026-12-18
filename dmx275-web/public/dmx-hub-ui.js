@@ -552,9 +552,13 @@
   function renderManagementContextBar(isPC, isAdmin, isReadonly) {
     const stores = hubState.stores || [];
     const curSid = hubState.activeStore?.id || '';
+    const isSuperView =
+      Boolean(window.state?.user?.is_super_admin) ||
+      String(window.state?.user?.username || '').toLowerCase() === 'duongnt';
     const storeOptions = stores
       .map((s) => {
-        const ownerSuffix = !s.is_own_tenant && s.owner_username ? ` [${s.owner_username.toUpperCase()}]` : '';
+        const showOwner = s.owner_username && (isSuperView || !s.is_own_tenant);
+        const ownerSuffix = showOwner ? ` [${s.owner_username}]` : '';
         return `<option value="${esc(s.id)}"${s.id === curSid ? ' selected' : ''}>🏢 ${esc(s.ten_sieu_thi)} (${esc(s.ma_sieu_thi)})${esc(ownerSuffix)}</option>`;
       })
       .join('');
