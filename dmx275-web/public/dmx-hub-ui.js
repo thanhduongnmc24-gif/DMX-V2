@@ -796,6 +796,16 @@
     const keyBadge = keyMask
       ? `<span class="hub-pill ok" title="Gemini API Key đã cấu hình">🔑 Key ${esc(keyMask)}</span>`
       : `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-goto-key-settings" title="Chưa nhập key riêng cho siêu thị này — bấm để vào Cài đặt nhập Gemini API Key">⚠️ Nhập Gemini Key</button>`;
+    const curModel = hubState.ocrModel || (hubState.caiDat?.geminiModel && !/2\.5|2\.0|1\.5/i.test(hubState.caiDat.geminiModel) ? hubState.caiDat.geminiModel : 'auto');
+    const modelOptions = [
+      { id: 'auto', label: '🤖 Tự động (Flash 3.x mới nhất)' },
+      { id: 'gemini-3.6-flash', label: 'gemini-3.6-flash' },
+      { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite' },
+      { id: 'gemini-3.5-flash', label: 'gemini-3.5-flash' },
+      { id: 'gemini-3.7-flash', label: 'gemini-3.7-flash' },
+      { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash' },
+      { id: 'gemini-flash-latest', label: 'gemini-flash-latest' },
+    ];
 
     return `
       <div class="${isPC ? 'hub-split-2' : 'hub-stack'}">
@@ -805,7 +815,14 @@
               <h3>📷 Quét ảnh Báo cáo bằng Gemini Flash AI</h3>
               <span class="muted">Tự nhận diện Lũy kế / Realtime &amp; 7 loại bảng ĐMX</span>
             </div>
-            <div>${keyBadge}</div>
+            <div class="hub-ocr-head-tools">
+              <select id="hub-ocr-model-select" class="hub-select" title="Chọn model Gemini ưu tiên khi quét ảnh">
+                ${modelOptions
+                  .map((m) => `<option value="${esc(m.id)}"${curModel === m.id ? ' selected' : ''}>${esc(m.label)}</option>`)
+                  .join('')}
+              </select>
+              ${keyBadge}
+            </div>
           </div>
           ${
             isPC
@@ -868,9 +885,9 @@
             </div>
             <div class="field">
               <label>Số Bill / Lượt khách</label>
-              <div style="display:flex;gap:6px">
-                <input type="number" step="1" id="inp-so-bill" placeholder="Bill" value="${C.num(rev.soBill)}" />
-                <input type="number" step="1" id="inp-luot-khach" placeholder="Khách" value="${C.num(rev.luotKhach)}" />
+              <div class="hub-dual-input">
+                <input type="number" step="1" id="inp-so-bill" placeholder="Số Bill" title="Số Bill" value="${C.num(rev.soBill)}" />
+                <input type="number" step="1" id="inp-luot-khach" placeholder="Lượt khách" title="Lượt khách" value="${C.num(rev.luotKhach)}" />
               </div>
             </div>
             <div class="field" style="grid-column: 1 / -1">
@@ -880,7 +897,7 @@
 
           <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
             <h4 class="hub-mini-title">📋 Dán nhanh bảng copy từ Excel / BI (Thi đua hoặc Nhân viên)</h4>
-            <div style="display:flex;gap:8px;margin-bottom:8px">
+            <div class="hub-paste-bar">
               <select id="hub-tsv-type" class="hub-select">
                 <option value="thi_dua">Bảng Thi đua ngành hàng (Tên môn | Thực hiện | Target)</option>
                 <option value="nhan_vien">Bảng Doanh thu Nhân viên (Mã NV | Họ tên | DT QĐ | SL)</option>
@@ -922,10 +939,10 @@
               <h3>🎯 Theo dõi các môn thi đua (Đợt khoảng ngày)</h3>
               <p class="muted">Đồng bộ tự động các đợt thi đua & target riêng từ App iOS, cộng dồn số Realtime theo khoảng ngày</p>
             </div>
-            ${
-              dsDot.length
-                ? `
-                  <div class="hub-btn-row hub-comp-toolbar">
+            <div class="hub-btn-row hub-comp-toolbar">
+              ${
+                dsDot.length
+                  ? `
                     <select id="hub-dot-select" class="hub-select">
                       ${dsDot
                         .map(
@@ -934,10 +951,12 @@
                         )
                         .join('')}
                     </select>
-                  </div>
-                `
-                : ''
-            }
+                  `
+                  : ''
+              }
+              ${!isReadonly && activeDot ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-tracked-add-mon">+ Thêm môn</button>` : ''}
+              ${!isReadonly ? `<button type="button" class="btn btn-primary btn-sm" id="btn-tracked-new-dot">+ Tạo đợt mới</button>` : ''}
+            </div>
           </div>
           ${
             rep
@@ -960,16 +979,19 @@
                             const statusText = r.datTarget
                               ? '<span class="hub-subj-ok">✓ Đã đạt target</span>'
                               : `<span>Thiếu ${C.fmtNum(r.conThieu)} • Cần chạy ${C.fmtNum(r.canChayMoiNgay)}/ngày</span>`;
+                            const targetHtml = !isReadonly
+                              ? `<button type="button" class="hub-tracked-target-btn" data-edit-tracked-idx="${r.idx}" title="Bấm để sửa Target môn này">${C.fmtNum(r.target)} ✏️</button>`
+                              : `<b>${C.fmtNum(r.target)}</b>`;
                             return `
                               <div class="hub-subj-row ${cls}">
-                                <div class="hub-subj-fill" style="width:${fillPct}%"></div>
+                                <div class="hub-subj-fill ${cls}" style="width:${fillPct}%"></div>
                                 <div class="hub-subj-stt">${i + 1}</div>
                                 <div class="hub-subj-name">
                                   <b>${esc(r.tenMon)}</b>
                                   <span class="tag" style="margin-left:6px">${r.loaiChiTieu}</span>
                                 </div>
                                 <div class="hub-subj-num">
-                                  <b>${C.fmtNum(r.daDat)} / ${C.fmtNum(r.target)}</b>
+                                  <b>${C.fmtNum(r.daDat)}</b> / ${targetHtml}
                                   <div class="hub-subj-sub">${statusText}</div>
                                 </div>
                                 <div class="hub-subj-pct ${cls}">${C.fmtPct(r.phanTramHT)}</div>
@@ -979,10 +1001,10 @@
                           .join('')}
                       </div>
                     `
-                    : '<div class="empty-state">Đợt này chưa thêm môn thi đua nào.</div>'
+                    : '<div class="empty-state">Đợt này chưa thêm môn thi đua nào. Bấm "+ Thêm môn" ở trên để thêm môn & nhập target.</div>'
                 }
               `
-              : '<div class="empty-state">Chưa có Đợt theo dõi môn nào được tạo trên App. Hãy tạo đợt trong mục "🎯 Theo dõi" trên App rồi bấm đồng bộ.</div>'
+              : '<div class="empty-state">Chưa có Đợt theo dõi môn nào. Bấm "+ Tạo đợt mới" ở trên hoặc tạo trên App rồi đồng bộ.</div>'
           }
         </div>
       `;
@@ -2041,6 +2063,7 @@
     for (let i = 0; i < files.length; i++) {
       try {
         const b64 = await compressImageToBase64(files[i]);
+        const selectedModel = el('hub-ocr-model-select')?.value || hubState.ocrModel || 'auto';
         const res = await window.apiFetch('/api/hub/ocr-scan', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -2049,6 +2072,7 @@
             che_do: hubState.realtime ? 'realtime' : 'luy_ke',
             mime_type: 'image/jpeg',
             image_base64: b64,
+            model: selectedModel,
           }),
         });
         const merged = window.DMXHubCore.mergeOcrJsonIntoSections(
@@ -2637,9 +2661,98 @@
       hubState.compOnlyTracked = !hubState.compOnlyTracked;
       renderHubWorkspace();
     });
+    root.querySelector('#hub-ocr-model-select')?.addEventListener('change', async (e) => {
+      const m = e.target.value || 'auto';
+      hubState.ocrModel = m;
+      if (m !== 'auto') {
+        await saveDaySections(null, {
+          caiDatPatch: { geminiModel: m },
+          successMsg: `Đã chọn model ưu tiên: ${m}`,
+        });
+      }
+    });
+
     root.querySelector('#hub-dot-select')?.addEventListener('change', (e) => {
       hubState.selectedDotId = e.target.value;
       renderHubWorkspace();
+    });
+
+    root.querySelectorAll('[data-edit-tracked-idx]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const monIdx = Number(btn.dataset.editTrackedIdx);
+        const dsDot = Array.isArray(hubState.caiDat?.danhSachDotThiDua)
+          ? hubState.caiDat.danhSachDotThiDua.map((d) => ({
+              ...d,
+              danhSachMon: Array.isArray(d.danhSachMon) ? d.danhSachMon.map((m) => ({ ...m })) : [],
+            }))
+          : [];
+        const activeDotId = hubState.selectedDotId || hubState.caiDat?.idDotThiDuaDangChon || dsDot[0]?.id || '';
+        const dot = dsDot.find((d) => String(d.id) === String(activeDotId)) || dsDot[0];
+        if (!dot || !dot.danhSachMon[monIdx]) return;
+        const mon = dot.danhSachMon[monIdx];
+        const next = prompt(`Nhập Target riêng cho môn "${mon.tenMon}" (${mon.loaiChiTieu || 'DT'}):`, String(mon.targetRieng ?? 0));
+        if (next === null) return;
+        mon.targetRieng = Math.max(0, C.num(next));
+        await saveDaySections(null, {
+          caiDatPatch: { danhSachDotThiDua: dsDot },
+          successMsg: `Đã cập nhật Target môn ${mon.tenMon}: ${C.fmtNum(mon.targetRieng)}`,
+        });
+      });
+    });
+
+    root.querySelector('#btn-tracked-add-mon')?.addEventListener('click', async () => {
+      const dsDot = Array.isArray(hubState.caiDat?.danhSachDotThiDua)
+        ? hubState.caiDat.danhSachDotThiDua.map((d) => ({
+            ...d,
+            danhSachMon: Array.isArray(d.danhSachMon) ? d.danhSachMon.map((m) => ({ ...m })) : [],
+          }))
+        : [];
+      const activeDotId = hubState.selectedDotId || hubState.caiDat?.idDotThiDuaDangChon || dsDot[0]?.id || '';
+      const dot = dsDot.find((d) => String(d.id) === String(activeDotId)) || dsDot[0];
+      if (!dot) return;
+      const tenMon = prompt('Tên môn thi đua cần theo dõi (VD: CE Samsung, Tủ lạnh...):');
+      if (!tenMon || !tenMon.trim()) return;
+      const targetStr = prompt(`Nhập Target riêng cho môn "${tenMon.trim()}":`, '10');
+      if (targetStr === null) return;
+      const loaiRaw = (prompt('Loại chỉ tiêu (nhập DT hoặc SL):', 'DT') || 'DT').trim().toUpperCase();
+      const loaiChiTieu = loaiRaw === 'SL' ? 'SL' : 'DT';
+      const khoaMon = (C.normalizeSubjectKey(tenMon) || C.normalizeKey(tenMon)).toUpperCase();
+      const exist = dot.danhSachMon.find((m) => (C.normalizeSubjectKey(m.khoaMon || m.tenMon) || '').toUpperCase() === khoaMon);
+      if (exist) {
+        exist.targetRieng = Math.max(0, C.num(targetStr));
+        exist.loaiChiTieu = loaiChiTieu;
+      } else {
+        dot.danhSachMon.push({ khoaMon, tenMon: tenMon.trim(), loaiChiTieu, targetRieng: Math.max(0, C.num(targetStr)) });
+      }
+      await saveDaySections(null, {
+        caiDatPatch: { danhSachDotThiDua: dsDot },
+        successMsg: `Đã lưu môn "${tenMon.trim()}" vào đợt theo dõi!`,
+      });
+    });
+
+    root.querySelector('#btn-tracked-new-dot')?.addEventListener('click', async () => {
+      const tenDot = prompt('Tên đợt theo dõi môn thi đua (VD: MỤC TIÊU TUẦN 3):', 'MỤC TIÊU MÔN THI ĐUA QUAN TÂM');
+      if (!tenDot || !tenDot.trim()) return;
+      const today = hubState.ngay || new Date().toISOString().slice(0, 10);
+      const bd = prompt('Ngày bắt đầu (YYYY-MM-DD):', today);
+      if (!bd || !/^\d{4}-\d{2}-\d{2}$/.test(bd.trim())) return;
+      const kt = prompt('Ngày kết thúc (YYYY-MM-DD):', today);
+      if (!kt || !/^\d{4}-\d{2}-\d{2}$/.test(kt.trim())) return;
+      const dsDot = Array.isArray(hubState.caiDat?.danhSachDotThiDua) ? [...hubState.caiDat.danhSachDotThiDua] : [];
+      const newId = (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `dot-${Date.now()}`);
+      dsDot.unshift({
+        id: newId,
+        tenDot: tenDot.trim(),
+        ngayBatDau: bd.trim(),
+        ngayKetThuc: kt.trim(),
+        danhSachMon: [],
+        ngayTao: new Date().toISOString(),
+      });
+      hubState.selectedDotId = newId;
+      await saveDaySections(null, {
+        caiDatPatch: { danhSachDotThiDua: dsDot, idDotThiDuaDangChon: newId },
+        successMsg: `Đã tạo đợt theo dõi "${tenDot.trim()}"!`,
+      });
     });
     root.querySelector('#hub-comp-sort')?.addEventListener('change', (e) => {
       hubState.compSort = e.target.value;

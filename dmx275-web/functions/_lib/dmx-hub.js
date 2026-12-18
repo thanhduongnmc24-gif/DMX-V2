@@ -1654,7 +1654,32 @@ function extractGeminiJson(rawData) {
   }
 }
 
-export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 'luy_ke', mime_type = 'image/jpeg', image_base64 = '' }) {
+async function discoverLiveGeminiFlashModels(apiKey) {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}&pageSize=100`
+    );
+    if (!res.ok) return [];
+    const data = await res.json().catch(() => null);
+    const list = Array.isArray(data?.models) ? data.models : [];
+    const names = list
+      .filter((m) => Array.isArray(m?.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => String(m?.name || '').replace(/^models\//, '').trim())
+      .filter(
+        (n) =>
+          /^gemini-/i.test(n) &&
+          /flash/i.test(n) &&
+          !/2\.5|2\.0|1\.5|1\.0|tts|audio|image|embedding|aqa|vision|robotics/i.test(n)
+      );
+    // Ưu tiên bản số cao nhất (3.8 > 3.7 > 3.6 > 3.5 > 3.1 > 3.0 > flash-latest)
+    names.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+    return names;
+  } catch {
+    return [];
+  }
+}
+
+export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 'luy_ke', mime_type = 'image/jpeg', image_base64 = '', model: requestedModel = '' }) {
   const isAdmin = user.role === 'admin' || isSuperAdminUser(user);
   const isManager = user.role === 'manager';
   if (!isAdmin && !isManager) {
@@ -1681,23 +1706,32 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
     };
   }
 
-  const preferredModel = String(caiDat.geminiModel || '').trim();
+  const reqM = String(requestedModel || '').trim();
+  const savedM = String(caiDat.geminiModel || '').trim();
   const baseModels = [
     'gemini-3.6-flash',
     'gemini-3.5-flash-lite',
     'gemini-3.5-flash',
     'gemini-3.7-flash',
     'gemini-3.8-flash',
-    'gemini-2.5-flash',
-    'gemini-2.5-flash-lite',
+    'gemini-flash-latest',
   ];
-  const models = preferredModel
-    ? [preferredModel, ...baseModels.filter((m) => m !== preferredModel)]
-    : baseModels;
+  const initialModels = [];
+  for (const m of [reqM && reqM !== 'auto' ? reqM : '', savedM && !/2\.5|2\.0|1\.5/i.test(savedM) ? savedM : '', ...baseModels]) {
+    if (m && !initialModels.includes(m)) initialModels.push(m);
+  }
 
   let lastErr = 'Không đọc được kết quả JSON từ ảnh.';
   for (const key of keys) {
-    for (const model of models) {
+    const tried = new Set();
+    let queue = [...initialModels];
+    let discovered = false;
+
+    for (let qi = 0; qi < queue.length; qi++) {
+      const model = queue[qi];
+      if (!model || tried.has(model)) continue;
+      tried.add(model);
+
       const isGemini3 = /^gemini-3/i.test(model);
       const genCfg = {
         temperature: 0,
@@ -1748,11 +1782,19 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
         }
         if (!res.ok) {
           const errBody = await res.json().catch(() => null);
-          const errDetail = errBody?.error?.message ? ` (${String(errBody.error.message).slice(0, 120)})` : '';
+          const errDetail = errBody?.error?.message ? ` (${String(errBody.error.message).slice(0, 140)})` : '';
           lastErr = `${model}: HTTP ${res.status}${errDetail}`;
-          // Nếu lỗi API Key không hợp lệ (400 API_KEY_INVALID / 401 / 403), chuyển sang key tiếp theo ngay
+          // Nếu lỗi API Key không hợp lệ (401/403/API_KEY_INVALID), chuyển sang key tiếp theo ngay
           if (res.status === 401 || res.status === 403 || /API_KEY_INVALID|API key not valid/i.test(errDetail)) {
             break;
+          }
+          // Nếu gặp 404, tự động gọi ListModels 1 lần để lấy danh sách model Flash đang sống thực tế của chính key này
+          if (res.status === 404 && !discovered) {
+            discovered = true;
+            const liveModels = await discoverLiveGeminiFlashModels(key);
+            for (const lm of liveModels) {
+              if (!tried.has(lm) && !queue.includes(lm)) queue.push(lm);
+            }
           }
           continue;
         }
