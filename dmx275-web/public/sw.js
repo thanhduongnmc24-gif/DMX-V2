@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v80-app-parity-export';
+const CACHE_NAME = 'dmx275-pwa-v81-clear-pc-posts';
 const APP_SHELL = [
   '/',
   '/index.html',

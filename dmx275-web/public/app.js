@@ -684,6 +684,35 @@ function renderCategoryFilter() {
   select.value = state.categories.includes(current) ? current : 'ALL';
 }
 
+function buildPostCardGalleryHtml(images, postId) {
+  const list = Array.isArray(images) ? images : [];
+  if (!list.length) return '';
+  const total = list.length;
+  const shown = list.slice(0, Math.min(4, total));
+  const extra = total - shown.length;
+  const layoutClass =
+    total === 1
+      ? 'post-gallery-1'
+      : total === 2
+      ? 'post-gallery-2'
+      : total === 3
+      ? 'post-gallery-3'
+      : 'post-gallery-4';
+
+  const tiles = shown
+    .map((img, idx) => {
+      const isLastWithMore = extra > 0 && idx === shown.length - 1;
+      return `
+        <button type="button" class="post-gallery-tile${idx === 0 && total >= 3 ? ' is-hero' : ''}" data-thumb-post="${postId}" data-img-idx="${idx}" title="Xem ảnh ${idx + 1}/${total}">
+          <img src="${escapeHtml(img.url)}" alt="Ảnh bài viết ${idx + 1}" loading="lazy" />
+          ${isLastWithMore ? `<span class="post-gallery-more">+${extra} ảnh</span>` : ''}
+        </button>`;
+    })
+    .join('');
+
+  return `<div class="post-gallery ${layoutClass}">${tiles}</div>`;
+}
+
 function renderPostsGrid() {
   const grid = $('posts-grid');
   const empty = $('posts-empty');
@@ -698,24 +727,29 @@ function renderPostsGrid() {
   grid.innerHTML = state.posts
     .map((p) => {
       const imgs = p.images || [];
-      const thumbsHtml =
-        imgs.length > 0
-          ? `<div class="horizontal-thumbs">${buildMiniThumbTilesHtml(imgs, `data-thumb-post="${p.id}"`)}</div>`
-          : '';
+      const galleryHtml = buildPostCardGalleryHtml(imgs, p.id);
+      const author = p.author_name || p.author_username || 'Ẩn danh';
+      const initial = String(author).trim().slice(0, 1).toUpperCase() || 'A';
 
       return `
         <article class="post-card" data-post-id="${p.id}">
           <div class="post-card-body">
-            <div class="post-card-meta">
-              <span class="tag">${escapeHtml(p.category || 'Chung')}</span>
-              <span>${escapeHtml(formatDate(p.created_at))}</span>
+            <div class="post-card-top">
+              <span class="tag post-cat-tag">${escapeHtml(p.category || 'Chung')}</span>
+              <span class="post-card-time">${escapeHtml(formatDate(p.created_at))}</span>
             </div>
             <h2 class="post-card-title">${escapeHtml(p.title)}</h2>
-            <p class="post-card-excerpt">${escapeHtml(p.content)}</p>
-            ${thumbsHtml}
-            <div class="post-card-meta">
-              <span>${escapeHtml(p.author_name || p.author_username || 'Ẩn danh')}</span>
-              ${imgs.length > 0 ? `<span>${imgs.length} ảnh</span>` : ''}
+            ${p.content ? `<p class="post-card-excerpt">${escapeHtml(p.content)}</p>` : ''}
+            ${galleryHtml}
+            <div class="post-card-footer">
+              <div class="post-author-wrap">
+                <span class="post-author-av">${escapeHtml(initial)}</span>
+                <span class="post-author-name">${escapeHtml(author)}</span>
+              </div>
+              <div class="post-card-footer-right">
+                ${imgs.length > 0 ? `<span class="post-img-badge">${imgs.length} ảnh</span>` : ''}
+                <span class="post-read-more">Xem chi tiết &rarr;</span>
+              </div>
             </div>
           </div>
         </article>
@@ -723,7 +757,7 @@ function renderPostsGrid() {
     })
     .join('');
 
-  grid.querySelectorAll('.mini-thumb-tile[data-thumb-post]').forEach((tile) => {
+  grid.querySelectorAll('[data-thumb-post]').forEach((tile) => {
     tile.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!tile.querySelector('img')) return;
