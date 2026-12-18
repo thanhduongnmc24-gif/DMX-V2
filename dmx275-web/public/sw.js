@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v73-pc-menu-font';
+const CACHE_NAME = 'dmx275-pwa-v74-visible-hscroll';
 const APP_SHELL = [
   '/',
   '/index.html',
