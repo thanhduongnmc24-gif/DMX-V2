@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v72-aligned-overview-rows';
+const CACHE_NAME = 'dmx275-pwa-v73-pc-menu-font';
 const APP_SHELL = [
   '/',
   '/index.html',
