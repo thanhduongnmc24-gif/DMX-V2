@@ -381,7 +381,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
     func ganDanhSach(_ ds: [DongThiDua], cheDo: LoaiCheDoDoanhThu = .luyKe, danhSachLuyKe: [DongThiDua]? = nil) {
         cheDoDoanhThu = cheDo
         if cheDo == .realtime {
-            let dsLK = danhSachLuyKe ?? KhoDuLieu.dungChung.duLieuNgay(Date()).danhSachThiDua
+            let dsLK = danhSachLuyKe ?? KhoDuLieu.dungChung.duLieu(cho: Date()).danhSachThiDua
             napBangChenhLechLuyKe(tu: dsLK)
         } else {
             bangChenhLechLuyKe = [:]

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v65-direct-ocr-rt-lk-gap';
+const CACHE_NAME = 'dmx275-pwa-v66-csp-gemini-direct';
 const APP_SHELL = [
   '/',
   '/index.html',

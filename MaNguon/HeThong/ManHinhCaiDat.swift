@@ -290,6 +290,12 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         KhoDuLieu.dungChung.luuCaiDat(moi)
     }
 
+    private func hienThongBaoNho(tieuDe: String, noiDung: String) {
+        let hop = UIAlertController(title: tieuDe, message: noiDung, preferredStyle: .alert)
+        hop.addAction(UIAlertAction(title: "Đóng", style: .default))
+        present(hop, animated: true)
+    }
+
     private func capNhatHienThiSieuThi() {
         let ds = DichVuDongBo.dungChung.danhSachSieuThi
         let idChon = BoNhoSieuThiDMX.idDangChon

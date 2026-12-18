@@ -2109,11 +2109,10 @@
           ...(isGemini3 ? { thinkingConfig: { thinkingLevel: 'minimal' } } : {}),
         };
         try {
-          let resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          let resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              'x-goog-api-key': key,
             },
             body: JSON.stringify({
               contents: [{ parts: [{ text: promptText }, { inlineData: { mimeType: mimeType || 'image/jpeg', data: cleanB64 } }] }],
@@ -2122,9 +2121,9 @@
           });
           if (resp.status === 400 && genCfg.thinkingConfig) {
             const { thinkingConfig, ...plainCfg } = genCfg;
-            resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+            resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+              headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 contents: [{ parts: [{ text: promptText }, { inlineData: { mimeType: mimeType || 'image/jpeg', data: cleanB64 } }] }],
                 generationConfig: plainCfg,
@@ -2139,9 +2138,7 @@
             if (resp.status === 404 && !discovered) {
               discovered = true;
               try {
-                const listR = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=100`, {
-                  headers: { 'x-goog-api-key': key },
-                });
+                const listR = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}&pageSize=100`);
                 if (listR.ok) {
                   const listD = await listR.json().catch(() => null);
                   const live = (Array.isArray(listD?.models) ? listD.models : [])
