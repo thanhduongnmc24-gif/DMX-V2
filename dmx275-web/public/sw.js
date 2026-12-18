@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v71-pro-sidebar';
+const CACHE_NAME = 'dmx275-pwa-v72-aligned-overview-rows';
 const APP_SHELL = [
   '/',
   '/index.html',

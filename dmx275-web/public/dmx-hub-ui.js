@@ -726,9 +726,10 @@
                     .map((m) => {
                       const p = hubState.realtime ? m.phanTramHT : m.phanTramDuBao;
                       return `
-                        <div class="hub-mini-row">
-                          <span>${m.isStarred ? '⭐ ' : ''}${esc(m.tenNganhHang)}</span>
-                          <b>${C.fmtNum(m.thucHien)}/${C.fmtNum(m.target)} <span class="hub-pill ${p >= 100 ? 'ok' : p >= 85 ? 'warn' : 'bad'}">${C.fmtPct(p)}</span></b>
+                        <div class="hub-mini-row hub-mini-aligned">
+                          <span class="hub-mini-name" title="${esc(m.tenNganhHang)}">${m.isStarred ? '⭐ ' : ''}${esc(m.tenNganhHang)}</span>
+                          <b class="hub-mini-val">${C.fmtNum(m.thucHien)}/${C.fmtNum(m.target)}</b>
+                          <span class="hub-mini-badge"><span class="hub-pill ${p >= 100 ? 'ok' : p >= 85 ? 'warn' : 'bad'}">${C.fmtPct(p)}</span></span>
                         </div>
                       `;
                     })
@@ -743,9 +744,10 @@
                 ? topStaff
                     .map(
                       (nv) => `
-                        <div class="hub-mini-row ${nv.isTop ? 'row-top' : nv.isBottom ? 'row-bot' : ''}">
-                          <span><b>${esc(nv.medalText)}</b> ${esc(nv.hoTen)} <small class="muted">(${esc(nv.maNV)})</small></span>
-                          <b>${C.fmtNum(nv.dtQD)} tr ${nv.phanTramHTDT !== null ? `<span class="hub-pill ${nv.phanTramHTDT >= 100 ? 'ok' : 'warn'}">${C.fmtPct(nv.phanTramHTDT)}</span>` : ''}</b>
+                        <div class="hub-mini-row hub-mini-aligned ${nv.isTop ? 'row-top' : nv.isBottom ? 'row-bot' : ''}">
+                          <span class="hub-mini-name" title="${esc(nv.hoTen)} (${esc(nv.maNV)})"><b>${esc(nv.medalText)}</b> ${esc(nv.hoTen)} <small class="muted">(${esc(nv.maNV)})</small></span>
+                          <b class="hub-mini-val">${C.fmtNum(nv.dtQD)} tr</b>
+                          <span class="hub-mini-badge">${nv.phanTramHTDT !== null ? `<span class="hub-pill ${nv.phanTramHTDT >= 100 ? 'ok' : 'warn'}">${C.fmtPct(nv.phanTramHTDT)}</span>` : '<span class="muted">—</span>'}</span>
                         </div>
                       `
                     )
