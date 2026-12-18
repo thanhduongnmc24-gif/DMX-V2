@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v82-clear-data-2way-sync';
+const CACHE_NAME = 'dmx275-pwa-v83-roster-filter';
 const APP_SHELL = [
   '/',
   '/index.html',

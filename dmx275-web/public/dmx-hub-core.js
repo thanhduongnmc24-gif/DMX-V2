@@ -598,11 +598,13 @@
     ).filter((m) => num(m?.target) > 0.0001);
     const bangTDNV = (realtime ? duLieu?.thiDuaNhanVienRealtime : duLieu?.thiDuaNhanVien) || {};
 
+    const hasOfficialRoster = dsQuanLy.length > 0;
     const nvMap = new Map();
+    const nvByNormName = new Map();
     for (const q of dsQuanLy) {
       const k = normalizeMaNV(q?.maNV);
       if (!k) continue;
-      nvMap.set(k, {
+      const entry = {
         maKey: k,
         maNV: String(q?.maNV || k).trim(),
         hoTen: String(q?.hoTen || k).trim(),
@@ -613,12 +615,28 @@
         phanTramTiTrongGoc: 0,
         gioCongTaiST: 0,
         gioCongHoTro: 0,
-      });
+        _bestScore: -1,
+      };
+      nvMap.set(k, entry);
+      const nk = normalizeKey(entry.hoTen);
+      if (nk) nvByNormName.set(nk, k);
     }
 
     for (const item of dtRaw) {
-      const k = normalizeMaNV(item?.maNV);
+      const rawK = normalizeMaNV(item?.maNV);
+      let targetKey = rawK && nvMap.has(rawK) ? rawK : '';
+      if (!targetKey && hasOfficialRoster) {
+        const nk = normalizeKey(item?.hoTen);
+        if (nk && nvByNormName.has(nk)) {
+          targetKey = nvByNormName.get(nk);
+        }
+      }
+      // Giống hệt App iOS (KhoDuLieu.tongHopNhanVien): khi siêu thị đã khai báo danh sách nhân viên,
+      // chỉ tính các nhân viên thuộc danh sách đó (bỏ qua người ngoài / quản lý bị quét dư từ ảnh BI).
+      if (hasOfficialRoster && !targetKey) continue;
+      const k = targetKey || rawK;
       if (!k) continue;
+
       const cur = nvMap.get(k) || {
         maKey: k,
         maNV: String(item?.maNV || k).trim(),
@@ -630,14 +648,33 @@
         phanTramTiTrongGoc: 0,
         gioCongTaiST: 0,
         gioCongHoTro: 0,
+        _bestScore: -1,
       };
       if (!cur.hoTen || cur.hoTen === k) cur.hoTen = String(item?.hoTen || k).trim();
-      cur.dtQD += num(item?.doanhThuQD);
-      cur.soLuong += num(item?.soLuong);
-      cur.dtVay += num(item?.dtQDKhoanVay ?? item?.dtKhoanVay);
-      cur.phanTramTiTrongGoc = num(item?.phanTramTiTrong) || cur.phanTramTiTrongGoc;
-      cur.gioCongTaiST = Math.max(cur.gioCongTaiST, num(item?.gioCong ?? item?.gioCongTaiST));
-      cur.gioCongHoTro = Math.max(cur.gioCongHoTro, num(item?.gioCongHoTro));
+
+      const itemDT = num(item?.doanhThuQD);
+      const itemSL = num(item?.soLuong);
+      const itemVay = num(item?.dtQDKhoanVay ?? item?.dtKhoanVay);
+      const itemTT = num(item?.phanTramTiTrong ?? item?.phanTramQuyDoi);
+      const itemGC = num(item?.gioCong ?? item?.gioCongTaiST);
+      const itemGCHT = num(item?.gioCongHoTro);
+      const score = Math.abs(itemDT) * 1000 + Math.abs(itemSL) * 10 + Math.abs(itemTT);
+
+      // Khử trùng lặp khi 2 ảnh quét giao nhau cùng 1 nhân viên (ưu tiên bản ghi đầy đủ hơn, không cộng dồn gấp đôi)
+      if (score >= cur._bestScore) {
+        cur._bestScore = score;
+        if (Math.abs(itemDT) > 0.0001 || Math.abs(cur.dtQD) < 0.0001) cur.dtQD = itemDT;
+        if (Math.abs(itemSL) > 0.0001 || Math.abs(cur.soLuong) < 0.0001) cur.soLuong = itemSL;
+        if (Math.abs(itemVay) > 0.0001 || Math.abs(cur.dtVay) < 0.0001) cur.dtVay = itemVay;
+        if (Math.abs(itemTT) > 0.0001 || Math.abs(cur.phanTramTiTrongGoc) < 0.0001) cur.phanTramTiTrongGoc = itemTT;
+      } else {
+        if (Math.abs(cur.dtQD) < 0.0001 && Math.abs(itemDT) > 0.0001) cur.dtQD = itemDT;
+        if (Math.abs(cur.soLuong) < 0.0001 && Math.abs(itemSL) > 0.0001) cur.soLuong = itemSL;
+        if (Math.abs(cur.dtVay) < 0.0001 && Math.abs(itemVay) > 0.0001) cur.dtVay = itemVay;
+        if (Math.abs(cur.phanTramTiTrongGoc) < 0.0001 && Math.abs(itemTT) > 0.0001) cur.phanTramTiTrongGoc = itemTT;
+      }
+      cur.gioCongTaiST = Math.max(cur.gioCongTaiST, itemGC);
+      cur.gioCongHoTro = Math.max(cur.gioCongHoTro, itemGCHT);
       nvMap.set(k, cur);
     }
 
