@@ -1518,23 +1518,31 @@ async function tryGenerateGeminiPersonalCheer(apiKey, cards) {
   ].join('\n');
 
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), 4500) : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+  const briefModels = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-flash'];
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.95, maxOutputTokens: 220 },
-        }),
-        ...(ctrl ? { signal: ctrl.signal } : {}),
-      }
-    );
-    if (!res.ok) return '';
-    const raw = await res.json().catch(() => null);
-    return String(raw?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+    for (const model of briefModels) {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.95, maxOutputTokens: 320, thinkingConfig: { thinkingLevel: 'minimal' } },
+          }),
+          ...(ctrl ? { signal: ctrl.signal } : {}),
+        }
+      );
+      if (res.status === 404) continue;
+      if (!res.ok) return '';
+      const raw = await res.json().catch(() => null);
+      const parts = raw?.candidates?.[0]?.content?.parts || [];
+      const nonThought = parts.filter((p) => p?.thought !== true);
+      const text = (nonThought.length ? nonThought : parts).map((p) => p?.text || '').join('').trim();
+      if (text) return text;
+    }
+    return '';
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -1596,7 +1604,7 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
     };
   }
 
-  const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  const models = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.7-flash', 'gemini-3.8-flash'];
   let lastErr = 'Không đọc được kết quả JSON từ ảnh.';
   for (const key of keys) {
     for (const model of models) {
@@ -1616,8 +1624,10 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
                 },
               ],
               generationConfig: {
-                temperature: 0.1,
+                temperature: 0,
+                maxOutputTokens: 32768,
                 responseMimeType: 'application/json',
+                thinkingConfig: { thinkingLevel: 'minimal' },
               },
             }),
           }

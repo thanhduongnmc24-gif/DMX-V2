@@ -5,6 +5,10 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
     private var ngay: Date
     private let nhanHopThuThongBao = UILabel()
     private let nutDongBoNgay = UIButton(type: .system)
+    private let nhanSieuThiHienTai = UILabel()
+    private let nutChonSieuThi = UIButton(type: .system)
+    private let nutDoiTenSieuThi = UIButton(type: .system)
+    private let nutThemSieuThi = UIButton(type: .system)
 
     private let chonKieuHienThi = UISegmentedControl(items: ["Bảng 8 cột", "Thẻ tiến độ", "Bảng tiến độ"])
     private let chonSoCotXuat = UISegmentedControl(items: ["1 cột", "2 cột", "3 cột", "4 cột"])
@@ -48,6 +52,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         guard isViewLoaded else { return }
         let cd = KhoDuLieu.dungChung.caiDat
         chonKieuHienThi.selectedSegmentIndex = cd.kieuHienThi.rawValue
+        capNhatHienThiSieuThi()
         danhSachCumTu = cd.danhSachCumTuLocBo
         chonSoCotXuat.selectedSegmentIndex = max(0, min(3, cd.soCotXuatAnh - 1))
         capNhatHienThiGeminiKey(tu: cd)
@@ -81,6 +86,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
 
         let cd = KhoDuLieu.dungChung.caiDat
         chonKieuHienThi.selectedSegmentIndex = cd.kieuHienThi.rawValue
+        capNhatHienThiSieuThi()
         danhSachCumTu = cd.danhSachCumTuLocBo
         let chiSoCot = max(0, min(3, cd.soCotXuatAnh - 1))
         chonSoCotXuat.selectedSegmentIndex = chiSoCot
@@ -284,6 +290,105 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         KhoDuLieu.dungChung.luuCaiDat(moi)
     }
 
+    private func capNhatHienThiSieuThi() {
+        let ds = DichVuDongBo.dungChung.danhSachSieuThi
+        let idChon = BoNhoSieuThiDMX.idDangChon
+        if let st = ds.first(where: { $0.id == idChon }) ?? ds.first {
+            nhanSieuThiHienTai.text = "🏢 Đang chọn: \(st.tenSieuThi) (\(st.maSieuThi)) · Tổng \(ds.count) siêu thị"
+        } else {
+            nhanSieuThiHienTai.text = "🏢 Siêu thị mặc định (chưa đăng nhập hoặc chưa đồng bộ danh sách)"
+        }
+    }
+
+    @objc private func bamChonSieuThi() {
+        let ds = DichVuDongBo.dungChung.danhSachSieuThi
+        guard !ds.isEmpty else {
+            hienThongBaoNho(tieuDe: "Chưa có danh sách siêu thị", noiDung: "Hãy đăng nhập và đồng bộ đám mây trước.")
+            return
+        }
+        let idChon = BoNhoSieuThiDMX.idDangChon
+        let ac = UIAlertController(title: "Chọn siêu thị làm việc", message: nil, preferredStyle: .actionSheet)
+        for st in ds {
+            let dau = (st.id == idChon) ? "✓ " : ""
+            ac.addAction(UIAlertAction(title: "\(dau)\(st.tenSieuThi) (\(st.maSieuThi))", style: .default) { [weak self] _ in
+                DichVuDongBo.dungChung.chonSieuThi(id: st.id) { _ in
+                    self?.capNhatHienThiSieuThi()
+                    self?.khiThayDoiCaiDat?()
+                }
+            })
+        }
+        ac.addAction(UIAlertAction(title: "Đóng", style: .cancel))
+        if let pop = ac.popoverPresentationController {
+            pop.sourceView = nutChonSieuThi
+            pop.sourceRect = nutChonSieuThi.bounds
+        }
+        present(ac, animated: true)
+    }
+
+    @objc private func bamDoiTenSieuThi() {
+        let ds = DichVuDongBo.dungChung.danhSachSieuThi
+        let idChon = BoNhoSieuThiDMX.idDangChon
+        guard let st = ds.first(where: { $0.id == idChon }) ?? ds.first else {
+            hienThongBaoNho(tieuDe: "Chưa chọn siêu thị", noiDung: "Hãy đăng nhập và đồng bộ trước khi đổi tên siêu thị.")
+            return
+        }
+        let hop = UIAlertController(title: "✏️ Đổi tên siêu thị", message: "Cập nhật tên và mã siêu thị trên đám mây (đồng bộ cả App & Web).", preferredStyle: .alert)
+        hop.addTextField { tf in
+            tf.placeholder = "Tên hiển thị siêu thị (VD: ĐMX 275 Quang Trung)"
+            tf.text = st.tenSieuThi
+        }
+        hop.addTextField { tf in
+            tf.placeholder = "Mã siêu thị (VD: 275QT)"
+            tf.text = st.maSieuThi
+            tf.autocapitalizationType = .allCharacters
+        }
+        hop.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        hop.addAction(UIAlertAction(title: "Lưu", style: .default) { [weak self] _ in
+            let tenMoi = (hop.textFields?[0].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let maMoi = (hop.textFields?[1].text ?? st.maSieuThi).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !tenMoi.isEmpty, !maMoi.isEmpty else { return }
+            DichVuDongBo.dungChung.doiTenSieuThi(id: st.id, ma: maMoi, ten: tenMoi) { ketQua in
+                switch ketQua {
+                case .success:
+                    self?.capNhatHienThiSieuThi()
+                    self?.khiThayDoiCaiDat?()
+                    self?.hienThongBaoNho(tieuDe: "Đã đổi tên siêu thị", noiDung: "\(tenMoi) (\(maMoi.uppercased()))")
+                case .failure(let loi):
+                    self?.hienThongBaoNho(tieuDe: "Chưa đổi được tên", noiDung: loi.localizedDescription)
+                }
+            }
+        })
+        present(hop, animated: true)
+    }
+
+    @objc private func bamThemSieuThi() {
+        let hop = UIAlertController(title: "➕ Thêm siêu thị mới", message: "Mỗi siêu thị có dữ liệu doanh thu, thi đua, nhân viên và lịch gửi độc lập.", preferredStyle: .alert)
+        hop.addTextField { tf in
+            tf.placeholder = "Mã siêu thị mới (VD: 275QT, 512ST)"
+            tf.autocapitalizationType = .allCharacters
+        }
+        hop.addTextField { tf in
+            tf.placeholder = "Tên hiển thị siêu thị (VD: ĐMX 275 Quang Trung)"
+        }
+        hop.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        hop.addAction(UIAlertAction(title: "Thêm mới", style: .default) { [weak self] _ in
+            let ma = (hop.textFields?[0].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let ten = (hop.textFields?[1].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !ma.isEmpty, !ten.isEmpty else { return }
+            DichVuDongBo.dungChung.themSieuThi(ma: ma, ten: ten) { ketQua in
+                switch ketQua {
+                case .success:
+                    self?.capNhatHienThiSieuThi()
+                    self?.khiThayDoiCaiDat?()
+                    self?.hienThongBaoNho(tieuDe: "Đã thêm siêu thị mới", noiDung: "\(ten) (\(ma.uppercased()))")
+                case .failure(let loi):
+                    self?.hienThongBaoNho(tieuDe: "Chưa thêm được siêu thị", noiDung: loi.localizedDescription)
+                }
+            }
+        })
+        present(hop, animated: true)
+    }
+
     private func taoGiaoDien() {
         let cuon = UIScrollView()
         cuon.alwaysBounceVertical = true
@@ -330,6 +435,45 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         nganHopThu.spacing = 8
         nganHopThu.translatesAutoresizingMaskIntoConstraints = false
         khungHopThu.addSubview(nganHopThu)
+
+        // 0.5 QUẢN LÝ SIÊU THỊ (Chọn / Đổi tên / Thêm mới)
+        let tieuDeSieuThi = taoTieuDeNhom("🏢 QUẢN LÝ SIÊU THỊ")
+        let khungSieuThi = UIView()
+        khungSieuThi.backgroundColor = BangMauBCTD.nenThe
+        khungSieuThi.layer.cornerRadius = 12
+        khungSieuThi.layer.borderWidth = 1
+        khungSieuThi.layer.borderColor = BangMauBCTD.vienThe.cgColor
+
+        nhanSieuThiHienTai.font = .systemFont(ofSize: 13, weight: .semibold)
+        nhanSieuThiHienTai.textColor = BangMauBCTD.chuChinh
+        nhanSieuThiHienTai.numberOfLines = 0
+
+        let cauHinhNutST: (UIButton, String, UIColor, UIColor) -> Void = { nut, tieuDe, nen, chu in
+            nut.setTitle(tieuDe, for: .normal)
+            nut.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .bold)
+            nut.backgroundColor = nen
+            nut.setTitleColor(chu, for: .normal)
+            nut.layer.cornerRadius = 8
+            nut.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        }
+        cauHinhNutST(nutChonSieuThi, "🏢 Chọn ST", BangMauBCTD.nenHeaderPhu, BangMauBCTD.xanhChuDaoDam)
+        cauHinhNutST(nutDoiTenSieuThi, "✏️ Đổi tên", BangMauBCTD.nenHeaderPhu, BangMauBCTD.xanhChuDaoDam)
+        cauHinhNutST(nutThemSieuThi, "➕ Thêm ST", BangMauBCTD.xanhChuDao, .white)
+        nutChonSieuThi.addTarget(self, action: #selector(bamChonSieuThi), for: .touchUpInside)
+        nutDoiTenSieuThi.addTarget(self, action: #selector(bamDoiTenSieuThi), for: .touchUpInside)
+        nutThemSieuThi.addTarget(self, action: #selector(bamThemSieuThi), for: .touchUpInside)
+
+        let hangNutST = UIStackView(arrangedSubviews: [nutChonSieuThi, nutDoiTenSieuThi, nutThemSieuThi])
+        hangNutST.axis = .horizontal
+        hangNutST.spacing = 8
+        hangNutST.distribution = .fillEqually
+
+        let nganSieuThi = UIStackView(arrangedSubviews: [nhanSieuThiHienTai, hangNutST])
+        nganSieuThi.axis = .vertical
+        nganSieuThi.spacing = 8
+        nganSieuThi.translatesAutoresizingMaskIntoConstraints = false
+        khungSieuThi.addSubview(nganSieuThi)
+        capNhatHienThiSieuThi()
 
         // 0. CHỌN GIAO DIỆN HIỂN THỊ (Sáng / Tối Neon)
         let tieuDeGiaoDien = taoTieuDeNhom("CHỌN GIAO DIỆN HIỂN THỊ")
@@ -614,6 +758,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         }
 
         [
+            tieuDeSieuThi, khungSieuThi,
             tieuDeGiaoDien, nganChonGiaoDien,
             tieuDeKieu, khungKieu,
             tieuDeKhoAnh, khungKhoAnh,
@@ -639,6 +784,11 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
             nhanThongBaoQuetGemini.leadingAnchor.constraint(equalTo: khungThongBaoGemini.leadingAnchor, constant: 12),
             nhanThongBaoQuetGemini.trailingAnchor.constraint(equalTo: khungThongBaoGemini.trailingAnchor, constant: -12),
             nhanThongBaoQuetGemini.bottomAnchor.constraint(equalTo: khungThongBaoGemini.bottomAnchor, constant: -10),
+
+            nganSieuThi.topAnchor.constraint(equalTo: khungSieuThi.topAnchor, constant: 10),
+            nganSieuThi.leadingAnchor.constraint(equalTo: khungSieuThi.leadingAnchor, constant: 12),
+            nganSieuThi.trailingAnchor.constraint(equalTo: khungSieuThi.trailingAnchor, constant: -12),
+            nganSieuThi.bottomAnchor.constraint(equalTo: khungSieuThi.bottomAnchor, constant: -10),
 
             nganHopThu.topAnchor.constraint(equalTo: khungHopThu.topAnchor, constant: 10),
             nganHopThu.leadingAnchor.constraint(equalTo: khungHopThu.leadingAnchor, constant: 12),

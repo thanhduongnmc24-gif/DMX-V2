@@ -4216,6 +4216,27 @@ async function handleDmxApi(request, env, url, ctx = null) {
         return jsonResponse(state);
       }
 
+      if (hanhDong === "doi_ten" || hanhDong === "sua") {
+        const sid = String(body?.sieuThiId || body?.sieu_thi_id || "").trim();
+        const access = await resolveStoreAccess(env, user, sid);
+        if (!access?.sieuThiId) {
+          return jsonResponse({ loi: "Không tìm thấy siêu thị cần đổi tên." }, 404);
+        }
+        const ma = String(body?.maSieuThi || body?.ma_sieu_thi || "").trim().toUpperCase();
+        const ten = String(body?.tenSieuThi || body?.ten_sieu_thi || "").trim();
+        if (!/^[A-Z0-9._-]{1,30}$/.test(ma) || !ten || ten.length > 120) {
+          return jsonResponse({ loi: "Mã siêu thị chỉ gồm chữ, số, dấu chấm, gạch ngang; tên tối đa 120 ký tự." }, 400);
+        }
+        await db.batch([
+          db
+            .prepare("UPDATE dmx_sieu_thi SET ma_sieu_thi = ?, ten_sieu_thi = ?, ngay_cap_nhat = ? WHERE id = ? AND nguoi_dung_id = ?")
+            .bind(ma, ten, isoNow, access.sieuThiId, access.ownerUserId),
+          prepareBumpSyncMetaStmt(db, { data: true, isoNow }),
+        ]);
+        const state = await loadUserStoresState(env, user.id, user.username);
+        return jsonResponse(state);
+      }
+
       if (hanhDong === "xoa") {
         const sid = String(body?.sieuThiId || body?.sieu_thi_id || "").trim();
         const access = await resolveStoreAccess(env, user, sid);

@@ -1056,6 +1056,12 @@ final class DichVuDongBo {
         }
     }
 
+    func doiTenSieuThi(id: String, ma: String, ten: String, hoanTat: @escaping (Result<[SieuThiDMX], Error>) -> Void) {
+        thaoTacSieuThi(.init(hanhDong: "doi_ten", sieuThiId: id, maSieuThi: ma, tenSieuThi: ten)) { ketQua in
+            hoanTat(ketQua)
+        }
+    }
+
     func chonSieuThi(id: String, hoanTat: @escaping (Result<[SieuThiDMX], Error>) -> Void) {
         guard id != BoNhoSieuThiDMX.idDangChon else {
             hoanTat(.success(danhSachSieuThi))

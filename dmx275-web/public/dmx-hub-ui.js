@@ -18,6 +18,9 @@
     compViewStyle: 'table', // 'table' | 'cards' | 'groups'
     compFilter: 'all', // 'all' | 'pass' | 'fail'
     compGroupEnabled: true,
+    compShowProgress: (() => {
+      try { return localStorage.getItem('dmx275_comp_progress') !== '0'; } catch { return true; }
+    })(),
     compSort: 'pct_desc',
     staffSort: 'dt_desc',
     realtime: false,
@@ -529,7 +532,8 @@
           <div class="app-pwa-mode-bar">
             <button type="button" class="app-pwa-mode-btn${!hubState.realtime ? ' active' : ''}" data-hub-rt="0">📊 Lũy kế</button>
             <button type="button" class="app-pwa-mode-btn${hubState.realtime ? ' active' : ''}" data-hub-rt="1">⚡ Realtime</button>
-            ${isAdmin && !isReadonly ? `<button type="button" class="app-pwa-mode-btn app-pwa-mode-add" id="btn-hub-add-store">+ ST</button>` : ''}
+            ${isAdmin && !isReadonly ? `<button type="button" class="app-pwa-mode-btn app-pwa-mode-add" id="btn-hub-rename-store" title="Đổi tên siêu thị">✏️</button>` : ''}
+            ${isAdmin && !isReadonly ? `<button type="button" class="app-pwa-mode-btn app-pwa-mode-add" id="btn-hub-add-store" title="Thêm siêu thị mới">+ ST</button>` : ''}
           </div>
         </div>
       `;
@@ -543,6 +547,7 @@
               ? `<select id="hub-store-select" class="hub-select" aria-label="Chọn siêu thị">${storeOptions}</select>`
               : `<strong>🏢 ${esc(hubState.activeStore?.ten_sieu_thi || 'Siêu thị')}</strong>`
           }
+          ${isAdmin && !isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-rename-store" title="Đổi tên siêu thị đang chọn">✏️ Đổi tên</button>` : ''}
           ${isAdmin && !isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-add-store" title="Thêm siêu thị mới">+ ST</button>` : ''}
           <div class="hub-date-group">
             <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-prev-day" title="Ngày trước">◀</button>
@@ -953,6 +958,7 @@
           ${isPC && !isReadonly ? '<span class="muted">Mẹo bản PC: Bấm trực tiếp vào số Thực hiện hoặc Target trên bảng để sửa nhanh</span>' : ''}
         </div>
         <div class="hub-btn-row">
+          <button type="button" class="btn ${hubState.compShowProgress ? 'btn-primary' : 'btn-ghost'} btn-sm" id="btn-hub-toggle-progress" title="Bật/tắt thanh tiến độ trên từng dòng môn thi đua">📊 Thanh tiến độ</button>
           <select id="hub-comp-sort" class="hub-select">
             <option value="pct_desc"${hubState.compSort === 'pct_desc' ? ' selected' : ''}>% HT Cao → Thấp</option>
             <option value="pct_asc"${hubState.compSort === 'pct_asc' ? ' selected' : ''}>% HT Thấp → Cao</option>
@@ -1118,8 +1124,18 @@
                   ? td.rows
                       .map((r) => {
                         const pct = hubState.realtime ? r.phanTramHT : r.phanTramDuBao;
+                        const fillW = Math.min(100, Math.max(0, r.phanTramHT));
+                        const fillColor =
+                          pct >= 100
+                            ? 'rgba(110, 198, 164, 0.34)'
+                            : pct >= 80
+                            ? 'rgba(134, 197, 178, 0.28)'
+                            : 'rgba(148, 184, 196, 0.26)';
+                        const rowStyle = hubState.compShowProgress
+                          ? `style="background:linear-gradient(to right, ${fillColor} ${fillW}%, transparent ${fillW}%)"`
+                          : '';
                         return `
-                          <tr class="${pct >= 100 ? 'hub-tr-ok' : ''}">
+                          <tr class="${pct >= 100 && !hubState.compShowProgress ? 'hub-tr-ok' : ''}" ${rowStyle}>
                             <td>
                               <button type="button" class="hub-star-btn" data-toggle-star="${esc(r.tenNganhHangGoc)}" ${isReadonly ? 'disabled' : ''}>${r.isStarred ? '⭐' : '☆'}</button>
                             </td>
@@ -1551,17 +1567,26 @@
                 ${
                   st.suc_khoe.subjects?.length
                     ? `
-                      <h4 class="hub-mini-title" style="margin-top:12px">Chi tiết các môn Thi đua cá nhân</h4>
-                      <div class="hub-subj-grid">
+                      <h4 class="hub-mini-title" style="margin-top:12px">Chi tiết các môn Thi đua cá nhân (${st.suc_khoe.subjects.length} môn)</h4>
+                      <div class="hub-subj-list">
                         ${st.suc_khoe.subjects
-                          .map(
-                            (m) => `
-                              <div class="hub-subj-chip ${m.daDat ? 'ok' : ''}">
-                                <span>${esc(m.tenMon)}</span>
-                                <b>${C.fmtNum(m.thucHien)}/${C.fmtNum(m.target)} (${C.fmtPct(m.phanTramHT, 0)})</b>
+                          .map((m, idx) => {
+                            const fillW = Math.min(100, Math.max(0, m.phanTramHT || 0));
+                            const fillCls = m.daDat ? 'is-ok' : m.phanTramHT >= 80 ? 'is-warn' : 'is-bad';
+                            const diff = (m.thucHien || 0) - (m.target || 0);
+                            return `
+                              <div class="hub-subj-row">
+                                <div class="hub-subj-fill ${fillCls}" style="width:${fillW}%"></div>
+                                <span class="hub-subj-stt">${idx + 1}</span>
+                                <span class="hub-subj-name">${esc(m.tenMon)}</span>
+                                <span class="hub-subj-val">
+                                  <b>${C.fmtNum(m.thucHien)} / ${C.fmtNum(m.target)}</b>
+                                  <small class="${diff >= 0 ? 'is-ok' : 'is-miss'}">${diff >= 0 ? 'Đã đạt' : `Thiếu ${C.fmtNum(Math.abs(diff))}`}</small>
+                                </span>
+                                <span class="hub-subj-pct ${fillCls}">${C.fmtPct(m.phanTramHT, 0)}${m.daDat ? ' ✓' : ''}</span>
                               </div>
-                            `
-                          )
+                            `;
+                          })
                           .join('')}
                       </div>
                     `
@@ -1964,6 +1989,31 @@
       await loadHubBootstrap({ storeId: sid, ngay: hubState.ngay });
     });
 
+    root.querySelector('#btn-hub-rename-store')?.addEventListener('click', async () => {
+      const st = hubState.activeStore;
+      if (!st) return;
+      const tenMoi = prompt('Nhập Tên hiển thị mới cho siêu thị:', st.ten_sieu_thi || '');
+      if (!tenMoi || !tenMoi.trim()) return;
+      const maMoi = prompt('Nhập Mã siêu thị (giữ nguyên nếu không đổi):', st.ma_sieu_thi || '');
+      if (!maMoi || !maMoi.trim()) return;
+      try {
+        await window.apiFetch('/api/hub/stores', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'rename',
+            store_id: st.id,
+            ma_sieu_thi: maMoi.trim(),
+            ten_sieu_thi: tenMoi.trim(),
+          }),
+        });
+        toast('Đã đổi tên siêu thị!');
+        await loadHubBootstrap({ storeId: st.id, ngay: hubState.ngay });
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
     root.querySelector('#btn-hub-add-store')?.addEventListener('click', async () => {
       const ma = prompt('Nhập Mã siêu thị mới (VD: 275QT, 512ST):');
       if (!ma || !ma.trim()) return;
@@ -2123,6 +2173,11 @@
         hubState.compSubTab = btn.dataset.compSub;
         renderHubWorkspace();
       });
+    });
+    root.querySelector('#btn-hub-toggle-progress')?.addEventListener('click', () => {
+      hubState.compShowProgress = !hubState.compShowProgress;
+      try { localStorage.setItem('dmx275_comp_progress', hubState.compShowProgress ? '1' : '0'); } catch {}
+      renderHubWorkspace();
     });
     root.querySelector('#hub-comp-sort')?.addEventListener('change', (e) => {
       hubState.compSort = e.target.value;

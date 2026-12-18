@@ -7707,6 +7707,148 @@ html[data-theme='dark-neon'] .hub-tr-bot3 { background: rgba(248, 113, 113, 0.15
   background: rgba(22, 163, 74, 0.08);
 }
 
+/* Danh sách dọc các môn thi đua cá nhân có thanh tiến độ phủ nền */
+.hub-subj-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border, #cbd5e1);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--card-bg, #ffffff);
+}
+
+.hub-subj-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 136px 72px;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+
+.hub-subj-row:last-child {
+  border-bottom: 0;
+}
+
+.hub-subj-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 0;
+  pointer-events: none;
+  transition: width 0.25s ease;
+}
+
+.hub-subj-fill.is-ok {
+  background: rgba(110, 198, 164, 0.36);
+}
+
+.hub-subj-fill.is-warn {
+  background: rgba(251, 191, 36, 0.26);
+}
+
+.hub-subj-fill.is-bad {
+  background: rgba(148, 184, 196, 0.28);
+}
+
+.hub-subj-stt,
+.hub-subj-name,
+.hub-subj-val,
+.hub-subj-pct {
+  position: relative;
+  z-index: 1;
+}
+
+.hub-subj-stt {
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted, #475569);
+}
+
+.hub-subj-name {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--title-color, #0f172a);
+}
+
+.hub-subj-val {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 0.8rem;
+  line-height: 1.25;
+}
+
+.hub-subj-val small.is-ok {
+  color: #15803d;
+  font-weight: 700;
+}
+
+.hub-subj-val small.is-miss {
+  color: #b91c1c;
+  font-weight: 700;
+}
+
+.hub-subj-pct {
+  text-align: center;
+  padding: 4px 6px;
+  border-radius: 7px;
+  font-size: 0.78rem;
+  font-weight: 900;
+}
+
+.hub-subj-pct.is-ok {
+  background: rgba(22, 163, 74, 0.18);
+  color: #14532d;
+}
+
+.hub-subj-pct.is-warn {
+  background: rgba(217, 119, 6, 0.18);
+  color: #92400e;
+}
+
+.hub-subj-pct.is-bad {
+  background: rgba(220, 38, 38, 0.15);
+  color: #991b1b;
+}
+
+html[data-theme='dark-neon'] .hub-subj-pct.is-ok {
+  background: rgba(34, 197, 94, 0.24);
+  color: #86efac;
+}
+
+html[data-theme='dark-neon'] .hub-subj-pct.is-warn {
+  background: rgba(251, 191, 36, 0.22);
+  color: #fde68a;
+}
+
+html[data-theme='dark-neon'] .hub-subj-pct.is-bad {
+  background: rgba(248, 113, 113, 0.22);
+  color: #fca5a5;
+}
+
+@media (max-width: 560px) {
+  .hub-subj-row {
+    grid-template-columns: 24px minmax(0, 1fr) 96px 56px;
+    gap: 4px;
+    padding: 8px 6px;
+  }
+  .hub-subj-name {
+    font-size: 0.78rem;
+  }
+  .hub-subj-val {
+    font-size: 0.72rem;
+  }
+  .hub-subj-pct {
+    font-size: 0.72rem;
+    padding: 3px 4px;
+  }
+}
+
 /* ==================== GIAO DIỆN PWA GIỐNG HỆT APP iOS ==================== */
 .app-pwa-ctx {
   display: flex;
