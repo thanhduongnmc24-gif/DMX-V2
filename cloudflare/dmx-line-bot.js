@@ -8509,12 +8509,60 @@ async function handleWebHubBridgeApi(request, env, url) {
       }
 
       if (action === "all_tenant_stores") {
-        const { results: stores } = await db
-          .prepare("SELECT id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat FROM dmx_sieu_thi WHERE nguoi_dung_id = ? ORDER BY ngay_tao ASC")
-          .bind(ownerRow.id)
-          .all();
-        const storeList = stores || [];
+        let ownersList = [];
+        let storeList = [];
+        if (isSuper) {
+          const { results: allOwners } = await db
+            .prepare(
+              `SELECT u.id, u.username, u.la_admin, h.sieu_thi_dang_chon
+               FROM dmx_users u
+               LEFT JOIN dmx_ho_so h ON h.nguoi_dung_id = u.id
+               WHERE u.is_active = 1
+               ORDER BY CASE WHEN lower(u.username) = ? THEN 0 WHEN lower(u.username) = ? THEN 1 ELSE 2 END ASC, lower(u.username) ASC`
+            )
+            .bind(tenant, DMX_ROOT_ADMIN)
+            .all();
+          ownersList = (allOwners || []).map((o) => ({
+            id: o.id,
+            username: String(o.username || "").toLowerCase(),
+            la_admin: Number(o.la_admin || 0),
+            sieu_thi_dang_chon: o.sieu_thi_dang_chon || "",
+          }));
+          const { results: allStores } = await db
+            .prepare(
+              `SELECT s.id, s.nguoi_dung_id, s.ma_sieu_thi, s.ten_sieu_thi, s.cai_dat, lower(COALESCE(u.username, '')) AS owner_username
+               FROM dmx_sieu_thi s
+               LEFT JOIN dmx_users u ON u.id = s.nguoi_dung_id
+               ORDER BY CASE WHEN lower(COALESCE(u.username, '')) = ? THEN 0 WHEN lower(COALESCE(u.username, '')) = ? THEN 1 ELSE 2 END ASC,
+                        lower(COALESCE(u.username, '')) ASC, s.ngay_tao ASC`
+            )
+            .bind(tenant, DMX_ROOT_ADMIN)
+            .all();
+          storeList = allStores || [];
+        } else {
+          const hs = await db
+            .prepare("SELECT sieu_thi_dang_chon FROM dmx_ho_so WHERE nguoi_dung_id = ? LIMIT 1")
+            .bind(ownerRow.id)
+            .first()
+            .catch(() => null);
+          ownersList = [{
+            id: ownerRow.id,
+            username: String(ownerRow.username || tenant).toLowerCase(),
+            la_admin: Number(ownerRow.la_admin || 0),
+            sieu_thi_dang_chon: hs?.sieu_thi_dang_chon || "",
+          }];
+          const { results: stores } = await db
+            .prepare("SELECT id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat FROM dmx_sieu_thi WHERE nguoi_dung_id = ? ORDER BY ngay_tao ASC")
+            .bind(ownerRow.id)
+            .all();
+          storeList = (stores || []).map((s) => ({
+            ...s,
+            owner_username: String(ownerRow.username || tenant).toLowerCase(),
+          }));
+        }
+
         const byStoreDays = {};
+        const dayLimit = isSuper ? 15 : 35;
         for (const st of storeList) {
           const { results: dRows } = await db
             .prepare(
@@ -8523,13 +8571,19 @@ async function handleWebHubBridgeApi(request, env, url) {
                LEFT JOIN dmx_du_lieu_ngay_ver v
                  ON v.nguoi_dung_id = d.nguoi_dung_id AND v.sieu_thi_id = d.sieu_thi_id AND v.ngay = d.ngay
                WHERE d.nguoi_dung_id = ? AND d.sieu_thi_id = ?
-               ORDER BY d.ngay DESC LIMIT 35`
+               ORDER BY d.ngay DESC LIMIT ?`
             )
-            .bind(ownerRow.id, st.id)
+            .bind(st.nguoi_dung_id, st.id, dayLimit)
             .all();
           byStoreDays[st.id] = dRows || [];
         }
-        return jsonResponse({ ok: true, owner_id: ownerRow.id, stores: storeList, by_store_days: byStoreDays });
+        return jsonResponse({
+          ok: true,
+          owner_id: ownerRow.id,
+          owners: ownersList,
+          stores: storeList,
+          by_store_days: byStoreDays,
+        });
       }
 
       if (action === "write_day_or_settings") {

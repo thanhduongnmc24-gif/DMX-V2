@@ -534,17 +534,47 @@ async function tryHydrateFromWorkerBridgeIfEmpty(env, tenantId, isSuper) {
   if (syncSecret.length < 12 || typeof fetch !== 'function') return false;
   if (env.DISABLE_REMOTE_HUB_BRIDGE === '1') return false;
 
-  const existingCount = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM dmx_sieu_thi')
-    .first()
-    .then((r) => Number(r?.cnt || 0))
-    .catch(() => 0);
-  if (existingCount > 0) return false;
+  const syncKey = `hub_bridge_sync_at:${isSuper ? '__super__' : tenantId}`;
+  const syncFlagKey = 'hub_bridge_mode';
+
+  const [dayCount, lastSyncRow, bridgeFlagRow] = await Promise.all([
+    isSuper
+      ? env.DB.prepare('SELECT COUNT(*) AS cnt FROM dmx_du_lieu_ngay')
+          .first()
+          .then((r) => Number(r?.cnt || 0))
+          .catch(() => 0)
+      : env.DB.prepare(
+          `SELECT COUNT(*) AS cnt
+           FROM dmx_du_lieu_ngay d
+           JOIN dmx_users u ON u.id = d.nguoi_dung_id
+           WHERE lower(u.username) = ?`
+        )
+          .bind(tenantId)
+          .first()
+          .then((r) => Number(r?.cnt || 0))
+          .catch(() => 0),
+    env.DB.prepare('SELECT value FROM app_settings WHERE tenant_id = ? AND key = ? LIMIT 1')
+      .bind(DEFAULT_TENANT_ID, syncKey)
+      .first()
+      .catch(() => null),
+    env.DB.prepare('SELECT value FROM app_settings WHERE tenant_id = ? AND key = ? LIMIT 1')
+      .bind(DEFAULT_TENANT_ID, syncFlagKey)
+      .first()
+      .catch(() => null),
+  ]);
+
+  const lastSyncMs = Number(lastSyncRow?.value || 0);
+  const isBridgeDb = bridgeFlagRow?.value === '1';
+  // Nếu DB đã có sẵn dữ liệu thật (đã gộp sang dmx-v2-db) và chưa từng bật chế độ cầu nối thì bỏ qua
+  if (dayCount > 0 && !isBridgeDb) return false;
+  // Nếu đang chạy cầu nối trên portal-db và mới đồng bộ < 90 giây trước thì dùng cache D1 luôn
+  if (dayCount > 0 && isBridgeDb && Date.now() - lastSyncMs < 90_000) return false;
 
   const workerBase = String(env.DMX_WORKER_URL || DEFAULT_DMX_WORKER_URL).trim().replace(/\/+$/, '');
   if (!workerBase) return false;
 
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), 3500) : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 12000) : null;
   try {
     const res = await fetch(`${workerBase}/api/dmx/web-hub/bridge`, {
       method: 'POST',
@@ -562,38 +592,120 @@ async function tryHydrateFromWorkerBridgeIfEmpty(env, tenantId, isSuper) {
     });
     if (!res.ok) return false;
     const data = await res.json().catch(() => null);
-    if (!data?.ok || !data?.owner_id || !Array.isArray(data.stores) || !data.stores.length) return false;
+    if (!data?.ok || !Array.isArray(data.stores) || !data.stores.length) return false;
 
     const isoNow = new Date().toISOString();
     const salt = generateSaltHex();
     const dummyHash = await hashPassword(generateSaltHex(20), salt);
-    await env.DB.prepare(
-      `INSERT OR IGNORE INTO dmx_users (id, username, email, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, token_version, created_at)
-       VALUES (?, ?, '', ?, ?, 0, 1, 1, 1, 1, 1, 1, 1, ?)`
-    )
-      .bind(data.owner_id, tenantId, dummyHash, salt, isoNow)
-      .run()
-      .catch(() => {});
 
-    for (const st of data.stores) {
+    const ownersList =
+      Array.isArray(data.owners) && data.owners.length
+        ? data.owners
+        : data.owner_id
+        ? [{ id: data.owner_id, username: tenantId, la_admin: isSuper ? 1 : 0, sieu_thi_dang_chon: '' }]
+        : [];
+
+    for (const ow of ownersList) {
+      const uname = String(ow.username || '').trim().toLowerCase();
+      if (!ow.id || !uname) continue;
+      const existing = await env.DB.prepare('SELECT id FROM dmx_users WHERE lower(username) = ? LIMIT 1')
+        .bind(uname)
+        .first()
+        .catch(() => null);
+      if (existing && existing.id !== ow.id) {
+        // Xóa tài khoản/siêu thị giả rỗng tạo trước đó để đồng bộ đúng UUID thật từ dmx-v2-db
+        const dummyDays = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ?')
+          .bind(existing.id)
+          .first()
+          .then((r) => Number(r?.cnt || 0))
+          .catch(() => 0);
+        if (dummyDays === 0) {
+          await env.DB.prepare('DELETE FROM dmx_sieu_thi WHERE nguoi_dung_id = ?').bind(existing.id).run().catch(() => {});
+          await env.DB.prepare('DELETE FROM dmx_ho_so WHERE nguoi_dung_id = ?').bind(existing.id).run().catch(() => {});
+          await env.DB.prepare('DELETE FROM dmx_users WHERE id = ?').bind(existing.id).run().catch(() => {});
+        }
+      }
       await env.DB.prepare(
-        `INSERT OR IGNORE INTO dmx_sieu_thi (id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_tao, ngay_cap_nhat)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+        `INSERT OR IGNORE INTO dmx_users (id, username, email, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, token_version, created_at)
+         VALUES (?, ?, '', ?, ?, ?, 1, 1, 1, 1, 1, 1, 1, ?)`
       )
-        .bind(st.id, data.owner_id, st.ma_sieu_thi || 'ST', st.ten_sieu_thi || 'Siêu thị', st.cai_dat || '{}', isoNow, isoNow)
+        .bind(ow.id, uname, dummyHash, salt, Number(ow.la_admin || 0), isoNow)
         .run()
         .catch(() => {});
-      const dayRows = Array.isArray(data.by_store_days?.[st.id]) ? data.by_store_days[st.id] : [];
-      for (const dr of dayRows) {
+
+      if (ow.sieu_thi_dang_chon) {
         await env.DB.prepare(
-          `INSERT OR IGNORE INTO dmx_du_lieu_ngay (id, nguoi_dung_id, sieu_thi_id, ngay, du_lieu, ngay_tao, ngay_cap_nhat)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO dmx_ho_so (nguoi_dung_id, ten_dang_nhap, cai_dat, sieu_thi_dang_chon, ngay_tao, ngay_cap_nhat)
+           VALUES (?, ?, '{}', ?, ?, ?)
+           ON CONFLICT(nguoi_dung_id) DO UPDATE SET
+             sieu_thi_dang_chon = excluded.sieu_thi_dang_chon,
+             ngay_cap_nhat = excluded.ngay_cap_nhat`
         )
-          .bind(crypto.randomUUID(), data.owner_id, st.id, dr.ngay, dr.du_lieu || '{}', isoNow, dr.ngay_cap_nhat || isoNow)
+          .bind(ow.id, uname, ow.sieu_thi_dang_chon, isoNow, isoNow)
           .run()
           .catch(() => {});
       }
     }
+
+    for (const st of data.stores) {
+      const ownerId = String(st.nguoi_dung_id || data.owner_id || '');
+      if (!st.id || !ownerId) continue;
+      await env.DB.prepare(
+        `INSERT INTO dmx_sieu_thi (id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_tao, ngay_cap_nhat)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           nguoi_dung_id = excluded.nguoi_dung_id,
+           ma_sieu_thi = excluded.ma_sieu_thi,
+           ten_sieu_thi = excluded.ten_sieu_thi,
+           cai_dat = excluded.cai_dat,
+           ngay_cap_nhat = excluded.ngay_cap_nhat`
+      )
+        .bind(st.id, ownerId, st.ma_sieu_thi || 'ST', st.ten_sieu_thi || 'Siêu thị', st.cai_dat || '{}', isoNow, isoNow)
+        .run()
+        .catch(() => {});
+
+      const dayRows = Array.isArray(data.by_store_days?.[st.id]) ? data.by_store_days[st.id] : [];
+      for (const dr of dayRows) {
+        await env.DB.prepare(
+          `INSERT INTO dmx_du_lieu_ngay (id, nguoi_dung_id, sieu_thi_id, ngay, du_lieu, ngay_tao, ngay_cap_nhat)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(nguoi_dung_id, sieu_thi_id, ngay) DO UPDATE SET
+             du_lieu = excluded.du_lieu,
+             ngay_cap_nhat = excluded.ngay_cap_nhat
+           WHERE excluded.ngay_cap_nhat >= dmx_du_lieu_ngay.ngay_cap_nhat`
+        )
+          .bind(crypto.randomUUID(), ownerId, st.id, dr.ngay, dr.du_lieu || '{}', isoNow, dr.ngay_cap_nhat || isoNow)
+          .run()
+          .catch(() => {});
+        await env.DB.prepare(
+          `INSERT INTO dmx_du_lieu_ngay_ver (nguoi_dung_id, sieu_thi_id, ngay, data_version, updated_by, ngay_cap_nhat)
+           VALUES (?, ?, ?, ?, 'bridge', ?)
+           ON CONFLICT(nguoi_dung_id, sieu_thi_id, ngay) DO UPDATE SET
+             data_version = MAX(dmx_du_lieu_ngay_ver.data_version, excluded.data_version),
+             ngay_cap_nhat = excluded.ngay_cap_nhat`
+        )
+          .bind(ownerId, st.id, dr.ngay, Number(dr.data_version || 1), dr.ngay_cap_nhat || isoNow)
+          .run()
+          .catch(() => {});
+      }
+    }
+
+    const nowMs = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO app_settings (tenant_id, key, value, updated_at) VALUES (?, ?, '1', ?)
+       ON CONFLICT(tenant_id, key) DO UPDATE SET value = '1', updated_at = excluded.updated_at`
+    )
+      .bind(DEFAULT_TENANT_ID, syncFlagKey, nowMs)
+      .run()
+      .catch(() => {});
+    await env.DB.prepare(
+      `INSERT INTO app_settings (tenant_id, key, value, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(tenant_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+    )
+      .bind(DEFAULT_TENANT_ID, syncKey, String(nowMs), nowMs)
+      .run()
+      .catch(() => {});
+
     return true;
   } catch {
     return false;
