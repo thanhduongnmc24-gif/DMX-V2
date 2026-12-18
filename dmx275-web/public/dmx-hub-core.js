@@ -51,6 +51,60 @@
   }
 
   /**
+   * Chuẩn hóa khóa môn thi đua khớp 100% với KhoDuLieu.chuanHoaKhoaLienMachThiDua trên App iOS:
+   * Bỏ tiền tố tháng (T12 -, Tháng 12 -, [T12], ...) trước khi chuẩn hóa không dấu.
+   */
+  function normalizeSubjectKey(raw) {
+    let s = String(raw || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
+      .toLowerCase()
+      .trim();
+    s = s
+      .replace(/^\s*\[?\s*(?:thang|thg|t)\s*0?(?:1[0-2]|[1-9])(?:\s*\/\s*\d{2,4})?\s*\]?\s*[-–—:|./]?\s*/i, '')
+      .replace(/\b(?:thang|thg|t)\s*0?(?:1[0-2]|[1-9])\b/gi, ' ');
+    return s.replace(/[^a-z0-9]/g, '');
+  }
+
+  const DEFAULT_COMP_GROUPS = [
+    { id: 'nhom_ce', ten: 'NHÓM CE – ĐIỆN MÁY', maMau: 'xanh_duong' },
+    { id: 'nhom_ict', ten: 'NHÓM ICT – ĐIỆN THOẠI, PHỤ KIỆN', maMau: 'vang_cam' },
+    { id: 'nhom_dv', ten: 'NHÓM DỊCH VỤ', maMau: 'xanh_la' },
+  ];
+
+  function suggestDefaultGroupId(ten) {
+    const s = String(ten || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
+      .toLowerCase();
+    const dv = [
+      'bao hiem', 'sim', 'vas', 'vay tien', 'mo the', 'tra cham', 'tra gop',
+      'vi tra sau', 'home credit', 'fe credit', 'hd saison', 'thu ho',
+      'dich vu', 'tai chinh', 'bao hanh',
+    ];
+    if (dv.some((w) => s.includes(w))) return 'nhom_dv';
+    const ict = [
+      'laptop', 'dien thoai', 'smartphone', 'vivo', 'realme', 'iphone',
+      'oppo', 'xiaomi', 'redmi', 'dong ho', 'smartwatch', 'tablet',
+      'may tinh bang', 'loa', 'phu kien', 'tai nghe', 'sac ', 'cap ',
+      'chuot', 'ban phim', 'may in', 'man hinh may tinh', 'ict',
+    ];
+    if (ict.some((w) => s.includes(w))) return 'nhom_ict';
+    const ce = [
+      'den nlmt', 'nang luong mat troi', 'hut bui', 'loc kk', 'loc khong khi',
+      'hut am', 'tao am', 'tu lanh', 'tu dong', 'tu mat', 'may loc nuoc',
+      'loc nuoc', 'ce samsung', 'dien tu', 'tivi', 'tv ', 'may lanh',
+      'dieu hoa', 'may giat', 'may say', 'may rua chen', 'gia dung',
+      'noi ', 'bep ', 'quat', 'ban ui', 'may nuoc nong', 'lo vi song',
+      'dien may', 'ce ',
+    ];
+    if (ce.some((w) => s.includes(w))) return 'nhom_ce';
+    return '';
+  }
+
+  /**
    * Quy tắc tự co giãn số lượng Top & Bottom theo quy mô nhân sự siêu thị:
    * - <= 0 NV: 0 Top, 0 Bottom
    * - 1 NV: 1 Top, 0 Bottom
@@ -162,17 +216,59 @@
 
   /* ==================== 2. BẢNG THI ĐUA NGÀNH HÀNG ==================== */
 
-  function computeCompetitionBoard(duLieu, caiDat, ngayYmd, { realtime = false, sortMode = 'pct_desc' } = {}) {
+  function computeCompetitionBoard(duLieu, caiDat, ngayYmd, { realtime = false, sortMode = 'pct_desc', onlyTracked = false } = {}) {
     const rawList = Array.isArray(realtime ? duLieu?.danhSachThiDuaRealtime : duLieu?.danhSachThiDua)
       ? (realtime ? duLieu.danhSachThiDuaRealtime : duLieu.danhSachThiDua)
       : [];
     const filterWords = Array.isArray(caiDat?.danhSachCumTuLocBo) ? caiDat.danhSachCumTuLocBo : [];
-    const starSet = new Set((Array.isArray(caiDat?.monThiDuaDanhDauSao) ? caiDat.monThiDuaDanhDauSao : []).map(normalizeKey));
+
+    // Khớp dấu sao (*) theo cả khóa đầy đủ và khóa bỏ tiền tố tháng (đồng bộ 100% App iOS)
+    const starSet = new Set();
+    for (const rawStar of Array.isArray(caiDat?.monThiDuaDanhDauSao) ? caiDat.monThiDuaDanhDauSao : []) {
+      const k1 = normalizeKey(rawStar);
+      const k2 = normalizeSubjectKey(rawStar);
+      if (k1) starSet.add(k1);
+      if (k2) starSet.add(k2);
+    }
+
+    // Khớp bộ lọc môn đang theo dõi từ App iOS (monThiDuaTheoDoiLuyKe / Realtime)
+    const trackedRaw = realtime
+      ? (Array.isArray(caiDat?.monThiDuaTheoDoiRealtime) ? caiDat.monThiDuaTheoDoiRealtime : [])
+      : (Array.isArray(caiDat?.monThiDuaTheoDoiLuyKe) ? caiDat.monThiDuaTheoDoiLuyKe : []);
+    const trackedSet = new Set();
+    for (const rawT of trackedRaw) {
+      const k1 = normalizeKey(rawT);
+      const k2 = normalizeSubjectKey(rawT);
+      if (k1) trackedSet.add(k1);
+      if (k2) trackedSet.add(k2);
+    }
+
+    // Khớp phân nhóm môn thi đua theo cả khóa gốc & khóa không tháng
     const groupMap = caiDat?.phanNhomMonThiDua && typeof caiDat.phanNhomMonThiDua === 'object' ? caiDat.phanNhomMonThiDua : {};
-    const groupsDef = Array.isArray(caiDat?.nhomMonThiDua) ? caiDat.nhomMonThiDua : [];
+    const groupLookup = new Map();
+    for (const [gk, gv] of Object.entries(groupMap)) {
+      const gid = String(gv || '').trim();
+      if (!gid) continue;
+      const k1 = normalizeKey(gk);
+      const k2 = normalizeSubjectKey(gk);
+      if (k1) groupLookup.set(k1, gid);
+      if (k2) groupLookup.set(k2, gid);
+    }
+
+    const groupsDefRaw = Array.isArray(caiDat?.nhomMonThiDua) && caiDat.nhomMonThiDua.length
+      ? caiDat.nhomMonThiDua
+      : DEFAULT_COMP_GROUPS;
+    const groupsDef = groupsDefRaw
+      .map((g) => ({
+        id: String(g?.id || ''),
+        ten: String(g?.ten || g?.tenNhom || g?.id || 'Nhóm thi đua'),
+        maMau: String(g?.maMau || g?.mauSac || 'xanh_duong'),
+      }))
+      .filter((g) => g.id);
+    const validGroupIds = new Set(groupsDef.map((g) => g.id));
     const factor = monthForecastFactor(ngayYmd, duLieu?.doanhThu);
 
-    const rows = rawList.map((item, idx) => {
+    const allRows = rawList.map((item, idx) => {
       const goc = String(item?.tenNganhHangGoc || item?.tenNganhHang || '').trim();
       const tenHienThi = stripFilterPhrases(goc || item?.tenNganhHang, filterWords);
       const key = normalizeKey(goc || tenHienThi);
@@ -197,11 +293,33 @@
         ? (target * phanTramDuBao) / 100
         : thucHien * factor;
 
-      const groupId = groupMap[key] || groupMap[goc] || '';
+      const subjectKey = normalizeSubjectKey(goc || tenHienThi) || key;
+      const dispKey = normalizeSubjectKey(tenHienThi) || normalizeKey(tenHienThi);
+      let groupId =
+        groupLookup.get(subjectKey) ||
+        groupLookup.get(key) ||
+        groupLookup.get(dispKey) ||
+        groupMap[goc] ||
+        '';
+      if (!groupId || !validGroupIds.has(groupId)) {
+        const suggested = suggestDefaultGroupId(tenHienThi || goc);
+        groupId = suggested && validGroupIds.has(suggested) ? suggested : '';
+      }
+      const isStarred =
+        starSet.has(subjectKey) ||
+        starSet.has(key) ||
+        starSet.has(dispKey) ||
+        starSet.has(normalizeKey(tenHienThi));
+      const isTracked =
+        trackedSet.size === 0 ||
+        trackedSet.has(subjectKey) ||
+        trackedSet.has(key) ||
+        trackedSet.has(dispKey);
       return {
         idx,
         id: item?.id || `mon-${idx}`,
         key,
+        subjectKey,
         tenNganhHangGoc: goc || tenHienThi,
         tenNganhHang: tenHienThi,
         loaiChiTieu: loai,
@@ -216,10 +334,13 @@
         conThieu: Math.max(0, target - thucHien),
         daDat: phanTramHT >= 99.995,
         daDatDuBao: phanTramDuBao >= 99.995,
-        isStarred: starSet.has(key),
+        isStarred,
+        isTracked,
         groupId,
       };
     });
+
+    const rows = onlyTracked && trackedSet.size > 0 ? allRows.filter((r) => r.isTracked) : allRows;
 
     const sorted = [...rows].sort((a, b) => {
       if (a.isStarred !== b.isStarred) return a.isStarred ? -1 : 1;
@@ -247,8 +368,10 @@
         : 0;
       return {
         id: g.id,
-        tenNhom: g.tenNhom || 'Nhóm thi đua',
-        mauSac: g.mauSac || 'xanh_duong',
+        ten: g.ten,
+        tenNhom: g.ten,
+        maMau: g.maMau,
+        mauSac: g.maMau,
         members,
         soDat: datCnt,
         tongMon: memWithTg.length,
@@ -258,12 +381,173 @@
 
     return {
       rows: sorted,
-      rawCount: rows.length,
+      rawCount: allRows.length,
+      hasTrackedFilter: trackedSet.size > 0,
+      trackedCount: trackedSet.size > 0 ? allRows.filter((r) => r.isTracked).length : allRows.length,
+      groupsDef,
       tongMonCoTarget: withTarget.length,
       soMonDat: soDat,
       soMonChuaDat: Math.max(0, withTarget.length - soDat),
       tbPhanTram: tbHT,
       groups: groupSummaries,
+    };
+  }
+
+  /* ==================== 2B. THEO DÕI MÔN (ĐỢT THI ĐUA KHOẢNG NGÀY) & BIỂU ĐỒ REALTIME ==================== */
+
+  function listDatesInRange(startYmd, endYmd) {
+    const m1 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(startYmd || ''));
+    const m2 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(endYmd || ''));
+    if (!m1 || !m2) return [];
+    let d1 = new Date(Number(m1[1]), Number(m1[2]) - 1, Number(m1[3]));
+    let d2 = new Date(Number(m2[1]), Number(m2[2]) - 1, Number(m2[3]));
+    if (d1 > d2) {
+      const tmp = d1;
+      d1 = d2;
+      d2 = tmp;
+    }
+    const out = [];
+    const cur = new Date(d1.getTime());
+    let guard = 0;
+    while (cur <= d2 && guard < 62) {
+      const y = cur.getFullYear();
+      const mo = String(cur.getMonth() + 1).padStart(2, '0');
+      const da = String(cur.getDate()).padStart(2, '0');
+      out.push(`${y}-${mo}-${da}`);
+      cur.setDate(cur.getDate() + 1);
+      guard += 1;
+    }
+    return out;
+  }
+
+  function computeTrackedCampaignReport(dot, monthDays, ngayYmd) {
+    if (!dot || typeof dot !== 'object') return null;
+    const dates = listDatesInRange(dot.ngayBatDau, dot.ngayKetThuc);
+    const today = /^\d{4}-\d{2}-\d{2}$/.test(String(ngayYmd || '')) ? String(ngayYmd) : dates[dates.length - 1] || '';
+    const daKetThuc = Boolean(dot.ngayKetThuc && today > dot.ngayKetThuc);
+    const soNgayConLai = daKetThuc ? 0 : dates.filter((d) => d >= today).length;
+    const dsMon = Array.isArray(dot.danhSachMon) ? dot.danhSachMon : [];
+
+    let soNgayCoSoRealtime = 0;
+    const bySubjectSum = new Map();
+    const bySubjectDays = new Map();
+
+    for (const d of dates) {
+      const dayData = monthDays?.[d];
+      const rtList = Array.isArray(dayData?.danhSachThiDuaRealtime) ? dayData.danhSachThiDuaRealtime : [];
+      if (rtList.length > 0) soNgayCoSoRealtime += 1;
+      for (const item of rtList) {
+        const val = num(item?.thucHien);
+        const k1 = normalizeSubjectKey(item?.tenNganhHangGoc || item?.tenNganhHang);
+        const k2 = normalizeKey(item?.tenNganhHangGoc || item?.tenNganhHang);
+        if (k1) {
+          bySubjectSum.set(k1, (bySubjectSum.get(k1) || 0) + val);
+          if (val > 0) bySubjectDays.set(k1, (bySubjectDays.get(k1) || 0) + 1);
+        }
+        if (k2 && k2 !== k1) {
+          bySubjectSum.set(k2, (bySubjectSum.get(k2) || 0) + val);
+          if (val > 0) bySubjectDays.set(k2, (bySubjectDays.get(k2) || 0) + 1);
+        }
+      }
+    }
+
+    const cacDong = dsMon
+      .map((m, idx) => {
+        const k1 = normalizeSubjectKey(m?.khoaMon || m?.tenMon);
+        const k2 = normalizeKey(m?.khoaMon || m?.tenMon);
+        const daDat = bySubjectSum.get(k1) ?? bySubjectSum.get(k2) ?? 0;
+        const soNgayCoSo = bySubjectDays.get(k1) ?? bySubjectDays.get(k2) ?? 0;
+        const target = Math.max(0, num(m?.targetRieng));
+        const conThieu = Math.max(0, target - daDat);
+        const phanTramHT = target > 0.0001 ? (daDat / target) * 100 : daDat > 0 ? 100 : 0;
+        const canChayMoiNgay = soNgayConLai > 0 ? conThieu / soNgayConLai : conThieu;
+        return {
+          idx,
+          khoaMon: String(m?.khoaMon || k1 || ''),
+          tenMon: String(m?.tenMon || m?.khoaMon || 'Môn thi đua'),
+          loaiChiTieu: m?.loaiChiTieu === 'SL' ? 'SL' : 'DT',
+          daDat,
+          target,
+          conThieu,
+          phanTramHT,
+          canChayMoiNgay,
+          soNgayConLai,
+          soNgayCoSo,
+          daKetThuc,
+          datTarget: target > 0.0001 && daDat >= target - 0.0001,
+        };
+      })
+      .sort((a, b) => b.phanTramHT - a.phanTramHT);
+
+    const coTarget = cacDong.filter((r) => r.target > 0.0001);
+    const soMonDat = coTarget.filter((r) => r.datTarget).length;
+    const tbPhanTramHT = coTarget.length ? coTarget.reduce((s, r) => s + r.phanTramHT, 0) / coTarget.length : 0;
+
+    return {
+      dot,
+      tongSoNgay: dates.length,
+      soNgayCoSoRealtime,
+      soNgayConLai,
+      daKetThuc,
+      cacDong,
+      soMonDat,
+      tongMonCoTarget: coTarget.length,
+      tbPhanTramHT,
+    };
+  }
+
+  function computeMonthlyRealtimeChart(monthDays, ngayYmd, duLieu, caiDat) {
+    const baseYmd = /^\d{4}-\d{2}-\d{2}$/.test(String(ngayYmd || '')) ? String(ngayYmd) : '';
+    const monthPrefix = baseYmd ? baseYmd.slice(0, 7) : Object.keys(monthDays || {}).sort()[0]?.slice(0, 7) || '';
+    if (!monthPrefix) {
+      return { monthPrefix: '', daysInMonth: 30, days: [], activeCount: 0, totalDT: 0, avgDT: 0, targetPerDay: 0, maxDT: 1, passDays: 0 };
+    }
+
+    const [y, m] = monthPrefix.split('-').map(Number);
+    const daysInMonth = new Date(y, m, 0).getDate();
+    const ov = computeRevenueOverview(duLieu, caiDat, baseYmd || `${monthPrefix}-01`, { realtime: false });
+    const targetPerDay = ov.targetThang > 0 ? ov.targetThang / daysInMonth : 0;
+
+    const days = [];
+    for (let d = 1; d <= daysInMonth; d++) {
+      const ymd = `${monthPrefix}-${String(d).padStart(2, '0')}`;
+      const dd = monthDays?.[ymd];
+      const rt = dd?.doanhThuRealtime;
+      const dtQD = num(rt?.doanhThuQuyDoi);
+      const dtThuc = num(rt?.doanhThuThuc);
+      const tgNgay = num(rt?.target) > 0 ? num(rt?.target) : targetPerDay;
+      const hasData =
+        dtQD > 0.0001 ||
+        dtThuc > 0.0001 ||
+        (Array.isArray(dd?.danhSachThiDuaRealtime) && dd.danhSachThiDuaRealtime.length > 0);
+      days.push({
+        day: d,
+        ymd,
+        dtQD,
+        dtThuc,
+        target: tgNgay,
+        pct: tgNgay > 0.0001 ? (dtQD / tgNgay) * 100 : 0,
+        hasData,
+        isSelected: ymd === baseYmd,
+      });
+    }
+
+    const activeDays = days.filter((x) => x.hasData);
+    const totalDT = activeDays.reduce((s, x) => s + x.dtQD, 0);
+    const avgDT = activeDays.length ? totalDT / activeDays.length : 0;
+    const maxDT = Math.max(targetPerDay, ...days.map((x) => x.dtQD), 1);
+    const passDays = activeDays.filter((x) => x.target > 0 && x.dtQD >= x.target).length;
+
+    return {
+      monthPrefix,
+      daysInMonth,
+      days,
+      activeCount: activeDays.length,
+      totalDT,
+      avgDT,
+      targetPerDay,
+      maxDT,
+      passDays,
     };
   }
 
@@ -1301,11 +1585,14 @@
     fmtPct,
     normalizeMaNV,
     normalizeKey,
+    normalizeSubjectKey,
     getTopBottomQuota,
     getMedalOrRank,
     getColumnBadge,
     computeRevenueOverview,
     computeCompetitionBoard,
+    computeTrackedCampaignReport,
+    computeMonthlyRealtimeChart,
     computeEmployeeRanking,
     computeTeamHealthReport,
     computeEventRanking,

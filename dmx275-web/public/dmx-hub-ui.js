@@ -18,6 +18,8 @@
     compViewStyle: 'table', // 'table' | 'cards' | 'groups'
     compFilter: 'all', // 'all' | 'pass' | 'fail'
     compGroupEnabled: true,
+    compOnlyTracked: true,
+    selectedDotId: '',
     compShowProgress: (() => {
       try { return localStorage.getItem('dmx275_comp_progress') !== '0'; } catch { return true; }
     })(),
@@ -244,6 +246,9 @@
       hubState.stores = Array.isArray(data.stores) ? data.stores : [];
       hubState.activeStore = data.active_store || hubState.stores[0] || null;
       hubState.caiDat = data.cai_dat || {};
+      if (typeof hubState.caiDat?.batHienThiTheoNhomThiDua === 'boolean') {
+        hubState.compGroupEnabled = hubState.caiDat.batHienThiTheoNhomThiDua;
+      }
       const ds = data.dataset || {};
       hubState.ngay = ds.ngay || new Date().toISOString().slice(0, 10);
       hubState.dataVersion = Number(ds.data_version || 0);
@@ -851,10 +856,164 @@
     const subNav = `
       <div class="hub-pill-tabs">
         <button type="button" class="hub-pill-tab${hubState.compSubTab === 'store' ? ' active' : ''}" data-comp-sub="store">🏆 Thi đua Ngành hàng</button>
+        <button type="button" class="hub-pill-tab${hubState.compSubTab === 'tracked' ? ' active' : ''}" data-comp-sub="tracked">🎯 Theo dõi môn</button>
+        <button type="button" class="hub-pill-tab${hubState.compSubTab === 'chart' ? ' active' : ''}" data-comp-sub="chart">📈 Biểu đồ</button>
         ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.compSubTab === 'vtb' ? ' active' : ''}" data-comp-sub="vtb">🏅 Thi đua Tỉnh (VTB)</button>` : ''}
         ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.compSubTab === 'inventory' ? ' active' : ''}" data-comp-sub="inventory">📦 Lọc Tồn kho Excel</button>` : ''}
       </div>
     `;
+
+    if (hubState.compSubTab === 'tracked') {
+      const dsDot = Array.isArray(hubState.caiDat?.danhSachDotThiDua) ? hubState.caiDat.danhSachDotThiDua : [];
+      const activeDotId = hubState.selectedDotId || hubState.caiDat?.idDotThiDuaDangChon || dsDot[0]?.id || '';
+      const activeDot = dsDot.find((d) => String(d.id) === String(activeDotId)) || dsDot[0] || null;
+      const rep = activeDot ? C.computeTrackedCampaignReport(activeDot, hubState.monthDays, hubState.ngay) : null;
+
+      return `
+        ${subNav}
+        <div class="hub-card">
+          <div class="hub-card-head">
+            <div>
+              <h3>🎯 Theo dõi các môn thi đua (Đợt khoảng ngày)</h3>
+              <p class="muted">Đồng bộ tự động các đợt thi đua & target riêng từ App iOS, cộng dồn số Realtime theo khoảng ngày</p>
+            </div>
+            ${
+              dsDot.length
+                ? `
+                  <div class="hub-btn-row hub-comp-toolbar">
+                    <select id="hub-dot-select" class="hub-select">
+                      ${dsDot
+                        .map(
+                          (d) =>
+                            `<option value="${esc(d.id)}"${String(d.id) === String(activeDot?.id) ? ' selected' : ''}>${esc(d.tenDot || 'Đợt thi đua')} (${esc(d.ngayBatDau || '')} → ${esc(d.ngayKetThuc || '')})</option>`
+                        )
+                        .join('')}
+                    </select>
+                  </div>
+                `
+                : ''
+            }
+          </div>
+          ${
+            rep
+              ? `
+                <div class="hub-summary-strip">
+                  📅 <b>${esc(rep.dot.tenDot || 'Đợt thi đua')}</b> (${esc(rep.dot.ngayBatDau)} → ${esc(rep.dot.ngayKetThuc)})
+                  • Đạt: <b>${rep.soMonDat}/${rep.tongMonCoTarget}</b> môn
+                  • TB: <b>${C.fmtPct(rep.tbPhanTramHT)}</b>
+                  • Ngày có số RT: <b>${rep.soNgayCoSoRealtime}/${rep.tongSoNgay}</b>
+                  • ${rep.daKetThuc ? '<b>Đã kết thúc</b>' : `Còn lại: <b>${rep.soNgayConLai} ngày</b>`}
+                </div>
+                ${
+                  rep.cacDong.length
+                    ? `
+                      <div class="hub-subj-list">
+                        ${rep.cacDong
+                          .map((r, i) => {
+                            const fillPct = Math.min(100, Math.max(0, r.phanTramHT));
+                            const cls = r.phanTramHT >= 100 ? 'is-ok' : r.phanTramHT >= 70 ? 'is-mid' : 'is-bad';
+                            const statusText = r.datTarget
+                              ? '<span class="hub-subj-ok">✓ Đã đạt target</span>'
+                              : `<span>Thiếu ${C.fmtNum(r.conThieu)} • Cần chạy ${C.fmtNum(r.canChayMoiNgay)}/ngày</span>`;
+                            return `
+                              <div class="hub-subj-row ${cls}">
+                                <div class="hub-subj-fill" style="width:${fillPct}%"></div>
+                                <div class="hub-subj-stt">${i + 1}</div>
+                                <div class="hub-subj-name">
+                                  <b>${esc(r.tenMon)}</b>
+                                  <span class="tag" style="margin-left:6px">${r.loaiChiTieu}</span>
+                                </div>
+                                <div class="hub-subj-num">
+                                  <b>${C.fmtNum(r.daDat)} / ${C.fmtNum(r.target)}</b>
+                                  <div class="hub-subj-sub">${statusText}</div>
+                                </div>
+                                <div class="hub-subj-pct ${cls}">${C.fmtPct(r.phanTramHT)}</div>
+                              </div>
+                            `;
+                          })
+                          .join('')}
+                      </div>
+                    `
+                    : '<div class="empty-state">Đợt này chưa thêm môn thi đua nào.</div>'
+                }
+              `
+              : '<div class="empty-state">Chưa có Đợt theo dõi môn nào được tạo trên App. Hãy tạo đợt trong mục "🎯 Theo dõi" trên App rồi bấm đồng bộ.</div>'
+          }
+        </div>
+      `;
+    }
+
+    if (hubState.compSubTab === 'chart') {
+      const ch = C.computeMonthlyRealtimeChart(hubState.monthDays, hubState.ngay, hubState.duLieu, hubState.caiDat);
+      const svgW = 860;
+      const svgH = 260;
+      const padL = 48;
+      const padR = 16;
+      const padT = 22;
+      const padB = 34;
+      const plotW = svgW - padL - padR;
+      const plotH = svgH - padT - padB;
+      const n = Math.max(1, ch.days.length);
+      const step = plotW / n;
+      const barW = Math.max(8, Math.min(22, step * 0.68));
+      const yFor = (val) => padT + plotH - (Math.max(0, val) / ch.maxDT) * plotH;
+      const targetY = ch.targetPerDay > 0 ? yFor(ch.targetPerDay) : null;
+
+      const barsSvg = ch.days
+        .map((d, idx) => {
+          const x = padL + idx * step + (step - barW) / 2;
+          const h = d.dtQD > 0 ? Math.max(3, (d.dtQD / ch.maxDT) * plotH) : 2;
+          const y = padT + plotH - h;
+          const fill = !d.hasData
+            ? 'rgba(148,163,184,0.22)'
+            : d.target > 0 && d.dtQD >= d.target
+            ? '#16a34a'
+            : '#2563eb';
+          const stroke = d.isSelected ? '#f59e0b' : 'none';
+          return `
+            <g>
+              <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${fill}" stroke="${stroke}" stroke-width="${d.isSelected ? 2 : 0}">
+                <title>Ngày ${d.ymd}: ${C.fmtNum(d.dtQD)} tr QĐ (${C.fmtPct(d.pct)} target ngày)</title>
+              </rect>
+              ${d.dtQD > 0 ? `<text x="${(x + barW / 2).toFixed(1)}" y="${Math.max(12, y - 4).toFixed(1)}" text-anchor="middle" font-size="9" fill="currentColor" opacity="0.8">${Math.round(d.dtQD)}</text>` : ''}
+              <text x="${(x + barW / 2).toFixed(1)}" y="${svgH - 12}" text-anchor="middle" font-size="10" fill="currentColor" opacity="${d.isSelected ? '1' : '0.65'}" font-weight="${d.isSelected ? '700' : '400'}">${d.day}</text>
+            </g>
+          `;
+        })
+        .join('');
+
+      return `
+        ${subNav}
+        <div class="hub-kpi-grid">
+          <div class="hub-kpi-card"><span class="hub-kpi-lbl">TỔNG DT QĐ RT THÁNG</span><strong class="hub-kpi-val">${C.fmtNum(ch.totalDT)} tr</strong><span class="hub-kpi-sub">${ch.activeCount}/${ch.daysInMonth} ngày có số</span></div>
+          <div class="hub-kpi-card"><span class="hub-kpi-lbl">TRUNG BÌNH / NGÀY</span><strong class="hub-kpi-val">${C.fmtNum(ch.avgDT)} tr</strong><span class="hub-kpi-sub">Tính trên ngày có số RT</span></div>
+          <div class="hub-kpi-card"><span class="hub-kpi-lbl">TARGET / NGÀY</span><strong class="hub-kpi-val">${C.fmtNum(ch.targetPerDay)} tr</strong><span class="hub-kpi-sub">Chia đều ${ch.daysInMonth} ngày</span></div>
+          <div class="hub-kpi-card"><span class="hub-kpi-lbl">NGÀY ĐẠT TARGET</span><strong class="hub-kpi-val hub-good">${ch.passDays}/${ch.activeCount}</strong><span class="hub-kpi-sub">Tháng ${esc(ch.monthPrefix)}</span></div>
+        </div>
+        <div class="hub-card">
+          <div class="hub-card-head">
+            <div>
+              <h3>📈 Biểu đồ Doanh thu Quy đổi Realtime theo ngày — Tháng ${esc(ch.monthPrefix)}</h3>
+              <p class="muted">Cột xanh lá: đạt target ngày • Cột xanh dương: chưa đạt • Đường nét đứt đỏ: Target ngày (${C.fmtNum(ch.targetPerDay)} tr)</p>
+            </div>
+          </div>
+          <div class="hub-chart-wrap">
+            <svg viewBox="0 0 ${svgW} ${svgH}" class="hub-chart-svg" role="img" aria-label="Biểu đồ doanh thu realtime theo ngày">
+              <line x1="${padL}" y1="${padT + plotH}" x2="${svgW - padR}" y2="${padT + plotH}" stroke="currentColor" stroke-opacity="0.2" />
+              <text x="${padL - 6}" y="${padT + 4}" text-anchor="end" font-size="10" fill="currentColor" opacity="0.6">${Math.round(ch.maxDT)}</text>
+              <text x="${padL - 6}" y="${padT + plotH / 2}" text-anchor="end" font-size="10" fill="currentColor" opacity="0.6">${Math.round(ch.maxDT / 2)}</text>
+              <text x="${padL - 6}" y="${padT + plotH}" text-anchor="end" font-size="10" fill="currentColor" opacity="0.6">0</text>
+              ${
+                targetY !== null
+                  ? `<line x1="${padL}" y1="${targetY.toFixed(1)}" x2="${svgW - padR}" y2="${targetY.toFixed(1)}" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5,4" />`
+                  : ''
+              }
+              ${barsSvg}
+            </svg>
+          </div>
+        </div>
+      `;
+    }
 
     if (hubState.compSubTab === 'vtb' && !isReadonly) {
       const vtb = hubState.vtbResult || hubState.duLieu?.thiDuaTinh || null;
@@ -949,7 +1108,42 @@
     const td = C.computeCompetitionBoard(hubState.duLieu, hubState.caiDat, hubState.ngay, {
       realtime: hubState.realtime,
       sortMode: hubState.compSort,
+      onlyTracked: hubState.compOnlyTracked,
     });
+
+    const groupsDef = Array.isArray(td.groupsDef) ? td.groupsDef : [];
+    const buildGroupedBuckets = (list) => {
+      const buckets = [];
+      if (hubState.compGroupEnabled && groupsDef.length > 0) {
+        const groupNameById = new Map(groupsDef.map((g) => [String(g.id || ''), String(g.ten || g.id || '')]));
+        const byGid = new Map();
+        for (const r of list) {
+          const gid = r.groupId || '__other__';
+          if (!byGid.has(gid)) byGid.set(gid, []);
+          byGid.get(gid).push(r);
+        }
+        for (const g of groupsDef) {
+          const gid = String(g.id || '');
+          const items = byGid.get(gid);
+          if (items && items.length) {
+            buckets.push({ id: gid, title: String(g.ten || gid).toUpperCase(), maMau: g.maMau || 'xanh_duong', rows: items });
+            byGid.delete(gid);
+          }
+        }
+        const rest = byGid.get('__other__');
+        if (rest && rest.length) {
+          buckets.push({ id: '__other__', title: 'CÁC MÔN KHÁC', maMau: 'xam', rows: rest });
+        }
+        for (const [gid, items] of byGid.entries()) {
+          if (gid !== '__other__' && items.length) {
+            buckets.push({ id: gid, title: (groupNameById.get(gid) || gid).toUpperCase(), maMau: 'xam', rows: items });
+          }
+        }
+      } else {
+        buckets.push({ id: '__all__', title: '', maMau: '', rows: list });
+      }
+      return buckets;
+    };
 
     const toolbar = `
       <div class="hub-card-head">
@@ -957,8 +1151,10 @@
           <h3>🏆 Bảng Thi đua Ngành hàng — ${hubState.realtime ? 'Realtime' : 'Lũy kế'} (${td.soMonDat}/${td.tongMonCoTarget} đạt • TB ${C.fmtPct(td.tbPhanTram)})</h3>
           ${isPC && !isReadonly ? '<span class="muted">Mẹo bản PC: Bấm trực tiếp vào số Thực hiện hoặc Target trên bảng để sửa nhanh</span>' : ''}
         </div>
-        <div class="hub-btn-row">
-          <button type="button" class="btn ${hubState.compShowProgress ? 'btn-primary' : 'btn-ghost'} btn-sm" id="btn-hub-toggle-progress" title="Bật/tắt thanh tiến độ trên từng dòng môn thi đua">📊 Thanh tiến độ</button>
+        <div class="hub-btn-row hub-comp-toolbar">
+          <button type="button" class="btn ${hubState.compGroupEnabled ? 'btn-primary' : 'btn-ghost'} btn-sm" id="btn-app-toggle-group" title="Bật/tắt chia nhóm ngành hàng từ App">🗂️ ${groupsDef.length} nhóm</button>
+          <button type="button" class="btn ${hubState.compShowProgress ? 'btn-primary' : 'btn-ghost'} btn-sm" id="btn-hub-toggle-progress" title="Bật/tắt thanh tiến độ trên cột Chương trình Thi đua">📊 Tiến độ</button>
+          ${td.hasTrackedFilter ? `<button type="button" class="btn ${hubState.compOnlyTracked ? 'btn-primary' : 'btn-ghost'} btn-sm" id="btn-hub-toggle-tracked" title="Chỉ hiện các môn đang theo dõi trên App">🎯 ${hubState.compOnlyTracked ? `Theo dõi (${td.trackedCount})` : `Tất cả (${td.rawCount})`}</button>` : ''}
           <select id="hub-comp-sort" class="hub-select">
             <option value="pct_desc"${hubState.compSort === 'pct_desc' ? ' selected' : ''}>% HT Cao → Thấp</option>
             <option value="pct_asc"${hubState.compSort === 'pct_asc' ? ' selected' : ''}>% HT Thấp → Cao</option>
@@ -980,37 +1176,7 @@
       const visibleRows =
         hubState.compFilter === 'pass' ? passRows : hubState.compFilter === 'fail' ? failRows : allRows;
 
-      // Gom nhóm theo caiDat.nhomMonThiDua giống hệt App iOS
-      const groupsDef = Array.isArray(hubState.caiDat?.nhomMonThiDua) ? hubState.caiDat.nhomMonThiDua : [];
-      const groupNameById = new Map(groupsDef.map((g) => [String(g.id || ''), String(g.ten || g.id || '')]));
-      const groupedBuckets = [];
-      if (hubState.compGroupEnabled && groupsDef.length > 0) {
-        const byGid = new Map();
-        for (const r of visibleRows) {
-          const gid = r.groupId || '__other__';
-          if (!byGid.has(gid)) byGid.set(gid, []);
-          byGid.get(gid).push(r);
-        }
-        for (const g of groupsDef) {
-          const gid = String(g.id || '');
-          const list = byGid.get(gid);
-          if (list && list.length) {
-            groupedBuckets.push({ title: String(g.ten || gid).toUpperCase(), rows: list });
-            byGid.delete(gid);
-          }
-        }
-        const rest = byGid.get('__other__');
-        if (rest && rest.length) {
-          groupedBuckets.push({ title: 'CÁC MÔN KHÁC', rows: rest });
-        }
-        for (const [gid, list] of byGid.entries()) {
-          if (gid !== '__other__' && list.length) {
-            groupedBuckets.push({ title: (groupNameById.get(gid) || gid).toUpperCase(), rows: list });
-          }
-        }
-      } else {
-        groupedBuckets.push({ title: '', rows: visibleRows });
-      }
+      const groupedBuckets = buildGroupedBuckets(visibleRows);
 
       const sortLabels = {
         pct_desc: '⇅ HT Cao↓',
@@ -1083,6 +1249,8 @@
               <option value="gap_desc"${hubState.compSort === 'gap_desc' ? ' selected' : ''}>${sortLabels.gap_desc}</option>
               <option value="name_az"${hubState.compSort === 'name_az' ? ' selected' : ''}>${sortLabels.name_az}</option>
             </select>
+            ${!isReadonly ? `<button type="button" class="app-td-tool-btn" data-comp-sub="tracked">🎯 Theo dõi</button>` : ''}
+            <button type="button" class="app-td-tool-btn" data-comp-sub="chart">📈 Biểu đồ</button>
             ${!isReadonly ? `<button type="button" class="app-td-tool-btn" data-comp-sub="vtb">🏅 VTB</button>` : ''}
           </div>
         </div>
@@ -1099,7 +1267,9 @@
       `;
     }
 
-    // Giao diện PC Màn hình lớn: bảng đầy đủ cột + sửa trực tiếp từng ô
+    // Giao diện PC Màn hình lớn: bảng đầy đủ cột + chia nhóm giống App + thanh tiến độ chỉ kéo tới cột Loại
+    const pcBuckets = buildGroupedBuckets(td.rows || []);
+    const colSpan = hubState.realtime ? 7 : 9;
     return `
       ${subNav}
       <div class="hub-card">
@@ -1121,41 +1291,59 @@
             <tbody>
               ${
                 td.rows.length
-                  ? td.rows
-                      .map((r) => {
-                        const pct = hubState.realtime ? r.phanTramHT : r.phanTramDuBao;
-                        const fillW = Math.min(100, Math.max(0, r.phanTramHT));
-                        const fillColor =
-                          pct >= 100
-                            ? 'rgba(110, 198, 164, 0.34)'
-                            : pct >= 80
-                            ? 'rgba(134, 197, 178, 0.28)'
-                            : 'rgba(148, 184, 196, 0.26)';
-                        const rowStyle = hubState.compShowProgress
-                          ? `style="background:linear-gradient(to right, ${fillColor} ${fillW}%, transparent ${fillW}%)"`
+                  ? pcBuckets
+                      .map((bucket) => {
+                        const dkDatCount = bucket.rows.filter(
+                          (r) => (hubState.realtime ? r.phanTramHT : r.phanTramDuBao) >= 100
+                        ).length;
+                        const groupRow = bucket.title
+                          ? `<tr class="hub-td-group-tr">
+                              <td colspan="${colSpan}">
+                                <div class="hub-td-group-bar">
+                                  <span>${esc(bucket.title)} (${bucket.rows.length} môn)</span>
+                                  <span>${hubState.realtime ? 'Đạt' : 'DK đạt'}: ${dkDatCount}/${bucket.rows.length} môn</span>
+                                </div>
+                              </td>
+                            </tr>`
                           : '';
-                        return `
-                          <tr class="${pct >= 100 && !hubState.compShowProgress ? 'hub-tr-ok' : ''}" ${rowStyle}>
-                            <td>
-                              <button type="button" class="hub-star-btn" data-toggle-star="${esc(r.tenNganhHangGoc)}" ${isReadonly ? 'disabled' : ''}>${r.isStarred ? '⭐' : '☆'}</button>
-                            </td>
-                            <td><strong>${esc(r.tenNganhHang)}</strong></td>
-                            <td style="text-align:center"><span class="tag">${r.loaiChiTieu}</span></td>
-                            <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-td-idx="${r.idx}" data-edit-td-field="thucHien">${C.fmtNum(r.thucHien)}</td>
-                            <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-td-idx="${r.idx}" data-edit-td-field="target">${C.fmtNum(r.target)}</td>
-                            <td style="text-align:right;font-weight:700;color:${r.chenhLech >= 0 ? '#15803d' : '#dc2626'}">${r.chenhLech >= 0 ? `+${C.fmtNum(r.chenhLech)}` : `-${C.fmtNum(r.conThieu)}`}</td>
-                            <td style="text-align:center">${C.fmtPct(r.phanTramHT)}</td>
-                            ${
-                              !hubState.realtime
-                                ? `<td style="text-align:right">${C.fmtNum(r.duKien)}</td>
-                                   <td style="text-align:center"><span class="hub-pill ${pct >= 100 ? 'ok' : pct >= 85 ? 'warn' : 'bad'}">${C.fmtPct(pct)}</span></td>`
-                                : ''
-                            }
-                          </tr>
-                        `;
+                        const itemsHtml = bucket.rows
+                          .map((r) => {
+                            const pct = hubState.realtime ? r.phanTramHT : r.phanTramDuBao;
+                            const fillW = Math.min(100, Math.max(0, r.phanTramHT));
+                            const fillColor =
+                              pct >= 100
+                                ? 'rgba(110, 198, 164, 0.36)'
+                                : pct >= 80
+                                ? 'rgba(134, 197, 178, 0.28)'
+                                : 'rgba(148, 184, 196, 0.26)';
+                            const nameCellStyle = hubState.compShowProgress
+                              ? `style="background:linear-gradient(to right, ${fillColor} ${fillW}%, transparent ${fillW}%)"`
+                              : '';
+                            return `
+                              <tr class="${pct >= 100 && !hubState.compShowProgress ? 'hub-tr-ok' : ''}">
+                                <td>
+                                  <button type="button" class="hub-star-btn" data-toggle-star="${esc(r.tenNganhHangGoc)}" ${isReadonly ? 'disabled' : ''}>${r.isStarred ? '⭐' : '☆'}</button>
+                                </td>
+                                <td class="hub-td-name-cell${r.isStarred ? ' is-star' : ''}" ${nameCellStyle}><strong>${r.isStarred ? '★ ' : ''}${esc(r.tenNganhHang)}</strong></td>
+                                <td style="text-align:center"><span class="tag">${r.loaiChiTieu}</span></td>
+                                <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-td-idx="${r.idx}" data-edit-td-field="thucHien">${C.fmtNum(r.thucHien)}</td>
+                                <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-td-idx="${r.idx}" data-edit-td-field="target">${C.fmtNum(r.target)}</td>
+                                <td style="text-align:right;font-weight:700;color:${r.chenhLech >= 0 ? '#15803d' : '#dc2626'}">${r.chenhLech >= 0 ? `+${C.fmtNum(r.chenhLech)}` : `-${C.fmtNum(r.conThieu)}`}</td>
+                                <td style="text-align:center">${C.fmtPct(r.phanTramHT)}</td>
+                                ${
+                                  !hubState.realtime
+                                    ? `<td style="text-align:right">${C.fmtNum(r.duKien)}</td>
+                                       <td style="text-align:center"><span class="hub-pill ${pct >= 100 ? 'ok' : pct >= 85 ? 'warn' : 'bad'}">${C.fmtPct(pct)}</span></td>`
+                                    : ''
+                                }
+                              </tr>
+                            `;
+                          })
+                          .join('');
+                        return groupRow + itemsHtml;
                       })
                       .join('')
-                  : '<tr><td colspan="9" class="muted" style="text-align:center;padding:24px">Chưa có dữ liệu môn thi đua.</td></tr>'
+                  : `<tr><td colspan="${colSpan}" class="muted" style="text-align:center;padding:24px">Chưa có dữ liệu môn thi đua.</td></tr>`
               }
             </tbody>
           </table>
@@ -2179,6 +2367,14 @@
       try { localStorage.setItem('dmx275_comp_progress', hubState.compShowProgress ? '1' : '0'); } catch {}
       renderHubWorkspace();
     });
+    root.querySelector('#btn-hub-toggle-tracked')?.addEventListener('click', () => {
+      hubState.compOnlyTracked = !hubState.compOnlyTracked;
+      renderHubWorkspace();
+    });
+    root.querySelector('#hub-dot-select')?.addEventListener('change', (e) => {
+      hubState.selectedDotId = e.target.value;
+      renderHubWorkspace();
+    });
     root.querySelector('#hub-comp-sort')?.addEventListener('change', (e) => {
       hubState.compSort = e.target.value;
       renderHubWorkspace();
@@ -2198,10 +2394,19 @@
       btn.addEventListener('click', async () => {
         const rawName = btn.dataset.toggleStar;
         const k = C.normalizeKey(rawName);
+        const sk = C.normalizeSubjectKey(rawName) || k;
         const cur = Array.isArray(hubState.caiDat?.monThiDuaDanhDauSao) ? [...hubState.caiDat.monThiDuaDanhDauSao] : [];
-        const idx = cur.findIndex((x) => C.normalizeKey(x) === k);
-        if (idx >= 0) cur.splice(idx, 1);
-        else cur.push(rawName);
+        const matchedIndices = [];
+        cur.forEach((x, idx) => {
+          const xk = C.normalizeKey(x);
+          const xsk = C.normalizeSubjectKey(x);
+          if (xk === k || xsk === sk || xk === sk || xsk === k) matchedIndices.push(idx);
+        });
+        if (matchedIndices.length > 0) {
+          for (let i = matchedIndices.length - 1; i >= 0; i--) cur.splice(matchedIndices[i], 1);
+        } else {
+          cur.push(sk.toUpperCase());
+        }
         await saveDaySections(null, { caiDatPatch: { monThiDuaDanhDauSao: cur }, successMsg: 'Đã cập nhật môn trọng điểm ⭐' });
       });
     });
