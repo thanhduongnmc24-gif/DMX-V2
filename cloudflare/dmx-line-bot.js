@@ -3892,6 +3892,284 @@ async function handleVpsApi(request, env, url) {
       });
     }
 
+function normScanKeyWorker(raw) {
+  return String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "D")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, " ")
+    .trim();
+}
+
+function compactScanKeyWorker(raw) {
+  return normScanKeyWorker(raw)
+    .replace(/^T\d{1,2}\s+/, "")
+    .replace(/\s+/g, "");
+}
+
+function normMaNvWorker(raw) {
+  return String(raw || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function mergeVpsScanBucketIntoDay(targetDuLieu, bucket, isRT, storeCaiDat = null) {
+  if (!bucket || typeof bucket !== "object") return false;
+  let changed = false;
+  const numVal = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+  };
+
+  if (bucket.capNhatLuc) targetDuLieu.capNhatLuc = String(bucket.capNhatLuc);
+  if (bucket.thongTinDonVi && !targetDuLieu.thongTinDonVi) targetDuLieu.thongTinDonVi = String(bucket.thongTinDonVi);
+
+  // 1. Doanh thu
+  const dt = bucket.doanhThu;
+  if (dt && typeof dt === "object" && Object.keys(dt).length > 0) {
+    const hasRev =
+      numVal(dt.doanhThuQuyDoi) > 0 ||
+      numVal(dt.targetQuyDoi) > 0 ||
+      numVal(dt.doanhThuThuc) > 0 ||
+      numVal(dt.luotKhach) > 0 ||
+      numVal(dt.soBill) > 0 ||
+      numVal(dt.phanTramTraGop) > 0;
+    if (hasRev) {
+      const key = isRT ? "doanhThuRealtime" : "doanhThu";
+      const prev = targetDuLieu[key] && typeof targetDuLieu[key] === "object" ? targetDuLieu[key] : {};
+      const next = { ...prev };
+      const numericFields = [
+        "doanhThuThuc", "targetThuc", "duKienThuc", "phanTramHTThuc",
+        "doanhThuQuyDoi", "targetQuyDoi", "duKienQuyDoi", "phanTramHTQuyDoi",
+        "phanTramTraGop", "doanhThuTraGop", "luotKhach", "soBill", "phanTramPVTC",
+        "tangGiamCungKy", "tb3Thang", "soNgayDaQua", "tongSoNgay", "phanTramTienDoThang",
+      ];
+      for (const f of numericFields) {
+        const v = numVal(dt[f]);
+        if (Math.abs(v) > 0.0001) {
+          next[f] = (f === "soNgayDaQua" || f === "tongSoNgay") ? Math.round(v) : v;
+        }
+      }
+      if (dt.coTangGiam || Math.abs(numVal(dt.tangGiamCungKy)) > 0.0001) {
+        next.coTangGiam = true;
+      }
+      targetDuLieu[key] = next;
+      changed = true;
+    }
+  }
+
+  // 2. Bảng thi đua siêu thị (gộp theo khóa chuẩn hóa, giữ UUID hợp lệ cho Swift Codable)
+  if (Array.isArray(bucket.nganhHang) && bucket.nganhHang.length > 0) {
+    const key = isRT ? "danhSachThiDuaRealtime" : "danhSachThiDua";
+    const prevList = Array.isArray(targetDuLieu[key]) ? targetDuLieu[key] : [];
+    const byKey = new Map();
+    const order = [];
+    for (const p of prevList) {
+      const k = compactScanKeyWorker(p?.tenNganhHangGoc || p?.tenNganhHang);
+      if (!k) continue;
+      if (!byKey.has(k)) order.push(k);
+      byKey.set(k, { ...p });
+    }
+    bucket.nganhHang.forEach((x) => {
+      const ten = String(x?.ten || "").trim();
+      const k = compactScanKeyWorker(ten);
+      if (!ten || !k) return;
+      const prev = byKey.get(k) || {};
+      if (!byKey.has(k)) order.push(k);
+      const tg = numVal(x.target);
+      const th = numVal(x.thucHien);
+      const validUuid = typeof prev.id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(prev.id)
+        ? prev.id
+        : crypto.randomUUID();
+      byKey.set(k, {
+        ...prev,
+        id: validUuid,
+        tenNganhHangGoc: ten,
+        tenNganhHang: ten,
+        loaiChiTieu: String(x.loai || prev.loaiChiTieu || "").toUpperCase().includes("SL") ? "SL" : "DT",
+        thucHien: th,
+        target: tg > 0 ? tg : numVal(prev.target),
+        targetGoc: tg > 0 ? tg : numVal(prev.targetGoc),
+        phanTramHTGoc: numVal(x.phanTramHT) || numVal(prev.phanTramHTGoc),
+        duKienGoc: numVal(x.duKien) || numVal(prev.duKienGoc),
+        phanTramDuBaoGoc: numVal(x.phanTramDuKien) || numVal(prev.phanTramDuBaoGoc),
+      });
+    });
+    targetDuLieu[key] = order.map((k) => byKey.get(k));
+    changed = true;
+  }
+
+  // Chuẩn bị danh sách nhân viên quản lý chính thức (nếu siêu thị có khai báo)
+  const roster = Array.isArray(storeCaiDat?.danhSachNhanVien) ? storeCaiDat.danhSachNhanVien : [];
+  const rosterByMa = new Map();
+  const rosterByName = new Map();
+  for (const nv of roster) {
+    const mk = normMaNvWorker(nv?.maNV);
+    if (!mk) continue;
+    const item = { maNV: String(nv.maNV || mk).trim(), hoTen: String(nv.hoTen || mk).trim(), maKey: mk };
+    rosterByMa.set(mk, item);
+    const nk = normScanKeyWorker(item.hoTen);
+    if (nk) rosterByName.set(nk, item);
+  }
+  const hasRoster = rosterByMa.size > 0;
+  const resolveRosterStaff = (rawMa, rawName) => {
+    const mk = normMaNvWorker(rawMa);
+    if (!hasRoster) return mk ? { maNV: mk, hoTen: String(rawName || mk).trim(), maKey: mk } : null;
+    if (mk && rosterByMa.has(mk)) return rosterByMa.get(mk);
+    const nk = normScanKeyWorker(rawName);
+    if (nk && rosterByName.has(nk)) return rosterByName.get(nk);
+    return null;
+  };
+
+  // 3. Doanh thu & Giờ công nhân viên
+  const nvArr = Array.isArray(bucket.nhanVien) ? bucket.nhanVien.filter((x) => normMaNvWorker(x?.maNV) || String(x?.hoTen || "").trim()) : [];
+  const gioArr = Array.isArray(bucket.gioCongNhanVien) ? bucket.gioCongNhanVien.filter((x) => normMaNvWorker(x?.maNV) || String(x?.hoTen || "").trim()) : [];
+  if (nvArr.length > 0 || gioArr.length > 0) {
+    const key = isRT ? "doanhThuNhanVienRealtime" : "doanhThuNhanVien";
+    const prevList = Array.isArray(targetDuLieu[key]) ? targetDuLieu[key] : [];
+    const byMa = new Map();
+    for (const p of prevList) {
+      const k = normMaNvWorker(p?.maNV);
+      if (k && (!hasRoster || rosterByMa.has(k))) byMa.set(k, { ...p });
+    }
+    const batchBest = new Map();
+    for (const r of nvArr) {
+      const st = resolveRosterStaff(r.maNV, r.hoTen);
+      if (!st) continue;
+      const k = st.maKey;
+      const dtQd = numVal(r.doanhThuQD);
+      const sl = numVal(r.soLuong);
+      const tt = numVal(r.phanTramTiTrong ?? r.phanTramQuyDoi);
+      const score = Math.abs(dtQd) * 1000 + Math.abs(sl) * 10 + Math.abs(tt);
+      if (batchBest.has(k) && score < batchBest.get(k)) continue;
+      batchBest.set(k, score);
+      const prev = byMa.get(k) || {};
+      byMa.set(k, {
+        ...prev,
+        maNV: st.maNV,
+        hoTen: st.hoTen,
+        soLuong: sl,
+        doanhThuQD: dtQd,
+        dtQDKhoanVay: numVal(r.dtKhoanVay ?? r.dtQDKhoanVay) || numVal(prev.dtQDKhoanVay),
+        phanTramQuyDoi: tt || numVal(prev.phanTramQuyDoi),
+        gioCong: numVal(r.gioCongTaiST ?? r.gioCong) || numVal(prev.gioCong),
+        gioCongHoTro: numVal(r.gioCongHoTro) || numVal(prev.gioCongHoTro),
+      });
+    }
+    for (const g of gioArr) {
+      const st = resolveRosterStaff(g.maNV, g.hoTen);
+      if (!st) continue;
+      const k = st.maKey;
+      const prev = byMa.get(k) || { maNV: st.maNV, hoTen: st.hoTen, doanhThuQD: 0, soLuong: 0 };
+      if (numVal(g.gioCongTaiST) > 0) prev.gioCong = numVal(g.gioCongTaiST);
+      if (numVal(g.gioCongHoTro) > 0) prev.gioCongHoTro = numVal(g.gioCongHoTro);
+      byMa.set(k, prev);
+    }
+    targetDuLieu[key] = Array.from(byMa.values());
+    changed = true;
+  }
+
+  // 4. Thi đua nhân viên theo ngành hàng (đúng chuẩn [String: [String: Double]] của Swift DuLieuNgayDMX)
+  if (Array.isArray(bucket.thiDuaNhanVien) && bucket.thiDuaNhanVien.length > 0) {
+    const key = isRT ? "thiDuaNhanVienRealtime" : "thiDuaNhanVien";
+    const tdListKey = isRT ? "danhSachThiDuaRealtime" : "danhSachThiDua";
+    const tdList = Array.isArray(targetDuLieu[tdListKey]) ? targetDuLieu[tdListKey] : [];
+    const canonicalSubjectByCompact = new Map();
+    for (const mon of tdList) {
+      const ten = String(mon?.tenNganhHang || mon?.tenNganhHangGoc || "").trim();
+      const ck = compactScanKeyWorker(ten);
+      if (ck && ten) canonicalSubjectByCompact.set(ck, normScanKeyWorker(ten));
+    }
+
+    const matOut = targetDuLieu[key] && typeof targetDuLieu[key] === "object" ? { ...targetDuLieu[key] } : {};
+    for (const block of bucket.thiDuaNhanVien) {
+      const rawTen = String(block?.tenNganhHang || "").trim();
+      const ck = compactScanKeyWorker(rawTen);
+      const kMon = canonicalSubjectByCompact.get(ck) || normScanKeyWorker(rawTen);
+      if (!kMon || !Array.isArray(block?.danhSach) || !block.danhSach.length) continue;
+      const monMap = matOut[kMon] && typeof matOut[kMon] === "object" ? { ...matOut[kMon] } : {};
+      for (const item of block.danhSach) {
+        const st = resolveRosterStaff(item?.maNV, item?.hoTen);
+        const ma = st ? st.maNV : normMaNvWorker(item?.maNV);
+        if (!ma) continue;
+        monMap[ma] = numVal(item.thucHien);
+      }
+      matOut[kMon] = monMap;
+    }
+    targetDuLieu[key] = matOut;
+    changed = true;
+  }
+
+  // 5. Sức khỏe cá nhân 27 chỉ số (đúng tên trường Swift DuLieuSucKhoeBoSungNV để không lỗi Codable)
+  if (!isRT && Array.isArray(bucket.sucKhoeNhanVien) && bucket.sucKhoeNhanVien.length > 0) {
+    const prevSK = targetDuLieu.sucKhoeBoSungNhanVien && typeof targetDuLieu.sucKhoeBoSungNhanVien === "object"
+      ? { ...targetDuLieu.sucKhoeBoSungNhanVien }
+      : {};
+    for (const sk of bucket.sucKhoeNhanVien) {
+      const st = resolveRosterStaff(sk?.maNV, sk?.hoTen);
+      const ma = st ? st.maNV : normMaNvWorker(sk?.maNV);
+      if (!ma) continue;
+      const cur = prevSK[ma] && typeof prevSK[ma] === "object" ? { ...prevSK[ma] } : {};
+      const setIfPos = (destKey, srcVal) => {
+        const v = numVal(srcVal);
+        if (Math.abs(v) > 0.0001) cur[destKey] = v;
+      };
+      setIfPos("doanhThuQDSucKhoe", sk.doanhThuQD);
+      setIfPos("tbDoanhThuQDSieuThi", sk.tbDoanhThuQD);
+      setIfPos("mucTieuTargetQD", sk.mucTieuTargetQD);
+      setIfPos("phanTramTarget", sk.phanTramTarget);
+      setIfPos("tbPhanTramTarget", sk.tbPhanTramTarget);
+      setIfPos("soLuotBillBanHang", sk.soLuotBill);
+      setIfPos("tbSoLuotBillBanHang", sk.tbSoLuotBill);
+      setIfPos("phanTramQuyDoi", sk.phanTramQuyDoi);
+      setIfPos("tbPhanTramQuyDoi", sk.tbPhanTramQuyDoi);
+      setIfPos("phanTramTraCham", sk.phanTramTraCham);
+      setIfPos("tbPhanTramTraCham", sk.tbPhanTramTraCham);
+      setIfPos("phanTramBanKem", sk.phanTramBanKem);
+      setIfPos("tbPhanTramBanKem", sk.tbPhanTramBanKem);
+      setIfPos("diemThuongERP", sk.diemThuongERP);
+      setIfPos("tbDiemThuongERP", sk.tbDiemThuongERP);
+      setIfPos("diemThuongTrenGioCong", sk.diemThuongGioCong);
+      setIfPos("tbDiemThuongTrenGioCong", sk.tbDiemThuongGioCong);
+      setIfPos("dtqdTrenGioCong", sk.dtqdGioCong);
+      setIfPos("tbDtqdTrenGioCong", sk.tbDtqdGioCong);
+      if (Array.isArray(sk.thiDua) && sk.thiDua.length > 0) {
+        const ptMap = cur.phanTramThiDuaCaNhan && typeof cur.phanTramThiDuaCaNhan === "object" ? { ...cur.phanTramThiDuaCaNhan } : {};
+        for (const td of sk.thiDua) {
+          const tn = String(td?.ten || "").trim();
+          if (tn) ptMap[tn] = numVal(td.phanTram);
+        }
+        cur.phanTramThiDuaCaNhan = ptMap;
+      }
+      // Bắt buộc đủ 5 từ điển non-optional để Swift Codable giải mã an toàn
+      if (!cur.hieuQuaKhaiThac || typeof cur.hieuQuaKhaiThac !== "object") cur.hieuQuaKhaiThac = {};
+      if (!cur.donGiaCaNhan || typeof cur.donGiaCaNhan !== "object") cur.donGiaCaNhan = {};
+      if (!cur.donGiaTrungBinhST || typeof cur.donGiaTrungBinhST !== "object") cur.donGiaTrungBinhST = {};
+      if (!cur.tyTrongNganhHang || typeof cur.tyTrongNganhHang !== "object") cur.tyTrongNganhHang = {};
+      if (!cur.doanhThuQDTungThang || typeof cur.doanhThuQDTungThang !== "object") cur.doanhThuQDTungThang = {};
+      prevSK[ma] = cur;
+    }
+    targetDuLieu.sucKhoeBoSungNhanVien = prevSK;
+    changed = true;
+  }
+
+  return changed;
+}
+
+function mergeVpsScanResultIntoDay(curDuLieu, parsed, fallbackCheDo = "luy_ke", storeCaiDat = null) {
+  const next = curDuLieu && typeof curDuLieu === "object" ? { ...curDuLieu } : {};
+  let changed = false;
+  if (parsed && typeof parsed === "object") {
+    if (parsed.luyKe || parsed.realtime) {
+      if (parsed.luyKe && mergeVpsScanBucketIntoDay(next, parsed.luyKe, false, storeCaiDat)) changed = true;
+      if (parsed.realtime && mergeVpsScanBucketIntoDay(next, parsed.realtime, true, storeCaiDat)) changed = true;
+    } else {
+      const isRT = String(fallbackCheDo || "").toLowerCase() === "realtime";
+      if (mergeVpsScanBucketIntoDay(next, parsed, isRT, storeCaiDat)) changed = true;
+    }
+  }
+  return { next, changed };
+}
+
     if (method === "POST" && path === "/api/vps/scan-jobs/complete") {
       await ensureScanJobsTable(db);
       const body = await request.json().catch(() => ({}));
@@ -3899,7 +4177,7 @@ async function handleVpsApi(request, env, url) {
       if (!id) return jsonResponse({ loi: "Thiếu id job." }, 400);
 
       const existing = await db
-        .prepare("SELECT id, image_keys_json FROM dmx_scan_jobs WHERE id = ? LIMIT 1")
+        .prepare("SELECT id, nguoi_dung_id, sieu_thi_id, ngay, che_do, image_keys_json FROM dmx_scan_jobs WHERE id = ? LIMIT 1")
         .bind(id)
         .first();
       if (!existing?.id) return jsonResponse({ loi: "Không tìm thấy job." }, 404);
@@ -3922,15 +4200,67 @@ async function handleVpsApi(request, env, url) {
         : (body?.ket_qua ? JSON.stringify(body.ket_qua) : "");
       const nowIso = new Date().toISOString();
 
-      await db
-        .prepare(
-          `UPDATE dmx_scan_jobs
-           SET status = ?, tom_tat = ?, ket_qua_json = ?, loi = ?, api_keys_json = '[]', image_keys_json = '[]', da_xem = 0, ngay_cap_nhat = ?
-           WHERE id = ?`
-        )
-        .bind(status, tomTat, ketQuaJson, loi, nowIso, id)
-        .run();
+      const batchStmts = [
+        db
+          .prepare(
+            `UPDATE dmx_scan_jobs
+             SET status = ?, tom_tat = ?, ket_qua_json = ?, loi = ?, api_keys_json = '[]', image_keys_json = '[]', da_xem = 0, ngay_cap_nhat = ?
+             WHERE id = ?`
+          )
+          .bind(status, tomTat, ketQuaJson, loi, nowIso, id),
+      ];
 
+      // Tự động gộp kết quả quét VPS thẳng vào dmx_du_lieu_ngay (dmx-v2-db) để App iOS, Web 275 và Bot LINE đồng bộ ngay lập tức!
+      if (status === "done" && ketQuaJson && existing.nguoi_dung_id && existing.sieu_thi_id && /^\d{4}-\d{2}-\d{2}$/.test(String(existing.ngay || ""))) {
+        const parsed = safeJsonParse(ketQuaJson, null);
+        if (parsed && typeof parsed === "object") {
+          await ensureDayDataVersionColumn(db);
+          const [curRow, storeRow] = await Promise.all([
+            db
+              .prepare("SELECT du_lieu FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ? AND sieu_thi_id = ? AND ngay = ? LIMIT 1")
+              .bind(String(existing.nguoi_dung_id), String(existing.sieu_thi_id), String(existing.ngay))
+              .first()
+              .catch(() => null),
+            db
+              .prepare("SELECT ten_sieu_thi, cai_dat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1")
+              .bind(String(existing.sieu_thi_id), String(existing.nguoi_dung_id))
+              .first()
+              .catch(() => null),
+          ]);
+          const curDl = curRow ? (safeJsonParse(curRow.du_lieu, {}) || {}) : {};
+          const storeCaiDat = storeRow ? (safeJsonParse(storeRow.cai_dat, {}) || {}) : {};
+          const { next, changed } = mergeVpsScanResultIntoDay(curDl, parsed, existing.che_do || "luy_ke", storeCaiDat);
+          if (changed) {
+            next.khoaNgay = String(existing.ngay);
+            if (!next.capNhatLuc) next.capNhatLuc = formatIsoDateVN(nowIso);
+            if (!next.thongTinDonVi && storeRow?.ten_sieu_thi) next.thongTinDonVi = String(storeRow.ten_sieu_thi);
+            batchStmts.push(
+              db
+                .prepare(
+                  `INSERT INTO dmx_du_lieu_ngay (id, nguoi_dung_id, sieu_thi_id, ngay, du_lieu, ngay_tao, ngay_cap_nhat)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(nguoi_dung_id, sieu_thi_id, ngay) DO UPDATE SET
+                     du_lieu = excluded.du_lieu,
+                     ngay_cap_nhat = excluded.ngay_cap_nhat`
+                )
+                .bind(crypto.randomUUID(), String(existing.nguoi_dung_id), String(existing.sieu_thi_id), String(existing.ngay), JSON.stringify(next), nowIso, nowIso),
+              db
+                .prepare(
+                  `INSERT INTO dmx_du_lieu_ngay_ver (nguoi_dung_id, sieu_thi_id, ngay, data_version, updated_by, ngay_cap_nhat)
+                   VALUES (?, ?, ?, 1, 'vps_scan', ?)
+                   ON CONFLICT(nguoi_dung_id, sieu_thi_id, ngay) DO UPDATE SET
+                     data_version = dmx_du_lieu_ngay_ver.data_version + 1,
+                     updated_by = 'vps_scan',
+                     ngay_cap_nhat = excluded.ngay_cap_nhat`
+                )
+                .bind(String(existing.nguoi_dung_id), String(existing.sieu_thi_id), String(existing.ngay), nowIso),
+              prepareBumpSyncMetaStmt(db, { data: true, isoNow: nowIso })
+            );
+          }
+        }
+      }
+
+      await db.batch(batchStmts);
       return jsonResponse({ ok: true });
     }
 
@@ -8471,6 +8801,43 @@ async function handleWebHubBridgeApi(request, env, url) {
       });
     }
 
+    // Upload nguyên file ảnh gốc (binary không nén) cho phiên quét VPS khởi tạo từ Web 275
+    if (method === "POST" && path === "/api/dmx/web-hub/bridge/upload-scan-image") {
+      await ensureScanJobsTable(db);
+      if (!env.R2_IMAGES) {
+        return jsonResponse({ loi: "Chưa cấu hình R2 lưu ảnh tạm." }, 500);
+      }
+      const jobId = String(url.searchParams.get("job_id") || "").trim();
+      const idx = Math.max(0, Math.floor(Number(url.searchParams.get("idx") || 0) || 0));
+      if (!jobId) return jsonResponse({ loi: "Thiếu job_id." }, 400);
+
+      const job = await db
+        .prepare("SELECT id, nguoi_dung_id, image_keys_json FROM dmx_scan_jobs WHERE id = ? LIMIT 1")
+        .bind(jobId)
+        .first();
+      if (!job?.id) return jsonResponse({ loi: "Không tìm thấy phiên quét." }, 404);
+
+      const bytes = await request.arrayBuffer();
+      if (!bytes || bytes.byteLength === 0) {
+        return jsonResponse({ loi: "Dữ liệu ảnh trống." }, 400);
+      }
+      const contentType = request.headers.get("Content-Type") || "image/jpeg";
+      const ext = contentType.includes("png") ? "png" : contentType.includes("webp") ? "webp" : "jpg";
+      const r2Key = `scan-tmp/${String(job.nguoi_dung_id)}/${jobId}/${idx}.${ext}`;
+      await env.R2_IMAGES.put(r2Key, bytes, { httpMetadata: { contentType } });
+
+      let keys = [];
+      try { keys = JSON.parse(String(job.image_keys_json || "[]")); } catch {}
+      if (!Array.isArray(keys)) keys = [];
+      if (!keys.includes(r2Key)) keys.push(r2Key);
+      const nowIso = new Date().toISOString();
+      await db
+        .prepare("UPDATE dmx_scan_jobs SET image_keys_json = ?, so_anh = ?, ngay_cap_nhat = ? WHERE id = ?")
+        .bind(JSON.stringify(keys), keys.length, nowIso, jobId)
+        .run();
+      return jsonResponse({ ok: true, key: r2Key, count: keys.length, bytes: bytes.byteLength });
+    }
+
     // Bridge truy cập dữ liệu siêu thị từ dmx-v2-db khi Pages chưa kịp chuyển binding DB từ portal-db sang dmx-v2-db
     if (method === "POST" && path === "/api/dmx/web-hub/bridge") {
       const body = await request.json().catch(() => ({}));
@@ -9069,6 +9436,83 @@ async function handleWebHubBridgeApi(request, env, url) {
         }
 
         return jsonResponse({ loi: "Tham số admin_users không hợp lệ." }, 400);
+      }
+
+      if (action === "vps_scan_create") {
+        await ensureScanJobsTable(db);
+        const sid = String(body?.store_id || "").trim();
+        const ngay = String(body?.ngay || "").trim();
+        const cheDo = String(body?.che_do || "luy_ke").trim();
+        const preferredModel = String(body?.preferred_model || "auto").trim();
+        if (!sid || !/^\d{4}-\d{2}-\d{2}$/.test(ngay)) {
+          return jsonResponse({ loi: "Thiếu thông tin siêu thị hoặc ngày báo cáo." }, 400);
+        }
+        const access = await resolveStoreAccess(env, virtualUser, sid);
+        if (!access?.sieuThiId) return jsonResponse({ loi: "Không tìm thấy siêu thị hợp lệ." }, 404);
+
+        const keySet = new Set();
+        const addKey = (k) => {
+          const clean = String(k || "").trim();
+          if (clean.length >= 20) keySet.add(clean);
+        };
+        if (Array.isArray(body?.fallback_api_keys)) {
+          for (const k of body.fallback_api_keys) addKey(k);
+        }
+        // Đọc Gemini API Key từ siêu thị đang chọn & các siêu thị cùng chủ tài khoản trong dmx-v2-db
+        const { results: ownerStores } = await db
+          .prepare("SELECT id, cai_dat FROM dmx_sieu_thi WHERE nguoi_dung_id = ? ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END ASC")
+          .bind(access.ownerUserId, access.sieuThiId)
+          .all();
+        for (const st of ownerStores || []) {
+          const cd = safeJsonParse(st.cai_dat, {}) || {};
+          addKey(cd.geminiApiKey);
+          addKey(cd.geminiApiKey2);
+          addKey(cd.geminiApiKey3);
+        }
+        const apiKeys = Array.from(keySet).slice(0, 5);
+        if (apiKeys.length === 0) {
+          return jsonResponse({ loi: "Siêu thị chưa cấu hình Gemini API Key. Hãy nhập key trong mục LINE Bot, Fanpage & ST → Cài đặt Siêu thị." }, 400);
+        }
+        const jobId = crypto.randomUUID();
+        const nowIso = new Date().toISOString();
+        await db
+          .prepare(
+            `INSERT INTO dmx_scan_jobs
+              (id, nguoi_dung_id, sieu_thi_id, ngay, che_do, so_anh, image_keys_json, api_keys_json, preferred_model, status, tom_tat, ket_qua_json, loi, da_xem, ngay_tao, ngay_cap_nhat)
+             VALUES (?, ?, ?, ?, ?, 0, '[]', ?, ?, 'uploading', '', '', '', 0, ?, ?)`
+          )
+          .bind(jobId, access.ownerUserId, access.sieuThiId, ngay, cheDo, JSON.stringify(apiKeys), preferredModel, nowIso, nowIso)
+          .run();
+        return jsonResponse({ ok: true, job_id: jobId, owner_user_id: access.ownerUserId, store_id: access.sieuThiId, key_count: apiKeys.length });
+      }
+
+      if (action === "vps_scan_submit") {
+        await ensureScanJobsTable(db);
+        const jobId = String(body?.job_id || "").trim();
+        if (!jobId) return jsonResponse({ loi: "Thiếu job_id." }, 400);
+        const job = await db.prepare("SELECT id, so_anh FROM dmx_scan_jobs WHERE id = ? LIMIT 1").bind(jobId).first();
+        if (!job?.id) return jsonResponse({ loi: "Không tìm thấy phiên quét." }, 404);
+        const nowIso = new Date().toISOString();
+        await db
+          .prepare("UPDATE dmx_scan_jobs SET status = 'pending', ngay_cap_nhat = ? WHERE id = ?")
+          .bind(nowIso, jobId)
+          .run();
+        return jsonResponse({ ok: true, job_id: jobId, so_anh: Number(job.so_anh || 0) });
+      }
+
+      if (action === "vps_scan_status") {
+        await ensureScanJobsTable(db);
+        const jobId = String(body?.job_id || "").trim();
+        if (!jobId) return jsonResponse({ loi: "Thiếu job_id." }, 400);
+        const job = await db
+          .prepare(
+            `SELECT id, nguoi_dung_id, sieu_thi_id, ngay, che_do, so_anh, status, tom_tat, loi, da_xem, ngay_tao, ngay_cap_nhat
+             FROM dmx_scan_jobs WHERE id = ? LIMIT 1`
+          )
+          .bind(jobId)
+          .first();
+        if (!job?.id) return jsonResponse({ loi: "Không tìm thấy phiên quét." }, 404);
+        return jsonResponse({ ok: true, job });
       }
 
       return jsonResponse({ loi: "Action bridge không hợp lệ." }, 400);

@@ -47,9 +47,13 @@
     lineConfig: { groups: [], schedules: [], cho_dung_bot: false },
     fbPages: [],
     ocrQueue: [],
+    vpsScanJob: null,
     pendingOcrSections: null,
     offlineCached: false,
   };
+
+  let vpsScanPollTimer = null;
+  let vpsScanBusy = false;
 
   const el = (id) => document.getElementById(id);
 
@@ -838,16 +842,51 @@
       { id: 'gemini-flash-latest', label: 'gemini-flash-latest' },
     ];
 
+    const job = hubState.vpsScanJob;
+    let vpsBannerHtml = '';
+    if (job) {
+      const st = String(job.status || 'pending');
+      const stMeta = {
+        uploading: { icon: '⬆️', title: 'Đang tải ảnh nguyên gốc lên máy chủ VPS...', cls: 'pending' },
+        pending: { icon: '⏳', title: 'Đã gửi lên hàng đợi VPS — đang chờ VPS nhận quét...', cls: 'pending' },
+        processing: { icon: '🤖', title: 'VPS đang đọc ảnh nguyên gốc bằng Gemini Flash AI...', cls: 'pending' },
+        done: { icon: '✅', title: 'VPS đã quét xong & tự đồng bộ 2 chiều sang App iOS và Web!', cls: 'ok' },
+        error: { icon: '❌', title: 'Phiên quét VPS gặp lỗi', cls: 'err' },
+      }[st] || { icon: 'ℹ️', title: 'Trạng thái phiên quét VPS', cls: 'pending' };
+      const detailText = st === 'error' ? (job.loi || job.tom_tat || 'Không đọc được dữ liệu trong ảnh.') : (job.tom_tat || '');
+      vpsBannerHtml = `
+        <div class="hub-vps-scan-banner is-${stMeta.cls}">
+          <div class="hub-vps-scan-head">
+            <span>${stMeta.icon} <strong>${esc(stMeta.title)}</strong></span>
+            ${job.so_anh ? `<span class="hub-pill">${Number(job.so_anh)} ảnh gốc</span>` : ''}
+          </div>
+          ${detailText ? `<pre class="hub-vps-scan-summary">${esc(detailText)}</pre>` : ''}
+          ${
+            st === 'done'
+              ? `
+                <div class="hub-vps-scan-actions">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-vps-scan-view-ov">📊 Xem số liệu Tổng quan</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-vps-scan-dismiss">Đóng</button>
+                </div>
+              `
+              : st === 'error'
+              ? `<div class="hub-vps-scan-actions"><button type="button" class="btn btn-ghost btn-sm" id="btn-vps-scan-dismiss">Đóng</button></div>`
+              : `<div class="muted" style="font-size:0.78rem;margin-top:4px">Bạn có thể chuyển sang tab khác hoặc tắt Web — VPS chạy ngầm và tự đồng bộ kết quả về App iOS &amp; Web.</div>`
+          }
+        </div>
+      `;
+    }
+
     return `
       <div class="${isPC ? 'hub-split-2' : 'hub-stack'}">
         <div class="hub-card">
           <div class="hub-card-head">
             <div>
-              <h3>📷 Quét ảnh Báo cáo bằng Gemini Flash AI</h3>
-              <span class="muted">Tự nhận diện Lũy kế / Realtime &amp; 7 loại bảng ĐMX</span>
+              <h3>🖥️ Quét ảnh Báo cáo qua VPS AI (Ảnh nguyên gốc)</h3>
+              <span class="muted">Gửi nguyên file gốc không nén lên VPS — tự phân loại Lũy kế/Realtime &amp; đồng bộ 2 chiều về App iOS</span>
             </div>
             <div class="hub-ocr-head-tools">
-              <select id="hub-ocr-model-select" class="hub-select" title="Chọn model Gemini ưu tiên khi quét ảnh">
+              <select id="hub-ocr-model-select" class="hub-select" title="Chọn model Gemini ưu tiên trên VPS">
                 ${modelOptions
                   .map((m) => `<option value="${esc(m.id)}"${curModel === m.id ? ' selected' : ''}>${esc(m.label)}</option>`)
                   .join('')}
@@ -859,21 +898,23 @@
             isPC
               ? `
                 <div id="hub-ocr-dropzone" class="hub-dropzone">
-                  <div class="hub-drop-title">📂 Kéo-thả nhiều ảnh báo cáo vào đây hoặc nhấn <code>Ctrl + V</code> để dán ảnh chụp màn hình</div>
-                  <div class="muted">Ảnh được nén trực tiếp trên trình duyệt và xử lý trên RAM Worker — không lưu rác vào R2</div>
+                  <div class="hub-drop-title">📂 Kéo-thả nhiều ảnh báo cáo vào đây hoặc nhấn <code>Ctrl + V</code> để dán ảnh</div>
+                  <div class="muted">Web giữ nguyên 100% file ảnh gốc (KHÔNG nén) và chuyển thẳng sang VPS quét AI → tự đồng bộ về App iOS, Web &amp; Bot LINE</div>
                   <input type="file" id="hub-ocr-files" accept="image/*" multiple class="hidden" />
-                  <button type="button" class="btn btn-primary" id="btn-hub-pick-ocr" style="margin-top:10px">Chọn nhiều ảnh từ máy tính</button>
+                  <button type="button" class="btn btn-primary" id="btn-hub-pick-ocr" style="margin-top:10px">📤 Chọn nhiều ảnh gốc gửi VPS</button>
                 </div>
               `
               : `
                 <div class="hub-pwa-camera-box">
                   <input type="file" id="hub-ocr-camera" accept="image/*" capture="environment" class="hidden" />
                   <input type="file" id="hub-ocr-files" accept="image/*" multiple class="hidden" />
-                  <button type="button" class="btn btn-primary btn-full hub-big-cam-btn" id="btn-hub-open-camera">📸 Mở Camera chụp bảng số BI</button>
-                  <button type="button" class="btn btn-ghost btn-full" id="btn-hub-pick-ocr" style="margin-top:8px">🖼️ Chọn ảnh có sẵn trong Thư viện</button>
+                  <button type="button" class="btn btn-primary btn-full hub-big-cam-btn" id="btn-hub-pick-ocr">🖼️ Chọn nhiều ảnh gốc gửi VPS quét</button>
+                  <button type="button" class="btn btn-ghost btn-full" id="btn-hub-open-camera" style="margin-top:8px">📸 Chụp trực tiếp bằng Camera</button>
+                  <div class="muted" style="font-size:0.78rem;margin-top:6px;text-align:center">Ảnh gửi nguyên bản không nén lên VPS → tự đồng bộ về App iOS &amp; Web</div>
                 </div>
               `
           }
+          ${vpsBannerHtml}
           <div id="hub-ocr-status-list" class="hub-ocr-queue">
             ${hubState.ocrQueue
               .map(
@@ -2181,67 +2222,216 @@
     throw new Error(`Quét trực tiếp từ máy thất bại: ${lastErr}`);
   }
 
-  async function processOcrFiles(fileList) {
-    const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
-    if (!files.length || !hubState.activeStore) return;
+  function formatOriginalFileSize(bytes) {
+    const b = Number(bytes || 0);
+    if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2).replace('.', ',')} MB`;
+    if (b >= 1024) return `${Math.round(b / 1024)} KB`;
+    return `${b} B`;
+  }
 
-    hubState.ocrQueue = files.map((f) => ({ name: f.name, status: 'pending', message: '⏳ Đang nén & gửi AI đọc...' }));
-    renderHubWorkspace();
+  function stopVpsScanPolling() {
+    if (vpsScanPollTimer) {
+      clearTimeout(vpsScanPollTimer);
+      vpsScanPollTimer = null;
+    }
+  }
 
-    let combinedDuLieu = { ...hubState.duLieu };
-    let mergedSections = {};
-    const allTags = [];
-    let cachedDirectCfg = null;
+  function startVpsScanPolling(jobId, storeId, ngay) {
+    stopVpsScanPolling();
+    let attempts = 0;
+    const maxAttempts = 80; // ~3.3 phút
 
-    for (let i = 0; i < files.length; i++) {
+    const pollOnce = async () => {
+      attempts++;
       try {
-        const b64 = await compressImageToBase64(files[i]);
-        const selectedModel = el('hub-ocr-model-select')?.value || hubState.ocrModel || 'auto';
-        let res;
-        if (cachedDirectCfg) {
-          hubState.ocrQueue[i] = { name: files[i].name, status: 'pending', message: '⚡ Đang quét trực tiếp qua Gemini...' };
-          renderHubWorkspace();
-          res = await scanImageDirectFromBrowser(b64, 'image/jpeg', cachedDirectCfg);
-        } else {
-          res = await window.apiFetch('/api/hub/ocr-scan', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              store_id: hubState.activeStore.id,
-              che_do: hubState.realtime ? 'realtime' : 'luy_ke',
-              mime_type: 'image/jpeg',
-              image_base64: b64,
-              model: selectedModel,
-            }),
-          });
-          if (res?.fallback_direct && Array.isArray(res.keys) && res.keys.length) {
-            cachedDirectCfg = { keys: res.keys, models: res.models, prompt: res.prompt };
-            hubState.ocrQueue[i] = { name: files[i].name, status: 'pending', message: '⚡ Chuyển sang quét trực tiếp từ máy bạn...' };
+        const res = await window.apiFetch(
+          `/api/hub/vps-scan?job_id=${encodeURIComponent(jobId)}&store_id=${encodeURIComponent(storeId || '')}`
+        );
+        const job = res?.job;
+        if (job) {
+          const prevStatus = hubState.vpsScanJob?.status;
+          hubState.vpsScanJob = {
+            id: job.id || jobId,
+            status: job.status || 'pending',
+            so_anh: Number(job.so_anh || hubState.vpsScanJob?.so_anh || 0),
+            tom_tat: job.tom_tat || '',
+            loi: job.loi || '',
+            storeId,
+            ngay,
+          };
+
+          if (job.status === 'done') {
+            stopVpsScanPolling();
+            clearOfflineSnapshots();
+            await loadHubBootstrap({ storeId, ngay, forceSync: true, silent: true });
+            toast('✅ VPS đã quét xong & tự đồng bộ 2 chiều sang App iOS và Web!');
             renderHubWorkspace();
-            res = await scanImageDirectFromBrowser(b64, 'image/jpeg', cachedDirectCfg);
+            return;
+          }
+
+          if (job.status === 'error') {
+            stopVpsScanPolling();
+            toast(`❌ VPS quét lỗi: ${job.loi || job.tom_tat || 'Vui lòng thử lại'}`);
+            renderHubWorkspace();
+            return;
+          }
+
+          if (prevStatus !== job.status && hubState.activeTab === 'ocr') {
+            renderHubWorkspace();
           }
         }
-        const merged = window.DMXHubCore.mergeOcrJsonIntoSections(
-          combinedDuLieu,
-          res.result,
-          hubState.realtime ? 'realtime' : 'luy_ke'
-        );
-        combinedDuLieu = { ...combinedDuLieu, ...merged.sections };
-        mergedSections = { ...mergedSections, ...merged.sections };
-        const msg = merged.summaryTags.join(' • ') || `Đã đọc (${res.result?.loaiAnh || 'báo cáo'})`;
-        hubState.ocrQueue[i] = { name: files[i].name, status: 'ok', message: `✅ ${msg}${res.model ? ` [${res.model}]` : ''}` };
-        allTags.push(...merged.summaryTags);
-      } catch (err) {
-        hubState.ocrQueue[i] = { name: files[i].name, status: 'err', message: `❌ ${err.message}` };
+      } catch {
+        // Bỏ qua lỗi mạng thoáng qua, thử lại ở nhịp tiếp theo
       }
-      renderHubWorkspace();
+
+      if (attempts < maxAttempts) {
+        vpsScanPollTimer = setTimeout(pollOnce, 2500);
+      } else {
+        stopVpsScanPolling();
+        if (hubState.vpsScanJob && (hubState.vpsScanJob.status === 'pending' || hubState.vpsScanJob.status === 'processing')) {
+          hubState.vpsScanJob = {
+            ...hubState.vpsScanJob,
+            tom_tat: 'VPS vẫn đang xử lý ngầm. Khi xong dữ liệu sẽ tự đồng bộ về App iOS & Web — bạn có thể bấm nút Làm mới sau vài giây.',
+          };
+          if (hubState.activeTab === 'ocr') renderHubWorkspace();
+        }
+      }
+    };
+
+    vpsScanPollTimer = setTimeout(pollOnce, 2000);
+  }
+
+  async function processOcrFiles(fileList) {
+    const files = Array.from(fileList || []).filter((f) => f && (f.type.startsWith('image/') || /\.(png|jpe?g|webp|heic|heif)$/i.test(f.name || '')));
+    if (!files.length || !hubState.activeStore) return;
+    if (vpsScanBusy) {
+      toast('⏳ Đang gửi ảnh gốc của phiên trước lên VPS, vui lòng chờ giây lát...');
+      return;
     }
 
-    if (Object.keys(mergedSections).length > 0) {
-      await saveDaySections(mergedSections, {
-        mergeNestedMaps: true,
-        successMsg: `Đã quét & đồng bộ thành công: ${allTags.slice(0, 3).join(', ')}`,
+    vpsScanBusy = true;
+    stopVpsScanPolling();
+    const storeId = hubState.activeStore.id;
+    const ngay = hubState.ngay || new Date().toISOString().slice(0, 10);
+    const cheDo = hubState.realtime ? 'realtime' : 'luy_ke';
+    const selectedModel = el('hub-ocr-model-select')?.value || hubState.ocrModel || 'auto';
+
+    hubState.ocrQueue = files.map((f) => ({
+      name: f.name || 'anh-bao-cao.jpg',
+      status: 'pending',
+      message: `⏳ Chờ gửi gốc (${formatOriginalFileSize(f.size)})`,
+    }));
+    hubState.vpsScanJob = {
+      id: '',
+      status: 'uploading',
+      so_anh: files.length,
+      tom_tat: '',
+      loi: '',
+      storeId,
+      ngay,
+    };
+    renderHubWorkspace();
+
+    try {
+      // Bước 1: Tạo phiên quét trên hàng đợi VPS Worker (lấy đúng Gemini Key của tài khoản siêu thị)
+      const created = await window.apiFetch('/api/hub/vps-scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          step: 'create',
+          store_id: storeId,
+          ngay,
+          che_do: cheDo,
+          preferred_model: selectedModel,
+        }),
       });
+      const jobId = String(created?.job_id || '').trim();
+      if (!jobId) throw new Error('Không nhận được mã phiên quét từ máy chủ VPS.');
+
+      hubState.vpsScanJob.id = jobId;
+      let uploadedCount = 0;
+
+      // Bước 2: Gửi NGUYÊN FILE ẢNH GỐC (KHÔNG NÉN, KHÔNG CANVAS) lên R2 để VPS đọc chất lượng cao nhất
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        const szLabel = formatOriginalFileSize(f.size);
+        hubState.ocrQueue[i] = {
+          name: f.name || `anh-${i + 1}.jpg`,
+          status: 'pending',
+          message: `⬆️ Đang gửi ảnh gốc (${szLabel})...`,
+        };
+        renderHubWorkspace();
+        try {
+          const uploadRes = await fetch(
+            `/api/hub/vps-scan?step=upload&job_id=${encodeURIComponent(jobId)}&idx=${i}`,
+            {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: {
+                'Content-Type': f.type || 'image/jpeg',
+              },
+              body: f,
+            }
+          );
+          const upData = await uploadRes.json().catch(() => ({}));
+          if (!uploadRes.ok) {
+            throw new Error(upData?.error || upData?.loi || `HTTP ${uploadRes.status}`);
+          }
+          uploadedCount++;
+          hubState.ocrQueue[i] = {
+            name: f.name || `anh-${i + 1}.jpg`,
+            status: 'ok',
+            message: `✅ Đã gửi gốc (${szLabel}) lên VPS`,
+          };
+        } catch (err) {
+          hubState.ocrQueue[i] = {
+            name: f.name || `anh-${i + 1}.jpg`,
+            status: 'err',
+            message: `❌ ${err.message}`,
+          };
+        }
+        renderHubWorkspace();
+      }
+
+      if (uploadedCount === 0) {
+        throw new Error('Không tải lên được ảnh gốc nào. Vui lòng kiểm tra mạng và thử lại.');
+      }
+
+      // Bước 3: Kích hoạt hàng đợi VPS (status = pending)
+      await window.apiFetch('/api/hub/vps-scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ step: 'submit', job_id: jobId }),
+      });
+
+      hubState.vpsScanJob = {
+        id: jobId,
+        status: 'pending',
+        so_anh: uploadedCount,
+        tom_tat: '',
+        loi: '',
+        storeId,
+        ngay,
+      };
+      renderHubWorkspace();
+      toast(`🚀 Đã gửi ${uploadedCount} ảnh gốc lên VPS! Kết quả sẽ tự đồng bộ về App iOS & Web.`);
+
+      // Bước 4: Theo dõi ngầm trạng thái VPS & tự nạp lại số liệu mới khi xong
+      startVpsScanPolling(jobId, storeId, ngay);
+    } catch (err) {
+      hubState.vpsScanJob = {
+        id: hubState.vpsScanJob?.id || '',
+        status: 'error',
+        so_anh: files.length,
+        tom_tat: '',
+        loi: err?.message || 'Lỗi gửi ảnh lên VPS.',
+        storeId,
+        ngay,
+      };
+      toast(`❌ ${err?.message || 'Lỗi gửi ảnh lên VPS.'}`);
+      renderHubWorkspace();
+    } finally {
+      vpsScanBusy = false;
     }
   }
 
@@ -2875,8 +3065,24 @@
     // OCR & Manual input events
     root.querySelector('#btn-hub-pick-ocr')?.addEventListener('click', () => root.querySelector('#hub-ocr-files')?.click());
     root.querySelector('#btn-hub-open-camera')?.addEventListener('click', () => root.querySelector('#hub-ocr-camera')?.click());
-    root.querySelector('#hub-ocr-files')?.addEventListener('change', (e) => processOcrFiles(e.target.files));
-    root.querySelector('#hub-ocr-camera')?.addEventListener('change', (e) => processOcrFiles(e.target.files));
+    root.querySelector('#hub-ocr-files')?.addEventListener('change', (e) => {
+      processOcrFiles(e.target.files);
+      e.target.value = '';
+    });
+    root.querySelector('#hub-ocr-camera')?.addEventListener('change', (e) => {
+      processOcrFiles(e.target.files);
+      e.target.value = '';
+    });
+    root.querySelector('#btn-vps-scan-view-ov')?.addEventListener('click', () => {
+      hubState.activeTab = 'overview';
+      window.location.hash = '#hub-overview';
+      renderHubWorkspace();
+    });
+    root.querySelector('#btn-vps-scan-dismiss')?.addEventListener('click', () => {
+      hubState.vpsScanJob = null;
+      hubState.ocrQueue = [];
+      renderHubWorkspace();
+    });
 
     const dz = root.querySelector('#hub-ocr-dropzone');
     if (dz) {

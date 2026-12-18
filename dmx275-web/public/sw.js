@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v83-roster-filter';
+const CACHE_NAME = 'dmx275-pwa-v84-vps-scan-menu-ui';
 const APP_SHELL = [
   '/',
   '/index.html',
