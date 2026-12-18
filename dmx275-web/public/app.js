@@ -1007,8 +1007,159 @@ async function loadAdminDashboard() {
 
     renderUsersTable(usersData.users || []);
     if (window.DMXHubUI) window.DMXHubUI.refreshD1MergeStatusCard();
+    await loadAppDmxUsersPanel();
   } catch (err) {
     showToast(err.message);
+  }
+}
+
+let appUsersBound = false;
+
+async function loadAppDmxUsersPanel() {
+  const card = $('admin-app-users-card');
+  if (!card) return;
+  const isSuper = String(state.user?.username || '').trim().toLowerCase() === 'duongnt' || Boolean(state.user?.is_super_admin);
+  if (!isSuper) {
+    card.classList.add('hidden');
+    return;
+  }
+  card.classList.remove('hidden');
+
+  if (!appUsersBound) {
+    appUsersBound = true;
+    $('btn-reload-app-users')?.addEventListener('click', () => loadAppDmxUsersPanel());
+    $('form-create-app-user')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const username = String($('new-app-username')?.value || '').trim().toLowerCase();
+      const password = String($('new-app-password')?.value || '');
+      if (!username || password.length < 6) {
+        showToast('Nhập tên đăng nhập và mật khẩu tối thiểu 6 ký tự.');
+        return;
+      }
+      try {
+        await apiFetch('/api/hub/app-users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sub_action: 'create',
+            username,
+            password,
+            cho_dung_bot: Boolean($('new-app-perm-bot')?.checked),
+            cho_dung_web: Boolean($('new-app-perm-web')?.checked),
+            cho_xem_thi_dua_tinh: Boolean($('new-app-perm-tdt')?.checked),
+            cho_xem_don_hang_xa: Boolean($('new-app-perm-dhx')?.checked),
+            cho_chot_tuyen_to_roi: Boolean($('new-app-perm-ttr')?.checked),
+            la_admin: Boolean($('new-app-perm-admin')?.checked),
+          }),
+        });
+        $('new-app-username').value = '';
+        $('new-app-password').value = '';
+        showToast(`Đã tạo tài khoản App "${username}" thành công!`);
+        await loadAppDmxUsersPanel();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  }
+
+  const tbody = $('app-users-tbody');
+  if (!tbody) return;
+  try {
+    const res = await apiFetch('/api/hub/app-users');
+    const list = Array.isArray(res.users) ? res.users : [];
+    if (!list.length) {
+      tbody.innerHTML = '<tr><td colspan="9" class="muted" style="text-align:center">Chưa có tài khoản App DMX nào.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = list
+      .map(
+        (u) => `
+      <tr data-app-uid="${escapeHtml(u.id)}" data-app-uname="${escapeHtml(u.username)}">
+        <td><strong>${escapeHtml(u.username)}</strong></td>
+        <td style="text-align:center"><input type="checkbox" class="app-perm-toggle" data-field="cho_dung_bot"${u.cho_dung_bot ? ' checked' : ''} /></td>
+        <td style="text-align:center"><input type="checkbox" class="app-perm-toggle" data-field="cho_dung_web"${u.cho_dung_web ? ' checked' : ''} /></td>
+        <td style="text-align:center"><input type="checkbox" class="app-perm-toggle" data-field="cho_xem_thi_dua_tinh"${u.cho_xem_thi_dua_tinh ? ' checked' : ''} /></td>
+        <td style="text-align:center"><input type="checkbox" class="app-perm-toggle" data-field="cho_xem_don_hang_xa"${u.cho_xem_don_hang_xa ? ' checked' : ''} /></td>
+        <td style="text-align:center"><input type="checkbox" class="app-perm-toggle" data-field="cho_chot_tuyen_to_roi"${u.cho_chot_tuyen_to_roi ? ' checked' : ''} /></td>
+        <td style="text-align:center"><input type="checkbox" class="app-perm-toggle" data-field="la_admin"${u.la_admin ? ' checked' : ''} /></td>
+        <td><span class="muted">${escapeHtml(u.created_at || '—')} • ${u.so_ngay_du_lieu || 0} ngày</span></td>
+        <td style="white-space:nowrap">
+          <button type="button" class="btn btn-outline btn-sm btn-app-reset-pw">Đổi MK</button>
+          <button type="button" class="btn btn-danger btn-sm btn-app-del-user">Xóa</button>
+        </td>
+      </tr>`
+      )
+      .join('');
+
+    tbody.querySelectorAll('.app-perm-toggle').forEach((chk) => {
+      chk.addEventListener('change', async () => {
+        const tr = chk.closest('tr');
+        const userId = tr?.dataset.appUid;
+        const uname = tr?.dataset.appUname;
+        const field = chk.dataset.field;
+        const val = Boolean(chk.checked);
+        chk.disabled = true;
+        try {
+          await apiFetch('/api/hub/app-users', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sub_action: 'update_permissions', user_id: userId, [field]: val }),
+          });
+          showToast(`Đã cập nhật quyền cho "${uname}".`);
+        } catch (err) {
+          chk.checked = !val;
+          showToast(err.message);
+        } finally {
+          chk.disabled = false;
+        }
+      });
+    });
+
+    tbody.querySelectorAll('.btn-app-reset-pw').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const tr = btn.closest('tr');
+        const userId = tr?.dataset.appUid;
+        const uname = tr?.dataset.appUname;
+        const pw = prompt(`Nhập mật khẩu mới cho tài khoản App "${uname}" (tối thiểu 6 ký tự):`);
+        if (!pw) return;
+        if (pw.length < 6) {
+          showToast('Mật khẩu cần tối thiểu 6 ký tự.');
+          return;
+        }
+        try {
+          await apiFetch('/api/hub/app-users', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sub_action: 'reset_password', user_id: userId, password: pw }),
+          });
+          showToast(`Đã đổi mật khẩu cho "${uname}".`);
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    tbody.querySelectorAll('.btn-app-del-user').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const tr = btn.closest('tr');
+        const userId = tr?.dataset.appUid;
+        const uname = tr?.dataset.appUname;
+        if (!confirm(`Xác nhận khóa & xóa tài khoản App "${uname}"?`)) return;
+        try {
+          await apiFetch('/api/hub/app-users', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sub_action: 'delete', user_id: userId }),
+          });
+          showToast(`Đã xóa tài khoản App "${uname}".`);
+          await loadAppDmxUsersPanel();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="9" class="muted" style="text-align:center">Lỗi tải danh sách: ${escapeHtml(err.message)}</td></tr>`;
   }
 }
 

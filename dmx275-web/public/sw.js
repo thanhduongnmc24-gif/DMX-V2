@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v76-province-vtb';
+const CACHE_NAME = 'dmx275-pwa-v77-app-users-perms';
 const APP_SHELL = [
   '/',
   '/index.html',

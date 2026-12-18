@@ -8726,6 +8726,205 @@ async function handleWebHubBridgeApi(request, env, url) {
         return jsonResponse({ loi: "Tham số store_mutation không hợp lệ." }, 400);
       }
 
+      if (action === "admin_users") {
+        if (!isSuper) {
+          return jsonResponse({ loi: "Chỉ tài khoản gốc mới có quyền quản trị tài khoản App DMX." }, 403);
+        }
+        const sub = String(body?.sub_action || "list").trim().toLowerCase();
+        const isoNow = new Date().toISOString();
+
+        if (sub === "list") {
+          const [{ results }, thongKeDuLieu] = await Promise.all([
+            db
+              .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, created_at, last_sign_in_at FROM dmx_users WHERE is_active = 1 AND lower(username) <> ?")
+              .bind(DMX_ROOT_ADMIN)
+              .all(),
+            layThongKePhatSinhDuLieuTheoUser(db),
+          ]);
+          const users = (results || [])
+            .map(u => {
+              const idStr = String(u.id);
+              const ten = String(u.username || "").trim().toLowerCase();
+              const tkDl = thongKeDuLieu.get(idStr);
+              return {
+                id: idStr,
+                username: ten,
+                la_admin: Number(u.la_admin) === 1,
+                cho_dung_bot: isUserBotAllowed(u),
+                cho_xem_thi_dua_tinh: isUserThiDuaTinhAllowed(u),
+                cho_xem_don_hang_xa: isUserDonHangXaAllowed(u),
+                cho_chot_tuyen_to_roi: isUserChotTuyenAllowed(u),
+                cho_dung_web: isUserWebAllowed(u),
+                created_at: formatIsoDateVN(u.created_at),
+                last_sign_in_at: formatIsoDateVN(u.last_sign_in_at),
+                so_ngay_du_lieu: Number(tkDl?.dayCount || 0),
+              };
+            })
+            .filter(u => u.username && !isRootSuperAdmin(u.username))
+            .sort((a, b) => (a.la_admin !== b.la_admin ? (a.la_admin ? -1 : 1) : a.username.localeCompare(b.username, "vi")));
+          return jsonResponse({ ok: true, users });
+        }
+
+        if (sub === "create") {
+          const tenChuan = normalizeDmxUsername(body?.username || body?.ten_dang_nhap);
+          const matKhau = String(body?.password || body?.mat_khau || "");
+          if (!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(tenChuan)) {
+            return jsonResponse({ loi: "Tên đăng nhập gồm 3–40 ký tự: chữ thường, số, dấu chấm, gạch ngang hoặc gạch dưới." }, 400);
+          }
+          if (matKhau.length < 6) {
+            return jsonResponse({ loi: "Mật khẩu cần có ít nhất 6 ký tự." }, 400);
+          }
+          if (isRootSuperAdmin(tenChuan)) {
+            return jsonResponse({ loi: "Tên đăng nhập này đã được hệ thống bảo lưu." }, 409);
+          }
+          const exists = await db.prepare("SELECT id FROM dmx_users WHERE lower(username) = ? LIMIT 1").bind(tenChuan).first();
+          if (exists?.id) {
+            return jsonResponse({ loi: `Tên đăng nhập "${tenChuan}" đã tồn tại.` }, 409);
+          }
+          const email = `${tenChuan}${DMX_EMAIL_SUFFIX}`;
+          const quyenAdmin = Boolean(body?.la_admin);
+          const choDungBot = Boolean(body?.cho_dung_bot);
+          const choXemThiDuaTinh = Boolean(body?.cho_xem_thi_dua_tinh);
+          const choXemDonHangXa = Boolean(body?.cho_xem_don_hang_xa);
+          const choChotTuyen = Boolean(body?.cho_chot_tuyen_to_roi);
+          const choDungWeb = Boolean(body?.cho_dung_web);
+          const newId = crypto.randomUUID();
+          const storeId = crypto.randomUUID();
+          const salt = generateSaltHex(16);
+          const hash = await hashPassword(matKhau, salt);
+
+          await db.batch([
+            db
+              .prepare(
+                `INSERT INTO dmx_users (id, username, email, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, token_version, created_at, last_sign_in_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, '')`
+              )
+              .bind(newId, tenChuan, email, hash, salt, quyenAdmin ? 1 : 0, choDungBot ? 1 : 0, choXemThiDuaTinh ? 1 : 0, choXemDonHangXa ? 1 : 0, choChotTuyen ? 1 : 0, choDungWeb ? 1 : 0, isoNow),
+            db
+              .prepare(
+                `INSERT INTO dmx_sieu_thi (id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_tao, ngay_cap_nhat)
+                 VALUES (?, ?, 'MAC_DINH', 'Siêu thị mặc định', '{}', ?, ?)`
+              )
+              .bind(storeId, newId, isoNow, isoNow),
+            db
+              .prepare(
+                `INSERT INTO dmx_ho_so (nguoi_dung_id, ten_dang_nhap, cai_dat, sieu_thi_dang_chon, ngay_tao, ngay_cap_nhat)
+                 VALUES (?, ?, '{}', ?, ?, ?)`
+              )
+              .bind(newId, tenChuan, storeId, isoNow, isoNow),
+            prepareBumpSyncMetaStmt(db, { data: true, isoNow }),
+          ]);
+
+          if (choDungWeb) {
+            await syncWebOwnerAccount(env, { username: tenChuan, passwordHash: hash, salt, choDungWeb: true }).catch(() => {});
+          }
+
+          return jsonResponse({
+            ok: true,
+            user: {
+              id: newId,
+              username: tenChuan,
+              la_admin: quyenAdmin,
+              cho_dung_bot: choDungBot,
+              cho_xem_thi_dua_tinh: choXemThiDuaTinh,
+              cho_xem_don_hang_xa: choXemDonHangXa,
+              cho_chot_tuyen_to_roi: choChotTuyen,
+              cho_dung_web: choDungWeb,
+            },
+          });
+        }
+
+        if (sub === "update_permissions") {
+          const targetId = String(body?.user_id || "").trim();
+          if (!targetId) return jsonResponse({ loi: "Thiếu user_id." }, 400);
+          const target = await db
+            .prepare("SELECT id, username, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web FROM dmx_users WHERE id = ? LIMIT 1")
+            .bind(targetId)
+            .first();
+          if (!target?.id || isRootSuperAdmin(target.username)) {
+            return jsonResponse({ loi: "Không tìm thấy tài khoản cần cập nhật." }, 404);
+          }
+
+          const nextAdmin = typeof body?.la_admin === "boolean" ? (body.la_admin ? 1 : 0) : Number(target.la_admin || 0);
+          const nextBot = typeof body?.cho_dung_bot === "boolean" ? (body.cho_dung_bot ? 1 : 0) : Number(target.cho_dung_bot || 0);
+          const nextTDT = typeof body?.cho_xem_thi_dua_tinh === "boolean" ? (body.cho_xem_thi_dua_tinh ? 1 : 0) : Number(target.cho_xem_thi_dua_tinh || 0);
+          const nextDHX = typeof body?.cho_xem_don_hang_xa === "boolean" ? (body.cho_xem_don_hang_xa ? 1 : 0) : Number(target.cho_xem_don_hang_xa || 0);
+          const nextTTR = typeof body?.cho_chot_tuyen_to_roi === "boolean" ? (body.cho_chot_tuyen_to_roi ? 1 : 0) : Number(target.cho_chot_tuyen_to_roi || 0);
+          const nextWeb = typeof body?.cho_dung_web === "boolean" ? (body.cho_dung_web ? 1 : 0) : Number(target.cho_dung_web || 0);
+
+          await db.batch([
+            db
+              .prepare(
+                `UPDATE dmx_users
+                 SET la_admin = ?, cho_dung_bot = ?, cho_xem_thi_dua_tinh = ?, cho_xem_don_hang_xa = ?, cho_chot_tuyen_to_roi = ?, cho_dung_web = ?
+                 WHERE id = ?`
+              )
+              .bind(nextAdmin, nextBot, nextTDT, nextDHX, nextTTR, nextWeb, targetId),
+            prepareBumpSyncMetaStmt(db, { data: true, isoNow }),
+          ]);
+
+          if (typeof body?.cho_dung_web === "boolean") {
+            await syncWebOwnerAccount(env, {
+              username: String(target.username || "").trim().toLowerCase(),
+              passwordHash: target.password_hash,
+              salt: target.salt,
+              choDungWeb: nextWeb === 1,
+            }).catch(() => {});
+          }
+
+          return jsonResponse({
+            ok: true,
+            user: {
+              id: targetId,
+              username: String(target.username || "").trim().toLowerCase(),
+              la_admin: nextAdmin === 1,
+              cho_dung_bot: nextBot === 1,
+              cho_xem_thi_dua_tinh: nextTDT === 1,
+              cho_xem_don_hang_xa: nextDHX === 1,
+              cho_chot_tuyen_to_roi: nextTTR === 1,
+              cho_dung_web: nextWeb === 1,
+            },
+          });
+        }
+
+        if (sub === "reset_password") {
+          const targetId = String(body?.user_id || "").trim();
+          const newPw = String(body?.password || "");
+          if (!targetId || newPw.length < 6) {
+            return jsonResponse({ loi: "Mật khẩu mới cần ít nhất 6 ký tự." }, 400);
+          }
+          const target = await db.prepare("SELECT id, username FROM dmx_users WHERE id = ? LIMIT 1").bind(targetId).first();
+          if (!target?.id || isRootSuperAdmin(target.username)) {
+            return jsonResponse({ loi: "Không tìm thấy tài khoản." }, 404);
+          }
+          const salt = generateSaltHex(16);
+          const hash = await hashPassword(newPw, salt);
+          await db
+            .prepare("UPDATE dmx_users SET password_hash = ?, salt = ?, token_version = COALESCE(token_version, 1) + 1 WHERE id = ?")
+            .bind(hash, salt, targetId)
+            .run();
+          return jsonResponse({ ok: true });
+        }
+
+        if (sub === "delete") {
+          const targetId = String(body?.user_id || "").trim();
+          if (!targetId) return jsonResponse({ loi: "Thiếu user_id." }, 400);
+          const target = await db.prepare("SELECT id, username FROM dmx_users WHERE id = ? LIMIT 1").bind(targetId).first();
+          if (!target?.id || isRootSuperAdmin(target.username)) {
+            return jsonResponse({ loi: "Không thể xóa tài khoản này." }, 400);
+          }
+          await db.batch([
+            db
+              .prepare("UPDATE dmx_users SET is_active = 0, cho_dung_bot = 0, cho_dung_web = 0, token_version = COALESCE(token_version, 1) + 1 WHERE id = ?")
+              .bind(targetId),
+            prepareBumpSyncMetaStmt(db, { data: true, isoNow }),
+          ]);
+          return jsonResponse({ ok: true });
+        }
+
+        return jsonResponse({ loi: "Tham số admin_users không hợp lệ." }, 400);
+      }
+
       return jsonResponse({ loi: "Action bridge không hợp lệ." }, 400);
     }
 
