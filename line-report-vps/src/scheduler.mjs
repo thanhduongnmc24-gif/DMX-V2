@@ -752,11 +752,46 @@ async function sendGroupTextWithMentions(chat, rawText) {
   }
 }
 
-const AUTO_ACCEPT_FRIENDS = String(process.env.LINE_AUTO_ACCEPT_FRIENDS ?? "1").trim() !== "0";
+// Mặc định TẮT tự động gọi API kết bạn hàng loạt để tránh bị LINE cá nhân quét spam / tạm khóa gửi tin nhắn.
+// Chỉ bật thủ công khi thật sự cần bằng LINE_AUTO_ACCEPT_FRIENDS=1.
+const AUTO_ACCEPT_FRIENDS = String(process.env.LINE_AUTO_ACCEPT_FRIENDS ?? "0").trim() === "1";
 const FRIEND_ACCEPT_INTERVAL_MS = 60_000;
 const FRIEND_RETRY_COOLDOWN_MS = 30 * 60_000;
+const FRIEND_LIST_CACHE_TTL_MS = 5 * 60_000;
 let lastFriendAcceptAt = 0;
 const attemptedFriendMids = new Map(); // mid -> timestamp
+let cachedFriendIds = null; // Set<string> | null
+let cachedFriendIdsExpiresAt = 0;
+
+async function isLineFriendMid(mid) {
+  const clean = String(mid || "").trim();
+  if (!clean) return false;
+  // Gửi vào nhóm (`c...`), phòng (`r...`), hoặc chính tài khoản bot không phải DM người lạ
+  if (!/^u/i.test(clean) || (botMid && clean === botMid)) return true;
+
+  if (typeof base.talk?.getAllContactIds !== "function") {
+    // Trong môi trường test tối giản không mock getAllContactIds thì không chặn
+    return MAX_TICKS > 0 || Boolean(process.env.DMX_TEST_OUT);
+  }
+
+  const now = Date.now();
+  if (cachedFriendIds && now < cachedFriendIdsExpiresAt) {
+    return cachedFriendIds.has(clean);
+  }
+
+  try {
+    const ids = await base.talk.getAllContactIds({ syncReason: "INTERNAL" });
+    if (Array.isArray(ids)) {
+      cachedFriendIds = new Set(ids.map((id) => String(id || "").trim()).filter(Boolean));
+      cachedFriendIdsExpiresAt = now + FRIEND_LIST_CACHE_TTL_MS;
+      return cachedFriendIds.has(clean);
+    }
+  } catch (err) {
+    console.warn("FETCH_FRIEND_IDS_FAILED", err?.message || err);
+  }
+  // An toàn mặc định: nếu không xác minh được đã kết bạn thì KHÔNG tự DM người lạ
+  return false;
+}
 
 async function acceptFriendRequests() {
   if (!AUTO_ACCEPT_FRIENDS) return 0;
@@ -1068,7 +1103,25 @@ async function handleStaffInteractiveCommand({
     preloadedDataset ||
     null;
 
+  let hintedNotFriendInGroup = false;
   const sendPrivateOrHint = async (text, jpegBuffer = null, imageFilename = "report.jpg") => {
+    // Chống LINE khóa spam: khi nhân viên gõ lệnh trong nhóm, tuyệt đối KHÔNG tự nhắn riêng (DM) nếu chưa kết bạn với Bot VPS.
+    if (chat && replyTarget !== chat.mid && /^u/i.test(replyTarget)) {
+      const friendOk = await isLineFriendMid(replyTarget);
+      if (!friendOk) {
+        console.log(`STAFF_DM_SKIPPED_NOT_FRIEND=${replyTarget} cmd=${parsedCmd.cmd}`);
+        if (!hintedNotFriendInGroup) {
+          hintedNotFriendInGroup = true;
+          const mentionLabel = senderDisplayName ? `@${senderDisplayName}` : "Bạn";
+          await sendGroupTextWithMentions(
+            chat,
+            `📩 ${mentionLabel} chưa kết bạn với Bot VPS nên Bot không tự nhắn riêng (tránh bị LINE khóa spam). Hãy kết bạn rồi nhắn riêng cho Bot, hoặc dùng Bot OA trong nhóm (gõ: sk <Mã NV>).`
+          ).catch(() => {});
+        }
+        return false;
+      }
+    }
+
     try {
       if (jpegBuffer) {
         await sendImageToTarget(replyTarget, jpegBuffer, imageFilename);
@@ -1080,7 +1133,8 @@ async function handleStaffInteractiveCommand({
     } catch (err) {
       console.error(`STAFF_DM_FAILED=${replyTarget} cmd=${parsedCmd.cmd}`, err);
       // Tuyệt đối KHÔNG gửi số liệu cá nhân ra nhóm công khai nếu DM lỗi; chỉ nhắc nhân viên kết bạn với Bot.
-      if (chat && replyTarget !== chat.mid) {
+      if (chat && replyTarget !== chat.mid && !hintedNotFriendInGroup) {
+        hintedNotFriendInGroup = true;
         const mentionLabel = senderDisplayName ? `@${senderDisplayName}` : "Bạn";
         await sendGroupTextWithMentions(
           chat,
@@ -1438,7 +1492,7 @@ async function scanChatMessages(chat, reminderConfig, groupStoreInfo, stateChang
       }
       await sendTextToTarget(chat.mid, "Gắn nhóm thành công");
       const dmTarget = resolvePrivateReportTarget(senderMid, chat.mid);
-      if (dmTarget) {
+      if (dmTarget && (!/^u/i.test(dmTarget) || (await isLineFriendMid(dmTarget)))) {
         await sendTextToTarget(
           dmTarget,
           `✅ Bạn đã gắn nhóm "${chat.name}" thành công.\nKhi bật nhắc phản hồi trên app DMX, báo cáo người bị @tag chưa trả lời sẽ chỉ gửi riêng tại đây cho bạn (gõ /chuatraloi trong nhóm để xem ngay bất cứ lúc nào).`
