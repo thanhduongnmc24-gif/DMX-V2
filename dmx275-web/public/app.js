@@ -215,20 +215,16 @@ function saveDrawerGroupStates(map) {
 }
 
 function syncDrawerGroups() {
-  const saved = loadDrawerGroupStates();
   document.querySelectorAll('.drawer-group').forEach((grp) => {
-    const key = grp.dataset.group || '';
     const hasVisibleChild = Array.from(grp.querySelectorAll('.drawer-item')).some(
       (btn) => !btn.classList.contains('hidden')
     );
     grp.classList.toggle('hidden', !hasVisibleChild);
     if (!hasVisibleChild) return;
-    // Mặc định thu gọn nhóm Hệ thống cho gọn menu, các nhóm nghiệp vụ mở sẵn
-    const defaultCollapsed = key === 'system';
-    const isCollapsed = typeof saved[key] === 'boolean' ? saved[key] : defaultCollapsed;
-    grp.classList.toggle('collapsed', isCollapsed);
+    // Mặc định thu gọn TẤT CẢ các nhóm menu cho gọn gàng, bấm vào nhóm nào mới mở nhóm đó
+    grp.classList.add('collapsed');
     const toggleBtn = grp.querySelector('.drawer-group-toggle');
-    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
   });
 }
 
@@ -250,14 +246,6 @@ function setActiveNav(key) {
   document.querySelectorAll('.drawer-item[data-nav]').forEach((btn) => {
     const isAct = btn.dataset.nav === key;
     btn.classList.toggle('active', isAct);
-    if (isAct) {
-      const grp = btn.closest('.drawer-group');
-      if (grp && grp.classList.contains('collapsed')) {
-        grp.classList.remove('collapsed');
-        const toggleBtn = grp.querySelector('.drawer-group-toggle');
-        if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
-      }
-    }
   });
 }
 

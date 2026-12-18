@@ -327,17 +327,23 @@ html[data-theme='dark-neon'] .drawer-brand {
   width: 100%;
   background: transparent;
   border: none;
-  border-left: 4px solid transparent;
-  padding: 14px 20px;
+  border-left: 3px solid transparent;
+  padding: 8px 14px;
   display: flex;
   align-items: center;
-  gap: 15px;
+  gap: 10px;
   color: var(--drawer-text);
-  font-size: 0.98rem;
+  font-size: 0.85rem;
   font-weight: 600;
   text-align: left;
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
+}
+
+.drawer-item > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .drawer-item:hover {
@@ -351,8 +357,8 @@ html[data-theme='dark-neon'] .drawer-brand {
 }
 
 .drawer-icon {
-  width: 22px;
-  height: 22px;
+  width: 17px;
+  height: 17px;
   color: var(--drawer-icon);
   flex-shrink: 0;
 }
@@ -364,7 +370,7 @@ html[data-theme='dark-neon'] .drawer-brand {
 .drawer-divider {
   height: 1px;
   background: var(--border);
-  margin: 8px 16px;
+  margin: 5px 14px;
 }
 
 .drawer-item-danger {
@@ -7020,7 +7026,7 @@ html[data-theme='dark-neon'] .hd-suggest-sale {
 
 /* ==================== PHÂN NHÓM MENU TRƯỢT BÊN TRÁI ==================== */
 .drawer-group {
-  margin-top: 6px;
+  margin-top: 2px;
 }
 
 .drawer-group-toggle {
@@ -7028,11 +7034,11 @@ html[data-theme='dark-neon'] .hd-suggest-sale {
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 9px 16px 6px;
+  padding: 7px 14px;
   border: 0;
   background: transparent;
   color: var(--muted, #64748b);
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -7058,8 +7064,8 @@ html[data-theme='dark-neon'] .hd-suggest-sale {
 }
 
 .drawer-subitem {
-  padding-left: 28px !important;
-  font-size: 0.92rem;
+  padding: 7px 14px 7px 26px !important;
+  font-size: 0.83rem;
 }
 
 html[data-theme='dark-neon'] .drawer-group-toggle {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v69-super-store-owner-tag';
+const CACHE_NAME = 'dmx275-pwa-v70-compact-collapsed-menu';
 const APP_SHELL = [
   '/',
   '/index.html',
