@@ -8647,3 +8647,28 @@ html[data-theme='dark-neon'] .hub-subj-fill.is-mid {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Khối KPI doanh thu phía trên bảng thi đua PC giống App */
+.hub-pc-kpi-banner {
+  margin-bottom: 12px;
+}
+
+.hub-pc-kpi-banner .app-kpi-wrap {
+  gap: 8px;
+}
+
+.hub-pc-kpi-banner .app-kpi-row1 {
+  gap: 10px;
+}
+
+.hub-pc-kpi-banner .app-kpi-row2 {
+  gap: 10px;
+}
+
+.hub-pc-kpi-banner .app-kpi-v {
+  font-size: 1.35rem;
+}
+
+.hub-pc-kpi-banner .app-kpi-mv {
+  font-size: 1.05rem;
+}

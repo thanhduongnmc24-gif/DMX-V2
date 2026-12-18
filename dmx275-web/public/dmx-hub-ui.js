@@ -616,9 +616,9 @@
   function renderAppStyleKpiGrid(ov, td) {
     const C = window.DMXHubCore;
     const pctMain = hubState.realtime ? ov.ptHTQD : ov.ptDuKienQD;
-    const tyLeThiDua = td.tongMonCoTarget > 0 ? Math.round((td.soMonDat / td.tongMonCoTarget) * 100) : 0;
+    const tyLeThiDua = td.tongMonCoTarget > 0 ? (td.soMonDat / td.tongMonCoTarget) * 100 : 0;
     const tgVal = ov.tangGiamCungKy || 0;
-    const tgStr = `${tgVal > 0 ? '+' : ''}${C.fmtNum(tgVal, 1)}%`;
+    const tgStr = `${tgVal > 0 ? '+' : ''}${C.fmtNum(tgVal)}%`;
     const tgCls = tgVal > 0 ? 'is-up' : tgVal < 0 ? 'is-down' : '';
 
     return `
@@ -626,25 +626,25 @@
         <div class="app-kpi-row1">
           <div class="app-kpi-box app-kpi-green">
             <div class="app-kpi-t">🎯 DT QUY ĐỔI</div>
-            <div class="app-kpi-v">${C.fmtNum(ov.dtQD, 0)}</div>
-            <div class="app-kpi-s">TARGET: ${C.fmtNum(ov.targetQD, 0)}</div>
+            <div class="app-kpi-v">${C.fmtNum(ov.dtQD)}</div>
+            <div class="app-kpi-s">TARGET: ${C.fmtNum(ov.targetQD)}</div>
           </div>
           <div class="app-kpi-box app-kpi-blue">
             <div class="app-kpi-t">📈 ${hubState.realtime ? '% HT NGÀY' : '% HT QĐ DỰ KIẾN'}</div>
-            <div class="app-kpi-v">${C.fmtPct(pctMain, 1)}</div>
-            <div class="app-kpi-s">${hubState.realtime ? `THIẾU: ${C.fmtNum(ov.conThieuQD, 0)}` : `DTQĐ DK: ${C.fmtNum(ov.duKienQD, 0)}`}</div>
+            <div class="app-kpi-v">${C.fmtPct(pctMain)}</div>
+            <div class="app-kpi-s">${hubState.realtime ? `THIẾU: ${C.fmtNum(ov.conThieuQD)}` : `DTQĐ DK: ${C.fmtNum(ov.duKienQD)}`}</div>
           </div>
           <div class="app-kpi-box app-kpi-sage">
             <div class="app-kpi-t">🏆 THI ĐUA</div>
             <div class="app-kpi-v">${td.soMonDat}/${td.tongMonCoTarget}</div>
-            <div class="app-kpi-s">TỶ LỆ: ${tyLeThiDua}%</div>
+            <div class="app-kpi-s">TỶ LỆ: ${C.fmtPct(tyLeThiDua)}</div>
           </div>
         </div>
         <div class="app-kpi-row2">
           <div class="app-kpi-mini">
             <div class="app-kpi-mt">💳 % TRẢ GÓP</div>
-            <div class="app-kpi-mv">${C.fmtPct(ov.phanTramTraGop, 0)}</div>
-            <div class="app-kpi-ms">DT: ${C.fmtNum(ov.dtThuc, 0)}</div>
+            <div class="app-kpi-mv">${C.fmtPct(ov.phanTramTraGop)}</div>
+            <div class="app-kpi-ms">DT: ${C.fmtNum(ov.dtThuc)}</div>
           </div>
           <div class="app-kpi-mini">
             <div class="app-kpi-mt">👥 LƯỢT KHÁCH</div>
@@ -653,13 +653,13 @@
           </div>
           <div class="app-kpi-mini">
             <div class="app-kpi-mt">🔄 % QUY ĐỔI</div>
-            <div class="app-kpi-mv">${C.fmtPct(ov.tyLeQD, 2)}</div>
+            <div class="app-kpi-mv">${C.fmtPct(ov.tyLeQD)}</div>
             <div class="app-kpi-ms">MỤC TIÊU: 50%</div>
           </div>
           <div class="app-kpi-mini">
             <div class="app-kpi-mt">📈 TĂNG/GIẢM</div>
             <div class="app-kpi-mv ${tgCls}">${tgStr}</div>
-            <div class="app-kpi-ms">TB3T: ${C.fmtNum(ov.tb3Thang, 0)}</div>
+            <div class="app-kpi-ms">TB3T: ${C.fmtNum(ov.tb3Thang)}</div>
           </div>
         </div>
       </div>
@@ -693,7 +693,7 @@
         <div class="hub-kpi-card">
           <span class="hub-kpi-lbl">DOANH THU THỰC &amp; TỶ LỆ QĐ</span>
           <strong class="hub-kpi-val">${C.fmtNum(ov.dtThuc)} <small>tr</small></strong>
-          <span class="hub-kpi-sub">Hệ số QĐ: <b>${C.fmtPct(ov.tyLeQD, 0)}</b> · Trả chậm: <b>${C.fmtPct(ov.phanTramTraGop)}</b></span>
+          <span class="hub-kpi-sub">Hệ số QĐ: <b>${C.fmtPct(ov.tyLeQD)}</b> · Trả chậm: <b>${C.fmtPct(ov.phanTramTraGop)}</b></span>
         </div>
         <div class="hub-kpi-card">
           <span class="hub-kpi-lbl">KHÁCH HÀNG &amp; THI ĐUA</span>
@@ -1044,7 +1044,7 @@
               <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${fill}" stroke="${stroke}" stroke-width="${d.isSelected ? 2 : 0}">
                 <title>Ngày ${d.ymd}: ${C.fmtNum(d.dtQD)} tr QĐ (${C.fmtPct(d.pct)} target ngày)</title>
               </rect>
-              ${d.dtQD > 0 ? `<text x="${(x + barW / 2).toFixed(1)}" y="${Math.max(12, y - 4).toFixed(1)}" text-anchor="middle" font-size="9" fill="currentColor" opacity="0.8">${Math.round(d.dtQD)}</text>` : ''}
+              ${d.dtQD > 0 ? `<text x="${(x + barW / 2).toFixed(1)}" y="${Math.max(12, y - 4).toFixed(1)}" text-anchor="middle" font-size="9" fill="currentColor" opacity="0.8">${C.fmtNum(d.dtQD)}</text>` : ''}
               <text x="${(x + barW / 2).toFixed(1)}" y="${svgH - 12}" text-anchor="middle" font-size="10" fill="currentColor" opacity="${d.isSelected ? '1' : '0.65'}" font-weight="${d.isSelected ? '700' : '400'}">${d.day}</text>
             </g>
           `;
@@ -1301,7 +1301,7 @@
                         const txt = v >= -0.005 ? `+${C.fmtNum(Math.max(0, v))} ✓` : `-${C.fmtNum(Math.abs(v))}`;
                         return `<span class="app-td-dk-pill ${cls}">${txt}</span>`;
                       })()
-                    : `<span class="app-td-dk-pill ${dkBadgeCls}">${Math.round(pctDK)}%${pctDK >= 100 ? ' ✓' : ''}</span>`;
+                    : `<span class="app-td-dk-pill ${dkBadgeCls}">${C.fmtPct(pctDK)}${pctDK >= 100 ? ' ✓' : ''}</span>`;
                   return `
                     <div class="app-td-row" data-edit-subject="${r.idx}">
                       <div class="app-td-fill ${fillCls}" style="width:${fillPct}%"></div>
@@ -1358,11 +1358,13 @@
       `;
     }
 
-    // Giao diện PC Màn hình lớn: bảng đầy đủ cột + chia nhóm giống App + thanh tiến độ chỉ kéo tới cột Loại
+    // Giao diện PC Màn hình lớn: hiện khối chỉ số Doanh thu phía trên bảng Thi đua giống hệt App
+    const ovPC = C.computeRevenueOverview(hubState.duLieu, hubState.caiDat, hubState.ngay, { realtime: hubState.realtime });
     const pcBuckets = buildGroupedBuckets(td.rows || []);
     const colSpan = hubState.realtime ? 8 : 9;
     return `
       ${subNav}
+      <div class="hub-pc-kpi-banner">${renderAppStyleKpiGrid(ovPC, td)}</div>
       <div class="hub-card">
         ${toolbar}
         <div class="table-wrap">
@@ -1881,7 +1883,7 @@
                                   <b>${C.fmtNum(m.thucHien)} / ${C.fmtNum(m.target)}</b>
                                   <small class="${diff >= 0 ? 'is-ok' : 'is-miss'}">${diff >= 0 ? 'Đã đạt' : `Thiếu ${C.fmtNum(Math.abs(diff))}`}</small>
                                 </span>
-                                <span class="hub-subj-pct ${fillCls}">${C.fmtPct(m.phanTramHT, 0)}${m.daDat ? ' ✓' : ''}</span>
+                                <span class="hub-subj-pct ${fillCls}">${C.fmtPct(m.phanTramHT)}${m.daDat ? ' ✓' : ''}</span>
                               </div>
                             `;
                           })
@@ -2293,7 +2295,7 @@
                               <td style="text-align:right">${C.fmtNum(m.thucHien)}</td>
                               <td style="text-align:right">${C.fmtNum(m.targetCaNhan)}</td>
                               <td style="text-align:right;color:${diff >= 0 ? '#15803d' : '#dc2626'}">${diff >= 0 ? `+${C.fmtNum(diff)}` : C.fmtNum(diff)}</td>
-                              <td style="text-align:center"><span class="hub-pill ${m.daDat ? 'ok' : m.phanTramHT >= 80 ? 'warn' : 'bad'}">${C.fmtPct(m.phanTramHT, 0)}</span></td>
+                              <td style="text-align:center"><span class="hub-pill ${m.daDat ? 'ok' : m.phanTramHT >= 80 ? 'warn' : 'bad'}">${C.fmtPct(m.phanTramHT)}</span></td>
                             </tr>
                           `;
                         })

@@ -21,7 +21,7 @@
     return Number.isFinite(n) ? n : 0;
   }
 
-  function fmtNum(v, digits = 1) {
+  function fmtNum(v, digits = 2) {
     const n = num(v);
     return n.toLocaleString('vi-VN', {
       minimumFractionDigits: 0,
@@ -29,7 +29,7 @@
     });
   }
 
-  function fmtPct(v, digits = 1) {
+  function fmtPct(v, digits = 2) {
     return `${fmtNum(v, digits)}%`;
   }
 

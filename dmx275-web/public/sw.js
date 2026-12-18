@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v66-csp-gemini-direct';
+const CACHE_NAME = 'dmx275-pwa-v67-exact-numbers-kpi-header';
 const APP_SHELL = [
   '/',
   '/index.html',
