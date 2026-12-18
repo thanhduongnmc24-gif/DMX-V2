@@ -16,6 +16,8 @@
     staffSubTab: 'ranking', // 'ranking' | 'health' | 'event'
     compSubTab: 'store', // 'store' | 'vtb' | 'inventory'
     compViewStyle: 'table', // 'table' | 'cards' | 'groups'
+    compFilter: 'all', // 'all' | 'pass' | 'fail'
+    compGroupEnabled: true,
     compSort: 'pct_desc',
     staffSort: 'dt_desc',
     realtime: false,
@@ -218,12 +220,49 @@
     }
   }
 
+  function applyBootstrapPayload(data) {
+    hubState.mode = data.mode;
+    hubState.policies = data.policies || { allow_staff_board_view: false };
+
+    if (data.mode === 'staff_personal') {
+      hubState.personalData = data.personal;
+      hubState.readonlyBoard = data.readonly_board || null;
+      if (hubState.readonlyBoard) {
+        hubState.activeStore = hubState.readonlyBoard.store;
+        hubState.caiDat = hubState.readonlyBoard.cai_dat || {};
+        hubState.ngay = hubState.readonlyBoard.ngay || '';
+        hubState.duLieu = hubState.readonlyBoard.du_lieu || {};
+        hubState.availableDates = hubState.readonlyBoard.available_dates || [];
+      }
+      if (hubState.activeTab !== 'my-card' && !(hubState.policies.allow_staff_board_view && (hubState.activeTab === 'competition' || hubState.activeTab === 'staff'))) {
+        hubState.activeTab = 'my-card';
+      }
+    } else {
+      hubState.stores = Array.isArray(data.stores) ? data.stores : [];
+      hubState.activeStore = data.active_store || hubState.stores[0] || null;
+      hubState.caiDat = data.cai_dat || {};
+      const ds = data.dataset || {};
+      hubState.ngay = ds.ngay || new Date().toISOString().slice(0, 10);
+      hubState.dataVersion = Number(ds.data_version || 0);
+      hubState.duLieu = ds.du_lieu || {};
+      hubState.monthDays = ds.month_days || {};
+      hubState.availableDates = ds.available_dates || [];
+    }
+  }
+
   async function loadHubBootstrap({ storeId = '', ngay = '', silent = false } = {}) {
     const user = window.state?.user;
     if (!user || user.role === 'guest' || user.role === 'pg_manager') return;
 
     const cacheKey = `${user.tenant_id || 'dung'}:${user.username}:${storeId || 'default'}`;
-    if (!silent) {
+    // Stale-While-Revalidate: nếu có cache trên máy và không chọn ngày cụ thể khác, vẽ NGAY 0ms rồi đồng bộ ngầm!
+    const snapBefore = !ngay ? readOfflineSnapshot(cacheKey) : null;
+    if (snapBefore?.payload && !hubState.activeStore && !hubState.personalData) {
+      applyBootstrapPayload(snapBefore.payload);
+      hubState.offlineCached = false;
+      hubState.loading = false;
+      renderHubWorkspace();
+    } else if (!silent && !hubState.activeStore && !hubState.personalData) {
       hubState.loading = true;
       renderHubWorkspace();
     }
@@ -236,54 +275,13 @@
       const data = await window.apiFetch(url);
 
       hubState.offlineCached = false;
-      hubState.mode = data.mode;
-      hubState.policies = data.policies || { allow_staff_board_view: false };
-
-      if (data.mode === 'staff_personal') {
-        hubState.personalData = data.personal;
-        hubState.readonlyBoard = data.readonly_board || null;
-        if (hubState.readonlyBoard) {
-          hubState.activeStore = hubState.readonlyBoard.store;
-          hubState.caiDat = hubState.readonlyBoard.cai_dat || {};
-          hubState.ngay = hubState.readonlyBoard.ngay || '';
-          hubState.duLieu = hubState.readonlyBoard.du_lieu || {};
-          hubState.availableDates = hubState.readonlyBoard.available_dates || [];
-        }
-        if (hubState.activeTab !== 'my-card' && !(hubState.policies.allow_staff_board_view && (hubState.activeTab === 'competition' || hubState.activeTab === 'staff'))) {
-          hubState.activeTab = 'my-card';
-        }
-      } else {
-        hubState.stores = Array.isArray(data.stores) ? data.stores : [];
-        hubState.activeStore = data.active_store || hubState.stores[0] || null;
-        hubState.caiDat = data.cai_dat || {};
-        const ds = data.dataset || {};
-        hubState.ngay = ds.ngay || new Date().toISOString().slice(0, 10);
-        hubState.dataVersion = Number(ds.data_version || 0);
-        hubState.duLieu = ds.du_lieu || {};
-        hubState.monthDays = ds.month_days || {};
-        hubState.availableDates = ds.available_dates || [];
-      }
-
-      saveOfflineSnapshot(cacheKey, data);
+      applyBootstrapPayload(data);
+      if (!ngay) saveOfflineSnapshot(cacheKey, data);
     } catch (err) {
       const snap = readOfflineSnapshot(cacheKey);
       if (snap?.payload) {
-        const data = snap.payload;
         hubState.offlineCached = true;
-        hubState.mode = data.mode;
-        hubState.policies = data.policies || {};
-        if (data.mode === 'staff_personal') {
-          hubState.personalData = data.personal;
-          hubState.readonlyBoard = data.readonly_board || null;
-        } else {
-          hubState.stores = data.stores || [];
-          hubState.activeStore = data.active_store || null;
-          hubState.caiDat = data.cai_dat || {};
-          hubState.ngay = data.dataset?.ngay || '';
-          hubState.dataVersion = Number(data.dataset?.data_version || 0);
-          hubState.duLieu = data.dataset?.du_lieu || {};
-          hubState.monthDays = data.dataset?.month_days || {};
-        }
+        applyBootstrapPayload(snap.payload);
         toast('Đang hiển thị số liệu lưu đệm trên máy (tạm mất kết nối mạng).');
       } else {
         toast(err.message || 'Không thể tải dữ liệu ĐMX Hub.');
@@ -479,17 +477,19 @@
       bodyHtml = renderOverviewTab(isPC);
     }
 
+    const shellStripHtml = isPC
+      ? `<div class="hub-shell-badge-strip">
+          <span>💻 Giao diện Bàn làm việc PC màn hình lớn — Bảng rộng đa cột, sửa ô trực tiếp &amp; kéo-thả hàng loạt</span>
+          ${hubState.offlineCached ? '<span class="hub-offline-pill">⚡ Bản lưu đệm Offline</span>' : ''}
+        </div>`
+      : hubState.offlineCached
+      ? `<div class="hub-shell-badge-strip"><span class="hub-offline-pill">⚡ Bản lưu đệm Offline</span></div>`
+      : '';
+
     root.innerHTML = `
-      <div class="hub-shell-badge-strip">
-        <span>${
-          isPC
-            ? '💻 Giao diện Bàn làm việc PC màn hình lớn — Bảng rộng đa cột, sửa ô trực tiếp & kéo-thả hàng loạt'
-            : '📱 Giao diện Di động PWA — Thẻ rút gọn tối ưu một tay, chụp Camera trực tiếp & chia sẻ nhanh'
-        }</span>
-        ${hubState.offlineCached ? '<span class="hub-offline-pill">⚡ Bản lưu đệm Offline</span>' : ''}
-      </div>
+      ${shellStripHtml}
       ${contextBarHtml}
-      ${tabsHtml}
+      ${isPC ? tabsHtml : ''}
       <div class="hub-tab-panel">${bodyHtml}</div>
     `;
 
@@ -518,6 +518,28 @@
         return `<option value="${esc(s.id)}"${s.id === curSid ? ' selected' : ''}>🏢 ${esc(s.ten_sieu_thi)} (${esc(s.ma_sieu_thi)})${esc(ownerSuffix)}</option>`;
       })
       .join('');
+
+    if (!isPC) {
+      return `
+        <div class="app-pwa-ctx">
+          <div class="app-pwa-ctx-row1">
+            ${
+              !isReadonly
+                ? `<select id="hub-store-select" class="app-pwa-select" aria-label="Chọn siêu thị">${storeOptions}</select>`
+                : `<strong class="app-pwa-store-lbl">🏢 ${esc(hubState.activeStore?.ten_sieu_thi || 'Siêu thị')}</strong>`
+            }
+            <input type="date" id="hub-date-input" class="app-pwa-date" value="${esc(hubState.ngay)}" aria-label="Chọn ngày" />
+            <button type="button" class="app-pwa-icon-btn" id="btn-hub-refresh" title="Làm mới">↻</button>
+            <button type="button" class="app-pwa-icon-btn app-pwa-icon-export" id="btn-hub-export-png" title="Xuất ảnh">📤</button>
+          </div>
+          <div class="app-pwa-mode-bar">
+            <button type="button" class="app-pwa-mode-btn${!hubState.realtime ? ' active' : ''}" data-hub-rt="0">📊 Lũy kế</button>
+            <button type="button" class="app-pwa-mode-btn${hubState.realtime ? ' active' : ''}" data-hub-rt="1">⚡ Realtime</button>
+            ${isAdmin && !isReadonly ? `<button type="button" class="app-pwa-mode-btn app-pwa-mode-add" id="btn-hub-add-store">+ ST</button>` : ''}
+          </div>
+        </div>
+      `;
+    }
 
     return `
       <div class="hub-context-bar">
@@ -550,6 +572,59 @@
 
   /* ==================== 4. TAB TỔNG QUAN & BÁO CÁO CA ==================== */
 
+  function renderAppStyleKpiGrid(ov, td) {
+    const C = window.DMXHubCore;
+    const pctMain = hubState.realtime ? ov.ptHTQD : ov.ptDuKienQD;
+    const tyLeThiDua = td.tongMonCoTarget > 0 ? Math.round((td.soMonDat / td.tongMonCoTarget) * 100) : 0;
+    const tgVal = ov.tangGiamCungKy || 0;
+    const tgStr = `${tgVal > 0 ? '+' : ''}${C.fmtNum(tgVal, 1)}%`;
+    const tgCls = tgVal > 0 ? 'is-up' : tgVal < 0 ? 'is-down' : '';
+
+    return `
+      <div class="app-kpi-wrap">
+        <div class="app-kpi-row1">
+          <div class="app-kpi-box app-kpi-green">
+            <div class="app-kpi-t">🎯 DT QUY ĐỔI</div>
+            <div class="app-kpi-v">${C.fmtNum(ov.dtQD, 0)}</div>
+            <div class="app-kpi-s">TARGET: ${C.fmtNum(ov.targetQD, 0)}</div>
+          </div>
+          <div class="app-kpi-box app-kpi-blue">
+            <div class="app-kpi-t">📈 ${hubState.realtime ? '% HT NGÀY' : '% HT QĐ DỰ KIẾN'}</div>
+            <div class="app-kpi-v">${C.fmtPct(pctMain, 1)}</div>
+            <div class="app-kpi-s">${hubState.realtime ? `THIẾU: ${C.fmtNum(ov.conThieuQD, 0)}` : `DTQĐ DK: ${C.fmtNum(ov.duKienQD, 0)}`}</div>
+          </div>
+          <div class="app-kpi-box app-kpi-sage">
+            <div class="app-kpi-t">🏆 THI ĐUA</div>
+            <div class="app-kpi-v">${td.soMonDat}/${td.tongMonCoTarget}</div>
+            <div class="app-kpi-s">TỶ LỆ: ${tyLeThiDua}%</div>
+          </div>
+        </div>
+        <div class="app-kpi-row2">
+          <div class="app-kpi-mini">
+            <div class="app-kpi-mt">💳 % TRẢ GÓP</div>
+            <div class="app-kpi-mv">${C.fmtPct(ov.phanTramTraGop, 0)}</div>
+            <div class="app-kpi-ms">DT: ${C.fmtNum(ov.dtThuc, 0)}</div>
+          </div>
+          <div class="app-kpi-mini">
+            <div class="app-kpi-mt">👥 LƯỢT KHÁCH</div>
+            <div class="app-kpi-mv">${C.fmtNum(ov.luotKhach, 0)}</div>
+            <div class="app-kpi-ms">BILL: ${C.fmtNum(ov.soBill, 0)}</div>
+          </div>
+          <div class="app-kpi-mini">
+            <div class="app-kpi-mt">🔄 % QUY ĐỔI</div>
+            <div class="app-kpi-mv">${C.fmtPct(ov.tyLeQD, 2)}</div>
+            <div class="app-kpi-ms">MỤC TIÊU: 50%</div>
+          </div>
+          <div class="app-kpi-mini">
+            <div class="app-kpi-mt">📈 TĂNG/GIẢM</div>
+            <div class="app-kpi-mv ${tgCls}">${tgStr}</div>
+            <div class="app-kpi-ms">TB3T: ${C.fmtNum(ov.tb3Thang, 0)}</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function renderOverviewTab(isPC) {
     const C = window.DMXHubCore;
     const ov = C.computeRevenueOverview(hubState.duLieu, hubState.caiDat, hubState.ngay, { realtime: hubState.realtime });
@@ -560,7 +635,9 @@
     const pctMain = hubState.realtime ? ov.ptHTQD : ov.ptDuKienQD;
     const pctClass = pctMain >= 100 ? 'hub-good' : pctMain >= 85 ? 'hub-warn' : 'hub-bad';
 
-    const kpiHtml = `
+    const kpiHtml = !isPC
+      ? renderAppStyleKpiGrid(ov, td)
+      : `
       <div class="hub-kpi-grid">
         <div class="hub-kpi-card hub-kpi-primary">
           <span class="hub-kpi-lbl">DOANH THU QUY ĐỔI (${hubState.realtime ? 'REALTIME' : 'LŨY KẾ'})</span>
@@ -895,37 +972,130 @@
       </div>
     `;
 
-    // Giao diện PWA Di động: hiển thị thẻ dọc dễ nhìn một tay
+    // Giao diện PWA Di động: giống hệt App iOS (7 thẻ KPI + bộ lọc + bảng thi đua có thanh tiến độ phủ nền từng dòng)
     if (!isPC) {
+      const ov = C.computeRevenueOverview(hubState.duLieu, hubState.caiDat, hubState.ngay, { realtime: hubState.realtime });
+      const allRows = td.rows || [];
+      const passRows = allRows.filter((r) => (hubState.realtime ? r.phanTramHT : r.phanTramDuBao) >= 100);
+      const failRows = allRows.filter((r) => (hubState.realtime ? r.phanTramHT : r.phanTramDuBao) < 100);
+      const visibleRows =
+        hubState.compFilter === 'pass' ? passRows : hubState.compFilter === 'fail' ? failRows : allRows;
+
+      // Gom nhóm theo caiDat.nhomMonThiDua giống hệt App iOS
+      const groupsDef = Array.isArray(hubState.caiDat?.nhomMonThiDua) ? hubState.caiDat.nhomMonThiDua : [];
+      const groupNameById = new Map(groupsDef.map((g) => [String(g.id || ''), String(g.ten || g.id || '')]));
+      const groupedBuckets = [];
+      if (hubState.compGroupEnabled && groupsDef.length > 0) {
+        const byGid = new Map();
+        for (const r of visibleRows) {
+          const gid = r.groupId || '__other__';
+          if (!byGid.has(gid)) byGid.set(gid, []);
+          byGid.get(gid).push(r);
+        }
+        for (const g of groupsDef) {
+          const gid = String(g.id || '');
+          const list = byGid.get(gid);
+          if (list && list.length) {
+            groupedBuckets.push({ title: String(g.ten || gid).toUpperCase(), rows: list });
+            byGid.delete(gid);
+          }
+        }
+        const rest = byGid.get('__other__');
+        if (rest && rest.length) {
+          groupedBuckets.push({ title: 'CÁC MÔN KHÁC', rows: rest });
+        }
+        for (const [gid, list] of byGid.entries()) {
+          if (gid !== '__other__' && list.length) {
+            groupedBuckets.push({ title: (groupNameById.get(gid) || gid).toUpperCase(), rows: list });
+          }
+        }
+      } else {
+        groupedBuckets.push({ title: '', rows: visibleRows });
+      }
+
+      const sortLabels = {
+        pct_desc: '⇅ HT Cao↓',
+        pct_asc: '⇅ HT Thấp↑',
+        gap_desc: '⇅ Thiếu nhiều',
+        name_az: '⇅ Tên A-Z',
+      };
+
+      let stt = 0;
+      const rowsHtml = visibleRows.length
+        ? groupedBuckets
+            .map((bucket) => {
+              const dkDatCount = bucket.rows.filter(
+                (r) => (hubState.realtime ? r.phanTramHT : r.phanTramDuBao) >= 100
+              ).length;
+              const groupHead = bucket.title
+                ? `<div class="app-td-group-head">
+                    <span>${esc(bucket.title)} (${bucket.rows.length} môn)</span>
+                    <span>${hubState.realtime ? 'Đạt' : 'DK đạt'}: ${dkDatCount}/${bucket.rows.length} môn</span>
+                  </div>`
+                : '';
+              const itemsHtml = bucket.rows
+                .map((r) => {
+                  stt += 1;
+                  const pctDK = hubState.realtime ? r.phanTramHT : r.phanTramDuBao;
+                  const pctHT = r.phanTramHT;
+                  const fillPct = Math.min(100, Math.max(0, pctHT));
+                  const fillCls = pctDK >= 100 ? 'is-ok' : pctDK >= 80 ? 'is-warn' : 'is-bad';
+                  const dkBadgeCls = pctDK >= 100 ? 'is-ok' : pctDK >= 80 ? 'is-warn' : 'is-bad';
+                  const htCls = pctHT >= 100 ? 'is-ok' : 'is-bad';
+                  const subStatus =
+                    r.chenhLech >= 0
+                      ? `<span class="app-td-ok">Đã đạt</span>`
+                      : `<span class="app-td-miss">Thiếu ${C.fmtNum(r.conThieu)}</span>`;
+                  return `
+                    <div class="app-td-row" data-edit-subject="${r.idx}">
+                      <div class="app-td-fill ${fillCls}" style="width:${fillPct}%"></div>
+                      <div class="app-td-cell app-td-stt">${stt}</div>
+                      <div class="app-td-cell app-td-name${r.isStarred ? ' is-star' : ''}">${r.isStarred ? '★ ' : ''}${esc(r.tenNganhHang)}</div>
+                      <div class="app-td-cell app-td-th">
+                        <div class="app-td-th-val">${C.fmtNum(r.thucHien)} / ${C.fmtNum(r.target)}</div>
+                        ${subStatus}
+                      </div>
+                      <div class="app-td-cell app-td-ht ${htCls}">${C.fmtPct(pctHT, 2)}</div>
+                      <div class="app-td-cell app-td-dk">
+                        <span class="app-td-dk-pill ${dkBadgeCls}">${Math.round(pctDK)}%${pctDK >= 100 ? ' ✓' : ''}</span>
+                      </div>
+                    </div>
+                  `;
+                })
+                .join('');
+              return groupHead + itemsHtml;
+            })
+            .join('')
+        : '<div class="empty-state">Chưa có danh sách môn thi đua.</div>';
+
       return `
-        ${subNav}
-        <div class="hub-card">
-          ${toolbar}
-          <div class="hub-mobile-card-list">
-            ${
-              td.rows.length
-                ? td.rows
-                    .map((r) => {
-                      const pct = hubState.realtime ? r.phanTramHT : r.phanTramDuBao;
-                      const barW = Math.min(100, Math.max(3, pct));
-                      return `
-                        <div class="hub-m-card" data-edit-subject="${r.idx}">
-                          <div class="hub-m-card-top">
-                            <span class="hub-m-title">${r.isStarred ? '⭐ ' : ''}${esc(r.tenNganhHang)} <small class="muted">(${r.loaiChiTieu})</small></span>
-                            <span class="hub-pill ${pct >= 100 ? 'ok' : pct >= 85 ? 'warn' : 'bad'}">${C.fmtPct(pct)}</span>
-                          </div>
-                          <div class="hub-m-bar"><div style="width:${barW}%" class="${pct >= 100 ? 'ok' : pct >= 85 ? 'warn' : 'bad'}"></div></div>
-                          <div class="hub-m-meta">
-                            <span>Thực hiện: <b>${C.fmtNum(r.thucHien)}</b> / ${C.fmtNum(r.target)}</span>
-                            <span>${r.chenhLech >= 0 ? `Vượt +${C.fmtNum(r.chenhLech)}` : `Thiếu ${C.fmtNum(r.conThieu)}`}</span>
-                          </div>
-                        </div>
-                      `;
-                    })
-                    .join('')
-                : '<div class="empty-state">Chưa có danh sách môn thi đua.</div>'
-            }
+        ${renderAppStyleKpiGrid(ov, td)}
+        <div class="app-td-filter-bar">
+          <div class="app-td-seg">
+            <button type="button" class="app-td-seg-btn${hubState.compFilter === 'all' ? ' active' : ''}" data-comp-filter="all">Tất cả (${allRows.length})</button>
+            <button type="button" class="app-td-seg-btn${hubState.compFilter === 'pass' ? ' active' : ''}" data-comp-filter="pass">Đạt (${passRows.length})</button>
+            <button type="button" class="app-td-seg-btn${hubState.compFilter === 'fail' ? ' active' : ''}" data-comp-filter="fail">Chưa đạt (${failRows.length})</button>
           </div>
+          <div class="app-td-tools">
+            <button type="button" class="app-td-tool-btn${hubState.compGroupEnabled ? ' active' : ''}" id="btn-app-toggle-group">🗂️ ${groupsDef.length > 0 ? `${groupsDef.length} nhóm` : 'Nhóm'}</button>
+            <select id="hub-comp-sort" class="app-td-sort-sel" aria-label="Sắp xếp">
+              <option value="pct_desc"${hubState.compSort === 'pct_desc' ? ' selected' : ''}>${sortLabels.pct_desc}</option>
+              <option value="pct_asc"${hubState.compSort === 'pct_asc' ? ' selected' : ''}>${sortLabels.pct_asc}</option>
+              <option value="gap_desc"${hubState.compSort === 'gap_desc' ? ' selected' : ''}>${sortLabels.gap_desc}</option>
+              <option value="name_az"${hubState.compSort === 'name_az' ? ' selected' : ''}>${sortLabels.name_az}</option>
+            </select>
+            ${!isReadonly ? `<button type="button" class="app-td-tool-btn" data-comp-sub="vtb">🏅 VTB</button>` : ''}
+          </div>
+        </div>
+        <div class="app-td-board">
+          <div class="app-td-thead">
+            <div class="app-td-stt">STT</div>
+            <div class="app-td-name">Môn thi đua</div>
+            <div class="app-td-th">TH / Target</div>
+            <div class="app-td-ht">HT</div>
+            <div class="app-td-dk">${hubState.realtime ? 'HT ngày' : 'DK tháng'}</div>
+          </div>
+          ${rowsHtml}
         </div>
       `;
     }
@@ -1963,6 +2133,16 @@
     });
     root.querySelector('#hub-comp-sort')?.addEventListener('change', (e) => {
       hubState.compSort = e.target.value;
+      renderHubWorkspace();
+    });
+    root.querySelectorAll('[data-comp-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        hubState.compFilter = btn.dataset.compFilter || 'all';
+        renderHubWorkspace();
+      });
+    });
+    root.querySelector('#btn-app-toggle-group')?.addEventListener('click', () => {
+      hubState.compGroupEnabled = !hubState.compGroupEnabled;
       renderHubWorkspace();
     });
 

@@ -24,7 +24,12 @@ export async function onRequestGet(context) {
   const storeId = url.searchParams.get('store_id') || '';
   const ngay = url.searchParams.get('ngay') || '';
 
-  const ctx = await ensureTenantOwnerAndStores(env, user, storeId);
+  const ctx = await ensureTenantOwnerAndStores(
+    env,
+    user,
+    storeId,
+    typeof context.waitUntil === 'function' ? context.waitUntil.bind(context) : null
+  );
   const policies = await getTenantHubPolicies(env, ctx.tenantId);
 
   // Cấp Nhân viên (user): chỉ nhận thẻ thành tích cá nhân đa siêu thị theo MSNV (+ bảng chung chỉ đọc nếu Chủ siêu thị bật cho phép)
