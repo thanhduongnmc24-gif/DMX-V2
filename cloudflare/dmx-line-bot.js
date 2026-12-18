@@ -8727,8 +8727,8 @@ async function handleWebHubBridgeApi(request, env, url) {
       }
 
       if (action === "admin_users") {
-        if (!isSuper) {
-          return jsonResponse({ loi: "Chỉ tài khoản gốc mới có quyền quản trị tài khoản App DMX." }, 403);
+        if (!isSuper && Number(ownerRow?.la_admin || 0) !== 1) {
+          return jsonResponse({ loi: "Chỉ tài khoản Admin App DMX mới có quyền quản trị danh sách này." }, 403);
         }
         const sub = String(body?.sub_action || "list").trim().toLowerCase();
         const isoNow = new Date().toISOString();

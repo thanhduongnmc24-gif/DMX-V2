@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v77-app-users-perms';
+const CACHE_NAME = 'dmx275-pwa-v78-app-users-fix';
 const APP_SHELL = [
   '/',
   '/index.html',

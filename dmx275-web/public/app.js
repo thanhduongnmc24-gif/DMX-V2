@@ -1018,12 +1018,10 @@ let appUsersBound = false;
 async function loadAppDmxUsersPanel() {
   const card = $('admin-app-users-card');
   if (!card) return;
-  const isSuper = String(state.user?.username || '').trim().toLowerCase() === 'duongnt' || Boolean(state.user?.is_super_admin);
-  if (!isSuper) {
+  if (state.user?.role !== 'admin') {
     card.classList.add('hidden');
     return;
   }
-  card.classList.remove('hidden');
 
   if (!appUsersBound) {
     appUsersBound = true;
@@ -1066,6 +1064,7 @@ async function loadAppDmxUsersPanel() {
   if (!tbody) return;
   try {
     const res = await apiFetch('/api/hub/app-users');
+    card.classList.remove('hidden');
     const list = Array.isArray(res.users) ? res.users : [];
     if (!list.length) {
       tbody.innerHTML = '<tr><td colspan="9" class="muted" style="text-align:center">Chưa có tài khoản App DMX nào.</td></tr>';
@@ -1159,6 +1158,11 @@ async function loadAppDmxUsersPanel() {
       });
     });
   } catch (err) {
+    if (/Chỉ tài khoản Admin/i.test(String(err?.message || ''))) {
+      card.classList.add('hidden');
+      return;
+    }
+    card.classList.remove('hidden');
     tbody.innerHTML = `<tr><td colspan="9" class="muted" style="text-align:center">Lỗi tải danh sách: ${escapeHtml(err.message)}</td></tr>`;
   }
 }

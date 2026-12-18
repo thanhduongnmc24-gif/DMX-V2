@@ -1,22 +1,25 @@
-import { DEFAULT_DMX_WORKER_URL, isSuperAdminUser, jsonResponse, requireAuth } from '../../_lib/auth.js';
+import { DEFAULT_DMX_WORKER_URL, getUserTenantId, isSuperAdminUser, jsonResponse, requireAdmin } from '../../_lib/auth.js';
 import { ensureUnifiedHubSchema } from '../../_lib/dmx-hub.js';
 
-async function callWorkerAdminUsers(env, payload) {
+async function callWorkerAdminUsers(env, user, payload) {
   const workerBase = String(env.DMX_WORKER_URL || DEFAULT_DMX_WORKER_URL).trim().replace(/\/+$/, '');
   const secret = String(env.DMX_SYNC_SECRET || '').trim();
   if (!workerBase || !secret) {
     return { error: jsonResponse({ error: 'Chưa cấu hình cầu nối Worker (DMX_WORKER_URL / DMX_SYNC_SECRET).' }, 503) };
   }
+  const isSuper = isSuperAdminUser(user);
+  const tenantId = isSuper ? 'duongnt' : getUserTenantId(user);
   const resp = await fetch(`${workerBase}/api/dmx/web-hub/bridge`, {
     method: 'POST',
     headers: {
+      Authorization: `Bearer ${secret}`,
       'Content-Type': 'application/json',
-      'X-DMX-Sync-Secret': secret,
+      Accept: 'application/json',
     },
     body: JSON.stringify({
       action: 'admin_users',
-      tenant_id: 'duongnt',
-      is_super: true,
+      tenant_id: tenantId,
+      is_super_admin: isSuper,
       ...payload,
     }),
   });
@@ -52,27 +55,21 @@ async function mirrorAppUserPermissionsLocal(env, u) {
 
 export async function onRequestGet(context) {
   const { request, env } = context;
-  const auth = await requireAuth(request, env);
+  const auth = await requireAdmin(request, env);
   if (auth.error) return auth.error;
-  if (!isSuperAdminUser(auth.user)) {
-    return jsonResponse({ error: 'Chỉ tài khoản gốc mới có quyền quản lý tài khoản App DMX.' }, 403);
-  }
-  const res = await callWorkerAdminUsers(env, { sub_action: 'list' });
+  const res = await callWorkerAdminUsers(env, auth.user, { sub_action: 'list' });
   if (res.error) return res.error;
   return jsonResponse({ ok: true, users: res.data.users || [] });
 }
 
 export async function onRequestPost(context) {
   const { request, env } = context;
-  const auth = await requireAuth(request, env);
+  const auth = await requireAdmin(request, env);
   if (auth.error) return auth.error;
-  if (!isSuperAdminUser(auth.user)) {
-    return jsonResponse({ error: 'Chỉ tài khoản gốc mới có quyền quản lý tài khoản App DMX.' }, 403);
-  }
 
   const body = await request.json().catch(() => ({}));
   const sub = String(body?.sub_action || 'create').trim().toLowerCase();
-  const res = await callWorkerAdminUsers(env, { ...body, sub_action: sub });
+  const res = await callWorkerAdminUsers(env, auth.user, { ...body, sub_action: sub });
   if (res.error) return res.error;
 
   if ((sub === 'update_permissions' || sub === 'create') && res.data?.user) {
