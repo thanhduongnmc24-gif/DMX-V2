@@ -251,16 +251,17 @@ function isRootSuperAdmin(userOrName) {
   return normalizeDmxUsername(raw) === DMX_ROOT_ADMIN;
 }
 
-async function buildWeb275SuperSsoUrl(env, baseDmx275, tenant) {
+async function buildWeb275OwnerSsoUrl(env, baseDmx275, username, tenant) {
   const syncSecret = String(env.DMX_SYNC_SECRET || "").trim();
   if (syncSecret.length < 12) return "";
   try {
     const cleanBase = String(baseDmx275 || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
-    const cleanTenant = normalizeWebTenantId(tenant);
+    const cleanSub = normalizeDmxUsername(username) || DMX_ROOT_ADMIN;
+    const cleanTenant = normalizeWebTenantId(tenant || cleanSub);
     const { token } = await signJwt(
       {
         typ: "dmx275_sso",
-        sub: DMX_ROOT_ADMIN,
+        sub: cleanSub,
         tid: cleanTenant,
       },
       syncSecret,
@@ -270,6 +271,10 @@ async function buildWeb275SuperSsoUrl(env, baseDmx275, tenant) {
   } catch {
     return "";
   }
+}
+
+async function buildWeb275SuperSsoUrl(env, baseDmx275, tenant) {
+  return buildWeb275OwnerSsoUrl(env, baseDmx275, DMX_ROOT_ADMIN, tenant);
 }
 
 async function syncWebOwnerAccount(env, { username, passwordHash, salt, isActive = true, syncPassword = false }) {
@@ -912,6 +917,10 @@ export default {
 
     if (url.pathname.startsWith("/api/vps/")) {
       return handleVpsApi(request, env, url);
+    }
+
+    if (url.pathname.startsWith("/api/dmx/web-hub/")) {
+      return handleWebHubBridgeApi(request, env, url);
     }
 
     if (url.pathname.startsWith("/api/dmx/")) {
@@ -4255,26 +4264,40 @@ async function handleDmxApi(request, env, url, ctx = null) {
       }
       const { sieuThiId, ownerUserId } = storeAccess;
       const db = getDb(env);
+      await ensureDayDataVersionColumn(db);
       const [storeRow, daysRes] = await Promise.all([
         db
-          .prepare("SELECT cai_dat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1")
+          .prepare("SELECT cai_dat, ngay_cap_nhat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1")
           .bind(sieuThiId, ownerUserId)
           .first(),
         db
-          .prepare("SELECT ngay, du_lieu FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ? AND sieu_thi_id = ? ORDER BY ngay DESC LIMIT 366")
+          .prepare(
+            `SELECT d.ngay, d.du_lieu, COALESCE(v.data_version, 1) AS data_version, d.ngay_cap_nhat
+             FROM dmx_du_lieu_ngay d
+             LEFT JOIN dmx_du_lieu_ngay_ver v
+               ON v.nguoi_dung_id = d.nguoi_dung_id AND v.sieu_thi_id = d.sieu_thi_id AND v.ngay = d.ngay
+             WHERE d.nguoi_dung_id = ? AND d.sieu_thi_id = ?
+             ORDER BY d.ngay DESC LIMIT 366`
+          )
           .bind(ownerUserId, sieuThiId)
           .all(),
       ]);
       const parsedCaiDat = safeJsonParse(storeRow?.cai_dat, null);
       const caiDat = parsedCaiDat && typeof parsedCaiDat === "object" && Object.keys(parsedCaiDat).length > 0 ? parsedCaiDat : null;
       const cacNgay = {};
+      const phienBanNgay = {};
       for (const r of daysRes?.results || []) {
         const parsed = safeJsonParse(r.du_lieu, null);
         if (r.ngay && parsed && typeof parsed === "object") {
-          cacNgay[String(r.ngay)] = parsed;
+          const key = String(r.ngay);
+          cacNgay[key] = parsed;
+          phienBanNgay[key] = {
+            version: Number(r.data_version || 1),
+            updatedAt: String(r.ngay_cap_nhat || ""),
+          };
         }
       }
-      return jsonResponse({ caiDat, cacNgay });
+      return jsonResponse({ caiDat, cacNgay, phienBanNgay });
     }
 
     if (method === "POST" && path === "/api/dmx/data") {
@@ -4286,6 +4309,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
       }
       const { sieuThiId, ownerUserId } = storeAccess;
       const db = getDb(env);
+      await ensureDayDataVersionColumn(db);
       const isoNow = new Date().toISOString();
       const stmts = [];
 
@@ -4312,7 +4336,17 @@ async function handleDmxApi(request, env, url, ctx = null) {
                    du_lieu = excluded.du_lieu,
                    ngay_cap_nhat = excluded.ngay_cap_nhat`
               )
-              .bind(crypto.randomUUID(), ownerUserId, sieuThiId, ngay, JSON.stringify(duLieu), isoNow, isoNow)
+              .bind(crypto.randomUUID(), ownerUserId, sieuThiId, ngay, JSON.stringify(duLieu), isoNow, isoNow),
+            db
+              .prepare(
+                `INSERT INTO dmx_du_lieu_ngay_ver (nguoi_dung_id, sieu_thi_id, ngay, data_version, updated_by, ngay_cap_nhat)
+                 VALUES (?, ?, ?, 1, ?, ?)
+                 ON CONFLICT(nguoi_dung_id, sieu_thi_id, ngay) DO UPDATE SET
+                   data_version = dmx_du_lieu_ngay_ver.data_version + 1,
+                   updated_by = excluded.updated_by,
+                   ngay_cap_nhat = excluded.ngay_cap_nhat`
+              )
+              .bind(ownerUserId, sieuThiId, ngay, String(user.username || "app"), isoNow)
           );
           updatedDays++;
         }
@@ -4721,7 +4755,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
       } catch {
         // Không làm hỏng đồng bộ nếu truy vấn phụ gặp lỗi
       }
-      const webSsoUrl = isRootSuperAdmin(user) ? await buildWeb275SuperSsoUrl(env, baseDmx275, tenant) : "";
+      const webSsoUrl = await buildWeb275OwnerSsoUrl(env, baseDmx275, user.username, tenant);
       return jsonResponse({
         ...data,
         choDungWeb: true,
@@ -8076,4 +8110,507 @@ async function handleDmxFacebookMessengerApi(request, env, url, user, ctx = null
   }
 
   return jsonResponse({ loi: "Không tìm thấy API AI Messenger yêu cầu." }, 404);
+}
+
+
+// ==========================================
+// CẦU NỐI HỢP NHẤT D1 & GỘP PORTAL-DB -> DMX-V2-DB (GIỮ RIÊNG 2 R2 BUCKET)
+// ==========================================
+
+const dayVersionSchemaCache = new WeakMap();
+async function ensureDayDataVersionColumn(db) {
+  if (!db || dayVersionSchemaCache.get(db)) return;
+  try {
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS dmx_du_lieu_ngay_ver (
+        nguoi_dung_id TEXT NOT NULL,
+        sieu_thi_id TEXT NOT NULL,
+        ngay TEXT NOT NULL,
+        data_version INTEGER NOT NULL DEFAULT 1,
+        updated_by TEXT NOT NULL DEFAULT '',
+        ngay_cap_nhat TEXT NOT NULL,
+        PRIMARY KEY (nguoi_dung_id, sieu_thi_id, ngay)
+      )`
+    ).run();
+    dayVersionSchemaCache.set(db, true);
+  } catch {
+    // Bỏ qua trên mock DB tối giản
+  }
+}
+
+async function ensureWeb275TablesInUnifiedD1(db) {
+  const ddlList = [
+    `CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      username TEXT NOT NULL COLLATE NOCASE,
+      display_name TEXT NOT NULL DEFAULT '',
+      ma_nv TEXT NOT NULL DEFAULT '',
+      password_hash TEXT NOT NULL,
+      salt TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'manager', 'user', 'guest')),
+      account_type TEXT NOT NULL DEFAULT '',
+      can_post INTEGER NOT NULL DEFAULT 1,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      token_version INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL,
+      UNIQUE(tenant_id, username)
+    )`,
+    `CREATE TABLE IF NOT EXISTS login_attempts (
+      key TEXT PRIMARY KEY,
+      fail_count INTEGER NOT NULL DEFAULT 0,
+      window_start INTEGER NOT NULL,
+      locked_until INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE TABLE IF NOT EXISTS app_settings (
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      key TEXT NOT NULL,
+      value TEXT NOT NULL DEFAULT '',
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (tenant_id, key)
+    )`,
+    `CREATE TABLE IF NOT EXISTS posts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'Chung',
+      author_id INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS post_images (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      post_id INTEGER NOT NULL,
+      r2_key TEXT NOT NULL UNIQUE,
+      filename TEXT NOT NULL DEFAULT '',
+      content_type TEXT NOT NULL DEFAULT 'image/webp',
+      size_bytes INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS staff_schedules (
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      week_key TEXT NOT NULL,
+      week_label TEXT NOT NULL,
+      has_dates INTEGER NOT NULL DEFAULT 1,
+      day_headers_json TEXT NOT NULL,
+      rows_json TEXT NOT NULL,
+      raw_tsv TEXT NOT NULL DEFAULT '',
+      updated_by INTEGER,
+      updated_by_name TEXT NOT NULL DEFAULT '',
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (tenant_id, week_key)
+    )`,
+    `CREATE TABLE IF NOT EXISTS pg_staff (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      name TEXT NOT NULL COLLATE NOCASE,
+      department TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL,
+      UNIQUE(tenant_id, name)
+    )`,
+    `CREATE TABLE IF NOT EXISTS pg_week_shifts (
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      week_key TEXT NOT NULL,
+      staff_name TEXT NOT NULL COLLATE NOCASE,
+      department TEXT NOT NULL DEFAULT '',
+      shifts_json TEXT NOT NULL,
+      updated_by INTEGER,
+      updated_by_name TEXT NOT NULL DEFAULT '',
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (tenant_id, week_key, staff_name)
+    )`,
+    `CREATE TABLE IF NOT EXISTS checkins (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      user_id INTEGER,
+      nhom TEXT NOT NULL DEFAULT 'PG',
+      ho_ten TEXT NOT NULL,
+      bo_phan TEXT NOT NULL DEFAULT '',
+      tuyen TEXT NOT NULL DEFAULT '',
+      dia_diem TEXT NOT NULL DEFAULT '',
+      ghi_chu TEXT NOT NULL DEFAULT '',
+      lat REAL,
+      lng REAL,
+      accuracy REAL DEFAULT 0,
+      link_maps TEXT NOT NULL DEFAULT '',
+      r2_key TEXT NOT NULL DEFAULT '',
+      photo_size_bytes INTEGER NOT NULL DEFAULT 0,
+      sync_drive_url TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS flyer_assignments (
+      tenant_id TEXT PRIMARY KEY,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      updated_at INTEGER NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS map_workspace_state (
+      tenant_id TEXT PRIMARY KEY,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      updated_by INTEGER,
+      updated_by_name TEXT NOT NULL DEFAULT '',
+      updated_at INTEGER NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS coupons (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      category TEXT NOT NULL,
+      coupon_date TEXT NOT NULL,
+      model TEXT NOT NULL,
+      code TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'available',
+      claimed_by INTEGER,
+      claimed_by_name TEXT,
+      claimed_at INTEGER,
+      created_at INTEGER NOT NULL,
+      UNIQUE(tenant_id, code)
+    )`,
+    `CREATE TABLE IF NOT EXISTS order_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      order_code TEXT NOT NULL,
+      order_type TEXT NOT NULL DEFAULT '',
+      note TEXT NOT NULL DEFAULT '',
+      image_r2_key TEXT NOT NULL DEFAULT '',
+      image_size_bytes INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_by INTEGER NOT NULL,
+      created_by_username TEXT NOT NULL DEFAULT '',
+      created_by_name TEXT NOT NULL DEFAULT '',
+      assignee_id INTEGER NOT NULL,
+      assignee_username TEXT NOT NULL DEFAULT '',
+      assignee_name TEXT NOT NULL DEFAULT '',
+      handler_note TEXT NOT NULL DEFAULT '',
+      handled_by INTEGER,
+      handled_by_name TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      handled_at INTEGER,
+      updated_at INTEGER NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      endpoint TEXT NOT NULL UNIQUE,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )`,
+  ];
+  for (const sql of ddlList) {
+    await db.prepare(sql).run().catch(() => {});
+  }
+  await db.prepare("ALTER TABLE users ADD COLUMN ma_nv TEXT NOT NULL DEFAULT ''").run().catch(() => {});
+  const idxList = [
+    "CREATE INDEX IF NOT EXISTS idx_users_tenant_username ON users(tenant_id, username)",
+    "CREATE INDEX IF NOT EXISTS idx_users_tenant_manv ON users(tenant_id, ma_nv)",
+    "CREATE INDEX IF NOT EXISTS idx_posts_tenant_created ON posts(tenant_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_posts_tenant_category ON posts(tenant_id, category)",
+    "CREATE INDEX IF NOT EXISTS idx_post_images_post_id ON post_images(post_id)",
+    "CREATE INDEX IF NOT EXISTS idx_post_images_created_at ON post_images(created_at ASC, id ASC)",
+    "CREATE INDEX IF NOT EXISTS idx_staff_schedules_tenant_updated ON staff_schedules(tenant_id, updated_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_pg_staff_tenant_order ON pg_staff(tenant_id, sort_order ASC, id ASC)",
+    "CREATE INDEX IF NOT EXISTS idx_pg_week_shifts_tenant_week ON pg_week_shifts(tenant_id, week_key)",
+    "CREATE INDEX IF NOT EXISTS idx_checkins_tenant_created ON checkins(tenant_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_checkins_tenant_nhom ON checkins(tenant_id, nhom, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_coupons_tenant_lookup ON coupons(tenant_id, status, category, coupon_date, model)",
+    "CREATE INDEX IF NOT EXISTS idx_orders_tenant_created ON order_requests(tenant_id, created_at DESC, id DESC)",
+  ];
+  for (const idxSql of idxList) {
+    await db.prepare(idxSql).run().catch(() => {});
+  }
+}
+
+function verifyWebHubSyncAuth(request, env) {
+  const syncSecret = String(env.DMX_SYNC_SECRET || "").trim();
+  if (!syncSecret || syncSecret.length < 12) return false;
+  const auth = String(request.headers.get("authorization") || "").trim();
+  const token = auth.replace(/^Bearer\s+/i, "").trim();
+  return Boolean(token && timingSafeEqualStr(token, syncSecret));
+}
+
+async function handleWebHubBridgeApi(request, env, url) {
+  if (!verifyWebHubSyncAuth(request, env)) {
+    return jsonResponse({ loi: "Khóa xác thực DMX_SYNC_SECRET không hợp lệ." }, 401);
+  }
+  const db = getDb(env);
+  const path = url.pathname;
+  const method = request.method.toUpperCase();
+
+  try {
+    await ensureBootstrapRootAdmin(env);
+    await ensureDayDataVersionColumn(db);
+
+    if (method === "GET" && path === "/api/dmx/web-hub/status") {
+      const [uCnt, sCnt, dCnt] = await Promise.all([
+        db.prepare("SELECT COUNT(*) AS cnt FROM dmx_users WHERE username <> ?").bind(DMX_ROOT_ADMIN).first().catch(() => ({ cnt: 0 })),
+        db.prepare("SELECT COUNT(*) AS cnt FROM dmx_sieu_thi").first().catch(() => ({ cnt: 0 })),
+        db.prepare("SELECT COUNT(*) AS cnt FROM dmx_du_lieu_ngay").first().catch(() => ({ cnt: 0 })),
+      ]);
+      return jsonResponse({
+        ok: true,
+        database: "dmx-v2-db",
+        r2_bot_bucket_isolated: Boolean(env.R2_IMAGES),
+        dmx_owners: Number(uCnt?.cnt || 0),
+        stores: Number(sCnt?.cnt || 0),
+        daily_rows: Number(dCnt?.cnt || 0),
+      });
+    }
+
+    if (method === "POST" && path === "/api/dmx/web-hub/verify-owner") {
+      const body = await request.json().catch(() => ({}));
+      const username = normalizeDmxUsername(body?.username || "");
+      const password = String(body?.password || "");
+      if (!username || !password) {
+        return jsonResponse({ ok: false }, 400);
+      }
+      const row = await db
+        .prepare("SELECT id, username, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active FROM dmx_users WHERE username = ? LIMIT 1")
+        .bind(username)
+        .first();
+      if (!row || Number(row.is_active) !== 1) {
+        return jsonResponse({ ok: false }, 401);
+      }
+      const allowed = isRootSuperAdmin(row.username) || Number(row.la_admin) === 1 || Number(row.cho_dung_web) === 1;
+      if (!allowed) {
+        return jsonResponse({ ok: false, reason: "WEB_DISABLED" }, 403);
+      }
+      const valid = await verifyPassword(password, row.salt, row.password_hash);
+      if (!valid) {
+        return jsonResponse({ ok: false }, 401);
+      }
+      return jsonResponse({
+        ok: true,
+        owner: {
+          id: row.id,
+          username: row.username,
+          password_hash: row.password_hash,
+          salt: row.salt,
+          la_admin: Number(row.la_admin) === 1,
+          cho_dung_bot: isRootSuperAdmin(row.username) || Number(row.la_admin) === 1 || Number(row.cho_dung_bot) === 1,
+          cho_dung_web: true,
+        },
+      });
+    }
+
+    if (method === "POST" && path === "/api/dmx/web-hub/import-portal-db") {
+      await ensureWeb275TablesInUnifiedD1(db);
+      const body = await request.json().catch(() => ({}));
+      const tables = body?.tables && typeof body.tables === "object" ? body.tables : {};
+      const ALLOWED_TABLES = {
+        users: ["id", "tenant_id", "username", "display_name", "ma_nv", "password_hash", "salt", "role", "account_type", "can_post", "is_active", "token_version", "created_at"],
+        app_settings: ["tenant_id", "key", "value", "updated_at"],
+        posts: ["id", "tenant_id", "title", "content", "category", "author_id", "created_at", "updated_at"],
+        post_images: ["id", "tenant_id", "post_id", "r2_key", "filename", "content_type", "size_bytes", "created_at"],
+        staff_schedules: ["tenant_id", "week_key", "week_label", "has_dates", "day_headers_json", "rows_json", "raw_tsv", "updated_by", "updated_by_name", "updated_at"],
+        pg_staff: ["id", "tenant_id", "name", "department", "sort_order", "is_active", "updated_at"],
+        pg_week_shifts: ["tenant_id", "week_key", "staff_name", "department", "shifts_json", "updated_by", "updated_by_name", "updated_at"],
+        checkins: ["id", "tenant_id", "user_id", "nhom", "ho_ten", "bo_phan", "tuyen", "dia_diem", "ghi_chu", "lat", "lng", "accuracy", "link_maps", "r2_key", "photo_size_bytes", "sync_drive_url", "created_at"],
+        flyer_assignments: ["tenant_id", "payload_json", "updated_at"],
+        map_workspace_state: ["tenant_id", "payload_json", "updated_by", "updated_by_name", "updated_at"],
+        coupons: ["id", "tenant_id", "category", "coupon_date", "model", "code", "status", "claimed_by", "claimed_by_name", "claimed_at", "created_at"],
+        order_requests: ["id", "tenant_id", "order_code", "order_type", "note", "image_r2_key", "image_size_bytes", "status", "created_by", "created_by_username", "created_by_name", "assignee_id", "assignee_username", "assignee_name", "handler_note", "handled_by", "handled_by_name", "created_at", "handled_at", "updated_at"],
+        push_subscriptions: ["id", "user_id", "endpoint", "p256dh", "auth", "created_at"],
+      };
+
+      const importedCounts = {};
+      for (const [tableName, allowedCols] of Object.entries(ALLOWED_TABLES)) {
+        const rows = Array.isArray(tables[tableName]) ? tables[tableName] : [];
+        if (!rows.length) {
+          importedCounts[tableName] = 0;
+          continue;
+        }
+        let count = 0;
+        const batch = [];
+        for (const r of rows) {
+          if (!r || typeof r !== "object") continue;
+          const cols = allowedCols.filter(c => Object.prototype.hasOwnProperty.call(r, c) && r[c] !== undefined);
+          if (!cols.length) continue;
+          const placeholders = cols.map(() => "?").join(", ");
+          const sql = `INSERT OR REPLACE INTO ${tableName} (${cols.join(", ")}) VALUES (${placeholders})`;
+          batch.push(db.prepare(sql).bind(...cols.map(c => r[c])));
+          count++;
+          if (batch.length >= 40) {
+            await db.batch(batch.splice(0, batch.length));
+          }
+        }
+        if (batch.length) {
+          await db.batch(batch);
+        }
+        importedCounts[tableName] = count;
+      }
+
+      return jsonResponse({
+        ok: true,
+        target_db: "dmx-v2-db",
+        r2_merged: false,
+        imported: importedCounts,
+      });
+    }
+
+    // Bridge truy cập dữ liệu siêu thị từ dmx-v2-db khi Pages chưa kịp chuyển binding DB từ portal-db sang dmx-v2-db
+    if (method === "POST" && path === "/api/dmx/web-hub/bridge") {
+      const body = await request.json().catch(() => ({}));
+      const action = String(body?.action || "").trim();
+      const tenant = normalizeDmxUsername(body?.tenant_id || "dung") || "dung";
+      const isSuper = Boolean(body?.is_super_admin);
+
+      let ownerRow = await db
+        .prepare("SELECT id, username, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa FROM dmx_users WHERE lower(username) = ? LIMIT 1")
+        .bind(tenant)
+        .first();
+
+      if (!ownerRow && isSuper) {
+        ownerRow = await db
+          .prepare("SELECT id, username, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa FROM dmx_users WHERE lower(username) = ? LIMIT 1")
+          .bind(DMX_ROOT_ADMIN)
+          .first();
+      }
+
+      if (!ownerRow) {
+        return jsonResponse({ ok: false, empty_owner: true, stores: [], days: {} });
+      }
+
+      const virtualUser = {
+        id: ownerRow.id,
+        username: isSuper ? DMX_ROOT_ADMIN : ownerRow.username,
+        laAdmin: isSuper || Number(ownerRow.la_admin) === 1,
+        choDungBot: isSuper || Number(ownerRow.la_admin) === 1 || Number(ownerRow.cho_dung_bot) === 1,
+        choDungWeb: true,
+      };
+
+      if (action === "list_stores") {
+        const state = await loadUserStoresState(env, ownerRow.id, isSuper ? DMX_ROOT_ADMIN : ownerRow.username);
+        const sid = String(body?.store_id || state.sieuThiDangChon || "");
+        const access = await resolveStoreAccess(env, virtualUser, sid);
+        const targetSid = access?.sieuThiId || state.sieuThiDangChon;
+        const targetOwner = access?.ownerUserId || ownerRow.id;
+        const [stRow, daysRes] = await Promise.all([
+          db.prepare("SELECT id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_cap_nhat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1").bind(targetSid, targetOwner).first(),
+          db.prepare(
+            `SELECT d.ngay, d.du_lieu, COALESCE(v.data_version, 1) AS data_version, d.ngay_cap_nhat
+             FROM dmx_du_lieu_ngay d
+             LEFT JOIN dmx_du_lieu_ngay_ver v
+               ON v.nguoi_dung_id = d.nguoi_dung_id AND v.sieu_thi_id = d.sieu_thi_id AND v.ngay = d.ngay
+             WHERE d.nguoi_dung_id = ? AND d.sieu_thi_id = ?
+             ORDER BY d.ngay DESC LIMIT 93`
+          ).bind(targetOwner, targetSid).all(),
+        ]);
+        return jsonResponse({
+          ok: true,
+          owner_id: targetOwner,
+          stores: state.sieuThi,
+          selected_store_id: targetSid,
+          store_row: stRow || null,
+          day_rows: daysRes?.results || [],
+        });
+      }
+
+      if (action === "all_tenant_stores") {
+        const { results: stores } = await db
+          .prepare("SELECT id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat FROM dmx_sieu_thi WHERE nguoi_dung_id = ? ORDER BY ngay_tao ASC")
+          .bind(ownerRow.id)
+          .all();
+        const storeList = stores || [];
+        const byStoreDays = {};
+        for (const st of storeList) {
+          const { results: dRows } = await db
+            .prepare(
+              `SELECT d.ngay, d.du_lieu, COALESCE(v.data_version, 1) AS data_version, d.ngay_cap_nhat
+               FROM dmx_du_lieu_ngay d
+               LEFT JOIN dmx_du_lieu_ngay_ver v
+                 ON v.nguoi_dung_id = d.nguoi_dung_id AND v.sieu_thi_id = d.sieu_thi_id AND v.ngay = d.ngay
+               WHERE d.nguoi_dung_id = ? AND d.sieu_thi_id = ?
+               ORDER BY d.ngay DESC LIMIT 35`
+            )
+            .bind(ownerRow.id, st.id)
+            .all();
+          byStoreDays[st.id] = dRows || [];
+        }
+        return jsonResponse({ ok: true, owner_id: ownerRow.id, stores: storeList, by_store_days: byStoreDays });
+      }
+
+      if (action === "write_day_or_settings") {
+        const sid = String(body?.store_id || "").trim();
+        const access = await resolveStoreAccess(env, virtualUser, sid);
+        if (!access?.sieuThiId) return jsonResponse({ loi: "Không tìm thấy siêu thị hợp lệ." }, 404);
+        const isoNow = new Date().toISOString();
+        const stmts = [];
+        if (body?.cai_dat && typeof body.cai_dat === "object") {
+          stmts.push(
+            db.prepare("UPDATE dmx_sieu_thi SET cai_dat = ?, ngay_cap_nhat = ? WHERE id = ? AND nguoi_dung_id = ?")
+              .bind(JSON.stringify(body.cai_dat), isoNow, access.sieuThiId, access.ownerUserId)
+          );
+        }
+        if (body?.ngay && /^\d{4}-\d{2}-\d{2}$/.test(body.ngay) && body?.du_lieu && typeof body.du_lieu === "object") {
+          const cur = await db
+            .prepare(
+              `SELECT COALESCE(v.data_version, 1) AS data_version, d.ngay_cap_nhat, d.du_lieu
+               FROM dmx_du_lieu_ngay d
+               LEFT JOIN dmx_du_lieu_ngay_ver v
+                 ON v.nguoi_dung_id = d.nguoi_dung_id AND v.sieu_thi_id = d.sieu_thi_id AND v.ngay = d.ngay
+               WHERE d.nguoi_dung_id = ? AND d.sieu_thi_id = ? AND d.ngay = ? LIMIT 1`
+            )
+            .bind(access.ownerUserId, access.sieuThiId, body.ngay)
+            .first();
+          const curVer = Number(cur?.data_version || 0);
+          if (body.expected_version && cur && Number(body.expected_version) !== curVer && !body.force) {
+            return jsonResponse({
+              ok: false,
+              conflict: true,
+              current_version: curVer,
+              server_updated_at: cur.ngay_cap_nhat,
+              latest: safeJsonParse(cur.du_lieu, {}),
+            }, 409);
+          }
+          stmts.push(
+            db.prepare(
+              `INSERT INTO dmx_du_lieu_ngay (id, nguoi_dung_id, sieu_thi_id, ngay, du_lieu, ngay_tao, ngay_cap_nhat)
+               VALUES (?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(nguoi_dung_id, sieu_thi_id, ngay) DO UPDATE SET
+                 du_lieu = excluded.du_lieu,
+                 ngay_cap_nhat = excluded.ngay_cap_nhat`
+            ).bind(crypto.randomUUID(), access.ownerUserId, access.sieuThiId, body.ngay, JSON.stringify(body.du_lieu), isoNow, isoNow),
+            db.prepare(
+              `INSERT INTO dmx_du_lieu_ngay_ver (nguoi_dung_id, sieu_thi_id, ngay, data_version, updated_by, ngay_cap_nhat)
+               VALUES (?, ?, ?, 1, 'web', ?)
+               ON CONFLICT(nguoi_dung_id, sieu_thi_id, ngay) DO UPDATE SET
+                 data_version = dmx_du_lieu_ngay_ver.data_version + 1,
+                 updated_by = 'web',
+                 ngay_cap_nhat = excluded.ngay_cap_nhat`
+            ).bind(access.ownerUserId, access.sieuThiId, body.ngay, isoNow)
+          );
+        }
+        if (stmts.length) {
+          if (virtualUser.choDungBot) {
+            stmts.push(prepareBumpSyncMetaStmt(db, { data: true, isoNow }));
+          }
+          await db.batch(stmts);
+        }
+        const after = body?.ngay
+          ? await db.prepare(
+              `SELECT COALESCE(v.data_version, 1) AS data_version, d.ngay_cap_nhat
+               FROM dmx_du_lieu_ngay d
+               LEFT JOIN dmx_du_lieu_ngay_ver v
+                 ON v.nguoi_dung_id = d.nguoi_dung_id AND v.sieu_thi_id = d.sieu_thi_id AND v.ngay = d.ngay
+               WHERE d.nguoi_dung_id = ? AND d.sieu_thi_id = ? AND d.ngay = ? LIMIT 1`
+            ).bind(access.ownerUserId, access.sieuThiId, body.ngay).first()
+          : null;
+        return jsonResponse({
+          ok: true,
+          data_version: Number(after?.data_version || 1),
+          updated_at: after?.ngay_cap_nhat || isoNow,
+        });
+      }
+
+      return jsonResponse({ loi: "Action bridge không hợp lệ." }, 400);
+    }
+
+    return jsonResponse({ loi: "Không tìm thấy endpoint web-hub." }, 404);
+  } catch (err) {
+    console.error("WebHub bridge error", err);
+    return jsonResponse({ loi: err instanceof Error ? err.message : "Lỗi cầu nối WebHub." }, 500);
+  }
 }

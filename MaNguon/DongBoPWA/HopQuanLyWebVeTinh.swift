@@ -717,10 +717,13 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
             lbTen.textColor = (u.is_active == 0) ? BangMauBCTD.chuMo : BangMauBCTD.chuChinh
             lbTen.numberOfLines = 0
 
+            let msnvHien = (u.ma_nv ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let duoiMSNV = msnvHien.isEmpty ? "" : " • MSNV: \(msnvHien)"
             let lbRole = UILabel()
-            lbRole.text = "Vai trò: \(Self.tenVaiTroWeb(u.role)) • Trạng thái: \(u.is_active == 0 ? "Đã khóa" : "Đang mở")"
+            lbRole.text = "Vai trò: \(Self.tenVaiTroWeb(u.role))\(duoiMSNV) • Trạng thái: \(u.is_active == 0 ? "Đã khóa" : "Đang mở")"
             lbRole.font = .systemFont(ofSize: 11.5, weight: .semibold)
             lbRole.textColor = BangMauBCTD.chuPhu
+            lbRole.numberOfLines = 0
 
             let nutSua = UIButton(type: .system)
             nutSua.setTitle("✏️ Đổi MK / Quyền", for: .normal)
@@ -915,14 +918,25 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
     }
 
     private func moHopNhapTaiKhoanWebMoi(role: String, tenVaiTro: String) {
+        let choGanMSNV = (role != "guest" && role != "pg_manager")
+        var cacTruong: [TruongNhapDMX] = [
+            TruongNhapDMX(nhan: "Tên đăng nhập", goiY: "VD: pg, nv01, \(tenantId)", khongVietHoa: true),
+            TruongNhapDMX(nhan: "Tên hiển thị (tùy chọn)", goiY: "VD: Nhóm PG, Nguyễn Văn A"),
+            TruongNhapDMX(nhan: "Mật khẩu (tối thiểu 6 ký tự)", goiY: "Nhập mật khẩu", laMatKhau: true)
+        ]
+        if choGanMSNV {
+            cacTruong.append(
+                TruongNhapDMX(
+                    nhan: "Mã nhân viên MSNV (để xem KPI cá nhân)",
+                    goiY: "VD: 24939 (bỏ trống nếu không cần)",
+                    khongVietHoa: true
+                )
+            )
+        }
         hienHopThoaiDMX(
             tieuDe: "＋ Tạo tài khoản Web",
             huongDan: "\(tenVaiTro)\nCụm riêng: \(tenantId.uppercased())",
-            cacTruong: [
-                TruongNhapDMX(nhan: "Tên đăng nhập", goiY: "VD: pg, nv01, \(tenantId)", khongVietHoa: true),
-                TruongNhapDMX(nhan: "Tên hiển thị (tùy chọn)", goiY: "VD: Nhóm PG, Nguyễn Văn A"),
-                TruongNhapDMX(nhan: "Mật khẩu (tối thiểu 6 ký tự)", goiY: "Nhập mật khẩu", laMatKhau: true)
-            ],
+            cacTruong: cacTruong,
             cacNut: [
                 NutHopThoaiDMX(tieuDe: "Huỷ", kieu: .huy),
                 NutHopThoaiDMX(
@@ -940,12 +954,14 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
                         let un = (vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                         let dn = (vals.count > 1 ? vals[1] : "").trimmingCharacters(in: .whitespacesAndNewlines)
                         let pw = vals.count > 2 ? vals[2] : ""
+                        let maNV = (choGanMSNV && vals.count > 3) ? vals[3].trimmingCharacters(in: .whitespacesAndNewlines) : ""
                         self.vongQuay.startAnimating()
                         DichVuDongBo.dungChung.taoTaiKhoanWeb(
                             username: un,
                             displayName: dn.isEmpty ? un : dn,
                             password: pw,
-                            role: role
+                            role: role,
+                            maNV: maNV.isEmpty ? nil : maNV
                         ) { [weak self] res in
                             guard let self else { return }
                             self.vongQuay.stopAnimating()
@@ -969,7 +985,46 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
 
     private func moMenuSuaTaiKhoanWeb(_ u: DichVuDongBo.TaiKhoanWebVeTinhDMX) {
         let dangMo = (u.is_active ?? 1) == 1
-        let cacMuc: [MucChonDMX] = [
+        let msnvCu = (u.ma_nv ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var cacMuc: [MucChonDMX] = []
+        if u.role != "guest" && u.role != "pg_manager" {
+            cacMuc.append(
+                MucChonDMX(tieuDe: msnvCu.isEmpty ? "🪪 Gắn Mã nhân viên (MSNV)" : "🪪 Sửa MSNV (\(msnvCu))") { [weak self] in
+                    guard let self else { return }
+                    self.hienHopThoaiDMX(
+                        tieuDe: "🪪 Mã nhân viên: \(u.username)",
+                        huongDan: "Nhập đúng Mã nhân viên (MSNV trên BI Điện Máy Xanh) để nhân viên xem KPI, sức khỏe & lời khích lệ AI cá nhân trên mọi siêu thị có đóng góp. Xóa trống để gỡ.",
+                        cacTruong: [
+                            TruongNhapDMX(nhan: "Mã nhân viên (MSNV)", goiY: "VD: 24939", giaTriMacDinh: msnvCu, khongVietHoa: true)
+                        ],
+                        cacNut: [
+                            NutHopThoaiDMX(tieuDe: "Huỷ", kieu: .huy),
+                            NutHopThoaiDMX(
+                                tieuDe: "Lưu MSNV",
+                                kieu: .chinh,
+                                khiBam: { [weak self] vals in
+                                    guard let self else { return }
+                                    let maMoi = (vals.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                                    self.vongQuay.startAnimating()
+                                    DichVuDongBo.dungChung.capNhatTaiKhoanWeb(id: u.id, maNV: maMoi) { [weak self] res in
+                                        guard let self else { return }
+                                        self.vongQuay.stopAnimating()
+                                        switch res {
+                                        case .success:
+                                            self.coThayDoi = true
+                                            self.taiTatCa()
+                                        case .failure(let loi):
+                                            self.hienThongBao(tieuDe: "Lỗi lưu MSNV", noiDung: loi.localizedDescription)
+                                        }
+                                    }
+                                }
+                            )
+                        ]
+                    )
+                }
+            )
+        }
+        cacMuc.append(contentsOf: [
             MucChonDMX(tieuDe: "🔑 Đặt mật khẩu mới") { [weak self] in
                 guard let self else { return }
                 self.hienHopThoaiDMX(
@@ -1021,10 +1076,10 @@ final class HopQuanLyWebVeTinhViewController: UIViewController {
                 }
             },
             MucChonDMX(tieuDe: "Huỷ", kieu: .huy)
-        ]
+        ])
         hienMenuChon(
             tieuDe: "Tài khoản Web: \(u.username)",
-            thongDiep: "Vai trò: \(Self.tenVaiTroWeb(u.role)) • Trạng thái: \(dangMo ? "Đang mở" : "Đã khóa")",
+            thongDiep: "Vai trò: \(Self.tenVaiTroWeb(u.role))\(msnvCu.isEmpty ? "" : " • MSNV: \(msnvCu)") • Trạng thái: \(dangMo ? "Đang mở" : "Đã khóa")",
             cacMuc: cacMuc
         )
     }

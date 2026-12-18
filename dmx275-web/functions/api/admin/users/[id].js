@@ -6,6 +6,7 @@ import {
   isSuperAdminUsername,
   jsonResponse,
   mapRoleForStorage,
+  normalizeMaNVCode,
   requireAdmin,
   resolveEffectiveRole,
 } from '../../../_lib/auth.js';
@@ -17,7 +18,7 @@ export async function onRequestPatch(context) {
   if (auth.error) return auth.error;
 
   const tenantId = getUserTenantId(auth.user);
-  await ensureUsersSchema(env);
+  const schema = await ensureUsersSchema(env);
 
   const targetId = Number(params.id);
   if (!Number.isInteger(targetId) || targetId <= 0) {
@@ -85,25 +86,39 @@ export async function onRequestPatch(context) {
     hasNewPassword || isActive !== existing.is_active || mapped.effectiveRole !== currentRole;
   const nextTokenVersion = Number(existing.token_version ?? 1) + (shouldRevokeSessions ? 1 : 0);
 
+  const rawMaNV =
+    typeof body.ma_nv === 'string' || typeof body.maNV === 'string'
+      ? normalizeMaNVCode(body.ma_nv ?? body.maNV)
+      : normalizeMaNVCode(existing.ma_nv);
+  const effectiveMaNV = mapped.effectiveRole === 'guest' || mapped.effectiveRole === 'pg_manager' ? '' : rawMaNV;
+
   if (hasNewPassword) {
     const newSalt = generateSaltHex();
     const newHash = await hashPassword(body.password, newSalt);
+    if (schema?.supportsMaNvColumn) {
+      await env.DB.prepare(
+        `UPDATE users
+         SET display_name = ?, ma_nv = ?, role = ?, account_type = ?, can_post = ?, is_active = ?, password_hash = ?, salt = ?, token_version = ?
+         WHERE id = ?`
+      )
+        .bind(displayName, effectiveMaNV, mapped.dbRole, mapped.accountType, mapped.canPost, isActive, newHash, newSalt, nextTokenVersion, targetId)
+        .run();
+    } else {
+      await env.DB.prepare(
+        `UPDATE users
+         SET display_name = ?, role = ?, account_type = ?, can_post = ?, is_active = ?, password_hash = ?, salt = ?, token_version = ?
+         WHERE id = ?`
+      )
+        .bind(displayName, mapped.dbRole, mapped.accountType, mapped.canPost, isActive, newHash, newSalt, nextTokenVersion, targetId)
+        .run();
+    }
+  } else if (schema?.supportsMaNvColumn) {
     await env.DB.prepare(
       `UPDATE users
-       SET display_name = ?, role = ?, account_type = ?, can_post = ?, is_active = ?, password_hash = ?, salt = ?, token_version = ?
+       SET display_name = ?, ma_nv = ?, role = ?, account_type = ?, can_post = ?, is_active = ?, token_version = ?
        WHERE id = ?`
     )
-      .bind(
-        displayName,
-        mapped.dbRole,
-        mapped.accountType,
-        mapped.canPost,
-        isActive,
-        newHash,
-        newSalt,
-        nextTokenVersion,
-        targetId
-      )
+      .bind(displayName, effectiveMaNV, mapped.dbRole, mapped.accountType, mapped.canPost, isActive, nextTokenVersion, targetId)
       .run();
   } else {
     await env.DB.prepare(
@@ -111,15 +126,7 @@ export async function onRequestPatch(context) {
        SET display_name = ?, role = ?, account_type = ?, can_post = ?, is_active = ?, token_version = ?
        WHERE id = ?`
     )
-      .bind(
-        displayName,
-        mapped.dbRole,
-        mapped.accountType,
-        mapped.canPost,
-        isActive,
-        nextTokenVersion,
-        targetId
-      )
+      .bind(displayName, mapped.dbRole, mapped.accountType, mapped.canPost, isActive, nextTokenVersion, targetId)
       .run();
   }
 
@@ -136,6 +143,7 @@ export async function onRequestPatch(context) {
       id: targetId,
       username: existing.username,
       display_name: displayName,
+      ma_nv: effectiveMaNV,
       role: mapped.effectiveRole,
       can_post: mapped.canPost,
       is_active: isActive,

@@ -6,6 +6,7 @@ import {
   clearLoginFailures,
   ensureBootstrapAdmin,
   ensureSuperAdminRow,
+  ensureWorkspaceOwnerRow,
   formatPublicUser,
   getClientIp,
   isSuperAdminUsername,
@@ -16,23 +17,78 @@ import {
 } from '../../_lib/auth.js';
 import { DEFAULT_TENANT_ID, normalizeTenantId, parseOptionalTenantId } from '../../_lib/tenant.js';
 
-async function verifySuperAdminViaWorker(env, password) {
+async function verifyDmxOwnerCredentials(env, username, password) {
+  const cleanUser = String(username || '').trim().toLowerCase();
+  if (!cleanUser || !password) return null;
+
+  // 1. Kiểm tra trực tiếp trên bảng dmx_users của D1 hợp nhất (dmx-v2-db)
+  try {
+    const dmxRow = await env.DB.prepare(
+      'SELECT id, username, password_hash, salt, la_admin, cho_dung_web, is_active FROM dmx_users WHERE lower(username) = ? LIMIT 1'
+    )
+      .bind(cleanUser)
+      .first();
+    if (dmxRow) {
+      if (Number(dmxRow.is_active) !== 1) return null;
+      const webAllowed =
+        isSuperAdminUsername(dmxRow.username) ||
+        Number(dmxRow.la_admin) === 1 ||
+        Number(dmxRow.cho_dung_web) === 1;
+      if (!webAllowed) return null;
+      const ok = await verifyPassword(password, dmxRow.salt, dmxRow.password_hash);
+      if (ok) {
+        return {
+          username: String(dmxRow.username).toLowerCase(),
+          password_hash: dmxRow.password_hash,
+          salt: dmxRow.salt,
+        };
+      }
+      return null;
+    }
+  } catch {
+    // Bảng dmx_users chưa có trên DB cục bộ (ví dụ đang chạy portal-db cũ hoặc mock DB)
+  }
+
+  // 2. Fallback qua Worker trung tâm nếu đang chạy cầu nối
   const workerBase = String(env.DMX_WORKER_URL || DEFAULT_DMX_WORKER_URL).trim().replace(/\/+$/, '');
-  if (!workerBase || typeof fetch !== 'function') return false;
+  if (!workerBase || typeof fetch !== 'function') return null;
+  const syncSecret = String(env.DMX_SYNC_SECRET || '').trim();
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), 4000) : null;
   try {
-    const res = await fetch(`${workerBase}/api/dmx/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ ten_dang_nhap: SUPER_ADMIN_USERNAME, mat_khau: password }),
-      ...(ctrl ? { signal: ctrl.signal } : {}),
-    });
-    if (!res.ok) return false;
-    const data = await res.json().catch(() => null);
-    return Boolean(data && (data.access_token || data.ten_dang_nhap === SUPER_ADMIN_USERNAME));
+    if (syncSecret.length >= 12) {
+      const res = await fetch(`${workerBase}/api/dmx/web-hub/verify-owner`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${syncSecret}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ username: cleanUser, password }),
+        ...(ctrl ? { signal: ctrl.signal } : {}),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data?.ok && data?.owner) return data.owner;
+      }
+    }
+    if (isSuperAdminUsername(cleanUser)) {
+      const res = await fetch(`${workerBase}/api/dmx/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ ten_dang_nhap: SUPER_ADMIN_USERNAME, mat_khau: password }),
+        ...(ctrl ? { signal: ctrl.signal } : {}),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data && (data.access_token || data.ten_dang_nhap === SUPER_ADMIN_USERNAME)) {
+          return { username: SUPER_ADMIN_USERNAME };
+        }
+      }
+    }
+    return null;
   } catch {
-    return false;
+    return null;
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -114,7 +170,7 @@ export async function onRequestPost(context) {
         } else if (fallbackAdminPass && password === fallbackAdminPass) {
           verifiedExternal = true;
         } else {
-          verifiedExternal = await verifySuperAdminViaWorker(env, password);
+          verifiedExternal = Boolean(await verifyDmxOwnerCredentials(env, SUPER_ADMIN_USERNAME, password));
         }
 
         if (!verifiedExternal) {
@@ -151,32 +207,37 @@ export async function onRequestPost(context) {
     let user = null;
     if (tenantHint) {
       user = await env.DB.prepare(
-        'SELECT id, tenant_id, username, display_name, password_hash, salt, role, account_type, can_post, is_active, token_version, created_at FROM users WHERE tenant_id = ? AND username = ? LIMIT 1'
+        'SELECT * FROM users WHERE tenant_id = ? AND username = ? LIMIT 1'
       )
         .bind(tenantHint, username)
         .first();
-      if (!user) {
-        await recordLoginFailure(env, limitCheck.key);
-        return jsonResponse({ error: 'Sai tên đăng nhập hoặc mật khẩu.' }, 401);
+      let valid = user ? await verifyPassword(password, user.salt, user.password_hash) : false;
+      if (!valid && normalizeTenantId(username, '') === tenantHint) {
+        const dmxOwner = await verifyDmxOwnerCredentials(env, username, password);
+        if (dmxOwner) {
+          user = await ensureWorkspaceOwnerRow(env, {
+            tenantId: tenantHint,
+            username: dmxOwner.username,
+            passwordHash: dmxOwner.password_hash || '',
+            salt: dmxOwner.salt || '',
+            plainPassword: password,
+            updatePassword: true,
+          });
+          valid = Boolean(user);
+        }
       }
-      const valid = await verifyPassword(password, user.salt, user.password_hash);
-      if (!valid) {
+      if (!user || !valid) {
         await recordLoginFailure(env, limitCheck.key);
         return jsonResponse({ error: 'Sai tên đăng nhập hoặc mật khẩu.' }, 401);
       }
     } else {
       const { results: candidates } = await env.DB.prepare(
-        'SELECT id, tenant_id, username, display_name, password_hash, salt, role, account_type, can_post, is_active, token_version, created_at FROM users WHERE username = ? LIMIT 10'
+        'SELECT * FROM users WHERE username = ? LIMIT 10'
       )
         .bind(username)
         .all();
 
       const list = candidates || [];
-      if (list.length === 0) {
-        await recordLoginFailure(env, limitCheck.key);
-        return jsonResponse({ error: 'Sai tên đăng nhập hoặc mật khẩu.' }, 401);
-      }
-
       const matched = [];
       for (const cand of list) {
         const ok = await verifyPassword(password, cand.salt, cand.password_hash);
@@ -184,11 +245,23 @@ export async function onRequestPost(context) {
       }
 
       if (matched.length === 0) {
-        await recordLoginFailure(env, limitCheck.key);
-        return jsonResponse({ error: 'Sai tên đăng nhập hoặc mật khẩu.' }, 401);
-      }
-
-      if (matched.length > 1) {
+        const dmxOwner = await verifyDmxOwnerCredentials(env, username, password);
+        if (dmxOwner) {
+          const ownerTenant = normalizeTenantId(dmxOwner.username, DEFAULT_TENANT_ID);
+          user = await ensureWorkspaceOwnerRow(env, {
+            tenantId: ownerTenant,
+            username: dmxOwner.username,
+            passwordHash: dmxOwner.password_hash || '',
+            salt: dmxOwner.salt || '',
+            plainPassword: password,
+            updatePassword: true,
+          });
+        }
+        if (!user) {
+          await recordLoginFailure(env, limitCheck.key);
+          return jsonResponse({ error: 'Sai tên đăng nhập hoặc mật khẩu.' }, 401);
+        }
+      } else if (matched.length > 1) {
         return jsonResponse(
           {
             error: 'Tên đăng nhập này tồn tại ở nhiều cụm Web khác nhau. Vui lòng mở bằng link cụm riêng (?w=...) hoặc nhập Mã cụm.',
@@ -196,8 +269,9 @@ export async function onRequestPost(context) {
           },
           409
         );
+      } else {
+        user = matched[0];
       }
-      user = matched[0];
     }
 
     if (user.is_active !== 1) {

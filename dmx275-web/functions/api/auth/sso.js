@@ -2,6 +2,7 @@ import {
   SUPER_ADMIN_USERNAME,
   buildSessionCookie,
   ensureSuperAdminRow,
+  ensureWorkspaceOwnerRow,
   formatPublicUser,
   isSuperAdminUsername,
   jsonResponse,
@@ -35,27 +36,53 @@ export async function onRequestPost(context) {
     payload = null;
   }
 
-  if (!payload || payload.typ !== 'dmx275_sso' || !isSuperAdminUsername(payload.sub)) {
+  const subUser = parseOptionalTenantId(payload?.sub);
+  if (!payload || payload.typ !== 'dmx275_sso' || !subUser) {
     return jsonResponse({ error: 'Phiên truy cập nhanh không hợp lệ hoặc đã hết hạn.' }, 401);
   }
 
-  const superRow = await ensureSuperAdminRow(env, { updatePassword: false });
-  const targetTenant = requestedTenant || parseOptionalTenantId(payload.tid) || DEFAULT_TENANT_ID;
-  const publicUser = formatPublicUser(superRow, normalizeTenantId(targetTenant, DEFAULT_TENANT_ID));
+  if (isSuperAdminUsername(subUser)) {
+    const superRow = await ensureSuperAdminRow(env, { updatePassword: false });
+    const targetTenant = requestedTenant || parseOptionalTenantId(payload.tid) || DEFAULT_TENANT_ID;
+    const publicUser = formatPublicUser(superRow, normalizeTenantId(targetTenant, DEFAULT_TENANT_ID));
+    const sessionToken = await signJwt(
+      {
+        sub: publicUser.id,
+        tid: publicUser.tenant_id,
+        role: 'admin',
+        sa: 1,
+        tv: Number(superRow?.token_version ?? 1),
+      },
+      env.JWT_SECRET
+    );
+    return jsonResponse(
+      { ok: true, user: publicUser, username: SUPER_ADMIN_USERNAME },
+      200,
+      { 'Set-Cookie': buildSessionCookie(sessionToken, request) }
+    );
+  }
 
+  const ownerTenant = normalizeTenantId(parseOptionalTenantId(payload.tid) || subUser, DEFAULT_TENANT_ID);
+  if (requestedTenant && requestedTenant !== ownerTenant) {
+    return jsonResponse({ error: 'Mã SSO không khớp với cụm Web yêu cầu.' }, 403);
+  }
+  const ownerRow = await ensureWorkspaceOwnerRow(env, {
+    tenantId: ownerTenant,
+    username: subUser,
+    updatePassword: false,
+  });
+  const publicUser = formatPublicUser(ownerRow);
   const sessionToken = await signJwt(
     {
       sub: publicUser.id,
       tid: publicUser.tenant_id,
       role: 'admin',
-      sa: 1,
-      tv: Number(superRow?.token_version ?? 1),
+      tv: Number(ownerRow?.token_version ?? 1),
     },
     env.JWT_SECRET
   );
-
   return jsonResponse(
-    { ok: true, user: publicUser, username: SUPER_ADMIN_USERNAME },
+    { ok: true, user: publicUser, username: subUser },
     200,
     { 'Set-Cookie': buildSessionCookie(sessionToken, request) }
   );

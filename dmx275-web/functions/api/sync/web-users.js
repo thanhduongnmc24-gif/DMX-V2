@@ -25,7 +25,7 @@ export async function onRequestGet(context) {
   await ensureUsersSchema(env);
 
   const { results } = await env.DB.prepare(
-    `SELECT id, tenant_id, username, display_name, role, account_type, can_post, is_active, created_at
+    `SELECT *
      FROM users
      WHERE tenant_id = ? AND lower(username) <> ?
      ORDER BY

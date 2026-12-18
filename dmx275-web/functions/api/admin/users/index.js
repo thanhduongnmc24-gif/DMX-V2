@@ -7,6 +7,7 @@ import {
   isSuperAdminUsername,
   jsonResponse,
   mapRoleForStorage,
+  normalizeMaNVCode,
   requireAdmin,
 } from '../../../_lib/auth.js';
 import { getUserTenantId } from '../../../_lib/tenant.js';
@@ -20,7 +21,7 @@ export async function onRequestGet(context) {
   await ensureUsersSchema(env);
 
   const { results } = await env.DB.prepare(
-    `SELECT u.id, u.tenant_id, u.username, u.display_name, u.role, u.account_type, u.can_post, u.is_active, u.created_at,
+    `SELECT u.*,
             (SELECT COUNT(*) FROM posts p WHERE p.author_id = u.id AND p.tenant_id = u.tenant_id) AS post_count
      FROM users u
      WHERE u.tenant_id = ? AND lower(u.username) <> ?
@@ -53,11 +54,12 @@ export async function onRequestPost(context) {
   if (auth.error) return auth.error;
 
   const tenantId = getUserTenantId(auth.user);
-  await ensureUsersSchema(env);
+  const schema = await ensureUsersSchema(env);
 
   const body = await request.json().catch(() => null);
   const username = (body?.username || '').trim();
   const displayName = (body?.display_name || username).trim();
+  const maNV = normalizeMaNVCode(body?.ma_nv ?? body?.maNV ?? '');
   const password = body?.password || '';
   const desiredRole =
     body?.role === 'admin'
@@ -96,12 +98,20 @@ export async function onRequestPost(context) {
   const passwordHash = await hashPassword(password, salt);
   const now = Date.now();
 
-  const res = await env.DB.prepare(
-    `INSERT INTO users (tenant_id, username, display_name, password_hash, salt, role, account_type, can_post, is_active, token_version, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)`
-  )
-    .bind(tenantId, username, displayName, passwordHash, salt, mapped.dbRole, mapped.accountType, mapped.canPost, now)
-    .run();
+  const effectiveMaNV = mapped.effectiveRole === 'guest' || mapped.effectiveRole === 'pg_manager' ? '' : maNV;
+  const res = schema?.supportsMaNvColumn
+    ? await env.DB.prepare(
+        `INSERT INTO users (tenant_id, username, display_name, ma_nv, password_hash, salt, role, account_type, can_post, is_active, token_version, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)`
+      )
+        .bind(tenantId, username, displayName, effectiveMaNV, passwordHash, salt, mapped.dbRole, mapped.accountType, mapped.canPost, now)
+        .run()
+    : await env.DB.prepare(
+        `INSERT INTO users (tenant_id, username, display_name, password_hash, salt, role, account_type, can_post, is_active, token_version, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)`
+      )
+        .bind(tenantId, username, displayName, passwordHash, salt, mapped.dbRole, mapped.accountType, mapped.canPost, now)
+        .run();
 
   return jsonResponse(
     {
@@ -110,6 +120,7 @@ export async function onRequestPost(context) {
         tenant_id: tenantId,
         username,
         display_name: displayName,
+        ma_nv: effectiveMaNV,
         role: mapped.effectiveRole,
         can_post: mapped.canPost,
         is_active: 1,

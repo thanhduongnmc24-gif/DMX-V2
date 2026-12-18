@@ -2337,3 +2337,155 @@ test("Super Account duongnt: invisible in all user lists, protected from other a
     globalThis.fetch = oldFetch;
   }
 });
+
+test("Unified Web Hub Bridge on Worker: dmx_du_lieu_ngay_ver tracking, regular owner webSsoUrl, verify-owner & import-portal-db", async () => {
+  const DB = createTestD1();
+  const R2_IMAGES = createMemoryR2();
+  const SYNC_SECRET = "worker-web275-unified-sync-secret-2026";
+  const env = {
+    DB,
+    R2_IMAGES,
+    JWT_SECRET,
+    DMX_SYNC_SECRET: SYNC_SECRET,
+    DMX_ADMIN_INIT_PASS: "Admin#2026",
+    DMX275_URL: "https://dmx275.pages.dev",
+  };
+
+  const admin = (await loginAs(env, "duongnt", "Admin#2026")).data;
+  const createOwner = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ ten_dang_nhap: "chu_st_275", mat_khau: "Owner275#123", la_admin: false, cho_dung_web: true }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(createOwner.status, 201);
+  const owner = (await loginAs(env, "chu_st_275", "Owner275#123")).data;
+
+  // 1. POST /api/dmx/data tăng phienBanNgay (dmx_du_lieu_ngay_ver) qua mỗi lần lưu
+  const storesRes = await (await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/stores", {
+      headers: { Authorization: `Bearer ${owner.access_token}` },
+    }),
+    env,
+    {}
+  )).json();
+  const sid = storesRes.sieuThiDangChon;
+
+  for (const [idx, dtVal] of [[1, 520], [2, 680]]) {
+    const saveRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/data", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${owner.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sieu_thi_id: sid,
+          cai_dat: { tenDonVi: "ĐMX 275" },
+          cac_ngay: { "2026-12-17": { doanhThu: { doanhThuQuyDoi: dtVal } } },
+        }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(saveRes.status, 200);
+
+    const readJson = await (await worker.fetch(
+      new Request(`https://dmx-line-bot.example/api/dmx/data?sid=${sid}`, {
+        headers: { Authorization: `Bearer ${owner.access_token}` },
+      }),
+      env,
+      {}
+    )).json();
+    assert.equal(readJson.phienBanNgay["2026-12-17"].version, idx);
+  }
+
+  // 2. Chủ siêu thị thường (chu_st_275) cũng nhận được webSsoUrl 1 chạm trong /api/dmx/ops/sync
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ ok: true, webUserCount: 1, pg: { staff: [], weeks: [] }, staff: { weeks: [] }, checkins: [] });
+  try {
+    const opsJson = await (await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/ops/sync", {
+        headers: { Authorization: `Bearer ${owner.access_token}` },
+      }),
+      env,
+      {}
+    )).json();
+    assert.equal(opsJson.webTenant, "chu_st_275");
+    assert.match(opsJson.webSsoUrl, /^https:\/\/dmx275\.pages\.dev\/\?w=chu_st_275#sso=/);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+
+  // 3. /api/dmx/web-hub/* bắt buộc Bearer DMX_SYNC_SECRET, xác thực đúng chủ siêu thị và nhập bảng portal-db sang dmx-v2-db
+  const unauthRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/web-hub/status"),
+    env,
+    {}
+  );
+  assert.equal(unauthRes.status, 401);
+
+  const verifyOk = await (await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/web-hub/verify-owner", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${SYNC_SECRET}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "chu_st_275", password: "Owner275#123", tenant_id: "chu_st_275" }),
+    }),
+    env,
+    {}
+  )).json();
+  assert.equal(verifyOk.ok, true);
+  assert.equal(verifyOk.owner.username, "chu_st_275");
+
+  const importRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/web-hub/import-portal-db", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${SYNC_SECRET}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tables: {
+          users: [
+            {
+              id: 101,
+              tenant_id: "chu_st_275",
+              username: "nv_24939",
+              display_name: "Nguyễn Văn Hùng",
+              password_hash: "deadbeef",
+              salt: "cafebabe",
+              role: "user",
+              account_type: "user",
+              ma_nv: "24939",
+              can_post: 1,
+              is_active: 1,
+              token_version: 1,
+              created_at: 1734400000,
+            },
+          ],
+          posts: [
+            {
+              id: 501,
+              tenant_id: "chu_st_275",
+              title: "Thông báo ca sáng",
+              category: "Thông báo",
+              content: "Họp đầu ca 7h30",
+              author_id: 101,
+              created_at: 1734400100,
+              updated_at: 1734400100,
+            },
+          ],
+        },
+      }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(importRes.status, 200);
+  const importJson = await importRes.json();
+  assert.equal(importJson.ok, true);
+  assert.equal(importJson.r2_merged, false);
+  assert.equal(importJson.imported.users, 1);
+  assert.equal(importJson.imported.posts, 1);
+
+  const importedUser = await env.DB.prepare("SELECT username, ma_nv FROM users WHERE id = 101").first();
+  assert.equal(importedUser.username, "nv_24939");
+  assert.equal(importedUser.ma_nv, "24939");
+});

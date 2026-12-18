@@ -1,0 +1,2430 @@
+/* ============================================================================
+ * DMX HUB UI & DUAL-SHELL CONTROLLER (PC Command Center vs Mobile PWA)
+ * ============================================================================ */
+(function () {
+  'use strict';
+
+  const SHELL_PREF_KEY = 'dmx275_shell_pref';
+  const HUB_CACHE_PREFIX = 'dmx275_hub_cache_v1:';
+
+  const hubState = {
+    initialized: false,
+    loading: false,
+    shellPref: 'auto', // 'auto' | 'pc' | 'pwa'
+    effectiveShell: 'pc', // 'pc' | 'pwa'
+    activeTab: 'overview', // 'overview' | 'ocr' | 'competition' | 'staff' | 'my-card' | 'automation'
+    staffSubTab: 'ranking', // 'ranking' | 'health' | 'event'
+    compSubTab: 'store', // 'store' | 'vtb' | 'inventory'
+    compViewStyle: 'table', // 'table' | 'cards' | 'groups'
+    compSort: 'pct_desc',
+    staffSort: 'dt_desc',
+    realtime: false,
+    shiftReportType: 'dau_ca',
+    mode: 'management_full', // 'management_full' | 'staff_personal'
+    stores: [],
+    activeStore: null,
+    caiDat: {},
+    policies: { allow_staff_board_view: false },
+    ngay: '',
+    dataVersion: 0,
+    duLieu: {},
+    monthDays: {},
+    availableDates: [],
+    personalData: null,
+    readonlyBoard: null,
+    aiBriefingText: '',
+    vtbResult: null,
+    inventoryRows: [],
+    inventoryQuery: '',
+    lineConfig: { groups: [], schedules: [], cho_dung_bot: false },
+    fbPages: [],
+    ocrQueue: [],
+    pendingOcrSections: null,
+    offlineCached: false,
+  };
+
+  const el = (id) => document.getElementById(id);
+
+  function esc(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function toast(msg) {
+    if (typeof window.showToast === 'function') {
+      window.showToast(msg);
+    }
+  }
+
+  /* ==================== 1. NHẬN DIỆN & CHUYỂN GIAO DIỆN KÉP PC vs PWA ==================== */
+
+  function isStandalonePwa() {
+    try {
+      return (
+        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+        window.navigator.standalone === true
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function loadShellPref() {
+    try {
+      const v = localStorage.getItem(SHELL_PREF_KEY);
+      if (v === 'pc' || v === 'pwa' || v === 'auto') return v;
+    } catch {}
+    return 'auto';
+  }
+
+  function computeEffectiveShell(pref) {
+    if (pref === 'pc') return 'pc';
+    if (pref === 'pwa') return 'pwa';
+    if (isStandalonePwa()) return 'pwa';
+    return window.innerWidth >= 1024 ? 'pc' : 'pwa';
+  }
+
+  function applyShellMode(nextPref) {
+    if (nextPref) {
+      hubState.shellPref = nextPref;
+      try {
+        localStorage.setItem(SHELL_PREF_KEY, nextPref);
+      } catch {}
+    } else {
+      hubState.shellPref = loadShellPref();
+    }
+    const prevEffective = hubState.effectiveShell;
+    hubState.effectiveShell = computeEffectiveShell(hubState.shellPref);
+
+    document.documentElement.setAttribute('data-shell', hubState.effectiveShell);
+    document.documentElement.setAttribute('data-shell-pref', hubState.shellPref);
+
+    const pill = el('topbar-shell-switch');
+    if (pill) {
+      const label =
+        hubState.effectiveShell === 'pc'
+          ? `💻 Bản PC${hubState.shellPref === 'auto' ? ' (Tự động)' : ''}`
+          : `📱 Bản PWA${hubState.shellPref === 'auto' ? ' (Tự động)' : ''}`;
+      pill.textContent = label;
+      pill.title = 'Bấm để chuyển chế độ giao diện: Tự động / Bàn làm việc PC / Di động PWA';
+    }
+
+    document.querySelectorAll('[data-shell-choice]').forEach((btn) => {
+      btn.classList.toggle('selected', btn.dataset.shellChoice === hubState.shellPref);
+    });
+
+    renderPwaBottomNav();
+    if (prevEffective !== hubState.effectiveShell && !el('view-dmx-hub')?.classList.contains('hidden')) {
+      renderHubWorkspace();
+    }
+  }
+
+  function cycleShellPref() {
+    const order = ['auto', 'pc', 'pwa'];
+    const next = order[(order.indexOf(hubState.shellPref) + 1) % order.length];
+    applyShellMode(next);
+    const names = {
+      auto: `Chế độ Tự động (đang hiển thị ${hubState.effectiveShell === 'pc' ? 'Bản PC màn hình lớn' : 'Bản PWA di động'})`,
+      pc: 'Đã chuyển sang Giao diện Bàn làm việc PC màn hình lớn.',
+      pwa: 'Đã chuyển sang Giao diện Di động PWA gọn nhẹ.',
+    };
+    toast(names[next]);
+  }
+
+  function renderPwaBottomNav() {
+    const bar = el('pwa-bottom-nav');
+    if (!bar) return;
+    const user = window.state?.user;
+    if (!user || hubState.effectiveShell !== 'pwa') {
+      bar.classList.add('hidden');
+      return;
+    }
+
+    const role = user.role;
+    const isGuest = role === 'guest' || role === 'pg_manager';
+    const isStaffOnly = role === 'user';
+    const curHash = window.location.hash || (isGuest ? '#pg-schedule' : '#hub-overview');
+
+    let items = [];
+    if (isGuest) {
+      items = [
+        { key: '#pg-schedule', icon: '📅', label: 'Lịch PG' },
+        { key: '#checkin', icon: '📍', label: 'Check-in GPS' },
+        { key: '__settings__', icon: '🎨', label: 'Giao diện' },
+      ];
+    } else if (isStaffOnly) {
+      items = [
+        { key: '#hub-my-card', icon: '🏅', label: 'Cá nhân' },
+        { key: '#coupons', icon: '🎟️', label: 'Coupon' },
+        { key: '#orders', icon: '📦', label: 'Đơn xa' },
+        { key: '#staff-schedule', icon: '📅', label: 'Lịch NV' },
+        { key: '__drawer__', icon: '☰', label: 'Thêm' },
+      ];
+    } else {
+      items = [
+        { key: '#hub-overview', icon: '📊', label: 'Tổng quan' },
+        { key: '#hub-competition', icon: '🏆', label: 'Thi đua' },
+        { key: '#hub-staff', icon: '👥', label: 'Nhân viên' },
+        { key: '#hub-ocr', icon: '📷', label: 'Quét số' },
+        { key: '__drawer__', icon: '☰', label: 'Nghiệp vụ' },
+      ];
+    }
+
+    bar.classList.remove('hidden');
+    bar.innerHTML = items
+      .map((it) => {
+        const active = curHash === it.key || (it.key === '#hub-overview' && curHash === '#dmx-hub');
+        return `
+          <button type="button" class="pwa-tab-btn${active ? ' active' : ''}" data-pwa-nav="${esc(it.key)}">
+            <span class="pwa-tab-icon">${it.icon}</span>
+            <span class="pwa-tab-lbl">${esc(it.label)}</span>
+          </button>
+        `;
+      })
+      .join('');
+
+    bar.querySelectorAll('[data-pwa-nav]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.pwaNav;
+        if (target === '__drawer__') {
+          el('btn-open-drawer')?.click();
+        } else if (target === '__settings__') {
+          el('nav-settings')?.click();
+        } else {
+          window.location.hash = target;
+        }
+      });
+    });
+  }
+
+  /* ==================== 2. TẢI & ĐỒNG BỘ DỮ LIỆU HUB ==================== */
+
+  function saveOfflineSnapshot(key, payload) {
+    try {
+      localStorage.setItem(`${HUB_CACHE_PREFIX}${key}`, JSON.stringify({ ts: Date.now(), payload }));
+    } catch {}
+  }
+
+  function readOfflineSnapshot(key) {
+    try {
+      const raw = localStorage.getItem(`${HUB_CACHE_PREFIX}${key}`);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function loadHubBootstrap({ storeId = '', ngay = '', silent = false } = {}) {
+    const user = window.state?.user;
+    if (!user || user.role === 'guest' || user.role === 'pg_manager') return;
+
+    const cacheKey = `${user.tenant_id || 'dung'}:${user.username}:${storeId || 'default'}`;
+    if (!silent) {
+      hubState.loading = true;
+      renderHubWorkspace();
+    }
+
+    try {
+      const qs = new URLSearchParams();
+      if (storeId) qs.set('store_id', storeId);
+      if (ngay) qs.set('ngay', ngay);
+      const url = `/api/hub/bootstrap${qs.toString() ? `?${qs.toString()}` : ''}`;
+      const data = await window.apiFetch(url);
+
+      hubState.offlineCached = false;
+      hubState.mode = data.mode;
+      hubState.policies = data.policies || { allow_staff_board_view: false };
+
+      if (data.mode === 'staff_personal') {
+        hubState.personalData = data.personal;
+        hubState.readonlyBoard = data.readonly_board || null;
+        if (hubState.readonlyBoard) {
+          hubState.activeStore = hubState.readonlyBoard.store;
+          hubState.caiDat = hubState.readonlyBoard.cai_dat || {};
+          hubState.ngay = hubState.readonlyBoard.ngay || '';
+          hubState.duLieu = hubState.readonlyBoard.du_lieu || {};
+          hubState.availableDates = hubState.readonlyBoard.available_dates || [];
+        }
+        if (hubState.activeTab !== 'my-card' && !(hubState.policies.allow_staff_board_view && (hubState.activeTab === 'competition' || hubState.activeTab === 'staff'))) {
+          hubState.activeTab = 'my-card';
+        }
+      } else {
+        hubState.stores = Array.isArray(data.stores) ? data.stores : [];
+        hubState.activeStore = data.active_store || hubState.stores[0] || null;
+        hubState.caiDat = data.cai_dat || {};
+        const ds = data.dataset || {};
+        hubState.ngay = ds.ngay || new Date().toISOString().slice(0, 10);
+        hubState.dataVersion = Number(ds.data_version || 0);
+        hubState.duLieu = ds.du_lieu || {};
+        hubState.monthDays = ds.month_days || {};
+        hubState.availableDates = ds.available_dates || [];
+      }
+
+      saveOfflineSnapshot(cacheKey, data);
+    } catch (err) {
+      const snap = readOfflineSnapshot(cacheKey);
+      if (snap?.payload) {
+        const data = snap.payload;
+        hubState.offlineCached = true;
+        hubState.mode = data.mode;
+        hubState.policies = data.policies || {};
+        if (data.mode === 'staff_personal') {
+          hubState.personalData = data.personal;
+          hubState.readonlyBoard = data.readonly_board || null;
+        } else {
+          hubState.stores = data.stores || [];
+          hubState.activeStore = data.active_store || null;
+          hubState.caiDat = data.cai_dat || {};
+          hubState.ngay = data.dataset?.ngay || '';
+          hubState.dataVersion = Number(data.dataset?.data_version || 0);
+          hubState.duLieu = data.dataset?.du_lieu || {};
+          hubState.monthDays = data.dataset?.month_days || {};
+        }
+        toast('Đang hiển thị số liệu lưu đệm trên máy (tạm mất kết nối mạng).');
+      } else {
+        toast(err.message || 'Không thể tải dữ liệu ĐMX Hub.');
+      }
+    } finally {
+      hubState.loading = false;
+      renderHubWorkspace();
+    }
+  }
+
+  async function saveDaySections(sections, { caiDatPatch = null, mergeNestedMaps = false, strictVersion = false, successMsg = 'Đã lưu đồng bộ lên D1!' } = {}) {
+    if (!hubState.activeStore) return false;
+    try {
+      const body = {
+        store_id: hubState.activeStore.id,
+        ngay: hubState.ngay,
+        expected_version: hubState.dataVersion || undefined,
+        strict_version: strictVersion,
+        merge_nested_maps: mergeNestedMaps,
+      };
+      if (sections) body.sections = sections;
+      if (caiDatPatch) body.cai_dat_patch = caiDatPatch;
+
+      const res = await fetch('/api/hub/day', {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (res.status === 409 && data.conflict) {
+        const confirmForce = confirm(
+          `${data.error}\n\nBấm OK để gộp/ghi nhận bản sửa hiện tại của bạn, hoặc Cancel để nạp lại dữ liệu mới nhất từ máy chủ.`
+        );
+        if (!confirmForce) {
+          await loadHubBootstrap({ storeId: hubState.activeStore.id, ngay: hubState.ngay });
+          return false;
+        }
+        const retry = await window.apiFetch('/api/hub/day', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...body, force: true }),
+        });
+        applySavedResponse(retry);
+        toast(successMsg);
+        return true;
+      }
+
+      if (!res.ok) {
+        throw new Error(data.error || `Lỗi lưu dữ liệu (${res.status})`);
+      }
+
+      applySavedResponse(data);
+      toast(successMsg);
+      return true;
+    } catch (err) {
+      toast(err.message);
+      return false;
+    }
+  }
+
+  function applySavedResponse(data) {
+    if (data.data_version) hubState.dataVersion = Number(data.data_version);
+    if (data.du_lieu && typeof data.du_lieu === 'object') {
+      hubState.duLieu = data.du_lieu;
+      if (hubState.ngay) {
+        hubState.monthDays = { ...hubState.monthDays, [hubState.ngay]: data.du_lieu };
+      }
+    }
+    if (data.cai_dat && typeof data.cai_dat === 'object') {
+      hubState.caiDat = data.cai_dat;
+    }
+    renderHubWorkspace();
+  }
+
+  /* ==================== 3. RENDER GIAO DIỆN TỔNG THỂ HUB ==================== */
+
+  function openHubTab(tabKey) {
+    const user = window.state?.user;
+    if (!user || user.role === 'guest' || user.role === 'pg_manager') return;
+
+    if (user.role === 'user') {
+      if (tabKey === 'competition' || tabKey === 'staff') {
+        hubState.activeTab = tabKey;
+      } else {
+        hubState.activeTab = 'my-card';
+      }
+    } else {
+      if (tabKey === 'automation' && user.role !== 'admin' && !user.is_super_admin) {
+        toast('Chỉ Chủ siêu thị (Admin) mới truy cập mục LINE Bot, Fanpage AI & Cấu hình gốc.');
+        hubState.activeTab = 'overview';
+      } else {
+        hubState.activeTab = tabKey || 'overview';
+      }
+    }
+
+    renderPwaBottomNav();
+    if (!hubState.initialized || (!hubState.activeStore && !hubState.personalData)) {
+      hubState.initialized = true;
+      loadHubBootstrap();
+    } else {
+      renderHubWorkspace();
+      if (hubState.activeTab === 'automation') {
+        loadAutomationConfigs();
+      }
+      if (hubState.activeTab === 'my-card' && user.role !== 'user' && !hubState.personalData) {
+        loadPersonalPreviewForManager();
+      }
+    }
+  }
+
+  async function loadPersonalPreviewForManager(maNVOverride = '') {
+    try {
+      const rk = window.DMXHubCore.computeEmployeeRanking(hubState.duLieu, hubState.caiDat, { realtime: false });
+      const targetMa = maNVOverride || userMaOrFirst(rk.rows);
+      if (!targetMa) return;
+      const data = await window.apiFetch(`/api/hub/my-performance?ma_nv=${encodeURIComponent(targetMa)}&ngay=${encodeURIComponent(hubState.ngay)}`);
+      hubState.personalData = data;
+      renderHubWorkspace();
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  function userMaOrFirst(rows) {
+    if (window.state?.user?.ma_nv) return window.state.user.ma_nv;
+    return rows?.[0]?.maNV || '';
+  }
+
+  function renderHubWorkspace() {
+    const root = el('dmx-hub-root');
+    if (!root) return;
+    const user = window.state?.user;
+    if (!user) return;
+
+    if (hubState.loading && !hubState.activeStore && !hubState.personalData) {
+      root.innerHTML = `<div class="hub-loading-card">⏳ Đang đồng bộ dữ liệu siêu thị từ Cloudflare D1...</div>`;
+      return;
+    }
+
+    const isPC = hubState.effectiveShell === 'pc';
+    const isAdmin = user.role === 'admin' || user.is_super_admin === true;
+    const isStaffOnly = user.role === 'user';
+
+    // Thanh tab nội bộ của ĐMX Hub
+    const tabs = isStaffOnly
+      ? [
+          { key: 'my-card', label: '🏅 Thẻ Thành Tích & AI Cá Nhân' },
+          ...(hubState.policies?.allow_staff_board_view
+            ? [
+                { key: 'competition', label: '🏆 Thi Đua Siêu Thị (Chỉ xem)' },
+                { key: 'staff', label: '👥 BXH Nhân Viên (Chỉ xem)' },
+              ]
+            : []),
+        ]
+      : [
+          { key: 'overview', label: isPC ? '📊 Tổng quan & Báo cáo Ca' : '📊 Tổng quan' },
+          { key: 'ocr', label: isPC ? '📷 Nhập số & Quét ảnh AI' : '📷 Quét số' },
+          { key: 'competition', label: isPC ? '🏆 Thi đua & Thi đua Tỉnh' : '🏆 Thi đua' },
+          { key: 'staff', label: isPC ? '👥 Nhân viên, Sức khỏe & Event' : '👥 Nhân viên' },
+          { key: 'my-card', label: isPC ? '🏅 Xem thẻ Cá nhân NV' : '🏅 Thẻ NV' },
+          ...(isAdmin ? [{ key: 'automation', label: isPC ? '🤖 LINE Bot, Fanpage AI & Cài đặt ST' : '🤖 Bot & ST' }] : []),
+        ];
+
+    const contextBarHtml = isStaffOnly && !hubState.policies?.allow_staff_board_view
+      ? renderStaffPersonalBanner()
+      : renderManagementContextBar(isPC, isAdmin, isStaffOnly);
+
+    const tabsHtml = `
+      <div class="hub-subnav">
+        ${tabs
+          .map(
+            (t) =>
+              `<button type="button" class="hub-subnav-btn${hubState.activeTab === t.key ? ' active' : ''}" data-hub-tab="${t.key}">${t.label}</button>`
+          )
+          .join('')}
+      </div>
+    `;
+
+    let bodyHtml = '';
+    if (hubState.activeTab === 'my-card') {
+      bodyHtml = renderPersonalPerformanceTab(isPC, isStaffOnly);
+    } else if (hubState.activeTab === 'ocr' && !isStaffOnly) {
+      bodyHtml = renderOcrAndInputTab(isPC);
+    } else if (hubState.activeTab === 'competition') {
+      bodyHtml = renderCompetitionTab(isPC, isStaffOnly);
+    } else if (hubState.activeTab === 'staff') {
+      bodyHtml = renderStaffHealthEventTab(isPC, isStaffOnly);
+    } else if (hubState.activeTab === 'automation' && isAdmin) {
+      bodyHtml = renderAutomationAndStoreSettingsTab(isPC);
+    } else {
+      bodyHtml = renderOverviewTab(isPC);
+    }
+
+    root.innerHTML = `
+      <div class="hub-shell-badge-strip">
+        <span>${
+          isPC
+            ? '💻 Giao diện Bàn làm việc PC màn hình lớn — Bảng rộng đa cột, sửa ô trực tiếp & kéo-thả hàng loạt'
+            : '📱 Giao diện Di động PWA — Thẻ rút gọn tối ưu một tay, chụp Camera trực tiếp & chia sẻ nhanh'
+        }</span>
+        ${hubState.offlineCached ? '<span class="hub-offline-pill">⚡ Bản lưu đệm Offline</span>' : ''}
+      </div>
+      ${contextBarHtml}
+      ${tabsHtml}
+      <div class="hub-tab-panel">${bodyHtml}</div>
+    `;
+
+    bindHubEvents(root);
+  }
+
+  function renderStaffPersonalBanner() {
+    const p = hubState.personalData;
+    return `
+      <div class="hub-context-bar hub-context-staff">
+        <div>
+          <strong>👤 Hồ sơ Nhân viên ĐMX: ${esc(window.state?.user?.display_name || window.state?.user?.username)}</strong>
+          <span class="hub-ver-pill">${p?.ma_nv ? `MSNV: ${esc(p.ma_nv)}` : 'Chưa gắn MSNV'}</span>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-refresh">🔄 Làm mới số liệu</button>
+      </div>
+    `;
+  }
+
+  function renderManagementContextBar(isPC, isAdmin, isReadonly) {
+    const stores = hubState.stores || [];
+    const curSid = hubState.activeStore?.id || '';
+    const storeOptions = stores
+      .map((s) => {
+        const ownerSuffix = !s.is_own_tenant && s.owner_username ? ` [${s.owner_username.toUpperCase()}]` : '';
+        return `<option value="${esc(s.id)}"${s.id === curSid ? ' selected' : ''}>🏢 ${esc(s.ten_sieu_thi)} (${esc(s.ma_sieu_thi)})${esc(ownerSuffix)}</option>`;
+      })
+      .join('');
+
+    return `
+      <div class="hub-context-bar">
+        <div class="hub-ctx-left">
+          ${
+            !isReadonly
+              ? `<select id="hub-store-select" class="hub-select" aria-label="Chọn siêu thị">${storeOptions}</select>`
+              : `<strong>🏢 ${esc(hubState.activeStore?.ten_sieu_thi || 'Siêu thị')}</strong>`
+          }
+          ${isAdmin && !isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-add-store" title="Thêm siêu thị mới">+ ST</button>` : ''}
+          <div class="hub-date-group">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-prev-day" title="Ngày trước">◀</button>
+            <input type="date" id="hub-date-input" class="hub-date-input" value="${esc(hubState.ngay)}" />
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-next-day" title="Ngày sau">▶</button>
+          </div>
+          <div class="hub-mode-seg">
+            <button type="button" class="hub-seg-btn${!hubState.realtime ? ' active' : ''}" data-hub-rt="0">📊 Lũy kế</button>
+            <button type="button" class="hub-seg-btn${hubState.realtime ? ' active' : ''}" data-hub-rt="1">⚡ Realtime</button>
+          </div>
+          ${hubState.dataVersion > 0 ? `<span class="hub-ver-pill" title="Mã phiên bản chống ghi đè chéo App - Web">Đồng bộ v${hubState.dataVersion}</span>` : ''}
+        </div>
+        <div class="hub-ctx-right">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-export-png">🖼️ Xuất ảnh</button>
+          ${isPC && !isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-export-xlsx">📗 Excel</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-refresh" title="Tải lại từ D1">🔄</button>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ==================== 4. TAB TỔNG QUAN & BÁO CÁO CA ==================== */
+
+  function renderOverviewTab(isPC) {
+    const C = window.DMXHubCore;
+    const ov = C.computeRevenueOverview(hubState.duLieu, hubState.caiDat, hubState.ngay, { realtime: hubState.realtime });
+    const td = C.computeCompetitionBoard(hubState.duLieu, hubState.caiDat, hubState.ngay, { realtime: hubState.realtime });
+    const rk = C.computeEmployeeRanking(hubState.duLieu, hubState.caiDat, { realtime: hubState.realtime });
+    const shiftText = C.buildShiftReportText(hubState.duLieu, hubState.caiDat, hubState.ngay, hubState.shiftReportType);
+
+    const pctMain = hubState.realtime ? ov.ptHTQD : ov.ptDuKienQD;
+    const pctClass = pctMain >= 100 ? 'hub-good' : pctMain >= 85 ? 'hub-warn' : 'hub-bad';
+
+    const kpiHtml = `
+      <div class="hub-kpi-grid">
+        <div class="hub-kpi-card hub-kpi-primary">
+          <span class="hub-kpi-lbl">DOANH THU QUY ĐỔI (${hubState.realtime ? 'REALTIME' : 'LŨY KẾ'})</span>
+          <strong class="hub-kpi-val">${C.fmtNum(ov.dtQD)} <small>tr</small></strong>
+          <span class="hub-kpi-sub">Target (${C.fmtNum(ov.ptAdj, 0)}%): <b>${C.fmtNum(ov.targetQD)} tr</b></span>
+        </div>
+        <div class="hub-kpi-card">
+          <span class="hub-kpi-lbl">${hubState.realtime ? '% HOÀN THÀNH NGÀY' : 'DỰ KIẾN CUỐI THÁNG'}</span>
+          <strong class="hub-kpi-val ${pctClass}">${C.fmtPct(pctMain)}</strong>
+          <span class="hub-kpi-sub">${hubState.realtime ? `Còn thiếu: ${C.fmtNum(ov.conThieuQD)} tr` : `Dự kiến: ${C.fmtNum(ov.duKienQD)} tr`}</span>
+        </div>
+        <div class="hub-kpi-card">
+          <span class="hub-kpi-lbl">DOANH THU THỰC &amp; TỶ LỆ QĐ</span>
+          <strong class="hub-kpi-val">${C.fmtNum(ov.dtThuc)} <small>tr</small></strong>
+          <span class="hub-kpi-sub">Hệ số QĐ: <b>${C.fmtPct(ov.tyLeQD, 0)}</b> · Trả chậm: <b>${C.fmtPct(ov.phanTramTraGop)}</b></span>
+        </div>
+        <div class="hub-kpi-card">
+          <span class="hub-kpi-lbl">KHÁCH HÀNG &amp; THI ĐUA</span>
+          <strong class="hub-kpi-val">${td.soMonDat}/${td.tongMonCoTarget} <small>môn đạt</small></strong>
+          <span class="hub-kpi-sub">${C.fmtNum(ov.soBill, 0)} Bill / ${C.fmtNum(ov.luotKhach, 0)} Khách · PVTC ${C.fmtPct(ov.phanTramPVTC)}</span>
+        </div>
+      </div>
+    `;
+
+    // Trên PC màn hình lớn: hiển thị Split-View 2 cột (Trái: Top Ngành hàng & Top/Bottom NV; Phải: Báo cáo Ca & Bản tin AI)
+    const topSubjects = td.rows.slice(0, isPC ? 8 : 4);
+    const topStaff = rk.rows.slice(0, isPC ? 6 : 4);
+
+    const quickBoardsHtml = `
+      <div class="hub-card">
+        <div class="hub-card-head">
+          <h3>🔥 Tiến độ Nhóm hàng &amp; Nhân sự nổi bật</h3>
+          <span class="muted">${rk.totalStaff} NV (Quy tắc ${rk.quota.topCount} Top / ${rk.quota.bottomCount} Bottom)</span>
+        </div>
+        <div class="${isPC ? 'hub-split-2' : 'hub-stack'}">
+          <div>
+            <h4 class="hub-mini-title">Ngành hàng trọng tâm (${td.soMonDat}/${td.tongMonCoTarget} đạt)</h4>
+            ${
+              topSubjects.length
+                ? topSubjects
+                    .map((m) => {
+                      const p = hubState.realtime ? m.phanTramHT : m.phanTramDuBao;
+                      return `
+                        <div class="hub-mini-row">
+                          <span>${m.isStarred ? '⭐ ' : ''}${esc(m.tenNganhHang)}</span>
+                          <b>${C.fmtNum(m.thucHien)}/${C.fmtNum(m.target)} <span class="hub-pill ${p >= 100 ? 'ok' : p >= 85 ? 'warn' : 'bad'}">${C.fmtPct(p)}</span></b>
+                        </div>
+                      `;
+                    })
+                    .join('')
+                : '<p class="muted">Chưa có dữ liệu thi đua ngày này. Bấm "Quét số" để nạp ảnh báo cáo.</p>'
+            }
+          </div>
+          <div>
+            <h4 class="hub-mini-title">Dẫn đầu Doanh thu Nhân viên</h4>
+            ${
+              topStaff.length
+                ? topStaff
+                    .map(
+                      (nv) => `
+                        <div class="hub-mini-row ${nv.isTop ? 'row-top' : nv.isBottom ? 'row-bot' : ''}">
+                          <span><b>${esc(nv.medalText)}</b> ${esc(nv.hoTen)} <small class="muted">(${esc(nv.maNV)})</small></span>
+                          <b>${C.fmtNum(nv.dtQD)} tr ${nv.phanTramHTDT !== null ? `<span class="hub-pill ${nv.phanTramHTDT >= 100 ? 'ok' : 'warn'}">${C.fmtPct(nv.phanTramHTDT)}</span>` : ''}</b>
+                        </div>
+                      `
+                    )
+                    .join('')
+                : '<p class="muted">Chưa có dữ liệu doanh thu nhân viên.</p>'
+            }
+          </div>
+        </div>
+      </div>
+    `;
+
+    const shiftAndAiHtml = `
+      <div class="hub-card">
+        <div class="hub-card-head">
+          <h3>📋 Mẫu Báo Cáo Ca &amp; Bản Tin Phân Tích AI</h3>
+          <div class="hub-btn-row">
+            <button type="button" class="btn btn-ghost btn-sm${hubState.shiftReportType === 'dau_ca' ? ' active-btn' : ''}" data-shift-type="dau_ca">🌅 Đầu ca</button>
+            <button type="button" class="btn btn-ghost btn-sm${hubState.shiftReportType === 'cuoi_ca' ? ' active-btn' : ''}" data-shift-type="cuoi_ca">🌙 Cuối ca</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-hub-copy-shift">📋 Copy báo cáo</button>
+          </div>
+        </div>
+        <textarea id="hub-shift-report-box" class="hub-report-textarea" rows="${isPC ? 11 : 8}" readonly>${esc(shiftText)}</textarea>
+        <div class="hub-ai-box">
+          <div class="hub-ai-head">
+            <strong>✨ Chuyên gia AI nhận định &amp; gợi ý hành động trong ca</strong>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-run-ai-briefing">🤖 Phân tích AI ngay</button>
+          </div>
+          <div id="hub-ai-briefing-out" class="hub-ai-content">${
+            hubState.aiBriefingText
+              ? esc(hubState.aiBriefingText).replace(/\n/g, '<br/>')
+              : '<span class="muted">Bấm "Phân tích AI ngay" để Gemini tổng hợp điểm nghẽn ngành hàng và nhân sự cần kèm cặp.</span>'
+          }</div>
+        </div>
+      </div>
+    `;
+
+    return `
+      ${kpiHtml}
+      <div class="${isPC ? 'hub-overview-pc-grid' : 'hub-stack'}">
+        <div>${quickBoardsHtml}</div>
+        <div>${shiftAndAiHtml}</div>
+      </div>
+    `;
+  }
+
+  /* ==================== 5. TAB NHẬP SỐ & QUÉT ẢNH AI GEMINI ==================== */
+
+  function renderOcrAndInputTab(isPC) {
+    const C = window.DMXHubCore;
+    const rev = (hubState.realtime ? hubState.duLieu?.doanhThuRealtime : hubState.duLieu?.doanhThu) || {};
+
+    return `
+      <div class="${isPC ? 'hub-split-2' : 'hub-stack'}">
+        <div class="hub-card">
+          <div class="hub-card-head">
+            <h3>📷 Quét ảnh Báo cáo bằng Gemini Flash AI</h3>
+            <span class="muted">Tự nhận diện Lũy kế / Realtime &amp; 7 loại bảng ĐMX</span>
+          </div>
+          ${
+            isPC
+              ? `
+                <div id="hub-ocr-dropzone" class="hub-dropzone">
+                  <div class="hub-drop-title">📂 Kéo-thả nhiều ảnh báo cáo vào đây hoặc nhấn <code>Ctrl + V</code> để dán ảnh chụp màn hình</div>
+                  <div class="muted">Ảnh được nén trực tiếp trên trình duyệt và xử lý trên RAM Worker — không lưu rác vào R2</div>
+                  <input type="file" id="hub-ocr-files" accept="image/*" multiple class="hidden" />
+                  <button type="button" class="btn btn-primary" id="btn-hub-pick-ocr" style="margin-top:10px">Chọn nhiều ảnh từ máy tính</button>
+                </div>
+              `
+              : `
+                <div class="hub-pwa-camera-box">
+                  <input type="file" id="hub-ocr-camera" accept="image/*" capture="environment" class="hidden" />
+                  <input type="file" id="hub-ocr-files" accept="image/*" multiple class="hidden" />
+                  <button type="button" class="btn btn-primary btn-full hub-big-cam-btn" id="btn-hub-open-camera">📸 Mở Camera chụp bảng số BI</button>
+                  <button type="button" class="btn btn-ghost btn-full" id="btn-hub-pick-ocr" style="margin-top:8px">🖼️ Chọn ảnh có sẵn trong Thư viện</button>
+                </div>
+              `
+          }
+          <div id="hub-ocr-status-list" class="hub-ocr-queue">
+            ${hubState.ocrQueue
+              .map(
+                (q) => `
+                  <div class="hub-ocr-item ${q.status}">
+                    <span>${esc(q.name)}</span>
+                    <b>${esc(q.message)}</b>
+                  </div>
+                `
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="hub-card">
+          <div class="hub-card-head">
+            <h3>✏️ Nhập / Chỉnh nhanh Chỉ số Doanh thu (${hubState.realtime ? 'Realtime' : 'Lũy kế'})</h3>
+            <span class="muted">Cập nhật phân vùng độc lập — không đè bảng khác</span>
+          </div>
+          <form id="hub-manual-rev-form" class="hub-form-grid">
+            <div class="field">
+              <label>DT Quy đổi (tr)</label>
+              <input type="number" step="0.01" id="inp-dt-qd" value="${C.num(rev.doanhThuQuyDoi)}" />
+            </div>
+            <div class="field">
+              <label>Target Quy đổi gốc (tr)</label>
+              <input type="number" step="0.01" id="inp-tg-qd" value="${C.num(rev.targetQuyDoi)}" />
+            </div>
+            <div class="field">
+              <label>DT Dự kiến QĐ (tr)</label>
+              <input type="number" step="0.01" id="inp-dk-qd" value="${C.num(rev.duKienQuyDoi)}" />
+            </div>
+            <div class="field">
+              <label>DT Thực (tr)</label>
+              <input type="number" step="0.01" id="inp-dt-thuc" value="${C.num(rev.doanhThuThuc)}" />
+            </div>
+            <div class="field">
+              <label>% Trả chậm / Trả góp</label>
+              <input type="number" step="0.1" id="inp-tra-gop" value="${C.num(rev.phanTramTraGop)}" />
+            </div>
+            <div class="field">
+              <label>Số Bill / Lượt khách</label>
+              <div style="display:flex;gap:6px">
+                <input type="number" step="1" id="inp-so-bill" placeholder="Bill" value="${C.num(rev.soBill)}" />
+                <input type="number" step="1" id="inp-luot-khach" placeholder="Khách" value="${C.num(rev.luotKhach)}" />
+              </div>
+            </div>
+            <div class="field" style="grid-column: 1 / -1">
+              <button type="submit" class="btn btn-primary btn-full">💾 Lưu phân vùng Doanh thu ${hubState.realtime ? 'Realtime' : 'Lũy kế'}</button>
+            </div>
+          </form>
+
+          <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+            <h4 class="hub-mini-title">📋 Dán nhanh bảng copy từ Excel / BI (Thi đua hoặc Nhân viên)</h4>
+            <div style="display:flex;gap:8px;margin-bottom:8px">
+              <select id="hub-tsv-type" class="hub-select">
+                <option value="thi_dua">Bảng Thi đua ngành hàng (Tên môn | Thực hiện | Target)</option>
+                <option value="nhan_vien">Bảng Doanh thu Nhân viên (Mã NV | Họ tên | DT QĐ | SL)</option>
+              </select>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-hub-apply-tsv">Nạp &amp; Lưu</button>
+            </div>
+            <textarea id="hub-tsv-input" class="hub-report-textarea" rows="4" placeholder="Dán các dòng copy từ Excel vào đây..."></textarea>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ==================== 6. TAB BẢNG THI ĐUA, THI ĐUA TỈNH (VTB) & TỒN KHO ==================== */
+
+  function renderCompetitionTab(isPC, isReadonly) {
+    const C = window.DMXHubCore;
+    const subNav = `
+      <div class="hub-pill-tabs">
+        <button type="button" class="hub-pill-tab${hubState.compSubTab === 'store' ? ' active' : ''}" data-comp-sub="store">🏆 Thi đua Ngành hàng</button>
+        ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.compSubTab === 'vtb' ? ' active' : ''}" data-comp-sub="vtb">🏅 Thi đua Tỉnh (VTB)</button>` : ''}
+        ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.compSubTab === 'inventory' ? ' active' : ''}" data-comp-sub="inventory">📦 Lọc Tồn kho Excel</button>` : ''}
+      </div>
+    `;
+
+    if (hubState.compSubTab === 'vtb' && !isReadonly) {
+      const vtb = hubState.vtbResult || hubState.duLieu?.thiDuaTinh || null;
+      return `
+        ${subNav}
+        <div class="hub-card">
+          <div class="hub-card-head">
+            <div>
+              <h3>🏅 Phân tích File Excel Thi Đua Tỉnh (VTB — Top 35% / Giữa / Bottom)</h3>
+              <p class="muted">Đọc trực tiếp file .xlsx / .csv thi đua vùng, tự xếp hạng và đánh dấu Top 35% siêu thị dẫn đầu</p>
+            </div>
+            <div>
+              <input type="file" id="hub-vtb-file" accept=".xlsx,.xls,.csv" class="hidden" />
+              <button type="button" class="btn btn-primary btn-sm" id="btn-hub-pick-vtb">📂 Nạp file Excel Thi đua Tỉnh</button>
+            </div>
+          </div>
+          ${
+            vtb?.stores?.length
+              ? `
+                <div class="table-wrap">
+                  <table class="data-table hub-dense-table">
+                    <thead>
+                      <tr>
+                        <th>Hạng</th>
+                        <th>Siêu thị</th>
+                        <th style="text-align:right">Thực hiện</th>
+                        <th style="text-align:right">Target</th>
+                        <th style="text-align:center">% Hoàn thành</th>
+                        <th style="text-align:center">Nhóm vùng</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${vtb.stores
+                        .map(
+                          (s) => `
+                            <tr class="${s.nhom === 'TOP 35%' ? 'hub-tr-top1' : s.nhom === 'BOTTOM' ? 'hub-tr-bot1' : ''}">
+                              <td><b>#${s.hang}</b></td>
+                              <td><b>${esc(s.tenSieuThi)}</b></td>
+                              <td style="text-align:right">${C.fmtNum(s.thucHien)}</td>
+                              <td style="text-align:right">${C.fmtNum(s.target)}</td>
+                              <td style="text-align:center"><b>${C.fmtPct(s.phanTramHT)}</b></td>
+                              <td style="text-align:center"><span class="hub-pill ${s.nhom === 'TOP 35%' ? 'ok' : s.nhom === 'BOTTOM' ? 'bad' : 'warn'}">${esc(s.nhom)}</span></td>
+                            </tr>
+                          `
+                        )
+                        .join('')}
+                    </tbody>
+                  </table>
+                </div>
+              `
+              : '<div class="empty-state">Hãy chọn file Excel (.xlsx / .csv) Thi đua Tỉnh để xem bảng xếp hạng toàn vùng.</div>'
+          }
+        </div>
+      `;
+    }
+
+    if (hubState.compSubTab === 'inventory' && !isReadonly) {
+      const rows = hubState.inventoryRows || [];
+      const q = hubState.inventoryQuery.trim().toLowerCase();
+      const filtered = q ? rows.filter((r) => r.search.includes(q)).slice(0, 150) : rows.slice(0, 150);
+      return `
+        ${subNav}
+        <div class="hub-card">
+          <div class="hub-card-head">
+            <h3>📦 Lọc Dữ liệu Tồn kho Siêu thị (.xlsx / .csv)</h3>
+            <div class="hub-btn-row">
+              <input type="search" id="hub-inv-search" class="hub-input-sm" placeholder="Tìm tên SP, model, ngành hàng..." value="${esc(hubState.inventoryQuery)}" />
+              <input type="file" id="hub-inv-file" accept=".xlsx,.xls,.csv" class="hidden" />
+              <button type="button" class="btn btn-primary btn-sm" id="btn-hub-pick-inv">📂 Nạp Excel Tồn kho</button>
+            </div>
+          </div>
+          ${
+            filtered.length
+              ? `
+                <p class="muted">Hiển thị ${filtered.length}/${rows.length} dòng khớp bộ lọc</p>
+                <div class="table-wrap">
+                  <table class="data-table hub-dense-table">
+                    <tbody>
+                      ${filtered
+                        .map((r) => `<tr>${r.cells.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`)
+                        .join('')}
+                    </tbody>
+                  </table>
+                </div>
+              `
+              : '<div class="empty-state">Nạp file Excel tồn kho ERP để tra cứu nhanh model tồn tại siêu thị.</div>'
+          }
+        </div>
+      `;
+    }
+
+    const td = C.computeCompetitionBoard(hubState.duLieu, hubState.caiDat, hubState.ngay, {
+      realtime: hubState.realtime,
+      sortMode: hubState.compSort,
+    });
+
+    const toolbar = `
+      <div class="hub-card-head">
+        <div>
+          <h3>🏆 Bảng Thi đua Ngành hàng — ${hubState.realtime ? 'Realtime' : 'Lũy kế'} (${td.soMonDat}/${td.tongMonCoTarget} đạt • TB ${C.fmtPct(td.tbPhanTram)})</h3>
+          ${isPC && !isReadonly ? '<span class="muted">Mẹo bản PC: Bấm trực tiếp vào số Thực hiện hoặc Target trên bảng để sửa nhanh</span>' : ''}
+        </div>
+        <div class="hub-btn-row">
+          <select id="hub-comp-sort" class="hub-select">
+            <option value="pct_desc"${hubState.compSort === 'pct_desc' ? ' selected' : ''}>% HT Cao → Thấp</option>
+            <option value="pct_asc"${hubState.compSort === 'pct_asc' ? ' selected' : ''}>% HT Thấp → Cao</option>
+            <option value="gap_desc"${hubState.compSort === 'gap_desc' ? ' selected' : ''}>Còn thiếu nhiều nhất</option>
+            <option value="name_az"${hubState.compSort === 'name_az' ? ' selected' : ''}>Tên môn A → Z</option>
+          </select>
+          ${!isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-add-subject">+ Thêm môn</button>` : ''}
+          ${!isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-filter-words">🧹 Lọc cụm từ</button>` : ''}
+        </div>
+      </div>
+    `;
+
+    // Giao diện PWA Di động: hiển thị thẻ dọc dễ nhìn một tay
+    if (!isPC) {
+      return `
+        ${subNav}
+        <div class="hub-card">
+          ${toolbar}
+          <div class="hub-mobile-card-list">
+            ${
+              td.rows.length
+                ? td.rows
+                    .map((r) => {
+                      const pct = hubState.realtime ? r.phanTramHT : r.phanTramDuBao;
+                      const barW = Math.min(100, Math.max(3, pct));
+                      return `
+                        <div class="hub-m-card" data-edit-subject="${r.idx}">
+                          <div class="hub-m-card-top">
+                            <span class="hub-m-title">${r.isStarred ? '⭐ ' : ''}${esc(r.tenNganhHang)} <small class="muted">(${r.loaiChiTieu})</small></span>
+                            <span class="hub-pill ${pct >= 100 ? 'ok' : pct >= 85 ? 'warn' : 'bad'}">${C.fmtPct(pct)}</span>
+                          </div>
+                          <div class="hub-m-bar"><div style="width:${barW}%" class="${pct >= 100 ? 'ok' : pct >= 85 ? 'warn' : 'bad'}"></div></div>
+                          <div class="hub-m-meta">
+                            <span>Thực hiện: <b>${C.fmtNum(r.thucHien)}</b> / ${C.fmtNum(r.target)}</span>
+                            <span>${r.chenhLech >= 0 ? `Vượt +${C.fmtNum(r.chenhLech)}` : `Thiếu ${C.fmtNum(r.conThieu)}`}</span>
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')
+                : '<div class="empty-state">Chưa có danh sách môn thi đua.</div>'
+            }
+          </div>
+        </div>
+      `;
+    }
+
+    // Giao diện PC Màn hình lớn: bảng đầy đủ cột + sửa trực tiếp từng ô
+    return `
+      ${subNav}
+      <div class="hub-card">
+        ${toolbar}
+        <div class="table-wrap">
+          <table class="data-table hub-dense-table">
+            <thead>
+              <tr>
+                <th style="width:44px">⭐</th>
+                <th>Chương trình Thi đua</th>
+                <th style="width:70px;text-align:center">Loại</th>
+                <th style="text-align:right">Thực hiện</th>
+                <th style="text-align:right">Target</th>
+                <th style="text-align:right">Còn thiếu / Vượt</th>
+                <th style="text-align:center">% HT</th>
+                ${!hubState.realtime ? '<th style="text-align:right">Dự kiến tháng</th><th style="text-align:center">% Dự kiến</th>' : ''}
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                td.rows.length
+                  ? td.rows
+                      .map((r) => {
+                        const pct = hubState.realtime ? r.phanTramHT : r.phanTramDuBao;
+                        return `
+                          <tr class="${pct >= 100 ? 'hub-tr-ok' : ''}">
+                            <td>
+                              <button type="button" class="hub-star-btn" data-toggle-star="${esc(r.tenNganhHangGoc)}" ${isReadonly ? 'disabled' : ''}>${r.isStarred ? '⭐' : '☆'}</button>
+                            </td>
+                            <td><strong>${esc(r.tenNganhHang)}</strong></td>
+                            <td style="text-align:center"><span class="tag">${r.loaiChiTieu}</span></td>
+                            <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-td-idx="${r.idx}" data-edit-td-field="thucHien">${C.fmtNum(r.thucHien)}</td>
+                            <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-td-idx="${r.idx}" data-edit-td-field="target">${C.fmtNum(r.target)}</td>
+                            <td style="text-align:right;font-weight:700;color:${r.chenhLech >= 0 ? '#15803d' : '#dc2626'}">${r.chenhLech >= 0 ? `+${C.fmtNum(r.chenhLech)}` : `-${C.fmtNum(r.conThieu)}`}</td>
+                            <td style="text-align:center">${C.fmtPct(r.phanTramHT)}</td>
+                            ${
+                              !hubState.realtime
+                                ? `<td style="text-align:right">${C.fmtNum(r.duKien)}</td>
+                                   <td style="text-align:center"><span class="hub-pill ${pct >= 100 ? 'ok' : pct >= 85 ? 'warn' : 'bad'}">${C.fmtPct(pct)}</span></td>`
+                                : ''
+                            }
+                          </tr>
+                        `;
+                      })
+                      .join('')
+                  : '<tr><td colspan="9" class="muted" style="text-align:center;padding:24px">Chưa có dữ liệu môn thi đua.</td></tr>'
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ==================== 7. TAB NHÂN VIÊN, HỒ SƠ SỨC KHỎE & EVENT ==================== */
+
+  function renderStaffHealthEventTab(isPC, isReadonly) {
+    const C = window.DMXHubCore;
+    const subNav = `
+      <div class="hub-pill-tabs">
+        <button type="button" class="hub-pill-tab${hubState.staffSubTab === 'ranking' ? ' active' : ''}" data-staff-sub="ranking">🏆 Bảng Xếp Hạng NV</button>
+        ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.staffSubTab === 'health' ? ' active' : ''}" data-staff-sub="health">❤️ Sức Khỏe Đội Ngũ</button>` : ''}
+        ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.staffSubTab === 'event' ? ' active' : ''}" data-staff-sub="event">🎯 Event Nhân Viên</button>` : ''}
+      </div>
+    `;
+
+    if (hubState.staffSubTab === 'health' && !isReadonly) {
+      const hl = C.computeTeamHealthReport(hubState.monthDays, hubState.ngay, hubState.duLieu, hubState.caiDat);
+      return `
+        ${subNav}
+        <div class="hub-kpi-grid">
+          <div class="hub-kpi-card"><span class="hub-kpi-lbl">NHÂN SỰ KHỎE (≥95%)</span><strong class="hub-kpi-val hub-good">${hl.khoeCount} NV</strong></div>
+          <div class="hub-kpi-card"><span class="hub-kpi-lbl">TRUNG BÌNH (75–94%)</span><strong class="hub-kpi-val hub-warn">${hl.tbCount} NV</strong></div>
+          <div class="hub-kpi-card"><span class="hub-kpi-lbl">CẦN BỨT TỐC (&lt;75%)</span><strong class="hub-kpi-val hub-bad">${hl.yeuCount} NV</strong></div>
+          <div class="hub-kpi-card"><span class="hub-kpi-lbl">ĐIỂM TB TOÀN ĐỘI</span><strong class="hub-kpi-val">${C.fmtPct(hl.tbDiemDoiNgu)}</strong></div>
+        </div>
+        ${
+          hl.weakAlerts.length
+            ? `
+              <div class="hub-alert-card">
+                <strong>⚠️ Phát hiện nhân sự có điểm sức khỏe thấp / yếu nhiều ngày liên tiếp cần kèm cặp:</strong>
+                <div class="hub-weak-chips">
+                  ${hl.weakAlerts
+                    .map(
+                      (w) =>
+                        `<span class="hub-weak-chip" data-inspect-nv="${esc(w.maNV)}">${esc(w.hoTen)} (${C.fmtPct(w.diemSucKhoe)} • ${w.soNgayYeuLienTiep} ngày)</span>`
+                    )
+                    .join('')}
+                </div>
+              </div>
+            `
+            : ''
+        }
+        <div class="hub-card">
+          <h3>❤️ Biểu đồ Sức khỏe Toàn đội ngũ (Bấm vào nhân viên để xem &amp; chấm điểm 8 cột từng môn)</h3>
+          <div class="hub-mobile-card-list">
+            ${hl.rows
+              .map((nv) => {
+                const cls = nv.isTop ? `hub-tr-top${Math.min(nv.hang, 3)}` : nv.isBottom ? `hub-tr-bot${Math.min(nv.fromBottom + 1, 3)}` : '';
+                const barW = Math.min(100, Math.max(4, nv.diemSucKhoe));
+                return `
+                  <div class="hub-m-card ${cls}" data-inspect-nv="${esc(nv.maNV)}" style="cursor:pointer">
+                    <div class="hub-m-card-top">
+                      <span><b>#${nv.hang}</b> ${esc(nv.hoTen)} <small class="muted">(id: ${esc(nv.maNV)})</small> ${
+                        nv.isTop ? `<span class="hub-rank-pill top">TOP ${nv.hang}</span>` : nv.isBottom ? `<span class="hub-rank-pill bot">BOTTOM</span>` : ''
+                      }</span>
+                      <b>${C.fmtPct(nv.diemSucKhoe)} · ${nv.soMonDat}/${nv.tongMonGiao} môn</b>
+                    </div>
+                    <div class="hub-m-bar"><div style="width:${barW}%" class="${nv.diemSucKhoe >= 95 ? 'ok' : nv.diemSucKhoe >= 75 ? 'warn' : 'bad'}"></div></div>
+                    <div class="hub-m-meta">
+                      <span>DT QĐ: <b>${C.fmtNum(nv.dtQD)} tr</b> ${nv.phanTramHTDT !== null ? `(${C.fmtPct(nv.phanTramHTDT)})` : ''}</span>
+                      <span>% Thi đua TB: <b>${C.fmtPct(nv.phanTramHTTB)}</b></span>
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    if (hubState.staffSubTab === 'event' && !isReadonly) {
+      const events = Array.isArray(hubState.caiDat?.danhSachEventNhanVien) ? hubState.caiDat.danhSachEventNhanVien : [];
+      const curId = hubState.caiDat?.idEventNhanVienDangChon || events[0]?.id || '';
+      const activeEv = events.find((e) => e.id === curId) || events[0] || null;
+      const evReport = activeEv ? C.computeEventRanking(activeEv, hubState.monthDays, hubState.caiDat, hubState.ngay) : null;
+
+      return `
+        ${subNav}
+        <div class="hub-card">
+          <div class="hub-card-head">
+            <div>
+              <h3>🎯 Bảng Xếp Hạng Doanh Thu Event Nhân Viên</h3>
+              <span class="muted">Cộng dồn tự động từ Doanh thu Realtime nhân viên trong khoảng ngày Event</span>
+            </div>
+            <div class="hub-btn-row">
+              ${
+                events.length
+                  ? `<select id="hub-event-select" class="hub-select">
+                      ${events.map((e) => `<option value="${esc(e.id)}"${e.id === activeEv?.id ? ' selected' : ''}>${esc(e.tenEvent)} (${esc(e.ngayBatDau)} → ${esc(e.ngayKetThuc)})</option>`).join('')}
+                     </select>`
+                  : ''
+              }
+              <button type="button" class="btn btn-primary btn-sm" id="btn-hub-create-event">+ Tạo đợt Event</button>
+              ${activeEv ? `<button type="button" class="btn btn-danger-outline btn-sm" id="btn-hub-del-event">Xóa Event</button>` : ''}
+            </div>
+          </div>
+          ${
+            evReport
+              ? `
+                <div class="hub-summary-strip">
+                  Target tổng: <b>${C.fmtNum(evReport.tongTarget)} tr</b>  •  Tổng DT Event: <b>${C.fmtNum(evReport.tongDT)} tr (${C.fmtPct(evReport.phanTramTong)})</b>  •  Đạt: <b>${evReport.soDat}/${evReport.rows.length} NV</b>  •  ${evReport.soNgayConLai > 0 ? `Còn ${evReport.soNgayConLai} ngày` : 'Đã kết thúc'}
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table hub-dense-table">
+                    <thead>
+                      <tr>
+                        <th>Hạng</th>
+                        <th>Nhân viên</th>
+                        <th style="text-align:right">DT Event</th>
+                        <th style="text-align:right">Target NV</th>
+                        <th style="text-align:center">% HT</th>
+                        <th style="text-align:right">Cần chạy/ngày</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${evReport.rows
+                        .map(
+                          (r) => `
+                            <tr class="${r.isTop ? 'hub-tr-top1' : r.isBottom ? 'hub-tr-bot1' : ''}">
+                              <td><b>${esc(r.medalText)}</b></td>
+                              <td><b>${esc(r.hoTen)}</b> <small class="muted">(${esc(r.maNV)})</small></td>
+                              <td style="text-align:right;font-weight:700;color:#15803d">${C.fmtNum(r.tongDT)} tr</td>
+                              <td style="text-align:right">${C.fmtNum(r.target)} tr</td>
+                              <td style="text-align:center"><span class="hub-pill ${r.phanTramHT >= 100 ? 'ok' : r.phanTramHT >= 80 ? 'warn' : 'bad'}">${C.fmtPct(r.phanTramHT)}</span></td>
+                              <td style="text-align:right">${r.conThieu <= 0.01 ? '✅ Đạt' : evReport.soNgayConLai > 0 ? `${C.fmtNum(r.canMoiNgay)} tr/ng` : `Thiếu ${C.fmtNum(r.conThieu)}`}</td>
+                            </tr>
+                          `
+                        )
+                        .join('')}
+                    </tbody>
+                  </table>
+                </div>
+              `
+              : '<div class="empty-state">Chưa có đợt Event nào. Bấm "+ Tạo đợt Event" để theo dõi thi đua ngắn ngày.</div>'
+          }
+        </div>
+      `;
+    }
+
+    const rk = C.computeEmployeeRanking(hubState.duLieu, hubState.caiDat, {
+      realtime: hubState.realtime,
+      sortBy: hubState.staffSort,
+    });
+
+    const quotaNote =
+      rk.quota.topCount > 0 && rk.quota.bottomCount > 0
+        ? `Đánh dấu tự co giãn: ${rk.quota.topCount} TOP dẫn đầu & ${rk.quota.bottomCount} BOTTOM cuối bảng`
+        : 'Bảng xếp hạng nhân viên';
+
+    const headHtml = `
+      <div class="hub-card-head">
+        <div>
+          <h3>👥 Bảng Xếp Hạng Nhân Viên — ${hubState.realtime ? 'Realtime' : 'Lũy kế'} (${rk.totalStaff} NV)</h3>
+          <span class="muted">Target DT/NV: <b>${rk.targetMoiNV > 0 ? `${C.fmtNum(rk.targetMoiNV)} tr` : '--'}</b>  •  ${esc(quotaNote)}</span>
+        </div>
+        <div class="hub-btn-row">
+          <select id="hub-staff-sort" class="hub-select">
+            <option value="dt_desc"${hubState.staffSort === 'dt_desc' ? ' selected' : ''}>DT QĐ Cao → Thấp</option>
+            <option value="pttb_desc"${hubState.staffSort === 'pttb_desc' ? ' selected' : ''}>% HT Thi đua TB</option>
+            <option value="mon_desc"${hubState.staffSort === 'mon_desc' ? ' selected' : ''}>Số môn hoàn thành</option>
+            <option value="gio_desc"${hubState.staffSort === 'gio_desc' ? ' selected' : ''}>Giờ công tại ST</option>
+            <option value="name_az"${hubState.staffSort === 'name_az' ? ' selected' : ''}>Tên A → Z</option>
+          </select>
+          ${!isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-add-nv-row">+ Nhập NV</button>` : ''}
+        </div>
+      </div>
+      <div class="hub-summary-strip">
+        Tổng DT QĐ: <b>${C.fmtNum(rk.tongDTQD)} tr</b>  •  Tổng SL: <b>${C.fmtNum(rk.tongSL, 0)}</b>  •  Giờ công ST: <b>${C.fmtNum(rk.tongGioST)}h</b> (+${C.fmtNum(rk.tongGioHT)}h HT)  •  % HT TB: <b>${C.fmtPct(rk.tbHT)}</b>
+      </div>
+    `;
+
+    // Trên PWA Di động: Thẻ nhân viên gọn sắc nét + chạm để mở phiếu 8 cột
+    if (!isPC) {
+      return `
+        ${subNav}
+        <div class="hub-card">
+          ${headHtml}
+          <div class="hub-mobile-card-list">
+            ${
+              rk.rows.length
+                ? rk.rows
+                    .map((nv) => {
+                      const cls = nv.isTop ? `hub-tr-top${Math.min(nv.hang, 3)}` : nv.isBottom ? `hub-tr-bot${Math.min(nv.fromBottom + 1, 3)}` : '';
+                      return `
+                        <div class="hub-m-card ${cls}" data-inspect-nv="${esc(nv.maNV)}">
+                          <div class="hub-m-card-top">
+                            <span><b>${esc(nv.medalText)}</b> ${esc(nv.hoTen)} <small class="muted">(${esc(nv.maNV)})</small></span>
+                            <span>
+                              ${nv.badgeDT ? `<span class="hub-rank-pill ${nv.badgeDT.isTop ? 'top' : 'bot'}">${esc(nv.badgeDT.text)}</span>` : ''}
+                              <b style="color:#15803d">${C.fmtNum(nv.dtQD)} tr</b>
+                            </span>
+                          </div>
+                          <div class="hub-m-meta">
+                            <span>% HT DT: <b>${nv.phanTramHTDT !== null ? C.fmtPct(nv.phanTramHTDT) : '--'}</b></span>
+                            ${!hubState.realtime ? `<span>Thi đua: <b>${C.fmtPct(nv.phanTramHTTB)}</b> (${nv.soMonDat}/${nv.tongMonGiao} môn)</span>` : `<span>SL: <b>${C.fmtNum(nv.soLuong, 0)}</b> · Tỉ trọng: <b>${C.fmtPct(nv.phanTramTiTrong)}</b></span>`}
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')
+                : '<div class="empty-state">Chưa có dữ liệu nhân viên.</div>'
+            }
+          </div>
+        </div>
+      `;
+    }
+
+    // Trên PC Màn hình lớn: đủ 11 cột Lũy kế / 7 cột Realtime giống hệt BangNhanVienView trên App iOS + click-to-edit
+    return `
+      ${subNav}
+      <div class="hub-card">
+        ${headHtml}
+        <div class="table-wrap">
+          <table class="data-table hub-dense-table">
+            <thead>
+              ${
+                hubState.realtime
+                  ? `<tr>
+                      <th style="text-align:center">HẠNG</th>
+                      <th>NHÂN VIÊN</th>
+                      <th style="text-align:right">SỐ LƯỢNG</th>
+                      <th style="text-align:right">DOANH THU QĐ</th>
+                      <th style="text-align:center">% HT DOANH THU</th>
+                      <th style="text-align:right">DT QĐ VAY</th>
+                      <th style="text-align:right">% TỈ TRỌNG</th>
+                    </tr>`
+                  : `<tr>
+                      <th style="text-align:center">HẠNG</th>
+                      <th>NHÂN VIÊN</th>
+                      <th style="text-align:right">% TỈ TRỌNG</th>
+                      <th style="text-align:right">DOANH THU QĐ</th>
+                      <th style="text-align:center">% HT DT</th>
+                      <th style="text-align:right">% HT THI ĐUA TB</th>
+                      <th style="text-align:right">SỐ LƯỢNG</th>
+                      <th style="text-align:center">SỐ MÔN ĐẠT</th>
+                      <th style="text-align:right">GIỜ CÔNG ST</th>
+                      <th style="text-align:right">GIỜ HỖ TRỢ</th>
+                      <th style="text-align:right">DT VAY</th>
+                    </tr>`
+              }
+            </thead>
+            <tbody>
+              ${
+                rk.rows.length
+                  ? rk.rows
+                      .map((nv) => {
+                        const rowCls = nv.isTop
+                          ? `hub-tr-top${Math.min(nv.hang, 3)}`
+                          : nv.isBottom
+                          ? `hub-tr-bot${Math.min(nv.fromBottom + 1, 3)}`
+                          : '';
+                        const dtCell = `
+                          ${nv.badgeDT ? `<span class="hub-rank-pill ${nv.badgeDT.isTop ? 'top' : 'bot'}">${esc(nv.badgeDT.text)}</span>` : ''}
+                          <b style="color:#15803d">${C.fmtNum(nv.dtQD)}</b>
+                        `;
+                        const pctPill =
+                          nv.phanTramHTDT !== null
+                            ? `<span class="hub-pill ${nv.phanTramHTDT >= 100 ? 'ok' : nv.phanTramHTDT >= 80 ? 'warn' : 'bad'}">${C.fmtPct(nv.phanTramHTDT)}</span>`
+                            : '--';
+
+                        if (hubState.realtime) {
+                          return `
+                            <tr class="${rowCls}">
+                              <td style="text-align:center"><b>${esc(nv.medalText)}</b></td>
+                              <td>
+                                <strong class="hub-link-nv" data-inspect-nv="${esc(nv.maNV)}">${esc(nv.hoTen)}</strong>
+                                <div class="muted" style="font-size:0.76rem">id: ${esc(nv.maNV)}</div>
+                              </td>
+                              <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-nv="${esc(nv.maNV)}" data-nv-field="soLuong">${C.fmtNum(nv.soLuong, 0)}</td>
+                              <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-nv="${esc(nv.maNV)}" data-nv-field="doanhThuQD">${dtCell}</td>
+                              <td style="text-align:center">${pctPill}</td>
+                              <td style="text-align:right">${C.fmtNum(nv.dtVay)}</td>
+                              <td style="text-align:right">${C.fmtPct(nv.phanTramTiTrong)}</td>
+                            </tr>
+                          `;
+                        }
+
+                        return `
+                          <tr class="${rowCls}">
+                            <td style="text-align:center"><b>${esc(nv.medalText)}</b></td>
+                            <td>
+                              <strong class="hub-link-nv" data-inspect-nv="${esc(nv.maNV)}">${esc(nv.hoTen)}</strong>
+                              <div class="muted" style="font-size:0.76rem">id: ${esc(nv.maNV)}</div>
+                            </td>
+                            <td style="text-align:right">${C.fmtPct(nv.phanTramTiTrong)}</td>
+                            <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-nv="${esc(nv.maNV)}" data-nv-field="doanhThuQD">${dtCell}</td>
+                            <td style="text-align:center">${pctPill}</td>
+                            <td style="text-align:right">
+                              ${nv.badgePTTB ? `<span class="hub-rank-pill ${nv.badgePTTB.isTop ? 'top' : 'bot'}">${esc(nv.badgePTTB.text)}</span>` : ''}
+                              <b>${C.fmtPct(nv.phanTramHTTB)}</b>
+                            </td>
+                            <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-nv="${esc(nv.maNV)}" data-nv-field="soLuong">${C.fmtNum(nv.soLuong, 0)}</td>
+                            <td style="text-align:center"><button type="button" class="btn btn-ghost btn-xs" data-inspect-nv="${esc(nv.maNV)}">${nv.soMonDat}/${nv.tongMonGiao}</button></td>
+                            <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-nv="${esc(nv.maNV)}" data-nv-field="gioCong">${C.fmtNum(nv.gioCongTaiST)}h</td>
+                            <td style="text-align:right">${C.fmtNum(nv.gioCongHoTro)}h</td>
+                            <td style="text-align:right">${C.fmtNum(nv.dtVay)}</td>
+                          </tr>
+                        `;
+                      })
+                      .join('')
+                  : '<tr><td colspan="11" class="muted" style="text-align:center;padding:24px">Chưa có danh sách nhân viên.</td></tr>'
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ==================== 8. TAB THÀNH TÍCH CÁ NHÂN ĐA SIÊU THỊ (NHÂN VIÊN MSNV) ==================== */
+
+  function renderPersonalPerformanceTab(isPC, isStaffOnly) {
+    const C = window.DMXHubCore;
+    const p = hubState.personalData;
+
+    const managerPicker = !isStaffOnly
+      ? (() => {
+          const rk = C.computeEmployeeRanking(hubState.duLieu, hubState.caiDat, { realtime: false });
+          return `
+            <div class="hub-card" style="margin-bottom:12px">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <strong>🔎 Xem thử giao diện Thẻ Cá Nhân Đa Siêu Thị của nhân viên:</strong>
+                <select id="hub-preview-nv-select" class="hub-select">
+                  ${rk.rows.map((r) => `<option value="${esc(r.maNV)}"${p?.ma_nv === r.maNV ? ' selected' : ''}>${esc(r.hoTen)} (${esc(r.maNV)})</option>`).join('')}
+                </select>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-hub-preview-nv">Xem thẻ &amp; Góc AI</button>
+              </div>
+            </div>
+          `;
+        })()
+      : '';
+
+    if (!p) {
+      return `${managerPicker}<div class="hub-card"><p class="muted">Đang tải hồ sơ cá nhân...</p></div>`;
+    }
+    if (!p.linked) {
+      return `
+        ${managerPicker}
+        <div class="hub-card">
+          <h3>🏅 Hồ sơ Doanh thu &amp; Sức khỏe Cá nhân</h3>
+          <p>${esc(p.message)}</p>
+        </div>
+      `;
+    }
+    if (!Array.isArray(p.stores) || p.stores.length === 0) {
+      return `
+        ${managerPicker}
+        <div class="hub-card">
+          <h3>🏅 Mã nhân viên: ${esc(p.ma_nv)}</h3>
+          <p class="muted">Chưa ghi nhận phát sinh doanh thu hoặc danh sách phân công cho mã nhân viên ${esc(p.ma_nv)} trong kỳ hiện tại.</p>
+        </div>
+      `;
+    }
+
+    return `
+      ${managerPicker}
+      ${
+        p.stores.length > 1
+          ? `
+            <div class="hub-summary-strip" style="margin-bottom:12px">
+              🌐 Tổng hợp Đa Siêu Thị (${p.stores.length} siêu thị đóng góp)  •  Tổng DT QĐ Lũy kế: <b>${C.fmtNum(p.tong_doanh_thu_luy_ke)} tr</b>  •  Tổng Realtime: <b>${C.fmtNum(p.tong_doanh_thu_realtime)} tr</b>
+            </div>
+          `
+          : ''
+      }
+      <div class="${isPC && p.stores.length > 1 ? 'hub-split-2' : 'hub-stack'}">
+        ${p.stores
+          .map(
+            (st) => `
+              <div class="hub-card">
+                <div class="hub-card-head">
+                  <div>
+                    <h3>🏢 ${esc(st.ten_sieu_thi)} — ${esc(st.ho_ten)} (${esc(st.ma_nv)})</h3>
+                    <span class="muted">Ngày ${esc(st.ngay)} ${st.cap_nhat_luc ? `• Cập nhật ${esc(st.cap_nhat_luc)}` : ''}</span>
+                  </div>
+                  <span class="hub-pill ${st.luy_ke.tier === 'top' ? 'ok' : st.luy_ke.tier === 'bottom' ? 'bad' : 'warn'}">
+                    Hạng ${st.luy_ke.rank}/${st.total_staff} • ${esc(st.luy_ke.tier_label)}
+                  </span>
+                </div>
+
+                <div class="hub-ai-cheer-banner">
+                  <strong>🤖 Góc AI Truyền Lửa:</strong> ${esc(st.ai_cheer)}
+                </div>
+
+                <div class="hub-kpi-grid" style="margin-top:10px">
+                  <div class="hub-kpi-card">
+                    <span class="hub-kpi-lbl">DT QĐ LŨY KẾ</span>
+                    <strong class="hub-kpi-val">${C.fmtNum(st.luy_ke.doanh_thu_qd)} tr</strong>
+                    <span class="hub-kpi-sub">Target NV: ${C.fmtNum(st.luy_ke.target_nv)} tr (${C.fmtPct(st.luy_ke.phan_tram_ht)})</span>
+                  </div>
+                  <div class="hub-kpi-card">
+                    <span class="hub-kpi-lbl">DT REALTIME HÔM NAY</span>
+                    <strong class="hub-kpi-val">${C.fmtNum(st.realtime.doanh_thu_qd)} tr</strong>
+                    <span class="hub-kpi-sub">Hạng ngày: #${st.realtime.rank}/${st.total_staff} (${st.realtime.so_luong} đơn)</span>
+                  </div>
+                  <div class="hub-kpi-card">
+                    <span class="hub-kpi-lbl">SỨC KHỎE CÁ NHÂN</span>
+                    <strong class="hub-kpi-val">${C.fmtPct(st.suc_khoe.diem)}</strong>
+                    <span class="hub-kpi-sub">${esc(st.suc_khoe.muc)} • ${st.suc_khoe.so_mon_dat}/${st.suc_khoe.tong_mon} môn đạt</span>
+                  </div>
+                </div>
+
+                ${
+                  st.suc_khoe.subjects?.length
+                    ? `
+                      <h4 class="hub-mini-title" style="margin-top:12px">Chi tiết các môn Thi đua cá nhân</h4>
+                      <div class="hub-subj-grid">
+                        ${st.suc_khoe.subjects
+                          .map(
+                            (m) => `
+                              <div class="hub-subj-chip ${m.daDat ? 'ok' : ''}">
+                                <span>${esc(m.tenMon)}</span>
+                                <b>${C.fmtNum(m.thucHien)}/${C.fmtNum(m.target)} (${C.fmtPct(m.phanTramHT, 0)})</b>
+                              </div>
+                            `
+                          )
+                          .join('')}
+                      </div>
+                    `
+                    : ''
+                }
+              </div>
+            `
+          )
+          .join('')}
+      </div>
+    `;
+  }
+
+  /* ==================== 9. TAB LINE BOT, FANPAGE AI & CÀI ĐẶT SIÊU THỊ ==================== */
+
+  async function loadAutomationConfigs() {
+    if (!hubState.activeStore) return;
+    try {
+      const [lineRes, fbRes] = await Promise.all([
+        window.apiFetch(`/api/hub/line?store_id=${encodeURIComponent(hubState.activeStore.id)}`),
+        window.apiFetch('/api/hub/fb-messenger'),
+      ]);
+      hubState.lineConfig = lineRes;
+      hubState.fbPages = fbRes.pages || [];
+      renderHubWorkspace();
+    } catch {
+      // Giữ UI hiện tại nếu một nhánh chưa cấu hình
+    }
+  }
+
+  function renderAutomationAndStoreSettingsTab(isPC) {
+    const cd = hubState.caiDat || {};
+    const dsNV = Array.isArray(cd.danhSachNhanVien) ? cd.danhSachNhanVien : [];
+    const lineGroups = hubState.lineConfig?.groups || [];
+    const lineSchedules = hubState.lineConfig?.schedules || [];
+    const fbPages = hubState.fbPages || [];
+
+    return `
+      <div class="${isPC ? 'hub-split-2' : 'hub-stack'}">
+        <div class="hub-card">
+          <div class="hub-card-head">
+            <h3>🏢 Cài đặt Siêu thị, Target, Gemini Key &amp; Quyền Nhân viên</h3>
+            <div class="hub-btn-row">
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-rename-store">Đổi tên ST</button>
+              ${hubState.stores.length > 1 ? `<button type="button" class="btn btn-danger-outline btn-sm" id="btn-hub-delete-store">Xóa ST</button>` : ''}
+            </div>
+          </div>
+          <form id="hub-store-settings-form" class="hub-form-grid">
+            <div class="field">
+              <label>% Điều chỉnh Target Lũy kế</label>
+              <input type="number" min="50" max="200" id="set-pt-lk" value="${cd.phanTramTargetLuyKe || 100}" />
+            </div>
+            <div class="field">
+              <label>% Điều chỉnh Target Realtime</label>
+              <input type="number" min="50" max="200" id="set-pt-rt" value="${cd.phanTramTargetRealtime || 100}" />
+            </div>
+            <div class="field" style="grid-column:1/-1">
+              <label>Gemini API Key (để trống nếu giữ nguyên ${cd.geminiApiKeyMask ? `— Đã lưu ${esc(cd.geminiApiKeyMask)}` : ''})</label>
+              <input type="password" id="set-gemini-key1" placeholder="AIzaSy... (Lưu bảo mật trên D1 Server)" />
+            </div>
+            <div class="field" style="grid-column:1/-1">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+                <input type="checkbox" id="set-allow-staff-board" ${hubState.policies?.allow_staff_board_view ? 'checked' : ''} />
+                <span>Cho phép tài khoản Nhân viên (user) xem Bảng Thi đua &amp; BXH chung (chế độ chỉ đọc)</span>
+              </label>
+            </div>
+            <div class="field" style="grid-column:1/-1">
+              <label>Danh sách Nhân viên &amp; LINE User ID (Mỗi dòng: <code>MãNV | Họ tên | LINE_ID</code>)</label>
+              <textarea id="set-staff-roster" class="hub-report-textarea" rows="6" placeholder="24939 | Phan Hoàng Sơn | ub00...">${esc(
+                dsNV.map((x) => `${x.maNV || ''} | ${x.hoTen || ''}${x.taiKhoanLine ? ` | ${x.taiKhoanLine}` : ''}`).join('\n')
+              )}</textarea>
+            </div>
+            <div class="field" style="grid-column:1/-1">
+              <button type="submit" class="btn btn-primary btn-full">💾 Lưu cấu hình Siêu thị &amp; Danh sách Nhân viên</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="hub-stack">
+          <div class="hub-card">
+            <div class="hub-card-head">
+              <h3>🤖 Đặt lịch gửi Báo cáo LINE Bot VPS</h3>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-hub-line-otp">🔑 Lấy mã 6 số /gannhom</button>
+            </div>
+            <div id="hub-line-otp-box" class="alert hidden"></div>
+            ${
+              lineGroups.length
+                ? `
+                  <div style="margin-bottom:10px">
+                    <strong style="font-size:0.86rem">Nhóm LINE đã gắn (${lineGroups.length}):</strong>
+                    ${lineGroups
+                      .map(
+                        (g) => `
+                          <div class="hub-mini-row">
+                            <span>💬 <b>${esc(g.ten_nhom)}</b></span>
+                            <label style="font-size:0.8rem;display:flex;align-items:center;gap:5px">
+                              <input type="checkbox" data-line-remind="${esc(g.line_group_id)}" ${g.bat_nhac_phan_hoi ? 'checked' : ''} />
+                              Nhắc @tag (${g.so_phut_cho}p)
+                            </label>
+                          </div>
+                        `
+                      )
+                      .join('')}
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+                    <select id="line-sched-group" class="hub-select">
+                      ${lineGroups.map((g) => `<option value="${esc(g.line_group_id)}">${esc(g.ten_nhom)}</option>`).join('')}
+                    </select>
+                    <input type="time" id="line-sched-time" class="hub-input-sm" value="08:30" />
+                    <select id="line-sched-type" class="hub-select">
+                      <option value="luyke_du_kien">Ảnh Thi đua Lũy kế</option>
+                      <option value="realtime_ngay">Ảnh Thi đua Realtime</option>
+                      <option value="xep_hang_nv_luyke">Ảnh BXH Nhân viên Lũy kế</option>
+                      <option value="xep_hang_nv_realtime">Ảnh BXH Nhân viên Realtime</option>
+                      <option value="bieu_do_suc_khoe_nv">Ảnh Sức khỏe Đội ngũ</option>
+                    </select>
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-hub-add-line-sched">+ Thêm lịch</button>
+                  </div>
+                `
+                : '<p class="muted">Chưa có nhóm LINE VPS. Bấm "Lấy mã 6 số /gannhom" rồi gõ <code>/gannhom MÃ</code> trong nhóm LINE siêu thị.</p>'
+            }
+            ${
+              lineSchedules.length
+                ? lineSchedules
+                    .map(
+                      (l) => `
+                        <div class="hub-mini-row">
+                          <span>⏰ <b>${esc(l.gio)}</b> — ${esc((l.cac_noi_dung || []).join(', '))}</span>
+                          <button type="button" class="btn btn-danger-outline btn-xs" data-del-line-sched="${esc(l.id)}">Xóa</button>
+                        </div>
+                      `
+                    )
+                    .join('')
+                : ''
+            }
+          </div>
+
+          <div class="hub-card">
+            <div class="hub-card-head">
+              <h3>💬 Cấu hình AI Trực Fanpage Messenger</h3>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-hub-add-fb">+ Thêm / Sửa Fanpage</button>
+            </div>
+            ${
+              fbPages.length
+                ? fbPages
+                    .map(
+                      (p) => `
+                        <div class="hub-mini-row">
+                          <div>
+                            <b>${esc(p.ten_fanpage || p.page_id)}</b> <small class="muted">(${esc(p.page_id)})</small>
+                            <div class="muted" style="font-size:0.78rem">${p.bat_ai ? '🟢 Đang bật AI tự trả lời' : '⚪ Đang tắt AI'} • Đã trả lời ${p.tong_tin_da_tra_loi || 0} tin</div>
+                          </div>
+                          <button type="button" class="btn btn-danger-outline btn-xs" data-del-fb="${esc(p.page_id)}">Xóa</button>
+                        </div>
+                      `
+                    )
+                    .join('')
+                : '<p class="muted">Chưa gắn Fanpage nào. Bấm "+ Thêm / Sửa Fanpage" để cấu hình kiến thức AI tư vấn khách hàng.</p>'
+            }
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ==================== 10. SỰ KIỆN TƯƠNG TÁC & MODAL CHI TIẾT NV ==================== */
+
+  async function compressImageToBase64(file) {
+    const bmp = await createImageBitmap(file);
+    const maxEdge = 1650;
+    let w = bmp.width;
+    let h = bmp.height;
+    if (Math.max(w, h) > maxEdge) {
+      const ratio = maxEdge / Math.max(w, h);
+      w = Math.round(w * ratio);
+      h = Math.round(h * ratio);
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(bmp, 0, 0, w, h);
+    bmp.close();
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+    return dataUrl.replace(/^data:image\/jpeg;base64,/, '');
+  }
+
+  async function processOcrFiles(fileList) {
+    const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
+    if (!files.length || !hubState.activeStore) return;
+
+    hubState.ocrQueue = files.map((f) => ({ name: f.name, status: 'pending', message: '⏳ Đang nén & gửi AI đọc...' }));
+    renderHubWorkspace();
+
+    let combinedDuLieu = { ...hubState.duLieu };
+    let mergedSections = {};
+    const allTags = [];
+
+    for (let i = 0; i < files.length; i++) {
+      try {
+        const b64 = await compressImageToBase64(files[i]);
+        const res = await window.apiFetch('/api/hub/ocr-scan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            store_id: hubState.activeStore.id,
+            che_do: hubState.realtime ? 'realtime' : 'luy_ke',
+            mime_type: 'image/jpeg',
+            image_base64: b64,
+          }),
+        });
+        const merged = window.DMXHubCore.mergeOcrJsonIntoSections(
+          combinedDuLieu,
+          res.result,
+          hubState.realtime ? 'realtime' : 'luy_ke'
+        );
+        combinedDuLieu = { ...combinedDuLieu, ...merged.sections };
+        mergedSections = { ...mergedSections, ...merged.sections };
+        const msg = merged.summaryTags.join(' • ') || `Đã đọc (${res.result?.loaiAnh || 'báo cáo'})`;
+        hubState.ocrQueue[i] = { name: files[i].name, status: 'ok', message: `✅ ${msg}` };
+        allTags.push(...merged.summaryTags);
+      } catch (err) {
+        hubState.ocrQueue[i] = { name: files[i].name, status: 'err', message: `❌ ${err.message}` };
+      }
+      renderHubWorkspace();
+    }
+
+    if (Object.keys(mergedSections).length > 0) {
+      await saveDaySections(mergedSections, {
+        mergeNestedMaps: true,
+        successMsg: `Đã quét & đồng bộ thành công: ${allTags.slice(0, 3).join(', ')}`,
+      });
+    }
+  }
+
+  function openStaffDetailModal(maNV) {
+    const C = window.DMXHubCore;
+    const rk = C.computeEmployeeRanking(hubState.duLieu, hubState.caiDat, { realtime: hubState.realtime });
+    const nv = rk.rows.find((r) => r.maNV === maNV || r.maKey === C.normalizeMaNV(maNV));
+    if (!nv) return;
+
+    const isReadonly = window.state?.user?.role === 'user';
+    let modal = el('hub-nv-detail-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'hub-nv-detail-modal';
+      modal.className = 'modal';
+      document.body.appendChild(modal);
+    }
+
+    modal.classList.remove('hidden');
+    modal.innerHTML = `
+      <div class="modal-backdrop" id="hub-nv-modal-bg"></div>
+      <div class="modal-dialog modal-lg">
+        <div class="modal-head">
+          <div>
+            <h3 style="margin:0">${esc(nv.medalText)} ${esc(nv.hoTen)} (id: ${esc(nv.maNV)})</h3>
+            <span class="muted">Hạng #${nv.hang}/${rk.totalStaff}  •  DT QĐ: ${C.fmtNum(nv.dtQD)} tr  •  Đạt ${nv.soMonDat}/${nv.tongMonGiao} môn (${C.fmtPct(nv.phanTramHTTB)})</span>
+          </div>
+          <button type="button" class="icon-btn" id="hub-nv-modal-close">&times;</button>
+        </div>
+        <div class="modal-body">
+          ${!isReadonly ? '<p class="muted" style="margin-top:0">Bấm vào dòng môn thi đua bất kỳ để nhập % đóng góp hoặc số thực hiện của nhân viên này (giống hệt trên App iOS).</p>' : ''}
+          <div class="table-wrap">
+            <table class="data-table hub-dense-table">
+              <thead>
+                <tr>
+                  <th>Môn thi đua</th>
+                  <th style="text-align:right">Thực hiện NV</th>
+                  <th style="text-align:right">Target chia NV</th>
+                  <th style="text-align:right">Vượt / Thiếu</th>
+                  <th style="text-align:center">% HT</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${
+                  nv.chiTietMon.length
+                    ? nv.chiTietMon
+                        .map((m) => {
+                          const diff = m.thucHien - m.targetCaNhan;
+                          return `
+                            <tr data-score-mon="${esc(m.khoaMon)}" data-score-ten="${esc(m.tenMon)}" data-score-st="${m.thucHienMonST}" data-score-cur="${m.thucHien}" style="${!isReadonly ? 'cursor:pointer' : ''}">
+                              <td><b>${esc(m.tenMon)}</b></td>
+                              <td style="text-align:right">${C.fmtNum(m.thucHien)}</td>
+                              <td style="text-align:right">${C.fmtNum(m.targetCaNhan)}</td>
+                              <td style="text-align:right;color:${diff >= 0 ? '#15803d' : '#dc2626'}">${diff >= 0 ? `+${C.fmtNum(diff)}` : C.fmtNum(diff)}</td>
+                              <td style="text-align:center"><span class="hub-pill ${m.daDat ? 'ok' : m.phanTramHT >= 80 ? 'warn' : 'bad'}">${C.fmtPct(m.phanTramHT, 0)}</span></td>
+                            </tr>
+                          `;
+                        })
+                        .join('')
+                    : '<tr><td colspan="5" class="muted" style="text-align:center;padding:18px">Chưa có môn thi đua nào có Target.</td></tr>'
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-ghost" id="hub-nv-modal-close-2">Đóng</button>
+        </div>
+      </div>
+    `;
+
+    const close = () => modal.classList.add('hidden');
+    modal.querySelector('#hub-nv-modal-bg')?.addEventListener('click', close);
+    modal.querySelector('#hub-nv-modal-close')?.addEventListener('click', close);
+    modal.querySelector('#hub-nv-modal-close-2')?.addEventListener('click', close);
+
+    if (!isReadonly) {
+      modal.querySelectorAll('[data-score-mon]').forEach((tr) => {
+        tr.addEventListener('click', async () => {
+          const khoa = tr.dataset.scoreMon;
+          const ten = tr.dataset.scoreTen;
+          const tongST = C.num(tr.dataset.scoreSt);
+          const raw = prompt(
+            `Nhập kết quả môn "${ten}" cho ${nv.hoTen} (${nv.maNV}):\n• Gõ kèm dấu % (VD: 25%) để tự tính = Thực hiện ST (${C.fmtNum(tongST)}) × %\n• Hoặc gõ số lượng/doanh thu trực tiếp:`,
+            String(tr.dataset.scoreCur || '0')
+          );
+          if (raw === null) return;
+          const trimmed = raw.trim();
+          const val = trimmed.includes('%') && tongST > 0
+            ? Math.round(((tongST * C.num(trimmed)) / 100) * 10000) / 10000
+            : C.num(trimmed);
+          const secKey = hubState.realtime ? 'thiDuaNhanVienRealtime' : 'thiDuaNhanVien';
+          const ok = await saveDaySections(
+            { [secKey]: { [khoa]: { [nv.maNV]: val } } },
+            { mergeNestedMaps: true, successMsg: `Đã lưu môn ${ten} cho ${nv.hoTen}.` }
+          );
+          if (ok) openStaffDetailModal(nv.maNV);
+        });
+      });
+    }
+  }
+
+  async function handleExportReportImage() {
+    const C = window.DMXHubCore;
+    let type = hubState.realtime ? 'thi_dua_realtime' : 'thi_dua_luyke';
+    if (hubState.activeTab === 'staff') {
+      type =
+        hubState.staffSubTab === 'health'
+          ? 'suc_khoe_doi_ngu'
+          : hubState.realtime
+          ? 'xep_hang_nv_realtime'
+          : 'xep_hang_nv_luyke';
+    }
+    toast('⏳ Đang dựng ảnh báo cáo sắc nét...');
+    const blob = await C.renderReportCanvasBlob({
+      type,
+      storeName: hubState.activeStore?.ten_sieu_thi || 'ĐMX Hub',
+      ngay: hubState.ngay,
+      capNhatLuc: hubState.duLieu?.capNhatLuc || '',
+      duLieu: hubState.duLieu,
+      caiDat: hubState.caiDat,
+    });
+    if (!blob) return;
+
+    const filename = `${type}_${hubState.ngay || 'homnay'}.png`;
+    const file = new File([blob], filename, { type: 'image/png' });
+    if (hubState.effectiveShell === 'pwa' && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: filename });
+        return;
+      } catch {}
+    }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    toast('🖼️ Đã tải ảnh báo cáo PNG!');
+  }
+
+  function shiftDate(ymd, deltaDays) {
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? new Date(`${ymd}T00:00:00Z`) : new Date();
+    d.setUTCDate(d.getUTCDate() + deltaDays);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function bindHubEvents(root) {
+    const C = window.DMXHubCore;
+
+    root.querySelectorAll('[data-hub-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const t = btn.dataset.hubTab;
+        window.location.hash = `#hub-${t}`;
+      });
+    });
+
+    root.querySelector('#hub-store-select')?.addEventListener('change', async (e) => {
+      const sid = e.target.value;
+      await window.apiFetch('/api/hub/stores', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'select', store_id: sid }),
+      }).catch(() => {});
+      await loadHubBootstrap({ storeId: sid, ngay: hubState.ngay });
+    });
+
+    root.querySelector('#btn-hub-add-store')?.addEventListener('click', async () => {
+      const ma = prompt('Nhập Mã siêu thị mới (VD: 275QT, 512ST):');
+      if (!ma || !ma.trim()) return;
+      const ten = prompt('Nhập Tên hiển thị của siêu thị:', `ĐMX ${ma.trim().toUpperCase()}`);
+      if (!ten || !ten.trim()) return;
+      try {
+        const res = await window.apiFetch('/api/hub/stores', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'create', ma_sieu_thi: ma.trim(), ten_sieu_thi: ten.trim() }),
+        });
+        toast('Đã thêm siêu thị mới!');
+        await loadHubBootstrap({ storeId: res.store_id });
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    root.querySelector('#hub-date-input')?.addEventListener('change', (e) => {
+      if (e.target.value) loadHubBootstrap({ storeId: hubState.activeStore?.id, ngay: e.target.value });
+    });
+    root.querySelector('#btn-hub-prev-day')?.addEventListener('click', () => {
+      loadHubBootstrap({ storeId: hubState.activeStore?.id, ngay: shiftDate(hubState.ngay, -1) });
+    });
+    root.querySelector('#btn-hub-next-day')?.addEventListener('click', () => {
+      loadHubBootstrap({ storeId: hubState.activeStore?.id, ngay: shiftDate(hubState.ngay, 1) });
+    });
+
+    root.querySelectorAll('[data-hub-rt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        hubState.realtime = btn.dataset.hubRt === '1';
+        renderHubWorkspace();
+      });
+    });
+
+    root.querySelector('#btn-hub-refresh')?.addEventListener('click', () => {
+      loadHubBootstrap({ storeId: hubState.activeStore?.id, ngay: hubState.ngay });
+    });
+    root.querySelector('#btn-hub-export-png')?.addEventListener('click', handleExportReportImage);
+    root.querySelector('#btn-hub-export-xlsx')?.addEventListener('click', () => {
+      try {
+        C.exportHubWorkbookXlsx({
+          storeName: hubState.activeStore?.ten_sieu_thi || 'DMX',
+          ngay: hubState.ngay,
+          duLieu: hubState.duLieu,
+          caiDat: hubState.caiDat,
+        });
+        toast('📗 Đã xuất file báo cáo Excel (.xlsx)!');
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    // Overview events
+    root.querySelectorAll('[data-shift-type]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        hubState.shiftReportType = btn.dataset.shiftType;
+        renderHubWorkspace();
+      });
+    });
+    root.querySelector('#btn-hub-copy-shift')?.addEventListener('click', async () => {
+      const txt = root.querySelector('#hub-shift-report-box')?.value || '';
+      await navigator.clipboard.writeText(txt).catch(() => {});
+      toast('📋 Đã copy nội dung Báo cáo Ca!');
+    });
+    root.querySelector('#btn-hub-run-ai-briefing')?.addEventListener('click', async () => {
+      const btn = root.querySelector('#btn-hub-run-ai-briefing');
+      if (btn) btn.disabled = true;
+      try {
+        const ov = C.computeRevenueOverview(hubState.duLieu, hubState.caiDat, hubState.ngay, { realtime: false });
+        const td = C.computeCompetitionBoard(hubState.duLieu, hubState.caiDat, hubState.ngay, { realtime: false });
+        const hl = C.computeTeamHealthReport(hubState.monthDays, hubState.ngay, hubState.duLieu, hubState.caiDat);
+        const res = await window.apiFetch('/api/hub/ai-briefing', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            store_id: hubState.activeStore?.id,
+            ngay: hubState.ngay,
+            summary: {
+              dtQD: ov.dtQD,
+              targetQD: ov.targetQD,
+              ptDuKien: ov.ptDuKienQD,
+              soMonDat: td.soMonDat,
+              tongMon: td.tongMonCoTarget,
+              monYeu: td.rows.filter((x) => !x.daDatDuBao && x.target > 0).slice(0, 5).map((x) => `${x.tenNganhHang} (${C.fmtPct(x.phanTramDuBao)})`),
+              nvCanKem: hl.weakAlerts.map((x) => `${x.hoTen} (${C.fmtPct(x.diemSucKhoe)})`),
+            },
+          }),
+        });
+        hubState.aiBriefingText = res.analysis || '';
+        renderHubWorkspace();
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    // OCR & Manual input events
+    root.querySelector('#btn-hub-pick-ocr')?.addEventListener('click', () => root.querySelector('#hub-ocr-files')?.click());
+    root.querySelector('#btn-hub-open-camera')?.addEventListener('click', () => root.querySelector('#hub-ocr-camera')?.click());
+    root.querySelector('#hub-ocr-files')?.addEventListener('change', (e) => processOcrFiles(e.target.files));
+    root.querySelector('#hub-ocr-camera')?.addEventListener('change', (e) => processOcrFiles(e.target.files));
+
+    const dz = root.querySelector('#hub-ocr-dropzone');
+    if (dz) {
+      dz.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dz.classList.add('dragover');
+      });
+      dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+      dz.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dz.classList.remove('dragover');
+        if (e.dataTransfer?.files?.length) processOcrFiles(e.dataTransfer.files);
+      });
+    }
+
+    root.querySelector('#hub-manual-rev-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const secKey = hubState.realtime ? 'doanhThuRealtime' : 'doanhThu';
+      const prev = hubState.duLieu?.[secKey] || {};
+      await saveDaySections({
+        [secKey]: {
+          ...prev,
+          doanhThuQuyDoi: C.num(el('inp-dt-qd')?.value),
+          targetQuyDoi: C.num(el('inp-tg-qd')?.value),
+          duKienQuyDoi: C.num(el('inp-dk-qd')?.value),
+          doanhThuThuc: C.num(el('inp-dt-thuc')?.value),
+          phanTramTraGop: C.num(el('inp-tra-gop')?.value),
+          soBill: C.num(el('inp-so-bill')?.value),
+          luotKhach: C.num(el('inp-luot-khach')?.value),
+        },
+      });
+    });
+
+    root.querySelector('#btn-hub-apply-tsv')?.addEventListener('click', async () => {
+      const raw = el('hub-tsv-input')?.value || '';
+      const type = el('hub-tsv-type')?.value || 'thi_dua';
+      const parsed = C.parsePastedTsv(raw, type);
+      if (!parsed.length) {
+        toast('Không tìm thấy dòng số liệu hợp lệ để nạp.');
+        return;
+      }
+      if (type === 'nhan_vien') {
+        const key = hubState.realtime ? 'doanhThuNhanVienRealtime' : 'doanhThuNhanVien';
+        await saveDaySections({ [key]: parsed }, { successMsg: `Đã nạp ${parsed.length} nhân viên từ bảng dán!` });
+      } else {
+        const key = hubState.realtime ? 'danhSachThiDuaRealtime' : 'danhSachThiDua';
+        await saveDaySections({ [key]: parsed }, { successMsg: `Đã nạp ${parsed.length} môn thi đua từ bảng dán!` });
+      }
+    });
+
+    // Competition sub-tabs & inline editing
+    root.querySelectorAll('[data-comp-sub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        hubState.compSubTab = btn.dataset.compSub;
+        renderHubWorkspace();
+      });
+    });
+    root.querySelector('#hub-comp-sort')?.addEventListener('change', (e) => {
+      hubState.compSort = e.target.value;
+      renderHubWorkspace();
+    });
+
+    root.querySelectorAll('[data-toggle-star]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const rawName = btn.dataset.toggleStar;
+        const k = C.normalizeKey(rawName);
+        const cur = Array.isArray(hubState.caiDat?.monThiDuaDanhDauSao) ? [...hubState.caiDat.monThiDuaDanhDauSao] : [];
+        const idx = cur.findIndex((x) => C.normalizeKey(x) === k);
+        if (idx >= 0) cur.splice(idx, 1);
+        else cur.push(rawName);
+        await saveDaySections(null, { caiDatPatch: { monThiDuaDanhDauSao: cur }, successMsg: 'Đã cập nhật môn trọng điểm ⭐' });
+      });
+    });
+
+    root.querySelectorAll('[data-edit-td-idx]').forEach((cell) => {
+      cell.addEventListener('click', async () => {
+        const idx = Number(cell.dataset.editTdIdx);
+        const field = cell.dataset.editTdField;
+        const secKey = hubState.realtime ? 'danhSachThiDuaRealtime' : 'danhSachThiDua';
+        const list = Array.isArray(hubState.duLieu?.[secKey]) ? [...hubState.duLieu[secKey]] : [];
+        if (!list[idx]) return;
+        const next = prompt(
+          `Sửa ${field === 'target' ? 'Target' : 'Thực hiện'} môn "${list[idx].tenNganhHang}":`,
+          String(list[idx][field] ?? 0)
+        );
+        if (next === null) return;
+        list[idx] = { ...list[idx], [field]: C.num(next) };
+        if (field === 'target') list[idx].targetGoc = C.num(next);
+        await saveDaySections({ [secKey]: list });
+      });
+    });
+
+    root.querySelector('#btn-hub-add-subject')?.addEventListener('click', async () => {
+      const ten = prompt('Tên chương trình / ngành hàng thi đua mới:');
+      if (!ten || !ten.trim()) return;
+      const th = C.num(prompt('Số thực hiện hiện tại:', '0') || '0');
+      const tg = C.num(prompt('Target mục tiêu:', '100') || '0');
+      const secKey = hubState.realtime ? 'danhSachThiDuaRealtime' : 'danhSachThiDua';
+      const list = Array.isArray(hubState.duLieu?.[secKey]) ? [...hubState.duLieu[secKey]] : [];
+      list.push({ id: `manual-${Date.now()}`, tenNganhHangGoc: ten.trim(), tenNganhHang: ten.trim(), loaiChiTieu: 'DT', thucHien: th, target: tg, targetGoc: tg });
+      await saveDaySections({ [secKey]: list });
+    });
+
+    root.querySelector('#btn-hub-filter-words')?.addEventListener('click', async () => {
+      const cur = Array.isArray(hubState.caiDat?.danhSachCumTuLocBo) ? hubState.caiDat.danhSachCumTuLocBo.join(', ') : '';
+      const next = prompt('Nhập các cụm từ muốn lọc bỏ khỏi tên môn thi đua (cách nhau bằng dấu phẩy):', cur);
+      if (next === null) return;
+      const arr = next.split(',').map((x) => x.trim()).filter(Boolean);
+      await saveDaySections(null, { caiDatPatch: { danhSachCumTuLocBo: arr } });
+    });
+
+    // VTB & Inventory Excel readers
+    root.querySelector('#btn-hub-pick-vtb')?.addEventListener('click', () => root.querySelector('#hub-vtb-file')?.click());
+    root.querySelector('#hub-vtb-file')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file || !window.XLSX) return;
+      const buf = await file.arrayBuffer();
+      const wb = window.XLSX.read(buf, { type: 'array' });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const aoa = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+      const parsed = C.parseProvinceExcelRows(aoa);
+      hubState.vtbResult = parsed;
+      await saveDaySections({ thiDuaTinh: parsed }, { successMsg: `Đã phân tích ${parsed.stores.length} siêu thị trong tỉnh!` });
+    });
+
+    root.querySelector('#btn-hub-pick-inv')?.addEventListener('click', () => root.querySelector('#hub-inv-file')?.click());
+    root.querySelector('#hub-inv-file')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file || !window.XLSX) return;
+      const buf = await file.arrayBuffer();
+      const wb = window.XLSX.read(buf, { type: 'array' });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const aoa = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+      hubState.inventoryRows = aoa
+        .filter((r) => Array.isArray(r) && r.some((c) => String(c).trim()))
+        .map((r) => ({
+          cells: r.slice(0, 8).map((c) => String(c ?? '')),
+          search: r.join(' ').toLowerCase(),
+        }));
+      renderHubWorkspace();
+      toast(`📦 Đã nạp ${hubState.inventoryRows.length} dòng dữ liệu tồn kho!`);
+    });
+    root.querySelector('#hub-inv-search')?.addEventListener('input', (e) => {
+      hubState.inventoryQuery = e.target.value;
+      renderHubWorkspace();
+      const inp = el('hub-inv-search');
+      if (inp) {
+        inp.focus();
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+      }
+    });
+
+    // Staff sub-tabs, inline editing & detail modal
+    root.querySelectorAll('[data-staff-sub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        hubState.staffSubTab = btn.dataset.staffSub;
+        renderHubWorkspace();
+      });
+    });
+    root.querySelector('#hub-staff-sort')?.addEventListener('change', (e) => {
+      hubState.staffSort = e.target.value;
+      renderHubWorkspace();
+    });
+
+    root.querySelectorAll('[data-inspect-nv]').forEach((node) => {
+      node.addEventListener('click', () => openStaffDetailModal(node.dataset.inspectNv));
+    });
+
+    root.querySelectorAll('[data-edit-nv]').forEach((cell) => {
+      cell.addEventListener('click', async () => {
+        const ma = cell.dataset.editNv;
+        const field = cell.dataset.nvField;
+        const secKey = hubState.realtime ? 'doanhThuNhanVienRealtime' : 'doanhThuNhanVien';
+        const list = Array.isArray(hubState.duLieu?.[secKey]) ? [...hubState.duLieu[secKey]] : [];
+        let idx = list.findIndex((x) => C.normalizeMaNV(x.maNV) === C.normalizeMaNV(ma));
+        const rosterNV = (hubState.caiDat?.danhSachNhanVien || []).find((x) => C.normalizeMaNV(x.maNV) === C.normalizeMaNV(ma));
+        const curVal = idx >= 0 ? list[idx][field] : 0;
+        const label = field === 'doanhThuQD' ? 'Doanh thu QĐ (tr)' : field === 'soLuong' ? 'Số lượng đơn' : 'Giờ công tại ST';
+        const next = prompt(`Nhập ${label} cho ${rosterNV?.hoTen || ma}:`, String(curVal ?? 0));
+        if (next === null) return;
+        if (idx >= 0) {
+          list[idx] = { ...list[idx], [field]: C.num(next) };
+        } else {
+          list.push({ maNV: ma, hoTen: rosterNV?.hoTen || ma, doanhThuQD: 0, soLuong: 0, [field]: C.num(next) });
+        }
+        await saveDaySections({ [secKey]: list });
+      });
+    });
+
+    root.querySelector('#btn-hub-add-nv-row')?.addEventListener('click', async () => {
+      const ma = C.normalizeMaNV(prompt('Nhập Mã nhân viên (MSNV, VD: 24939):') || '');
+      if (!ma) return;
+      const ten = (prompt('Nhập Họ tên nhân viên:', '') || ma).trim();
+      const dt = C.num(prompt('Doanh thu Quy đổi (tr):', '0') || '0');
+      const sl = C.num(prompt('Số lượng đơn:', '0') || '0');
+      const secKey = hubState.realtime ? 'doanhThuNhanVienRealtime' : 'doanhThuNhanVien';
+      const list = Array.isArray(hubState.duLieu?.[secKey]) ? [...hubState.duLieu[secKey]] : [];
+      const idx = list.findIndex((x) => C.normalizeMaNV(x.maNV) === ma);
+      if (idx >= 0) list[idx] = { ...list[idx], hoTen: ten, doanhThuQD: dt, soLuong: sl };
+      else list.push({ maNV: ma, hoTen: ten, doanhThuQD: dt, soLuong: sl });
+      await saveDaySections({ [secKey]: list });
+    });
+
+    // Event creation & selection
+    root.querySelector('#hub-event-select')?.addEventListener('change', async (e) => {
+      await saveDaySections(null, { caiDatPatch: { idEventNhanVienDangChon: e.target.value } });
+    });
+    root.querySelector('#btn-hub-create-event')?.addEventListener('click', async () => {
+      const tenEvent = prompt('Tên đợt Event thi đua nhân viên:', 'Event Cuối Tuần Bùng Nổ');
+      if (!tenEvent || !tenEvent.trim()) return;
+      const bd = prompt('Ngày bắt đầu (YYYY-MM-DD):', hubState.ngay) || hubState.ngay;
+      const kt = prompt('Ngày kết thúc (YYYY-MM-DD):', shiftDate(hubState.ngay, 3)) || hubState.ngay;
+      const tgNV = C.num(prompt('Target Doanh thu QĐ mỗi nhân viên (tr):', '30') || '30');
+      const list = Array.isArray(hubState.caiDat?.danhSachEventNhanVien) ? [...hubState.caiDat.danhSachEventNhanVien] : [];
+      const newEv = {
+        id: `ev-${Date.now()}`,
+        tenEvent: tenEvent.trim(),
+        ngayBatDau: bd.trim(),
+        ngayKetThuc: kt.trim(),
+        targetDoanhThuNV: tgNV,
+        targetTongEvent: 0,
+        targetTheoNhanVien: {},
+        ngayTao: new Date().toISOString(),
+      };
+      list.unshift(newEv);
+      await saveDaySections(null, {
+        caiDatPatch: { danhSachEventNhanVien: list, idEventNhanVienDangChon: newEv.id },
+        successMsg: `Đã tạo Event "${newEv.tenEvent}"!`,
+      });
+    });
+    root.querySelector('#btn-hub-del-event')?.addEventListener('click', async () => {
+      if (!confirm('Xóa đợt Event đang chọn?')) return;
+      const list = (hubState.caiDat?.danhSachEventNhanVien || []).filter(
+        (e) => e.id !== (hubState.caiDat?.idEventNhanVienDangChon || hubState.caiDat?.danhSachEventNhanVien?.[0]?.id)
+      );
+      await saveDaySections(null, {
+        caiDatPatch: { danhSachEventNhanVien: list, idEventNhanVienDangChon: list[0]?.id || '' },
+        successMsg: 'Đã xóa đợt Event.',
+      });
+    });
+
+    // Personal preview for manager
+    root.querySelector('#btn-hub-preview-nv')?.addEventListener('click', () => {
+      const ma = el('hub-preview-nv-select')?.value || '';
+      if (ma) loadPersonalPreviewForManager(ma);
+    });
+
+    // Automation & Store Settings events
+    root.querySelector('#hub-store-settings-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const ptLK = Math.max(50, Math.min(200, C.num(el('set-pt-lk')?.value) || 100));
+      const ptRT = Math.max(50, Math.min(200, C.num(el('set-pt-rt')?.value) || 100));
+      const gKey = (el('set-gemini-key1')?.value || '').trim();
+      const allowBoard = Boolean(el('set-allow-staff-board')?.checked);
+      const rosterLines = (el('set-staff-roster')?.value || '')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      const danhSachNhanVien = rosterLines
+        .map((line) => {
+          const parts = line.split('|').map((p) => p.trim());
+          const maNV = C.normalizeMaNV(parts[0]);
+          if (!maNV) return null;
+          return { maNV, hoTen: parts[1] || maNV, taiKhoanLine: parts[2] || '' };
+        })
+        .filter(Boolean);
+
+      await window.apiFetch('/api/hub/stores', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'set_policy', allow_staff_board_view: allowBoard }),
+      });
+      hubState.policies.allow_staff_board_view = allowBoard;
+
+      await saveDaySections(null, {
+        caiDatPatch: {
+          phanTramTargetLuyKe: ptLK,
+          phanTramTargetRealtime: ptRT,
+          danhSachNhanVien,
+          geminiApiKey: gKey ? gKey : '__KEEP__',
+        },
+        successMsg: 'Đã lưu cấu hình Siêu thị, Nhân sự & Phân quyền xem bảng!',
+      });
+    });
+
+    root.querySelector('#btn-hub-rename-store')?.addEventListener('click', async () => {
+      if (!hubState.activeStore) return;
+      const ma = prompt('Mã siêu thị:', hubState.activeStore.ma_sieu_thi);
+      if (!ma) return;
+      const ten = prompt('Tên hiển thị siêu thị:', hubState.activeStore.ten_sieu_thi);
+      if (!ten) return;
+      await window.apiFetch('/api/hub/stores', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'rename', store_id: hubState.activeStore.id, ma_sieu_thi: ma, ten_sieu_thi: ten }),
+      });
+      await loadHubBootstrap({ storeId: hubState.activeStore.id, ngay: hubState.ngay });
+    });
+
+    root.querySelector('#btn-hub-delete-store')?.addEventListener('click', async () => {
+      if (!hubState.activeStore) return;
+      if (!confirm(`Xóa vĩnh viễn siêu thị "${hubState.activeStore.ten_sieu_thi}" và dữ liệu của siêu thị này?`)) return;
+      const res = await window.apiFetch('/api/hub/stores', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete', store_id: hubState.activeStore.id }),
+      });
+      await loadHubBootstrap({ storeId: res.active_store_id });
+    });
+
+    root.querySelector('#btn-hub-line-otp')?.addEventListener('click', async () => {
+      try {
+        const res = await window.apiFetch('/api/hub/line', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'group_code', store_id: hubState.activeStore?.id }),
+        });
+        const box = el('hub-line-otp-box');
+        if (box) {
+          box.classList.remove('hidden');
+          box.innerHTML = `🔑 Mã gắn nhóm LINE VPS: <strong style="font-size:1.15rem">${esc(res.otp)}</strong> (hiệu lực 10 phút). Hãy vào nhóm LINE gõ: <code>/gannhom ${esc(res.otp)}</code>`;
+        }
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    root.querySelector('#btn-hub-add-line-sched')?.addEventListener('click', async () => {
+      try {
+        await window.apiFetch('/api/hub/line', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'save_schedule',
+            store_id: hubState.activeStore?.id,
+            line_group_id: el('line-sched-group')?.value,
+            gio: el('line-sched-time')?.value || '08:30',
+            cac_thu: [1, 2, 3, 4, 5, 6, 7],
+            cac_noi_dung: [el('line-sched-type')?.value || 'luyke_du_kien'],
+            kieu_gui: 'anh',
+          }),
+        });
+        toast('Đã thêm lịch gửi báo cáo tự động LINE!');
+        await loadAutomationConfigs();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    root.querySelectorAll('[data-del-line-sched]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await window.apiFetch(`/api/hub/line?id=${encodeURIComponent(btn.dataset.delLineSched)}&store_id=${encodeURIComponent(hubState.activeStore?.id || '')}`, {
+          method: 'DELETE',
+        });
+        toast('Đã xóa lịch gửi LINE.');
+        await loadAutomationConfigs();
+      });
+    });
+
+    root.querySelectorAll('[data-line-remind]').forEach((chk) => {
+      chk.addEventListener('change', async () => {
+        await window.apiFetch('/api/hub/line', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'reminder',
+            line_group_id: chk.dataset.lineRemind,
+            bat_nhac_phan_hoi: chk.checked,
+            so_phut_cho: 30,
+          }),
+        });
+        toast('Đã cập nhật nhắc @tag LINE!');
+      });
+    });
+
+    root.querySelector('#btn-hub-add-fb')?.addEventListener('click', async () => {
+      const pageId = prompt('Nhập Facebook Page ID (VD: 102938475612345):');
+      if (!pageId || !pageId.trim()) return;
+      const tenPage = prompt('Tên Fanpage hiển thị:', `Fanpage ${hubState.activeStore?.ten_sieu_thi || 'ĐMX'}`) || '';
+      const hotline = prompt('Hotline liên hệ tư vấn:', '1800 1061') || '';
+      const kienThuc = prompt('Kiến thức / Chương trình khuyến mãi trọng tâm của siêu thị:', 'Hỗ trợ trả chậm 0%, giao lắp miễn phí trong ngày.') || '';
+      try {
+        await window.apiFetch('/api/hub/fb-messenger', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            page_id: pageId.trim(),
+            ten_fanpage: tenPage.trim(),
+            hotline: hotline.trim(),
+            kien_thuc: kienThuc.trim(),
+            bat_ai: true,
+          }),
+        });
+        toast('Đã lưu cấu hình AI Fanpage Messenger!');
+        await loadAutomationConfigs();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    root.querySelectorAll('[data-del-fb]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('Xóa cấu hình Fanpage này?')) return;
+        await window.apiFetch(`/api/hub/fb-messenger?page_id=${encodeURIComponent(btn.dataset.delFb)}`, { method: 'DELETE' });
+        await loadAutomationConfigs();
+      });
+    });
+  }
+
+  /* ==================== 11. KHỞI TẠO SỰ KIỆN TOÀN CỤC & D1 MERGE ADMIN ==================== */
+
+  async function refreshD1MergeStatusCard() {
+    const box = el('admin-d1-merge-status');
+    if (!box || window.state?.user?.role !== 'admin') return;
+    try {
+      const st = await window.apiFetch('/api/admin/d1-merge');
+      const c = st.counts || {};
+      box.innerHTML = `
+        <div class="storage-stats" style="margin-top:8px">
+          <div class="stat-box"><span class="stat-label">Chế độ D1</span><strong>1 D1 Hợp Nhất</strong></div>
+          <div class="stat-box"><span class="stat-label">Chế độ R2</span><strong style="color:#16a34a">2 Bucket Riêng</strong></div>
+          <div class="stat-box"><span class="stat-label">Siêu thị / Ngày số</span><strong>${c.dmx_stores || 0} ST / ${c.dmx_daily_rows || 0}</strong></div>
+          <div class="stat-box"><span class="stat-label">User / Bài / Check-in</span><strong>${c.web_users || 0} / ${c.web_posts || 0} / ${c.web_checkins || 0}</strong></div>
+        </div>
+      `;
+    } catch {
+      box.innerHTML = '<span class="muted">Sẵn sàng đồng bộ D1 hợp nhất.</span>';
+    }
+  }
+
+  function initGlobalHooks() {
+    applyShellMode();
+
+    window.addEventListener('resize', () => {
+      if (hubState.shellPref === 'auto') applyShellMode('auto');
+    });
+
+    // Dán ảnh Ctrl+V toàn cục khi đang mở tab Quét ảnh OCR trên PC
+    window.addEventListener('paste', (e) => {
+      if (el('view-dmx-hub')?.classList.contains('hidden')) return;
+      if (hubState.activeTab !== 'ocr') return;
+      const items = Array.from(e.clipboardData?.items || []);
+      const imgFiles = items
+        .filter((it) => it.type.startsWith('image/'))
+        .map((it) => it.getAsFile())
+        .filter(Boolean);
+      if (imgFiles.length > 0) {
+        e.preventDefault();
+        processOcrFiles(imgFiles);
+      }
+    });
+
+    el('topbar-shell-switch')?.addEventListener('click', cycleShellPref);
+    document.querySelectorAll('[data-shell-choice]').forEach((btn) => {
+      btn.addEventListener('click', () => applyShellMode(btn.dataset.shellChoice));
+    });
+
+    el('btn-admin-export-d1')?.addEventListener('click', async () => {
+      try {
+        const res = await window.apiFetch('/api/admin/d1-merge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'export_backup' }),
+        });
+        const blob = new Blob([JSON.stringify(res, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `dmx275-d1-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        toast('💾 Đã tải bản sao lưu toàn bộ bảng D1 (.json)!');
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    el('btn-admin-merge-d1')?.addEventListener('click', async () => {
+      if (!confirm('Đẩy và gộp toàn bộ 13 bảng dữ liệu Web 275 hiện tại vào chung Database D1 trung tâm (dmx-v2-db) của Worker? (Hai kho ảnh R2 vẫn giữ tách biệt 100% an toàn)')) {
+        return;
+      }
+      const btn = el('btn-admin-merge-d1');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await window.apiFetch('/api/admin/d1-merge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'push_to_worker' }),
+        });
+        const totalRows = Object.values(res.imported || {}).reduce((s, v) => s + Number(v || 0), 0);
+        toast(`✅ Đã gộp thành công ${totalRows} bản ghi sang dmx-v2-db (giữ nguyên 2 R2 riêng)!`);
+        await refreshD1MergeStatusCard();
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    // Theo dõi cập nhật Service Worker mới trên PWA để chống kẹt cache cũ
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        const banner = el('pwa-update-banner');
+        if (banner) banner.classList.remove('hidden');
+      });
+      el('btn-pwa-reload-now')?.addEventListener('click', () => window.location.reload());
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', initGlobalHooks);
+
+  window.DMXHubUI = {
+    openHubTab,
+    applyShellMode,
+    renderPwaBottomNav,
+    refreshD1MergeStatusCard,
+    resetForUser() {
+      hubState.initialized = false;
+      hubState.activeStore = null;
+      hubState.personalData = null;
+      applyShellMode();
+    },
+  };
+})();

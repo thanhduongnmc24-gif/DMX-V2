@@ -1784,3 +1784,656 @@ test('Super Account duongnt on Web 275: default universal login across any works
   });
   assert.equal(shadowAttempt.status, 409);
 });
+
+test('Unified Web 275 + App DMX Hub: 1-D1 schema, App owner login/SSO, 5-tier RBAC, multi-store MSNV isolation, partitioned sync & 409 lock, D1 merge & DMXHubCore', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { DatabaseSync } = await import('node:sqlite');
+
+  const { hashPassword, generateSaltHex } = await import('../functions/_lib/auth.js');
+  const ssoApi = await import('../functions/api/auth/sso.js');
+  const hubBootstrapApi = await import('../functions/api/hub/bootstrap.js');
+  const hubStoresApi = await import('../functions/api/hub/stores.js');
+  const hubDayApi = await import('../functions/api/hub/day.js');
+  const hubMyPerfApi = await import('../functions/api/hub/my-performance.js');
+  const hubOcrApi = await import('../functions/api/hub/ocr-scan.js');
+  const hubAiBriefingApi = await import('../functions/api/hub/ai-briefing.js');
+  const hubLineApi = await import('../functions/api/hub/line.js');
+  const hubFbApi = await import('../functions/api/hub/fb-messenger.js');
+  const d1MergeApi = await import('../functions/api/admin/d1-merge.js');
+  await import('../public/dmx-hub-core.js');
+
+  // 0. Kiểm tra lõi tính toán dùng chung DMXHubCore (PC + PWA + App parity)
+  const Core = globalThis.DMXHubCore;
+  assert.ok(Core, 'DMXHubCore must attach to globalThis');
+  assert.deepEqual(Core.getTopBottomQuota(5), { topCount: 1, bottomCount: 1 });
+  assert.deepEqual(Core.getTopBottomQuota(6), { topCount: 2, bottomCount: 2 });
+  assert.deepEqual(Core.getTopBottomQuota(8), { topCount: 3, bottomCount: 3 });
+  assert.deepEqual(Core.getColumnBadge(1, 5), { text: 'TOP 1', isTop: true });
+  assert.equal(Core.getColumnBadge(3, 5), null);
+  assert.deepEqual(Core.getColumnBadge(5, 5), { text: 'BOTTOM', isTop: false });
+  const revCalc = Core.computeRevenueOverview(
+    { doanhThu: { doanhThuThuc: 500, doanhThuQuyDoi: 600, targetQuyDoi: 1000, soNgayDaQua: 15, tongSoNgay: 30 } },
+    { phanTramTargetLuyKe: 110 },
+    '2026-12-15',
+    { realtime: false }
+  );
+  assert.equal(Math.round(revCalc.targetQD), 1100);
+  assert.equal(Math.round(revCalc.duKienQD), 1200);
+
+  // 1. Khởi tạo D1 hợp nhất trực tiếp từ dmx275-web/schema.sql
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const schemaSql = fs.readFileSync(path.join(__dirname, '..', 'schema.sql'), 'utf8');
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(schemaSql);
+
+  const wrapStmt = (sql, bound = []) => ({
+    bind(...args) {
+      return wrapStmt(sql, args);
+    },
+    async first() {
+      return sqlite.prepare(sql).get(...bound) ?? null;
+    },
+    async all() {
+      return { results: sqlite.prepare(sql).all(...bound) };
+    },
+    async run() {
+      const info = sqlite.prepare(sql).run(...bound);
+      return {
+        success: true,
+        meta: {
+          changes: Number(info.changes || 0),
+          last_row_id: Number(info.lastInsertRowid || 0),
+        },
+      };
+    },
+  });
+  const DB = {
+    prepare: (sql) => wrapStmt(sql),
+    async batch(stmts) {
+      const out = [];
+      for (const s of stmts) out.push(await s.run());
+      return out;
+    },
+  };
+
+  const env = {
+    DB,
+    BUCKET: { async get() { return null; }, async put() {}, async delete() {} },
+    JWT_SECRET: 'unified-hub-jwt-secret-key-2026-abcdef',
+    DMX_SYNC_SECRET: 'unified-hub-sync-secret-2026-abcdef',
+    SUPER_ADMIN_PASS: 'DuongSuper#2026',
+  };
+
+  // 2. Seed Chủ siêu thị từ bảng App iOS (dmx_users + 2 siêu thị trong dmx_sieu_thi)
+  const ownerId = 'owner-dung-uuid-001';
+  const ownerSalt = generateSaltHex();
+  const ownerHash = await hashPassword('DungOwner#2026', ownerSalt);
+  const nowIso = '2026-12-17T08:00:00.000Z';
+  sqlite.prepare(
+    `INSERT INTO dmx_users (id, username, email, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, token_version, created_at)
+     VALUES (?, 'dung_st', 'dung@dmx.vn', ?, ?, 0, 1, 1, 1, 1, 1, 1, 1, ?)`
+  ).run(ownerId, ownerHash, ownerSalt, nowIso);
+
+  sqlite.prepare(
+    `INSERT INTO dmx_sieu_thi (id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_tao, ngay_cap_nhat)
+     VALUES ('st-275qt', ?, '275QT', 'ĐMX 275 QUANG TRUNG', '{}', ?, ?)`
+  ).run(ownerId, nowIso, nowIso);
+
+  // Đăng nhập Web 275 trực tiếp bằng tài khoản App iOS (chưa từng có dòng trong bảng users)
+  const ownerLoginRes = await loginApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'dung_st', password: 'DungOwner#2026', tenant_id: 'dung_st' }),
+    }),
+    env,
+  });
+  assert.equal(ownerLoginRes.status, 200);
+  const ownerLoginJson = await ownerLoginRes.json();
+  assert.equal(ownerLoginJson.user.role, 'admin');
+  assert.equal(ownerLoginJson.user.tenant_id, 'dung_st');
+  const adminCookie = ownerLoginRes.headers.get('Set-Cookie').split(';')[0];
+
+  // SSO 1 chạm từ App iOS sang Web 275 cho Chủ siêu thị thường (không chỉ duongnt)
+  const ownerSsoTok = await signJwt({ typ: 'dmx275_sso', sub: 'dung_st', tid: 'dung_st' }, env.DMX_SYNC_SECRET);
+  const ownerSsoRes = await ssoApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/auth/sso', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: ownerSsoTok, tenant_id: 'dung_st' }),
+    }),
+    env,
+  });
+  assert.equal(ownerSsoRes.status, 200);
+  assert.equal((await ownerSsoRes.json()).user.role, 'admin');
+
+  // 3. Admin thêm siêu thị thứ 2 (512BS) và tạo 4 tài khoản phân quyền (manager, user có ma_nv=24939, guest PG, pg_manager)
+  const createStore2Res = await hubStoresApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/hub/stores', {
+      method: 'POST',
+      headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'create', ma_sieu_thi: '512BS', ten_sieu_thi: 'ĐMX 512 BÌNH SƠN' }),
+    }),
+    env,
+  });
+  assert.equal(createStore2Res.status, 201);
+  const createStore2Json = await createStore2Res.json();
+  const store2Id = createStore2Json.store_id;
+  assert.equal(createStore2Json.stores.length, 2);
+
+  async function createAndLoginRole(username, password, role, ma_nv = '') {
+    const cRes = await adminUsersApi.onRequestPost({
+      request: new Request('https://dmx275.pages.dev/api/admin/users', {
+        method: 'POST',
+        headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, display_name: username.toUpperCase(), password, role, ma_nv }),
+      }),
+      env,
+    });
+    assert.equal(cRes.status, 201);
+    const createdUser = (await cRes.json()).user;
+    if (ma_nv) assert.equal(createdUser.ma_nv, ma_nv);
+
+    const lRes = await loginApi.onRequestPost({
+      request: new Request('https://dmx275.pages.dev/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password, tenant_id: 'dung_st' }),
+      }),
+      env,
+    });
+    assert.equal(lRes.status, 200);
+    return lRes.headers.get('Set-Cookie').split(';')[0];
+  }
+
+  const managerCookie = await createAndLoginRole('truongca01', 'Manager#2026', 'manager');
+  const staffCookie = await createAndLoginRole('nv_hung', 'Staff#2026', 'user', '24939');
+  const guestPgCookie = await createAndLoginRole('pg_samsung', 'GuestPG#2026', 'guest');
+  const pgMgrCookie = await createAndLoginRole('ql_pg01', 'PgMgr#2026', 'pg_manager');
+
+  // 4. Đồng bộ phân vùng (Partitioned Sync) + Khóa lạc quan (409 Conflict) + Che khóa Gemini
+  const patchAdminRes = await hubDayApi.onRequestPatch({
+    request: new Request('https://dmx275.pages.dev/api/hub/day', {
+      method: 'PATCH',
+      headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        store_id: 'st-275qt',
+        ngay: '2026-12-17',
+        cai_dat_patch: {
+          phanTramTargetLuyKe: 110,
+          geminiApiKey: 'AIzaSyDummySecretKeyForUnitTest9876',
+          danhSachNhanVien: [
+            { maNV: '10001', hoTen: 'Trần Top Một' },
+            { maNV: '10002', hoTen: 'Lê Hạng Hai' },
+            { maNV: '24939', hoTen: 'Nguyễn Văn Hùng' },
+            { maNV: '10004', hoTen: 'Phạm Hạng Bốn' },
+            { maNV: '10005', hoTen: 'Hoàng Cuối Bảng' },
+          ],
+        },
+        sections: {
+          doanhThu: { doanhThuThuc: 900, doanhThuQuyDoi: 1100, targetQuyDoi: 1000 },
+          danhSachThiDua: [{ tenNganhHang: 'Tivi', tenNganhHangGoc: 'Tivi', loaiChiTieu: 'SL', target: 50, thucHien: 45 }],
+          doanhThuNhanVien: [
+            { maNV: '10001', hoTen: 'Trần Top Một', doanhThuQD: 350, soLuong: 18, gioCong: 120 },
+            { maNV: '10002', hoTen: 'Lê Hạng Hai', doanhThuQD: 260, soLuong: 14, gioCong: 118 },
+            { maNV: '24939', hoTen: 'Nguyễn Văn Hùng', doanhThuQD: 220, soLuong: 12, gioCong: 115 },
+            { maNV: '10004', hoTen: 'Phạm Hạng Bốn', doanhThuQD: 160, soLuong: 9, gioCong: 110 },
+            { maNV: '10005', hoTen: 'Hoàng Cuối Bảng', doanhThuQD: 110, soLuong: 5, gioCong: 100 },
+          ],
+          thiDuaNhanVien: { tivi: { '24939': 12, '10001': 16 } },
+        },
+      }),
+    }),
+    env,
+  });
+  assert.equal(patchAdminRes.status, 200);
+  const patchAdminJson = await patchAdminRes.json();
+  assert.equal(patchAdminJson.data_version, 1);
+  assert.equal(patchAdminJson.cai_dat.geminiApiKey, undefined);
+  assert.equal(patchAdminJson.cai_dat.geminiApiKeyMask, '••••9876');
+
+  // Manager cập nhật phân vùng Realtime song song -> giữ nguyên 100% dữ liệu Lũy kế của Admin, tăng data_version lên 2
+  const patchMgrRes = await hubDayApi.onRequestPatch({
+    request: new Request('https://dmx275.pages.dev/api/hub/day', {
+      method: 'PATCH',
+      headers: { Cookie: managerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        store_id: 'st-275qt',
+        ngay: '2026-12-17',
+        sections: {
+          doanhThuRealtime: { doanhThuThuc: 85, doanhThuQuyDoi: 102, targetQuyDoi: 95 },
+          doanhThuNhanVienRealtime: [
+            { maNV: '24939', hoTen: 'Nguyễn Văn Hùng', doanhThuQD: 32, soLuong: 3 },
+            { maNV: '10001', hoTen: 'Trần Top Một', doanhThuQD: 28, soLuong: 2 },
+          ],
+        },
+      }),
+    }),
+    env,
+  });
+  assert.equal(patchMgrRes.status, 200);
+  const patchMgrJson = await patchMgrRes.json();
+  assert.equal(patchMgrJson.data_version, 2);
+  assert.equal(patchMgrJson.du_lieu.doanhThu.doanhThuQuyDoi, 1100);
+  assert.equal(patchMgrJson.du_lieu.doanhThuRealtime.doanhThuQuyDoi, 102);
+
+  // Thiết bị gửi expected_version cũ (1) với strict_version: true -> nhận cảnh báo xung đột 409
+  const stalePatchRes = await hubDayApi.onRequestPatch({
+    request: new Request('https://dmx275.pages.dev/api/hub/day', {
+      method: 'PATCH',
+      headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        store_id: 'st-275qt',
+        ngay: '2026-12-17',
+        expected_version: 1,
+        strict_version: true,
+        sections: { doanhThu: { doanhThuQuyDoi: 999 } },
+      }),
+    }),
+    env,
+  });
+  assert.equal(stalePatchRes.status, 409);
+  const staleJson = await stalePatchRes.json();
+  assert.equal(staleJson.conflict, true);
+  assert.equal(staleJson.current_version, 2);
+
+  // Admin nhập thêm dữ liệu siêu thị 2 (512BS) nơi nhân viên 24939 cũng đóng góp doanh thu (đứng Top 1/4)
+  const patchStore2Res = await hubDayApi.onRequestPatch({
+    request: new Request('https://dmx275.pages.dev/api/hub/day', {
+      method: 'PATCH',
+      headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        store_id: store2Id,
+        ngay: '2026-12-17',
+        sections: {
+          doanhThu: { doanhThuQuyDoi: 600, targetQuyDoi: 600 },
+          doanhThuNhanVien: [
+            { maNV: '24939', hoTen: 'Nguyễn Văn Hùng', doanhThuQD: 210, soLuong: 11, gioCongHoTro: 36 },
+            { maNV: '20002', hoTen: 'Đặng Văn B', doanhThuQD: 150, soLuong: 8 },
+            { maNV: '20003', hoTen: 'Võ Thị C', doanhThuQD: 130, soLuong: 7 },
+            { maNV: '20004', hoTen: 'Ngô Văn D', doanhThuQD: 110, soLuong: 6 },
+          ],
+          doanhThuNhanVienRealtime: [
+            { maNV: '24939', hoTen: 'Nguyễn Văn Hùng', doanhThuQD: 18, soLuong: 2 },
+          ],
+        },
+      }),
+    }),
+    env,
+  });
+  assert.equal(patchStore2Res.status, 200);
+
+  // 5. Kiểm tra giới hạn quyền của Quản trị viên (Manager)
+  const mgrBootstrap = await (await hubBootstrapApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/hub/bootstrap?store_id=st-275qt&ngay=2026-12-17', {
+      headers: { Cookie: managerCookie },
+    }),
+    env,
+  })).json();
+  assert.equal(mgrBootstrap.mode, 'management_full');
+  assert.equal(mgrBootstrap.cai_dat.geminiApiKey, undefined);
+  assert.equal(mgrBootstrap.cai_dat.geminiApiKeyMask, undefined);
+
+  const mgrEditGeminiAttempt = await hubDayApi.onRequestPatch({
+    request: new Request('https://dmx275.pages.dev/api/hub/day', {
+      method: 'PATCH',
+      headers: { Cookie: managerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ store_id: 'st-275qt', cai_dat_patch: { geminiApiKey: 'stolen-key' } }),
+    }),
+    env,
+  });
+  assert.equal(mgrEditGeminiAttempt.status, 403);
+
+  const mgrDeleteStoreAttempt = await hubStoresApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/hub/stores', {
+      method: 'POST',
+      headers: { Cookie: managerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'delete', store_id: store2Id }),
+    }),
+    env,
+  });
+  assert.equal(mgrDeleteStoreAttempt.status, 403);
+
+  const mgrLineOtpAttempt = await hubLineApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/hub/line', {
+      method: 'POST',
+      headers: { Cookie: managerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'group_code' }),
+    }),
+    env,
+  });
+  assert.equal(mgrLineOtpAttempt.status, 403);
+
+  const mgrMergeAttempt = await d1MergeApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/admin/d1-merge', {
+      method: 'POST',
+      headers: { Cookie: managerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'export_backup' }),
+    }),
+    env,
+  });
+  assert.equal(mgrMergeAttempt.status, 403);
+
+  // 6. Kiểm tra Nhân viên (user gắn ma_nv=24939): tổng hợp ĐA SIÊU THỊ, quota 1 Top/1 Bottom cho siêu thị <=5 NV, cô lập dữ liệu đồng nghiệp
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const u = String(input);
+    if (u.includes('generativelanguage.googleapis.com')) {
+      return Response.json({
+        candidates: [{ content: { parts: [{ text: '🔥 Hùng ơi đang ở giữa bảng 275QT và dẫn đầu 512BS, bứt tốc lên Top 1 cả 2 siêu thị luôn nhé!' }] } }],
+      });
+    }
+    throw new Error(`Unexpected external fetch: ${u}`);
+  };
+  try {
+    const staffBootRes = await hubBootstrapApi.onRequestGet({
+      request: new Request('https://dmx275.pages.dev/api/hub/bootstrap?ngay=2026-12-17', {
+        headers: { Cookie: staffCookie },
+      }),
+      env,
+    });
+    assert.equal(staffBootRes.status, 200);
+    const staffBoot = await staffBootRes.json();
+    assert.equal(staffBoot.mode, 'staff_personal');
+    assert.equal(staffBoot.readonly_board, null);
+    assert.equal(staffBoot.personal.linked, true);
+    assert.equal(staffBoot.personal.ma_nv, '24939');
+    assert.equal(staffBoot.personal.store_count, 2);
+    assert.equal(staffBoot.personal.tong_doanh_thu_luy_ke, 430); // 220 + 210
+    assert.equal(staffBoot.personal.tong_doanh_thu_realtime, 50); // 32 + 18
+
+    const card275 = staffBoot.personal.stores.find((s) => s.ma_sieu_thi === '275QT');
+    const card512 = staffBoot.personal.stores.find((s) => s.ma_sieu_thi === '512BS');
+    assert.ok(card275 && card512);
+    // 275QT có 5 nhân viên -> quota 1 Top & 1 Bottom -> Hạng 3/5 là Middle
+    assert.deepEqual(card275.quota, { topCount: 1, bottomCount: 1 });
+    assert.equal(card275.luy_ke.rank, 3);
+    assert.equal(card275.luy_ke.tier, 'middle');
+    assert.equal(card275.suc_khoe.so_mon_dat, 1); // 12 / (50/5 = 10) -> 120% Đạt!
+    assert.match(card275.ai_cheer, /Hùng/);
+    // Không rò rỉ bất kỳ danh sách đồng nghiệp nào trong thẻ cá nhân
+    assert.equal('doanhThuNhanVien' in card275, false);
+
+    // 512BS có 4 nhân viên -> quota 1 Top & 1 Bottom -> Hạng 1/4 là Top
+    assert.deepEqual(card512.quota, { topCount: 1, bottomCount: 1 });
+    assert.equal(card512.luy_ke.rank, 1);
+    assert.equal(card512.luy_ke.tier, 'top');
+
+    const staffPerfRes = await hubMyPerfApi.onRequestGet({
+      request: new Request('https://dmx275.pages.dev/api/hub/my-performance?ngay=2026-12-17', {
+        headers: { Cookie: staffCookie },
+      }),
+      env,
+    });
+    assert.equal(staffPerfRes.status, 200);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+
+  // Nhân viên bị chặn 403 xem bảng tổng hợp khi Admin chưa mở allow_staff_board_view, và chặn 403 mọi thao tác sửa/OCR
+  const staffDayLocked = await hubDayApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/hub/day?store_id=st-275qt&ngay=2026-12-17', {
+      headers: { Cookie: staffCookie },
+    }),
+    env,
+  });
+  assert.equal(staffDayLocked.status, 403);
+
+  const staffPatchBlocked = await hubDayApi.onRequestPatch({
+    request: new Request('https://dmx275.pages.dev/api/hub/day', {
+      method: 'PATCH',
+      headers: { Cookie: staffCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ store_id: 'st-275qt', ngay: '2026-12-17', sections: { doanhThu: { doanhThuQuyDoi: 1 } } }),
+    }),
+    env,
+  });
+  assert.equal(staffPatchBlocked.status, 403);
+
+  const staffOcrBlocked = await hubOcrApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/hub/ocr-scan', {
+      method: 'POST',
+      headers: { Cookie: staffCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ images: [{ data_base64: 'AAAA', mime_type: 'image/jpeg' }] }),
+    }),
+    env,
+  });
+  assert.equal(staffOcrBlocked.status, 403);
+
+  // Admin bật allow_staff_board_view = true -> Nhân viên xem được bảng chỉ đọc (không lộ Gemini Key), nhưng vẫn bị chặn 403 nếu sửa
+  const policyOnRes = await hubStoresApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/hub/stores', {
+      method: 'POST',
+      headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'set_policy', allow_staff_board_view: true }),
+    }),
+    env,
+  });
+  assert.equal(policyOnRes.status, 200);
+
+  const staffDayReadonly = await hubDayApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/hub/day?store_id=st-275qt&ngay=2026-12-17', {
+      headers: { Cookie: staffCookie },
+    }),
+    env,
+  });
+  assert.equal(staffDayReadonly.status, 200);
+  const staffDayJson = await staffDayReadonly.json();
+  assert.equal(staffDayJson.cai_dat.geminiApiKey, undefined);
+  assert.equal(staffDayJson.dataset.du_lieu.doanhThu.doanhThuQuyDoi, 1100);
+
+  // 7. Kiểm tra PG (guest & pg_manager): CHẶN 403 TUYỆT ĐỐI ở 100% API kinh doanh /api/hub/*
+  for (const pgCookie of [guestPgCookie, pgMgrCookie]) {
+    const rBoot = await hubBootstrapApi.onRequestGet({
+      request: new Request('https://dmx275.pages.dev/api/hub/bootstrap', { headers: { Cookie: pgCookie } }),
+      env,
+    });
+    assert.equal(rBoot.status, 403);
+
+    const rDayGet = await hubDayApi.onRequestGet({
+      request: new Request('https://dmx275.pages.dev/api/hub/day?store_id=st-275qt', { headers: { Cookie: pgCookie } }),
+      env,
+    });
+    assert.equal(rDayGet.status, 403);
+
+    const rDayPatch = await hubDayApi.onRequestPatch({
+      request: new Request('https://dmx275.pages.dev/api/hub/day', {
+        method: 'PATCH',
+        headers: { Cookie: pgCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ store_id: 'st-275qt', ngay: '2026-12-17', sections: {} }),
+      }),
+      env,
+    });
+    assert.equal(rDayPatch.status, 403);
+
+    const rPerf = await hubMyPerfApi.onRequestGet({
+      request: new Request('https://dmx275.pages.dev/api/hub/my-performance', { headers: { Cookie: pgCookie } }),
+      env,
+    });
+    assert.equal(rPerf.status, 403);
+
+    const rStores = await hubStoresApi.onRequestGet({
+      request: new Request('https://dmx275.pages.dev/api/hub/stores', { headers: { Cookie: pgCookie } }),
+      env,
+    });
+    assert.equal(rStores.status, 403);
+
+    const rBrief = await hubAiBriefingApi.onRequestPost({
+      request: new Request('https://dmx275.pages.dev/api/hub/ai-briefing', {
+        method: 'POST',
+        headers: { Cookie: pgCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ store_id: 'st-275qt' }),
+      }),
+      env,
+    });
+    assert.equal(rBrief.status, 403);
+
+    const rFb = await hubFbApi.onRequestGet({
+      request: new Request('https://dmx275.pages.dev/api/hub/fb-messenger', { headers: { Cookie: pgCookie } }),
+      env,
+    });
+    assert.equal(rFb.status, 403);
+  }
+
+  // 8. Kiểm tra API Trạng thái & Gộp D1 1 chạm (Giữ nguyên 2 R2 tách biệt: r2_merged = false)
+  const mergeStatusRes = await d1MergeApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/admin/d1-merge', { headers: { Cookie: adminCookie } }),
+    env,
+  });
+  assert.equal(mergeStatusRes.status, 200);
+  const mergeStatus = await mergeStatusRes.json();
+  assert.equal(mergeStatus.architecture.d1_unified_ready, true);
+  assert.equal(mergeStatus.architecture.r2_merged, false);
+  assert.equal(mergeStatus.counts.dmx_stores, 2);
+
+  let pushedImportPayload = null;
+  globalThis.fetch = async (input, init = {}) => {
+    const u = String(input);
+    if (u.endsWith('/api/dmx/web-hub/import-portal-db')) {
+      assert.equal(init.headers.Authorization, `Bearer ${env.DMX_SYNC_SECRET}`);
+      pushedImportPayload = JSON.parse(init.body);
+      return Response.json({ ok: true, imported: { users: pushedImportPayload.tables.users.length } });
+    }
+    throw new Error(`Unexpected fetch in d1-merge: ${u}`);
+  };
+  try {
+    const mergePushRes = await d1MergeApi.onRequestPost({
+      request: new Request('https://dmx275.pages.dev/api/admin/d1-merge', {
+        method: 'POST',
+        headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'push_to_worker' }),
+      }),
+      env,
+    });
+    assert.equal(mergePushRes.status, 200);
+    const mergePushJson = await mergePushRes.json();
+    assert.equal(mergePushJson.target_db, 'dmx-v2-db');
+    assert.equal(mergePushJson.r2_merged, false);
+    assert.ok(pushedImportPayload.tables.users.length >= 5);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
+
+test('Zero-Console Auto-Schema Bootstrap: brand-new EMPTY D1 (without running schema.sql) auto-creates 100% tables & indexes on first request', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const storageApi = await import('../functions/api/admin/storage.js');
+  const hubBootstrapApi = await import('../functions/api/hub/bootstrap.js');
+  const hubDayApi = await import('../functions/api/hub/day.js');
+  const d1MergeApi = await import('../functions/api/admin/d1-merge.js');
+
+  // Khởi tạo SQLite trống hoàn toàn — KHÔNG chạy schema.sql!
+  const sqlite = new DatabaseSync(':memory:');
+  const wrapStmt = (sql, bound = []) => ({
+    bind(...args) {
+      return wrapStmt(sql, args);
+    },
+    async first() {
+      return sqlite.prepare(sql).get(...bound) ?? null;
+    },
+    async all() {
+      return { results: sqlite.prepare(sql).all(...bound) };
+    },
+    async run() {
+      const info = sqlite.prepare(sql).run(...bound);
+      return {
+        success: true,
+        meta: {
+          changes: Number(info.changes || 0),
+          last_row_id: Number(info.lastInsertRowid || 0),
+        },
+      };
+    },
+  });
+  const DB = {
+    prepare: (sql) => wrapStmt(sql),
+    async batch(stmts) {
+      const out = [];
+      for (const s of stmts) out.push(await s.run());
+      return out;
+    },
+  };
+
+  const env = {
+    DB,
+    BUCKET: { async get() { return null; }, async put() {}, async delete() {} },
+    JWT_SECRET: 'zero-console-auto-schema-jwt-secret-2026',
+    ADMIN_USER: 'admin_auto',
+    ADMIN_PASS: 'AutoSchema#2026',
+  };
+
+  // 1. Đăng nhập lần đầu trên DB trắng -> tự dựng users, login_attempts, app_settings, posts, post_images & tạo Admin gốc
+  const loginRes = await loginApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin_auto', password: 'AutoSchema#2026', tenant_id: 'dung' }),
+    }),
+    env,
+  });
+  assert.equal(loginRes.status, 200);
+  const cookie = loginRes.headers.get('Set-Cookie').split(';')[0];
+
+  // 2. Truy vấn Bài viết & Dung lượng lưu trữ hoạt động ngay lập tức trên DB vừa tự dựng
+  const postsRes = await postsApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/posts', { headers: { Cookie: cookie } }),
+    env,
+  });
+  assert.equal(postsRes.status, 200);
+  assert.deepEqual((await postsRes.json()).posts, []);
+
+  const storageRes = await storageApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/admin/storage', { headers: { Cookie: cookie } }),
+    env,
+  });
+  assert.equal(storageRes.status, 200);
+  assert.equal((await storageRes.json()).user_count, 1);
+
+  // 3. Mở ĐMX Hub lần đầu -> tự dựng toàn bộ bảng dmx_* + bảng Web còn lại + lưu số liệu ngày thành công
+  const bootRes = await hubBootstrapApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/hub/bootstrap?ngay=2026-12-18', { headers: { Cookie: cookie } }),
+    env,
+  });
+  assert.equal(bootRes.status, 200);
+  const bootJson = await bootRes.json();
+  assert.equal(bootJson.mode, 'management_full');
+  assert.equal(bootJson.stores.length, 1);
+
+  const patchRes = await hubDayApi.onRequestPatch({
+    request: new Request('https://dmx275.pages.dev/api/hub/day', {
+      method: 'PATCH',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        store_id: bootJson.active_store.id,
+        ngay: '2026-12-18',
+        sections: { doanhThu: { doanhThuQuyDoi: 750, targetQuyDoi: 1000 } },
+      }),
+    }),
+    env,
+  });
+  assert.equal(patchRes.status, 200);
+  assert.equal((await patchRes.json()).data_version, 1);
+
+  // 4. Kiểm tra đủ toàn bộ 31 bảng trong sqlite_master mà không hề chạy schema.sql
+  const mergeStatus = await (await d1MergeApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/admin/d1-merge', { headers: { Cookie: cookie } }),
+    env,
+  })).json();
+  assert.equal(mergeStatus.ok, true);
+
+  const createdTables = new Set(
+    sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name)
+  );
+  for (const expectedTbl of [
+    'dmx_users', 'dmx_login_attempts', 'dmx_ho_so', 'dmx_sieu_thi', 'dmx_du_lieu_ngay', 'dmx_du_lieu_ngay_ver',
+    'dmx_line_lien_ket', 'dmx_line_ma_lien_ket', 'dmx_line_ma_gan_nhom', 'dmx_line_nhom', 'dmx_line_lich_gui',
+    'dmx_line_anh_bao_cao', 'dmx_line_anh_da_gui', 'dmx_line_cau_hinh_nhac', 'dmx_sync_meta',
+    'dmx_fb_messenger_pages', 'dmx_fb_messenger_threads', 'dmx_flyer_drafts', 'dmx_scan_jobs',
+    'users', 'login_attempts', 'app_settings', 'posts', 'post_images', 'staff_schedules',
+    'pg_staff', 'pg_week_shifts', 'checkins', 'flyer_assignments', 'map_workspace_state',
+    'coupons', 'order_requests', 'push_subscriptions', 'dmx_product_catalog', 'dmx_catalog_sync_state',
+  ]) {
+    assert.ok(createdTables.has(expectedTbl), `Expected auto-created table: ${expectedTbl}`);
+  }
+});

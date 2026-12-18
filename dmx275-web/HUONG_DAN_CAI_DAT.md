@@ -1,112 +1,69 @@
-# Hướng Dẫn Cài Đặt Web Bài Viết Trên Cloudflare Pages (Miễn Phí)
+# Hướng Dẫn Cài Đặt & Nâng Cấp Web 275 Hợp Nhất App ĐMX Hub (Cloudflare Pages + Worker)
 
-Hệ thống này chạy trọn gói trên hạ tầng miễn phí của **Cloudflare**:
-- **Cloudflare Pages + Pages Functions**: Chạy giao diện web và toàn bộ API đăng nhập, phân quyền, đăng bài (không cần thuê VPS hay cài `npm`).
-- **Cloudflare D1 (SQLite)**: Lưu tài khoản, bài viết và metadata ảnh (gói miễn phí 5 GB).
-- **Cloudflare R2**: Lưu toàn bộ hình ảnh bài viết (gói miễn phí 10 GB/tháng, miễn phí băng thông). Hệ thống tự động kiểm tra và **xóa các ảnh cũ nhất khi chạm ngưỡng 2 GB** (dọn xuống còn ~1.8 GB) để bạn không bao giờ phát sinh phí.
-
----
-
-## Tính năng có sẵn trong bộ code
-1. **1 tài khoản Admin gốc** tự động tạo từ biến môi trường ngay lần đăng nhập đầu tiên.
-2. **Admin cấp tài khoản thường**: Tạo user mới, chọn quyền (*Được đăng bài* hoặc *Chỉ xem*), đổi mật khẩu, khóa/mở khóa hoặc xóa tài khoản.
-3. **Bài viết gồm tiêu đề, danh mục, nội dung và 1 hoặc nhiều ảnh**: Ảnh tự động nén sang `.webp` (cạnh dài tối đa 1600px) ngay trên trình duyệt trước khi upload — giúp 2 GB R2 lưu được khoảng **7.000–12.000 ảnh**.
-4. **Bảo mật ảnh nội bộ**: Ảnh đọc qua API `/api/images/...` có kiểm tra phiên đăng nhập, người ngoài không mở trộm được link ảnh và bạn không cần cấu hình Public URL cho R2.
-5. **Xuất CSV**: Nút xuất danh sách bài viết ra file `.csv` để mở bằng Excel hoặc Google Sheets bất cứ lúc nào.
+Phiên bản **Web 275 Hợp Nhất (Unified ĐMX Hub)** tích hợp **100% tính năng của App iOS ĐMX Hub** lên cùng nền tảng Web 275, tự động chuyển đổi giữa **2 chế độ giao diện**:
+- **💻 Bàn làm việc PC (`>= 1024px`)**: Thanh điều hướng dọc bên trái, bảng nhập liệu rộng đa cột click-sửa trực tiếp, dán nhanh bảng BI (`Ctrl+V` TSV), kéo-thả / dán nhiều ảnh quét AI Gemini OCR cùng lúc, phân tích Excel `.xlsx` VTB & Tồn kho, xuất ảnh PNG / Excel.
+- **📱 Di động PWA (Cài ra màn hình chính / Màn hình nhỏ)**: Thanh Bottom Tab Bar cố định dưới đáy tự động đổi theo vai trò, thẻ dọc gọn, mở trực tiếp Camera điện thoại để quét OCR báo cáo, chia sẻ nhanh ảnh PNG qua LINE/Zalo (`Web Share API`) và lưu bản chụp ngoại tuyến.
 
 ---
 
-## Bước 1: Đẩy source code lên GitHub (Repo Private)
+## Kiến Trúc Hạ Tầng Chuẩn: Gộp 1 D1 — Tách Riêng 2 R2
 
-1. Giải nén file ZIP này ra máy tính.
-2. Tạo một Repository mới trên GitHub (khuyên chọn **Private** để bảo mật code).
-3. Đẩy toàn bộ các file bên trong thư mục `cf-pages-portal` lên nhánh `main` (đảm bảo thư mục `public/`, `functions/`, `schema.sql`, `wrangler.toml` nằm ngay ở thư mục gốc của repo).
+Để hệ thống hoạt động ổn định vĩnh viễn, đồng bộ tức thời 2 chiều giữa **App iOS ↔ Web 275 ↔ Bot LINE (OA & VPS)** và không bao giờ xung đột hạn mức xóa ảnh tự động:
 
----
+1. **Gộp chung 1 Database Cloudflare D1 (`dmx-v2-db`)**:
+   - Cả Worker `dmx-line-bot` và Pages `dmx275-web` cùng trỏ biến `DB` vào **`dmx-v2-db`** (`database_id: 7b8b9538-65da-426d-b6c7-35997b0455a0`).
+   - Dữ liệu báo cáo ngày có bảng kiểm soát phiên bản `dmx_du_lieu_ngay_ver` và cơ chế cập nhật phân vùng (`PATCH /api/hub/day`) chống ghi đè khi App và Web cùng sửa.
+   - **Không gián đoạn khi vừa `git push`**: Trước cả khi bạn đổi binding `DB` trên Pages Dashboard, Web 275 tự động dùng cầu nối bảo mật (`DMX_SYNC_SECRET`) sang Worker để đọc/ghi dữ liệu siêu thị bình thường.
 
-## Bước 2: Tạo Database Cloudflare D1 và chạy bảng
-
-1. Đăng nhập [Cloudflare Dashboard](https://dash.cloudflare.com/).
-2. Ở menu bên trái, vào **Storage & Databases → D1 SQL Database**.
-3. Bấm **Create**, đặt tên ví dụ `portal-db` → bấm **Create**.
-4. Mở database `portal-db` vừa tạo, chọn tab **Console**.
-5. Mở file `schema.sql` trong bộ code, copy toàn bộ nội dung dán vào ô SQL rồi bấm **Execute** để tạo 3 bảng (`users`, `posts`, `post_images`).
+2. **Giữ tách riêng 2 Bucket Cloudflare R2 (KHÔNG gộp R2)**:
+   - **Pages `BUCKET` → `portal-images`**: Chứa ảnh Bài viết, Đơn hàng chưa giao, Check-in GPS của Web 275 (có cơ chế tự động dọn ảnh cũ nhất FIFO khi chạm trần **2 GB** xuống ~1.8 GB).
+   - **Worker `R2_IMAGES` → `dmx-anh-bao-cao`**: Chứa ảnh JPEG báo cáo định kỳ gửi vào nhóm LINE của Bot VPS. Việc tách riêng 2 R2 đảm bảo bộ dọn FIFO 2 GB của Web không bao giờ xóa nhầm ảnh báo cáo LINE đang gửi và ngược lại.
 
 ---
 
-## Bước 3: Tạo Bucket lưu ảnh trên Cloudflare R2
+## Phân Quyền 5 Cấp Tài Khoản Trên Web 275 Hợp Nhất
 
-1. Ở menu bên trái Cloudflare, vào **R2 Object Storage**.
-   *(Nếu lần đầu dùng R2, Cloudflare yêu cầu thêm thẻ Visa/Mastercard hoặc PayPal để xác minh chống spam — gói Free có sẵn 10 GB/tháng, và code đã khóa trần tự dọn ở 2 GB nên chi phí luôn là 0 đồng).*
-2. Bấm **Create bucket**, đặt tên ví dụ `portal-images` → bấm **Create bucket**.
-3. **Không cần bật Public Access** vì hệ thống đã đọc ảnh trực tiếp qua binding bảo mật.
-
----
-
-## Bước 4: Kết nối GitHub lên Cloudflare Pages
-
-1. Vào **Workers & Pages → Create → Pages → Connect to Git**.
-2. Chọn repo GitHub bạn vừa đẩy ở Bước 1 → bấm **Begin setup**.
-3. Điền cấu hình Build như sau:
-   - **Project name**: tùy chọn (vd: `cong-bai-viet`)
-   - **Production branch**: `main`
-   - **Framework preset**: `None`
-   - **Build command**: *(để trống)*
-   - **Build output directory**: `public`
-4. Bấm **Save and Deploy**. Đợi khoảng 30 giây cho lần deploy đầu tiên hoàn tất.
-
----
-
-## Bước 5: Gắn Binding (D1 + R2) và Biến Môi Trường
-
-Đây là bước quan trọng nhất để web kết nối được với Database và kho ảnh R2:
-
-### 5.1. Gắn Binding cho D1 và R2
-Vào project Pages vừa tạo → **Settings → Bindings → Add**:
-1. Chọn **D1 database**:
-   - **Variable name**: `DB` *(viết hoa đúng chữ `DB`)*
-   - **D1 database**: chọn `portal-db`
-2. Chọn **R2 bucket**:
-   - **Variable name**: `BUCKET` *(viết hoa đúng chữ `BUCKET`)*
-   - **R2 bucket**: chọn `portal-images`
-
-### 5.2. Thêm Biến Môi Trường (Variables and Secrets)
-Vẫn trong **Settings → Variables and Secrets → Add** (chọn loại **Secret** cho bảo mật):
-
-| Tên biến (Variable name) | Giá trị ví dụ | Giải thích |
+| Cấp tài khoản | Quyền trên tính năng App ĐMX Hub (`/api/hub/*`) | Quyền trên tính năng Web 275 sẵn có |
 | :--- | :--- | :--- |
-| `JWT_SECRET` | `mot-chuoi-bi-mat-bat-ky-dai-hon-20-ky-tu-987654` | Khóa bí mật để ký phiên đăng nhập (tự nghĩ chuỗi ngẫu nhiên ≥ 12 ký tự) |
-| `ADMIN_USER` | `admin` | Tên đăng nhập tài khoản Admin đầu tiên |
-| `ADMIN_PASS` | `Admin@2026!` | Mật khẩu Admin đầu tiên (nên đổi lại ngay trong web sau khi đăng nhập) |
-
-*(Tùy chọn)* Nếu sau này muốn đổi ngưỡng giới hạn ảnh mà không cần sửa code, thêm 2 biến Plaintext:
-- `R2_MAX_BYTES`: mặc định `2147483648` (2 GB)
-- `R2_TARGET_BYTES`: mặc định `1932735283` (~1.8 GB — mức dọn về khi chạm trần)
+| **Chủ siêu thị / Admin** (`admin` hoặc TK App `dmx_users`) | Toàn quyền CRUD đa siêu thị, đặt Target `%`, khóa Gemini API, cấu hình Bot LINE (mã nhóm, lịch gửi, nhắc tương tác), Fanpage AI Messenger, Gộp D1. | Toàn quyền Quản trị tài khoản, Bài viết, Đơn hàng, Giá & Khuyến mãi, Lịch NV/PG, Check-in, Bản đồ. |
+| **Quản trị viên / Trưởng ca** (`manager`) | Xem & nhập Doanh thu, Thi đua, Xếp hạng/Sức khỏe NV, Quét ảnh OCR, Nhận xét AI, Xuất ảnh/Excel. *(Chặn 403 xóa siêu thị, đổi Gemini Key, sửa token Bot/Fanpage)*. | Bài viết, Đơn hàng, Giá & Khuyến mãi, Lịch NV/PG, Check-in, Bản đồ khu vực. |
+| **Nhân viên gắn MSNV** (`user` + `ma_nv`) | Tab **KPI Cá Nhân** chỉ xem đúng doanh thu, sức khỏe, ngành thi đua & lời khích lệ AI Truyền Lửa của chính `ma_nv` đó trên **mọi siêu thị có đóng góp**. Chỉ xem bảng chung nếu Admin bật *"Cho phép NV xem bảng siêu thị"*. Chặn 403 mọi thao tác sửa. | Bài viết, Đơn hàng, Giá & Khuyến mãi, Lịch NV, Check-in. |
+| **Quản lý PG** (`pg_manager`) | **Chặn 403 tuyệt đối** toàn bộ dữ liệu kinh doanh & siêu thị. | Chỉ quản lý Lịch ca PG & Check-in PG. |
+| **Khách / PG** (`guest`) | **Chặn 403 tuyệt đối** toàn bộ dữ liệu kinh doanh & siêu thị. | Chỉ đăng ký Lịch ca PG & Check-in GPS PG. |
 
 ---
 
-## Bước 6: Redeploy và sử dụng
+## Các Bước Thao Tác Sau Khi Commit & Push Lên GitHub
 
-1. Sau khi thêm xong Bindings và Variables ở Bước 5, vào tab **Deployments** của project Pages.
-2. Ở bản deploy mới nhất, bấm dấu `...` → **Retry deployment** để Cloudflare áp dụng cấu hình mới.
-3. Mở đường link `https://ten-project.pages.dev` của bạn.
-4. Đăng nhập bằng `ADMIN_USER` và `ADMIN_PASS` bạn đã đặt ở Bước 5.2 (hệ thống tự động tạo tài khoản Admin vào D1 ngay lần đăng nhập này).
-5. Bấm nút **Quản trị** trên thanh menu để:
-   - Theo dõi dung lượng R2 hiện tại (`MB / 2.00 GB`).
-   - Tạo tài khoản thường cho người khác dùng.
-   - Bấm **+ Đăng bài** để thử đăng 1 bài có nhiều ảnh.
+Vì dự án đã kết nối tự động triển khai (GitHub → Cloudflare Pages / Worker & VPS):
 
----
+### Bước 1: Commit & Push mã nguồn lên nhánh `main`
+Giải nén đè các file đã thay đổi vào thư mục gốc của repo và đẩy lên GitHub:
+```bash
+git add .
+git commit -m "Upgrade Web 275 Unified DMX Hub (PC + PWA, 1 D1, 2 R2, 5-tier RBAC)"
+git push origin main
+```
 
-## Gắn tên miền riêng (Tùy chọn)
+### Bước 2: Tự động khởi tạo 100% bảng & cột (Không cần mở D1 Console)
+- **Không cần chạy tay `schema.sql`**: Ngay ở request đầu tiên sau khi Cloudflare tự deploy từ GitHub, code backend (`ensureUsersSchema` & `ensureUnifiedHubSchema`) tự động chạy `CREATE TABLE IF NOT EXISTS`, `ALTER TABLE` và `CREATE INDEX IF NOT EXISTS` cho toàn bộ 31 bảng và chỉ mục trên D1 mà vẫn giữ nguyên 100% dữ liệu cũ.
 
-1. Vào project Pages → tab **Custom domains → Set up a custom domain**.
-2. Nhập tên miền (vd: `noibo.tenmiencuaban.com`) và làm theo hướng dẫn trỏ CNAME. Cloudflare tự cấp chứng chỉ HTTPS miễn phí trong vài phút.
+### Bước 3: Chuyển dữ liệu Web cũ từ `portal-db` sang `dmx-v2-db` (1 chạm, nếu đang dùng `portal-db` riêng)
+1. Trước khi đổi Binding `DB` của Pages (khi Pages vẫn đang trỏ `DB` vào `portal-db`), mở trang Web 275 bằng tài khoản **Admin** → vào mục **Quản trị**.
+2. Trong hộp **Hạ tầng D1 Hợp Nhất (`dmx-v2-db`)**, bấm nút **"Chuyển dữ liệu Web từ portal-db sang dmx-v2-db"**. Hệ thống sẽ sao chép toàn bộ tài khoản, bài viết, đơn hàng, lịch NV/PG, check-in, bản đồ sang `dmx-v2-db` mà không mất bất kỳ bản ghi nào.
 
----
+### Bước 4: Trỏ Binding `DB` của Cloudflare Pages về chung `dmx-v2-db`
+1. Vào **Cloudflare Dashboard → Workers & Pages → Project Web 275 → Settings → Bindings**:
+   - **`DB`** (D1 database): Đổi từ `portal-db` sang **`dmx-v2-db`**.
+   - **`BUCKET`** (R2 bucket): **Giữ nguyên `portal-images`** *(không đổi sang bucket của Bot LINE)*.
+2. Kiểm tra mục **Settings → Variables and Secrets** của Pages đã có:
+   - `JWT_SECRET`: Chuỗi bí mật ký phiên đăng nhập Web.
+   - `DMX_SYNC_SECRET`: Trùng khớp với `DMX_SYNC_SECRET` bên Worker `dmx-line-bot` (để SSO 1 chạm từ App iOS sang Web hoạt động).
+   - `DMX_WORKER_URL` *(tùy chọn)*: URL Worker nếu dùng tên miền Worker khác mặc định.
+   - `GEMINI_API_KEY` *(tùy chọn)*: Khóa Gemini dự phòng trên server khi siêu thị chưa nhập key riêng.
+3. Vào tab **Deployments → Retry deployment** lần gần nhất để áp dụng Binding `DB = dmx-v2-db`.
 
-## Xử lý lỗi thường gặp
-
-- **Lỗi "Thiếu biến môi trường JWT_SECRET"**: Kiểm tra lại Bước 5.2 và nhớ chạy **Retry deployment** (Bước 6) sau khi lưu biến.
-- **Đăng nhập Admin lần đầu báo sai tài khoản**: Đảm bảo bạn đã chạy file `schema.sql` ở Bước 2, đã gắn đúng Binding `DB`, và đã điền `ADMIN_PASS` ở Bước 5.2 rồi Retry deployment.
-- **Không thấy ảnh cũ trên bài viết lâu năm**: Khi tổng dung lượng vượt 2 GB, hệ thống tự xóa các ảnh cũ nhất trên R2 để giữ chi phí 0 đồng; bài viết vẫn còn nguyên tiêu đề và nội dung, phần ảnh cũ sẽ hiện thông báo đã dọn dẹp.
+### Bước 5: Gắn Mã Nhân Viên (MSNV) cho tài khoản Nhân viên
+1. Vào **Web 275 → Quản trị** (hoặc từ **App iOS → Bản đồ → Web Vệ Tinh → Tab TK Web**).
+2. Khi tạo mới hoặc bấm **Sửa / MSNV** trên tài khoản vai trò **Nhân viên**, điền đúng **Mã nhân viên (VD: `24939`)** trùng với mã trên bảng BI Điện Máy Xanh.
+3. Khi nhân viên đó đăng nhập trên Web/PWA, tab **KPI Cá Nhân** sẽ tự động tổng hợp doanh thu, sức khỏe, ngành hàng thi đua và lời khích lệ AI trên tất cả các siêu thị mà nhân viên đó có đóng góp doanh thu.

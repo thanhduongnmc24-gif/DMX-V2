@@ -77,11 +77,18 @@
         </button>
         <div class="marquee-wrap" id="marquee-wrap">
           <div class="marquee-track">
-            <span class="marquee-text" id="marquee-text">Chào mừng đến với Cổng Thông Tin Nội Bộ DMX275</span>
+            <span class="marquee-text" id="marquee-text">Chào mừng đến với Hệ Sinh Thái ĐMX Hub &amp; Web 275</span>
           </div>
         </div>
+        <button type="button" class="topbar-shell-pill" id="topbar-shell-switch" title="Chuyển giao diện PC / PWA">💻 Bản PC</button>
       </div>
     </header>
+
+    <!-- Thanh báo có bản cập nhật PWA mới (chống dính cache cũ trên điện thoại) -->
+    <div id="pwa-update-banner" class="pwa-update-banner hidden">
+      <span>🔄 Đã có phiên bản cập nhật mới của ĐMX Hub!</span>
+      <button type="button" class="btn btn-primary btn-xs" id="btn-pwa-reload-now">Làm mới ngay</button>
+    </div>
 
     <!-- Menu trượt từ bên trái -->
     <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
@@ -108,6 +115,45 @@
           </svg>
           <span>Trang chủ</span>
         </button>
+
+        <!-- Nhóm 0: ĐMX Hub Điều hành & Kinh doanh (100% tính năng App iOS) -->
+        <div class="drawer-group" data-group="dmxhub">
+          <button type="button" class="drawer-group-toggle" aria-expanded="true">
+            <span class="drawer-group-title">📊 ĐMX Hub Điều Hành</span>
+            <svg class="drawer-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </button>
+          <div class="drawer-group-items">
+            <button class="drawer-item drawer-subitem hidden" data-nav="hub-overview" id="nav-hub-overview">
+              <svg class="drawer-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>
+              <span>Tổng quan &amp; Báo cáo Ca</span>
+            </button>
+
+            <button class="drawer-item drawer-subitem hidden" data-nav="hub-ocr" id="nav-hub-ocr">
+              <svg class="drawer-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M9 3L7.17 5H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2h-3.17L15 3H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg>
+              <span>Nhập số &amp; Quét ảnh AI</span>
+            </button>
+
+            <button class="drawer-item drawer-subitem hidden" data-nav="hub-competition" id="nav-hub-competition">
+              <svg class="drawer-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94A5.01 5.01 0 0 0 11 15.9V19H7v2h10v-2h-4v-3.1a5.01 5.01 0 0 0 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2z"/></svg>
+              <span>Thi đua &amp; Thi đua Tỉnh</span>
+            </button>
+
+            <button class="drawer-item drawer-subitem hidden" data-nav="hub-staff" id="nav-hub-staff">
+              <svg class="drawer-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+              <span>Nhân viên, Sức khỏe &amp; Event</span>
+            </button>
+
+            <button class="drawer-item drawer-subitem hidden" data-nav="hub-my-card" id="nav-hub-my-card">
+              <svg class="drawer-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+              <span>Thành tích &amp; AI Cá nhân</span>
+            </button>
+
+            <button class="drawer-item drawer-subitem hidden" data-nav="hub-automation" id="nav-hub-automation">
+              <svg class="drawer-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/></svg>
+              <span>LINE Bot, Fanpage &amp; ST</span>
+            </button>
+          </div>
+        </div>
 
         <!-- Nhóm 1: Bán hàng & Công cụ -->
         <div class="drawer-group" data-group="sales">
@@ -250,6 +296,11 @@
 
     <!-- Nội dung chính -->
     <main class="container">
+      <!-- View: ĐMX Hub Điều hành (Full tính năng App iOS, tự biến hình PC vs PWA) -->
+      <section id="view-dmx-hub" class="view-section hidden">
+        <div id="dmx-hub-root"></div>
+      </section>
+
       <!-- View: Danh sách bài viết -->
       <section id="view-list" class="view-section">
         <div class="toolbar">
@@ -1581,6 +1632,20 @@
       </section>
 
       <section id="view-admin" class="view-section hidden">
+        <div class="admin-card" id="admin-d1-merge-card">
+          <div class="admin-card-head">
+            <div>
+              <h3>🗄️ Hạ tầng D1 Hợp Nhất (dmx-v2-db) &amp; 2 Kho R2 Tách Biệt</h3>
+              <p class="muted">Gộp chung 1 D1 duy nhất giữa App iOS &amp; Web 275; giữ nguyên 2 Bucket R2 độc lập để không bao giờ xóa nhầm ảnh.</p>
+            </div>
+            <div class="admin-head-btns">
+              <button type="button" id="btn-admin-export-d1" class="btn btn-ghost btn-sm">💾 Tải sao lưu D1 (.json)</button>
+              <button type="button" id="btn-admin-merge-d1" class="btn btn-primary btn-sm">🔄 Đẩy &amp; Gộp sang dmx-v2-db</button>
+            </div>
+          </div>
+          <div id="admin-d1-merge-status"></div>
+        </div>
+
         <div class="admin-card">
           <div class="admin-card-head">
             <div>
@@ -1626,6 +1691,10 @@
               <label for="new-display-name">Tên hiển thị</label>
               <input id="new-display-name" type="text" placeholder="vd: Nguyễn Văn Nam" />
             </div>
+            <div class="field" id="new-ma-nv-wrap">
+              <label for="new-ma-nv">Mã NV (MSNV — xem DT &amp; Sức khỏe cá nhân)</label>
+              <input id="new-ma-nv" type="text" placeholder="vd: 24939 (bỏ trống nếu là PG)" />
+            </div>
             <div class="field">
               <label for="new-password">Mật khẩu *</label>
               <input id="new-password" type="password" required minlength="6" placeholder="Tối thiểu 6 ký tự" />
@@ -1667,6 +1736,7 @@
                 <tr>
                   <th>Tài khoản</th>
                   <th>Tên hiển thị</th>
+                  <th>Mã NV</th>
                   <th>Loại TK</th>
                   <th>Quyền đăng</th>
                   <th>Bài viết</th>
@@ -1961,6 +2031,17 @@
         <!-- Đổi mật khẩu cá nhân (Admin & Nhân viên, ẩn với Khách PG) -->
         <div class="settings-block hidden" id="staff-change-pass-box">
           <button type="button" class="btn btn-ghost btn-full btn-sm" id="btn-settings-change-pass">🔑 Đổi mật khẩu tài khoản</button>
+        </div>
+
+        <!-- Chế độ Bố cục Khung Giao diện: Tự động / Bàn làm việc PC / Di động PWA -->
+        <div class="settings-block">
+          <label class="settings-label">Chế độ bố cục (PC Màn hình lớn / Di động PWA)</label>
+          <div class="shell-mode-picker">
+            <button type="button" class="btn btn-ghost btn-sm shell-opt-btn" data-shell-choice="auto">✨ Tự động</button>
+            <button type="button" class="btn btn-ghost btn-sm shell-opt-btn" data-shell-choice="pc">💻 Bàn làm việc PC</button>
+            <button type="button" class="btn btn-ghost btn-sm shell-opt-btn" data-shell-choice="pwa">📱 Di động PWA</button>
+          </div>
+          <small class="muted">Bản PC ghim thanh điều hướng trái &amp; mở bảng 11 cột rộng; Bản PWA dùng thanh tab đáy &amp; thẻ gọn một tay.</small>
         </div>
 
         <!-- Cài đặt giao diện (hiện cho tất cả 3 loại tài khoản kể cả Khách PG) -->
@@ -2685,13 +2766,18 @@
     </div>
   </div>
 
+  <!-- Thanh điều hướng đáy chuyên dụng cho chế độ Di động PWA -->
+  <nav id="pwa-bottom-nav" class="pwa-bottom-nav hidden" aria-label="Điều hướng nhanh PWA"></nav>
+
   <!-- Thông báo nổi -->
   <div id="toast" class="toast hidden"></div>
 
   <script src="/vendor/leaflet.js"></script>
   <script src="/vendor/JsBarcode.code128.min.js"></script>
   <script src="/vendor/xlsx.mini.min.js"></script>
+  <script src="/dmx-hub-core.js"></script>
   <script src="/app.js"></script>
+  <script src="/dmx-hub-ui.js"></script>
   <script src="/portal-ops.js"></script>
   <script src="/area-map.js"></script>
   <script src="/order-processing.js"></script>

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v55';
+const CACHE_NAME = 'dmx275-pwa-v56-unified-hub';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -7,7 +7,9 @@ const APP_SHELL = [
   '/vendor/leaflet.js',
   '/vendor/JsBarcode.code128.min.js',
   '/vendor/xlsx.mini.min.js',
+  '/dmx-hub-core.js',
   '/app.js',
+  '/dmx-hub-ui.js',
   '/portal-ops.js',
   '/area-map.js',
   '/order-processing.js',

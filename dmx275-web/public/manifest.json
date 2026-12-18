@@ -1,11 +1,11 @@
 {
-  "name": "Cổng Bài Viết Nội Bộ",
-  "short_name": "DMX275",
-  "description": "Ứng dụng xem và quản lý bài viết nội bộ",
+  "name": "ĐMX Hub & Cổng Điều Hành 275",
+  "short_name": "ĐMX Hub 275",
+  "description": "Hệ thống điều hành doanh thu, thi đua, sức khỏe nhân sự & nghiệp vụ siêu thị (PC & PWA)",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait-primary",
+  "orientation": "any",
   "background_color": "#f3f5f9",
   "theme_color": "#1659e8",
   "icons": [

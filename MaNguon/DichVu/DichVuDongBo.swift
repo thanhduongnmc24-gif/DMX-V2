@@ -1580,6 +1580,7 @@ final class DichVuDongBo {
         let username: String
         let display_name: String?
         let role: String
+        let ma_nv: String?
         let can_post: Int?
         let is_active: Int?
         let created_at: Double?
@@ -1694,16 +1695,20 @@ final class DichVuDongBo {
         displayName: String,
         password: String,
         role: String,
+        maNV: String? = nil,
         canPost: Bool = true,
         hoanTat: @escaping (Result<PhanHoiMotTaiKhoanWebDMX, Error>) -> Void
     ) {
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "username": username,
             "display_name": displayName,
             "password": password,
             "role": role,
             "can_post": canPost
         ]
+        if let ma = maNV?.trimmingCharacters(in: .whitespacesAndNewlines), !ma.isEmpty {
+            body["ma_nv"] = ma
+        }
         guiWorkerDMX(path: "/api/dmx/ops/web-users", method: "POST", bodyDict: body, hoanTat: hoanTat)
     }
 
@@ -1711,6 +1716,7 @@ final class DichVuDongBo {
         id: Int,
         displayName: String? = nil,
         role: String? = nil,
+        maNV: String? = nil,
         isActive: Bool? = nil,
         password: String? = nil,
         hoanTat: @escaping (Result<PhanHoiMotTaiKhoanWebDMX, Error>) -> Void
@@ -1718,6 +1724,7 @@ final class DichVuDongBo {
         var body: [String: Any] = ["id": id]
         if let dn = displayName { body["display_name"] = dn }
         if let r = role { body["role"] = r }
+        if let ma = maNV { body["ma_nv"] = ma.trimmingCharacters(in: .whitespacesAndNewlines) }
         if let act = isActive { body["is_active"] = act }
         if let pw = password, !pw.isEmpty { body["password"] = pw }
         guiWorkerDMX(path: "/api/dmx/ops/web-users", method: "PATCH", bodyDict: body, hoanTat: hoanTat)

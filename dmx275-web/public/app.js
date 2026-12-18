@@ -10,9 +10,10 @@ const state = {
   removedImageIds: new Set(),
   lightboxImages: [],
   lightboxIndex: 0,
-  marqueeText: 'Chào mừng đến với Cổng Thông Tin Nội Bộ DMX275',
+  marqueeText: 'Chào mừng đến với Hệ Sinh Thái ĐMX Hub & Web 275',
   showExpiredCoupons: false,
 };
+window.state = state;
 
 const THEME_KEY = 'dmx275_theme';
 const MARQUEE_CACHE_KEY = 'dmx275_marquee';
@@ -55,6 +56,7 @@ function showToast(msg) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.add('hidden'), 3400);
 }
+window.showToast = showToast;
 
 async function apiFetch(url, options = {}) {
   const res = await fetch(url, {
@@ -67,6 +69,7 @@ async function apiFetch(url, options = {}) {
   }
   return data;
 }
+window.apiFetch = apiFetch;
 
 async function prepareShareImageFile(blob, filename) {
   const safeName = filename || `anh-${Date.now()}.jpg`;
@@ -467,6 +470,21 @@ function enterApp() {
   $('nav-checkin').classList.remove('hidden');
   $('nav-area-map')?.classList.toggle('hidden', !canViewMap);
   $('nav-admin').classList.toggle('hidden', !isAdmin);
+
+  // Phân quyền nhóm ĐMX Hub Điều Hành:
+  // - Admin: Toàn bộ 6 tab (kể cả LINE Bot, Fanpage AI & Cài đặt ST)
+  // - Quản trị viên (manager): Tổng quan, Quét số, Thi đua, Nhân viên/Sức khỏe/Event, Xem thẻ NV
+  // - Nhân viên (user): Thành tích & AI Cá nhân theo MSNV (chặn chỉnh sửa số siêu thị)
+  // - Khách (PG / Quản lý PG): Ẩn hoàn toàn 100%
+  const isStaffUser = state.user.role === 'user';
+  $('nav-hub-overview')?.classList.toggle('hidden', isGuest || isStaffUser);
+  $('nav-hub-ocr')?.classList.toggle('hidden', isGuest || isStaffUser);
+  $('nav-hub-competition')?.classList.toggle('hidden', isGuest || isStaffUser);
+  $('nav-hub-staff')?.classList.toggle('hidden', isGuest || isStaffUser);
+  $('nav-hub-my-card')?.classList.toggle('hidden', isGuest);
+  $('nav-hub-automation')?.classList.toggle('hidden', !isAdmin);
+  if (window.DMXHubUI) window.DMXHubUI.resetForUser();
+
   syncDrawerGroups();
   const settingsLbl = $('nav-settings-label');
   if (settingsLbl) settingsLbl.textContent = isGuest ? 'Cài đặt giao diện' : 'Cài đặt';
@@ -488,6 +506,7 @@ function enterApp() {
 /* ==================== ROUTING (URL HASH) ==================== */
 function showView(viewId) {
   for (const id of [
+    'view-dmx-hub',
     'view-list',
     'view-detail',
     'view-admin',
@@ -514,7 +533,13 @@ async function handleRoute() {
   if (!state.user) return;
   closeDrawer();
   const isGuest = state.user.role === 'guest' || state.user.role === 'pg_manager';
-  const hash = window.location.hash || (isGuest ? '#pg-schedule' : '#home');
+  const defaultHash = isGuest
+    ? '#pg-schedule'
+    : state.user.role === 'admin' || state.user.role === 'manager'
+    ? '#hub-overview'
+    : '#home';
+  const hash = window.location.hash || defaultHash;
+  if (window.DMXHubUI) window.DMXHubUI.renderPwaBottomNav();
 
   // Chặn hoàn toàn mọi route nội bộ đối với tài khoản Khách (PG)
   if (isGuest && hash !== '#pg-schedule' && hash !== '#checkin') {
@@ -536,6 +561,15 @@ async function handleRoute() {
     showView('view-checkin');
     setActiveNav('checkin');
     if (window.DMX275Ops) await window.DMX275Ops.openCheckin();
+    return;
+  }
+
+  if ((hash === '#dmx-hub' || hash.startsWith('#hub-')) && !isGuest) {
+    const subKey = hash === '#dmx-hub' ? 'overview' : hash.slice('#hub-'.length);
+    showView('view-dmx-hub');
+    const navKey = state.user.role === 'user' ? 'hub-my-card' : `hub-${subKey}`;
+    setActiveNav(navKey);
+    if (window.DMXHubUI) window.DMXHubUI.openHubTab(subKey);
     return;
   }
 
@@ -978,6 +1012,7 @@ async function loadAdminDashboard() {
     $('storage-bar').style.width = `${storage.usage_percent}%`;
 
     renderUsersTable(usersData.users || []);
+    if (window.DMXHubUI) window.DMXHubUI.refreshD1MergeStatusCard();
   } catch (err) {
     showToast(err.message);
   }
@@ -1011,10 +1046,17 @@ function renderUsersTable(users) {
           : 'Chỉ xem';
       const roleTagClass =
         u.role === 'guest' || u.role === 'pg_manager' ? 'tag-guest' : u.role === 'manager' ? 'tag-manager' : u.role === 'admin' ? 'tag-admin' : '';
+      const maNvCell =
+        u.role === 'guest' || u.role === 'pg_manager'
+          ? '<span class="muted">—</span>'
+          : u.ma_nv
+          ? `<span class="tag">${escapeHtml(u.ma_nv)}</span>`
+          : '<span class="muted">Chưa gắn</span>';
       return `
         <tr>
           <td><strong>${escapeHtml(u.username)}</strong></td>
           <td>${escapeHtml(u.display_name || '')}</td>
+          <td>${maNvCell}</td>
           <td><span class="tag ${roleTagClass}">${roleDisplayLabel(u.role)}</span></td>
           <td>${postPermLabel}</td>
           <td>${u.post_count || 0}</td>
@@ -1022,6 +1064,11 @@ function renderUsersTable(users) {
           <td>
             <div class="action-group">
               <button class="btn btn-ghost btn-sm" data-act="rename" data-id="${u.id}" data-name="${escapeHtml(u.username)}" data-display="${escapeHtml(u.display_name || '')}">Đổi tên</button>
+              ${
+                u.role !== 'guest' && u.role !== 'pg_manager'
+                  ? `<button class="btn btn-ghost btn-sm" data-act="set-manv" data-id="${u.id}" data-name="${escapeHtml(u.username)}" data-manv="${escapeHtml(u.ma_nv || '')}">Mã NV</button>`
+                  : ''
+              }
               <button class="btn btn-ghost btn-sm" data-act="reset" data-id="${u.id}" data-name="${escapeHtml(u.username)}">Đổi MK</button>
               ${
                 !isSelf
@@ -1064,6 +1111,22 @@ function renderUsersTable(users) {
             $('current-user-name').textContent = newName.trim();
           }
           showToast(`Đã đổi tên hiển thị cho ${btn.dataset.name}.`);
+          await loadAdminDashboard();
+        } else if (act === 'set-manv') {
+          const nextMa = prompt(
+            `Gắn Mã nhân viên ĐMX (MSNV, VD: 24939) cho tài khoản "${btn.dataset.name}" để xem doanh thu & sức khỏe cá nhân (để trống nếu muốn gỡ):`,
+            btn.dataset.manv || ''
+          );
+          if (nextMa === null) return;
+          await apiFetch(`/api/admin/users/${id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ma_nv: nextMa.trim() }),
+          });
+          if (id === state.user.id) {
+            state.user.ma_nv = nextMa.trim().toUpperCase();
+          }
+          showToast(`Đã cập nhật Mã NV cho ${btn.dataset.name}.`);
           await loadAdminDashboard();
         } else if (act === 'reset') {
           const pw = prompt(`Nhập mật khẩu mới cho "${btn.dataset.name}" (tối thiểu 6 ký tự):`);
@@ -1612,6 +1675,12 @@ $('nav-area-map')?.addEventListener('click', () => {
   closeDrawer();
   window.location.hash = '#area-map';
 });
+['overview', 'ocr', 'competition', 'staff', 'my-card', 'automation'].forEach((k) => {
+  $(`nav-hub-${k}`)?.addEventListener('click', () => {
+    closeDrawer();
+    window.location.hash = `#hub-${k}`;
+  });
+});
 $('btn-settings-change-pass')?.addEventListener('click', () => {
   $('settings-modal').classList.add('hidden');
   $('password-form').reset();
@@ -1622,6 +1691,7 @@ $('new-role')?.addEventListener('change', () => {
   const roleVal = $('new-role').value;
   $('new-can-post-wrap')?.classList.toggle('hidden', roleVal !== 'user');
   $('new-pg-role-wrap')?.classList.toggle('hidden', roleVal !== 'guest');
+  $('new-ma-nv-wrap')?.classList.toggle('hidden', roleVal === 'guest');
 });
 $('nav-admin').addEventListener('click', () => {
   closeDrawer();
@@ -1758,6 +1828,7 @@ $('create-user-form').addEventListener('submit', async (e) => {
       body: JSON.stringify({
         username: $('new-username').value.trim(),
         display_name: $('new-display-name').value.trim(),
+        ma_nv: $('new-ma-nv')?.value.trim() || '',
         password: $('new-password').value,
         role: $('new-role').value === 'guest' && $('new-pg-manager')?.value === '1' ? 'pg_manager' : $('new-role').value,
         can_post: Number($('new-can-post').value),

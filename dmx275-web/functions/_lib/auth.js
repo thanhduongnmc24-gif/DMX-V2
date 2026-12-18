@@ -16,6 +16,14 @@ export function isSuperAdminUser(user) {
   return Boolean(user && (user.is_super_admin === true || isSuperAdminUsername(user.username)));
 }
 
+export function normalizeMaNVCode(raw) {
+  return String(raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9._-]/g, '')
+    .slice(0, 32);
+}
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -240,6 +248,7 @@ export function formatPublicUser(row, overrideTenantId = null) {
     tenant_id: effectiveTenant,
     username: row.username,
     display_name: row.display_name || '',
+    ma_nv: normalizeMaNVCode(row?.ma_nv),
     role,
     can_post:
       isSuper || role === 'admin' || role === 'manager'
@@ -265,6 +274,65 @@ export async function ensureUsersSchema(env) {
   const cached = schemaStateCache.get(env.DB);
   if (cached) return cached;
 
+  // Tự động khởi tạo các bảng nền tảng của Web 275 ngay lần truy cập đầu tiên (không cần chạy tay schema.sql)
+  const coreBootstrapStmts = [
+    `CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL DEFAULT '${DEFAULT_TENANT_ID}',
+      username TEXT NOT NULL COLLATE NOCASE,
+      display_name TEXT NOT NULL DEFAULT '',
+      ma_nv TEXT NOT NULL DEFAULT '',
+      password_hash TEXT NOT NULL,
+      salt TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'manager', 'user', 'guest')),
+      account_type TEXT NOT NULL DEFAULT '',
+      can_post INTEGER NOT NULL DEFAULT 1,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      token_version INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL,
+      UNIQUE(tenant_id, username)
+    )`,
+    `CREATE TABLE IF NOT EXISTS login_attempts (
+      key TEXT PRIMARY KEY,
+      fail_count INTEGER NOT NULL DEFAULT 0,
+      window_start INTEGER NOT NULL,
+      locked_until INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE TABLE IF NOT EXISTS app_settings (
+      tenant_id TEXT NOT NULL DEFAULT '${DEFAULT_TENANT_ID}',
+      key TEXT NOT NULL,
+      value TEXT NOT NULL DEFAULT '',
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (tenant_id, key)
+    )`,
+    `CREATE TABLE IF NOT EXISTS posts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL DEFAULT '${DEFAULT_TENANT_ID}',
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'Chung',
+      author_id INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
+    )`,
+    `CREATE TABLE IF NOT EXISTS post_images (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL DEFAULT '${DEFAULT_TENANT_ID}',
+      post_id INTEGER NOT NULL,
+      r2_key TEXT NOT NULL UNIQUE,
+      filename TEXT NOT NULL DEFAULT '',
+      content_type TEXT NOT NULL DEFAULT 'image/webp',
+      size_bytes INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE
+    )`,
+  ];
+  for (const sql of coreBootstrapStmts) {
+    await env.DB.prepare(sql).run().catch(() => {});
+  }
+
+  // Nâng cấp tự động trên các bảng cũ (nếu DB đã có sẵn từ phiên bản trước)
   const { results: cols } = await env.DB.prepare('PRAGMA table_info(users)').all();
   const names = new Set((cols || []).map((c) => c.name));
 
@@ -277,6 +345,32 @@ export async function ensureUsersSchema(env) {
   if (!names.has('tenant_id')) {
     await env.DB.prepare(`ALTER TABLE users ADD COLUMN tenant_id TEXT NOT NULL DEFAULT '${DEFAULT_TENANT_ID}'`).run().catch(() => {});
   }
+  let supportsMaNvColumn = names.has('ma_nv');
+  if (!supportsMaNvColumn) {
+    const added = await env.DB.prepare("ALTER TABLE users ADD COLUMN ma_nv TEXT NOT NULL DEFAULT ''")
+      .run()
+      .then(() => true)
+      .catch(() => false);
+    if (added) {
+      const afterCols = await env.DB.prepare('PRAGMA table_info(users)').all().catch(() => ({ results: [] }));
+      supportsMaNvColumn = (afterCols?.results || []).some((c) => c.name === 'ma_nv');
+    }
+  }
+
+  await env.DB.prepare(`ALTER TABLE posts ADD COLUMN tenant_id TEXT NOT NULL DEFAULT '${DEFAULT_TENANT_ID}'`).run().catch(() => {});
+  await env.DB.prepare(`ALTER TABLE post_images ADD COLUMN tenant_id TEXT NOT NULL DEFAULT '${DEFAULT_TENANT_ID}'`).run().catch(() => {});
+
+  const coreIndexes = [
+    'CREATE INDEX IF NOT EXISTS idx_users_tenant_username ON users(tenant_id, username)',
+    'CREATE INDEX IF NOT EXISTS idx_users_tenant_manv ON users(tenant_id, ma_nv)',
+    'CREATE INDEX IF NOT EXISTS idx_posts_tenant_created ON posts(tenant_id, created_at DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_posts_tenant_category ON posts(tenant_id, category)',
+    'CREATE INDEX IF NOT EXISTS idx_post_images_post_id ON post_images(post_id)',
+    'CREATE INDEX IF NOT EXISTS idx_post_images_created_at ON post_images(created_at ASC, id ASC)',
+  ];
+  for (const idxSql of coreIndexes) {
+    await env.DB.prepare(idxSql).run().catch(() => {});
+  }
 
   const meta = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").first();
   const tableSql = String(meta?.sql || '');
@@ -285,16 +379,7 @@ export async function ensureUsersSchema(env) {
   const supportsManagerInRoleCheck =
     !tableSql.includes('CHECK') || tableSql.includes("'manager'") || tableSql.includes('"manager"');
 
-  await env.DB.prepare(
-    `CREATE TABLE IF NOT EXISTS login_attempts (
-      key TEXT PRIMARY KEY,
-      fail_count INTEGER NOT NULL DEFAULT 0,
-      window_start INTEGER NOT NULL,
-      locked_until INTEGER NOT NULL DEFAULT 0
-    )`
-  ).run();
-
-  const state = { supportsGuestInRoleCheck, supportsManagerInRoleCheck };
+  const state = { supportsGuestInRoleCheck, supportsManagerInRoleCheck, supportsMaNvColumn };
   schemaStateCache.set(env.DB, state);
   return state;
 }
@@ -483,6 +568,82 @@ export async function ensureSuperAdminRow(env, { plainPassword = '', passwordHas
 }
 
 /**
+ * Đảm bảo tài khoản Chủ siêu thị từ `dmx_users` có bản ghi owner `admin` tương ứng trong bảng `users`
+ * của cụm `tenantId` để dùng chung trọn bộ hệ sinh thái Web 275 + DMX Hub trên 1 D1 hợp nhất.
+ */
+export async function ensureWorkspaceOwnerRow(
+  env,
+  { tenantId, username, displayName = '', plainPassword = '', passwordHash = '', salt = '', updatePassword = false } = {}
+) {
+  await ensureUsersSchema(env);
+  const cleanUser = String(username || tenantId || '').trim().toLowerCase();
+  if (isSuperAdminUsername(cleanUser)) {
+    return ensureSuperAdminRow(env, { plainPassword, passwordHash, salt, updatePassword });
+  }
+  const cleanTenant = normalizeTenantId(tenantId || cleanUser, DEFAULT_TENANT_ID);
+  const existing = await env.DB.prepare(
+    'SELECT * FROM users WHERE tenant_id = ? AND lower(username) = ? LIMIT 1'
+  )
+    .bind(cleanTenant, cleanUser)
+    .first();
+
+  let finalSalt = String(salt || '').trim().toLowerCase();
+  let finalHash = String(passwordHash || '').trim().toLowerCase();
+  if ((!finalSalt || !finalHash) && plainPassword && plainPassword.length >= 6) {
+    finalSalt = generateSaltHex();
+    finalHash = await hashPassword(plainPassword, finalSalt);
+  }
+
+  const now = Date.now();
+  const disp = String(displayName || cleanUser.toUpperCase()).trim() || cleanUser.toUpperCase();
+  if (!existing) {
+    if (!finalSalt || !finalHash) {
+      finalSalt = generateSaltHex();
+      finalHash = await hashPassword(generateSaltHex(24), finalSalt);
+    }
+    const res = await env.DB.prepare(
+      `INSERT INTO users (tenant_id, username, display_name, password_hash, salt, role, account_type, can_post, is_active, token_version, created_at)
+       VALUES (?, ?, ?, ?, ?, 'admin', 'admin', 1, 1, 1, ?)`
+    )
+      .bind(cleanTenant, cleanUser, disp, finalHash, finalSalt, now)
+      .run();
+    const newId = res?.meta?.last_row_id;
+    return env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(newId).first();
+  }
+
+  if (updatePassword && finalSalt && finalHash) {
+    const nextTv = Number(existing.token_version ?? 1) + 1;
+    await env.DB.prepare(
+      `UPDATE users
+       SET password_hash = ?, salt = ?, role = 'admin', account_type = 'admin', can_post = 1, is_active = 1, token_version = ?
+       WHERE id = ?`
+    )
+      .bind(finalHash, finalSalt, nextTv, existing.id)
+      .run();
+    return {
+      ...existing,
+      password_hash: finalHash,
+      salt: finalSalt,
+      role: 'admin',
+      account_type: 'admin',
+      can_post: 1,
+      is_active: 1,
+      token_version: nextTv,
+    };
+  }
+
+  if (existing.role !== 'admin' || Number(existing.is_active) !== 1) {
+    await env.DB.prepare(
+      "UPDATE users SET role = 'admin', account_type = 'admin', can_post = 1, is_active = 1 WHERE id = ?"
+    )
+      .bind(existing.id)
+      .run();
+  }
+
+  return { ...existing, role: 'admin', account_type: 'admin', can_post: 1, is_active: 1 };
+}
+
+/**
  * Tự động tạo tài khoản Admin đầu tiên từ biến môi trường ADMIN_USER & ADMIN_PASS
  * nếu bảng users chưa có bất kỳ tài khoản admin nào, đồng thời khởi tạo tài khoản siêu cấp duongnt nếu có cấu hình mật khẩu.
  */
@@ -530,9 +691,7 @@ export async function getSessionUser(request, env) {
 
   await ensureUsersSchema(env);
 
-  const user = await env.DB.prepare(
-    'SELECT id, tenant_id, username, display_name, role, account_type, can_post, is_active, token_version, created_at FROM users WHERE id = ?'
-  )
+  const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?')
     .bind(payload.sub)
     .first();
 
