@@ -8551,7 +8551,7 @@ async function handleWebHubBridgeApi(request, env, url) {
           }));
           const { results: allStores } = await db
             .prepare(
-              `SELECT s.id, s.nguoi_dung_id, s.ma_sieu_thi, s.ten_sieu_thi, s.cai_dat, lower(COALESCE(u.username, '')) AS owner_username
+              `SELECT s.id, s.nguoi_dung_id, s.ma_sieu_thi, s.ten_sieu_thi, s.cai_dat, s.ngay_cap_nhat, lower(COALESCE(u.username, '')) AS owner_username
                FROM dmx_sieu_thi s
                LEFT JOIN dmx_users u ON u.id = s.nguoi_dung_id
                ORDER BY CASE WHEN lower(COALESCE(u.username, '')) = ? THEN 0 WHEN lower(COALESCE(u.username, '')) = ? THEN 1 ELSE 2 END ASC,
@@ -8573,7 +8573,7 @@ async function handleWebHubBridgeApi(request, env, url) {
             sieu_thi_dang_chon: hs?.sieu_thi_dang_chon || "",
           }];
           const { results: stores } = await db
-            .prepare("SELECT id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat FROM dmx_sieu_thi WHERE nguoi_dung_id = ? ORDER BY ngay_tao ASC")
+            .prepare("SELECT id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_cap_nhat FROM dmx_sieu_thi WHERE nguoi_dung_id = ? ORDER BY ngay_tao ASC")
             .bind(ownerRow.id)
             .all();
           storeList = (stores || []).map((s) => ({
@@ -8678,6 +8678,52 @@ async function handleWebHubBridgeApi(request, env, url) {
           data_version: Number(after?.data_version || 1),
           updated_at: after?.ngay_cap_nhat || isoNow,
         });
+      }
+
+      if (action === "store_mutation") {
+        const sub = String(body?.sub_action || "").trim().toLowerCase();
+        const sid = String(body?.store_id || "").trim();
+        const targetOwnerId = String(body?.owner_user_id || ownerRow.id || "").trim();
+        const ma = String(body?.ma_sieu_thi || "").trim().toUpperCase();
+        const ten = String(body?.ten_sieu_thi || "").trim();
+        const isoNow = new Date().toISOString();
+
+        if (sub === "rename" && sid && ma && ten) {
+          await db
+            .prepare("UPDATE dmx_sieu_thi SET ma_sieu_thi = ?, ten_sieu_thi = ?, ngay_cap_nhat = ? WHERE id = ? AND nguoi_dung_id = ?")
+            .bind(ma, ten, isoNow, sid, targetOwnerId)
+            .run();
+          await db.batch([prepareBumpSyncMetaStmt(db, { data: true, isoNow })]).catch(() => {});
+          return jsonResponse({ ok: true, store_id: sid, ma_sieu_thi: ma, ten_sieu_thi: ten });
+        }
+
+        if (sub === "create" && sid && ma && ten) {
+          await db
+            .prepare(
+              `INSERT INTO dmx_sieu_thi (id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_tao, ngay_cap_nhat)
+               VALUES (?, ?, ?, ?, '{}', ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                 ma_sieu_thi = excluded.ma_sieu_thi,
+                 ten_sieu_thi = excluded.ten_sieu_thi,
+                 ngay_cap_nhat = excluded.ngay_cap_nhat`
+            )
+            .bind(sid, targetOwnerId, ma, ten, isoNow, isoNow)
+            .run();
+          await db.batch([prepareBumpSyncMetaStmt(db, { data: true, isoNow })]).catch(() => {});
+          return jsonResponse({ ok: true, store_id: sid });
+        }
+
+        if (sub === "delete" && sid) {
+          await db.batch([
+            db.prepare("DELETE FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ? AND sieu_thi_id = ?").bind(targetOwnerId, sid),
+            db.prepare("DELETE FROM dmx_du_lieu_ngay_ver WHERE nguoi_dung_id = ? AND sieu_thi_id = ?").bind(targetOwnerId, sid),
+            db.prepare("DELETE FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ?").bind(sid, targetOwnerId),
+            prepareBumpSyncMetaStmt(db, { data: true, isoNow }),
+          ]);
+          return jsonResponse({ ok: true, deleted_store_id: sid });
+        }
+
+        return jsonResponse({ loi: "Tham số store_mutation không hợp lệ." }, 400);
       }
 
       return jsonResponse({ loi: "Action bridge không hợp lệ." }, 400);

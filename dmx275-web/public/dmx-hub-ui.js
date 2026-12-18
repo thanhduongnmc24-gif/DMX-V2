@@ -804,6 +804,8 @@
       { id: 'gemini-3.5-flash', label: 'gemini-3.5-flash' },
       { id: 'gemini-3.7-flash', label: 'gemini-3.7-flash' },
       { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash' },
+      { id: 'gemini-3.1-flash-lite-preview', label: 'gemini-3.1-flash-lite-preview' },
+      { id: 'gemini-flash-lite-latest', label: 'gemini-flash-lite-latest' },
       { id: 'gemini-flash-latest', label: 'gemini-flash-latest' },
     ];
 
@@ -1917,8 +1919,16 @@
               <input type="number" min="50" max="200" id="set-pt-rt" value="${cd.phanTramTargetRealtime || 100}" />
             </div>
             <div class="field" style="grid-column:1/-1">
-              <label>Gemini API Key (để trống nếu giữ nguyên ${cd.geminiApiKeyMask ? `— Đã lưu ${esc(cd.geminiApiKeyMask)}` : ''})</label>
+              <label>Gemini API Key 1 — Chính (để trống nếu giữ nguyên ${cd.geminiApiKeyMask ? `— Đã lưu ${esc(cd.geminiApiKeyMask)}` : ''})</label>
               <input type="password" id="set-gemini-key1" placeholder="AIzaSy... (Lưu bảo mật trên D1 Server)" />
+            </div>
+            <div class="field">
+              <label>Gemini Key 2 — Dự phòng ${cd.geminiApiKey2Mask ? `(${esc(cd.geminiApiKey2Mask)})` : ''}</label>
+              <input type="password" id="set-gemini-key2" placeholder="AIzaSy... (tự xoay vòng khi hết hạn mức 429)" />
+            </div>
+            <div class="field">
+              <label>Gemini Key 3 — Dự phòng ${cd.geminiApiKey3Mask ? `(${esc(cd.geminiApiKey3Mask)})` : ''}</label>
+              <input type="password" id="set-gemini-key3" placeholder="AIzaSy... (tự xoay vòng khi hết hạn mức 429)" />
             </div>
             <div class="field" style="grid-column:1/-1">
               <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
@@ -2982,6 +2992,8 @@
       const ptLK = Math.max(50, Math.min(200, C.num(el('set-pt-lk')?.value) || 100));
       const ptRT = Math.max(50, Math.min(200, C.num(el('set-pt-rt')?.value) || 100));
       const gKey = (el('set-gemini-key1')?.value || '').trim();
+      const gKey2 = (el('set-gemini-key2')?.value || '').trim();
+      const gKey3 = (el('set-gemini-key3')?.value || '').trim();
       const allowBoard = Boolean(el('set-allow-staff-board')?.checked);
       const rosterLines = (el('set-staff-roster')?.value || '')
         .split(/\r?\n/)
@@ -3009,6 +3021,8 @@
           phanTramTargetRealtime: ptRT,
           danhSachNhanVien,
           geminiApiKey: gKey ? gKey : '__KEEP__',
+          geminiApiKey2: gKey2 ? gKey2 : '__KEEP__',
+          geminiApiKey3: gKey3 ? gKey3 : '__KEEP__',
         },
         successMsg: 'Đã lưu cấu hình Siêu thị, Nhân sự & Phân quyền xem bảng!',
       });

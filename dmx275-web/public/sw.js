@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v63-ocr-model-tracked-edit';
+const CACHE_NAME = 'dmx275-pwa-v64-store-sync-multikey';
 const APP_SHELL = [
   '/',
   '/index.html',

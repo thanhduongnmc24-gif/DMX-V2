@@ -4,6 +4,7 @@ import {
   ensureTenantOwnerAndStores,
   getTenantHubPolicies,
   setTenantHubPolicy,
+  syncStoreMutationToWorker,
 } from '../../_lib/dmx-hub.js';
 
 export async function onRequestGet(context) {
@@ -77,6 +78,13 @@ export async function onRequestPost(context) {
       .bind(newId, ctx.owner.id, ma, ten, isoNow, isoNow)
       .run();
     await bumpUnifiedSyncMeta(env, { data: true });
+    await syncStoreMutationToWorker(env, ctx, {
+      sub_action: 'create',
+      store_id: newId,
+      owner_user_id: ctx.owner.id,
+      ma_sieu_thi: ma,
+      ten_sieu_thi: ten,
+    });
     const refreshed = await ensureTenantOwnerAndStores(env, auth.user, newId);
     return jsonResponse({ ok: true, store_id: newId, stores: refreshed.stores }, 201);
   }
@@ -98,6 +106,13 @@ export async function onRequestPost(context) {
       .bind(ma, ten, isoNow, target.id, target.owner_user_id)
       .run();
     await bumpUnifiedSyncMeta(env, { data: true });
+    await syncStoreMutationToWorker(env, ctx, {
+      sub_action: 'rename',
+      store_id: target.id,
+      owner_user_id: target.owner_user_id,
+      ma_sieu_thi: ma,
+      ten_sieu_thi: ten,
+    });
     const refreshed = await ensureTenantOwnerAndStores(env, auth.user, target.id);
     return jsonResponse({ ok: true, stores: refreshed.stores });
   }

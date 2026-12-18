@@ -630,8 +630,9 @@ async function performWorkerBridgeSync(env, tenantId, isSuper, syncKey, syncFlag
              ma_sieu_thi = excluded.ma_sieu_thi,
              ten_sieu_thi = excluded.ten_sieu_thi,
              cai_dat = excluded.cai_dat,
-             ngay_cap_nhat = excluded.ngay_cap_nhat`
-        ).bind(st.id, ownerId, st.ma_sieu_thi || 'ST', st.ten_sieu_thi || 'Siêu thị', st.cai_dat || '{}', isoNow, isoNow)
+             ngay_cap_nhat = excluded.ngay_cap_nhat
+           WHERE excluded.ngay_cap_nhat >= dmx_sieu_thi.ngay_cap_nhat`
+        ).bind(st.id, ownerId, st.ma_sieu_thi || 'ST', st.ten_sieu_thi || 'Siêu thị', st.cai_dat || '{}', isoNow, st.ngay_cap_nhat || isoNow)
       );
 
       const dayRows = Array.isArray(data.by_store_days?.[st.id]) ? data.by_store_days[st.id] : [];
@@ -881,6 +882,31 @@ export function sanitizeCaiDatForClient(caiDat, user) {
     delete src.geminiApiKey3;
   }
   return src;
+}
+
+export async function syncStoreMutationToWorker(env, ctx, { sub_action, store_id, owner_user_id, ma_sieu_thi = '', ten_sieu_thi = '' }) {
+  const workerBase = String(env?.DMX_SYNC_WORKER_URL || '').trim().replace(/\/+$/, '');
+  const syncSecret = String(env?.DMX_SYNC_SECRET || '').trim();
+  if (!workerBase || !syncSecret || typeof fetch !== 'function') return;
+  try {
+    await fetch(`${workerBase}/api/dmx/web-hub/bridge`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${syncSecret}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        action: 'store_mutation',
+        tenant_id: ctx?.tenantId || 'dung',
+        is_super_admin: Boolean(ctx?.isSuper),
+        sub_action,
+        store_id,
+        owner_user_id: owner_user_id || ctx?.owner?.id || '',
+        ma_sieu_thi,
+        ten_sieu_thi,
+      }),
+    });
+  } catch {}
 }
 
 export async function loadStoreMonthDataset(env, ownerUserId, storeId, targetDate) {
@@ -1559,8 +1585,8 @@ async function resolveGeminiApiKeys(env, caiDat, ownerUserId = '') {
   pushKey(caiDat?.geminiApiKey3);
   pushKey(env?.GEMINI_API_KEY);
 
-  // Kế thừa Gemini API Key từ siêu thị khác cùng tài khoản hoặc tài khoản admin trong D1 nếu siêu thị hiện tại chưa nhập
-  if (!out.length && env?.DB) {
+  // Luôn nạp thêm các Key dự phòng từ siêu thị khác cùng tài khoản / Admin trong D1 để tự xoay vòng khi gặp HTTP 429
+  if (out.length < 4 && env?.DB) {
     try {
       const { results } = await env.DB.prepare(
         `SELECT cai_dat FROM dmx_sieu_thi
@@ -1575,7 +1601,7 @@ async function resolveGeminiApiKeys(env, caiDat, ownerUserId = '') {
         pushKey(cd.geminiApiKey);
         pushKey(cd.geminiApiKey2);
         pushKey(cd.geminiApiKey3);
-        if (out.length >= 3) break;
+        if (out.length >= 5) break;
       }
     } catch {}
   }
@@ -1714,6 +1740,9 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
     'gemini-3.5-flash',
     'gemini-3.7-flash',
     'gemini-3.8-flash',
+    'gemini-3.1-flash-lite-preview',
+    'gemini-3-flash-preview',
+    'gemini-flash-lite-latest',
     'gemini-flash-latest',
   ];
   const initialModels = [];
@@ -1722,6 +1751,7 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
   }
 
   let lastErr = 'Không đọc được kết quả JSON từ ảnh.';
+  let sawQuota429 = false;
   for (const key of keys) {
     const tried = new Set();
     let queue = [...initialModels];
@@ -1784,6 +1814,7 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
           const errBody = await res.json().catch(() => null);
           const errDetail = errBody?.error?.message ? ` (${String(errBody.error.message).slice(0, 140)})` : '';
           lastErr = `${model}: HTTP ${res.status}${errDetail}`;
+          if (res.status === 429) sawQuota429 = true;
           // Nếu lỗi API Key không hợp lệ (401/403/API_KEY_INVALID), chuyển sang key tiếp theo ngay
           if (res.status === 401 || res.status === 403 || /API_KEY_INVALID|API key not valid/i.test(errDetail)) {
             break;
@@ -1807,6 +1838,16 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
         lastErr = `${model}: ${e?.message || 'Lỗi kết nối Gemini API.'}`;
       }
     }
+  }
+  if (sawQuota429) {
+    return {
+      error: jsonResponse(
+        {
+          error: `Gemini API Key đã hết hạn mức miễn phí (HTTP 429 — đã thử ${keys.length} key). Hãy nhập thêm Key dự phòng 2/3 trong mục "LINE Bot, Fanpage & ST → Cài đặt Siêu thị" hoặc đợi 1 phút rồi quét lại.`,
+        },
+        429
+      ),
+    };
   }
   return { error: jsonResponse({ error: `Quét ảnh OCR thất bại: ${lastErr}` }, 502) };
 }
