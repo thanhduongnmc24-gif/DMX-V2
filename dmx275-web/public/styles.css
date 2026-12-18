@@ -8672,3 +8672,85 @@ html[data-theme='dark-neon'] .hub-subj-fill.is-mid {
 .hub-pc-kpi-banner .app-kpi-mv {
   font-size: 1.05rem;
 }
+
+/* ==================== BẢNG XẾP HẠNG NHÂN VIÊN PWA GIỐNG APP iOS ==================== */
+.app-nv-board {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border, #e2e8f0);
+  background: var(--card-bg, #ffffff);
+}
+
+.app-nv-thead,
+.app-nv-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1.35fr) minmax(0, 0.95fr) minmax(0, 0.95fr);
+  align-items: center;
+  gap: 4px;
+  padding: 8px 6px;
+}
+
+.app-nv-thead {
+  background: #ffd914;
+  color: #0f172a;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.app-nv-row {
+  border-top: 1px solid var(--border, #e2e8f0);
+  cursor: pointer;
+}
+
+.app-nv-c-rank {
+  text-align: center;
+  font-size: 0.85rem;
+}
+
+.app-nv-c-name {
+  min-width: 0;
+}
+
+.app-nv-name-txt {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--title-color, #0f172a);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-nv-sub-txt {
+  font-size: 0.69rem;
+  color: var(--muted, #64748b);
+  margin-top: 1px;
+}
+
+.app-nv-sub-txt.is-ok { color: #15803d; font-weight: 700; }
+.app-nv-sub-txt.is-warn { color: #b45309; font-weight: 700; }
+.app-nv-sub-txt.is-bad { color: #dc2626; font-weight: 700; }
+
+.app-nv-c-dt,
+.app-nv-c-td {
+  text-align: right;
+  font-size: 0.78rem;
+}
+
+.app-nv-dt-top,
+.app-nv-td-top {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+.app-nv-board .hub-rank-pill {
+  font-size: 0.62rem;
+  padding: 1px 5px;
+}
+
+html[data-theme='dark-neon'] .app-nv-name-txt {
+  color: #f1f5f9;
+}

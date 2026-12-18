@@ -1626,30 +1626,50 @@
       </div>
     `;
 
-    // Trên PWA Di động: Thẻ nhân viên gọn sắc nét + chạm để mở phiếu 8 cột
+    // Trên PWA Di động: Bảng xếp hạng nhân viên giống hệt App iOS (header vàng, sticker TOP/BOT, chạm mở chi tiết)
     if (!isPC) {
       return `
         ${subNav}
-        <div class="hub-card">
+        <div class="hub-card" style="padding:10px">
           ${headHtml}
-          <div class="hub-mobile-card-list">
+          <div class="app-nv-board">
+            <div class="app-nv-thead">
+              <div class="app-nv-c-rank">Hạng</div>
+              <div class="app-nv-c-name">Nhân viên</div>
+              <div class="app-nv-c-dt">DT QĐ</div>
+              <div class="app-nv-c-td">${hubState.realtime ? 'SL / %HT' : 'Thi đua TB'}</div>
+            </div>
             ${
               rk.rows.length
                 ? rk.rows
                     .map((nv) => {
                       const cls = nv.isTop ? `hub-tr-top${Math.min(nv.hang, 3)}` : nv.isBottom ? `hub-tr-bot${Math.min(nv.fromBottom + 1, 3)}` : '';
+                      const dtBadge = nv.badgeDT
+                        ? `<span class="hub-rank-pill ${nv.badgeDT.isTop ? 'top' : 'bot'}">${esc(nv.badgeDT.text)}</span>`
+                        : '';
+                      const tbBadge = !hubState.realtime && nv.badgeTB
+                        ? `<span class="hub-rank-pill ${nv.badgeTB.isTop ? 'top' : 'bot'}">${esc(nv.badgeTB.text)}</span>`
+                        : '';
+                      const htDtCls = (nv.phanTramHTDT || 0) >= 100 ? 'is-ok' : (nv.phanTramHTDT || 0) >= 80 ? 'is-warn' : 'is-bad';
                       return `
-                        <div class="hub-m-card ${cls}" data-inspect-nv="${esc(nv.maNV)}">
-                          <div class="hub-m-card-top">
-                            <span><b>${esc(nv.medalText)}</b> ${esc(nv.hoTen)} <small class="muted">(${esc(nv.maNV)})</small></span>
-                            <span>
-                              ${nv.badgeDT ? `<span class="hub-rank-pill ${nv.badgeDT.isTop ? 'top' : 'bot'}">${esc(nv.badgeDT.text)}</span>` : ''}
-                              <b style="color:#15803d">${C.fmtNum(nv.dtQD)} tr</b>
-                            </span>
+                        <div class="app-nv-row ${cls}" data-inspect-nv="${esc(nv.maNV)}">
+                          <div class="app-nv-c-rank"><b>${esc(nv.medalText)}</b></div>
+                          <div class="app-nv-c-name">
+                            <div class="app-nv-name-txt">${esc(nv.hoTen)}</div>
+                            <div class="app-nv-sub-txt">id: ${esc(nv.maNV)} · ${C.fmtPct(nv.phanTramTiTrong)}</div>
                           </div>
-                          <div class="hub-m-meta">
-                            <span>% HT DT: <b>${nv.phanTramHTDT !== null ? C.fmtPct(nv.phanTramHTDT) : '--'}</b></span>
-                            ${!hubState.realtime ? `<span>Thi đua: <b>${C.fmtPct(nv.phanTramHTTB)}</b> (${nv.soMonDat}/${nv.tongMonGiao} môn)</span>` : `<span>SL: <b>${C.fmtNum(nv.soLuong, 0)}</b> · Tỉ trọng: <b>${C.fmtPct(nv.phanTramTiTrong)}</b></span>`}
+                          <div class="app-nv-c-dt">
+                            <div class="app-nv-dt-top">${dtBadge}<b>${C.fmtNum(nv.dtQD)}</b></div>
+                            <div class="app-nv-sub-txt ${htDtCls}">${nv.phanTramHTDT !== null ? C.fmtPct(nv.phanTramHTDT) : '--'}</div>
+                          </div>
+                          <div class="app-nv-c-td">
+                            ${
+                              hubState.realtime
+                                ? `<div class="app-nv-td-top"><b>${C.fmtNum(nv.soLuong, 0)}</b> đơn</div>
+                                   <div class="app-nv-sub-txt">${C.fmtPct(nv.phanTramTiTrong)}</div>`
+                                : `<div class="app-nv-td-top">${tbBadge}<b>${C.fmtPct(nv.phanTramHTTB)}</b></div>
+                                   <div class="app-nv-sub-txt">${nv.soMonDat}/${nv.tongMonGiao} môn</div>`
+                            }
                           </div>
                         </div>
                       `;

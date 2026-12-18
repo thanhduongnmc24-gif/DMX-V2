@@ -1333,6 +1333,21 @@
     ctx.closePath();
   }
 
+  function drawStickerPill(ctx, x, y, text, bg, fg, fontSize = 11) {
+    ctx.save();
+    ctx.font = `800 ${fontSize}px system-ui, -apple-system, sans-serif`;
+    const tw = ctx.measureText(text).width;
+    const pw = Math.max(44, tw + 14);
+    const ph = 20;
+    roundRect(ctx, x, y - 14, pw, ph, 10);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.fillStyle = fg;
+    ctx.fillText(text, x + (pw - tw) / 2, y);
+    ctx.restore();
+    return pw;
+  }
+
   async function renderReportCanvasBlob({ type, storeName, ngay, capNhatLuc, duLieu, caiDat }) {
     const isRT = type === 'xep_hang_nv_realtime' || type === 'thi_dua_realtime';
     const isStaff = type.startsWith('xep_hang_nv');
@@ -1342,9 +1357,20 @@
     const PAD = 24;
     const CW = W - PAD * 2;
     let rows = [];
+    let compBuckets = null;
     let title = '';
     let subtitle = '';
     let summaryText = '';
+
+    const GROUP_HEX = {
+      xanh_duong: '#1D4ED8',
+      vang_cam: '#B45309',
+      xanh_la: '#0F5132',
+      tim: '#6D28D9',
+      do_san_ho: '#BE123C',
+      xanh_ngoc: '#0F766E',
+      xam: '#475569',
+    };
 
     if (isStaff) {
       const rk = computeEmployeeRanking(duLieu, caiDat, { realtime: isRT });
@@ -1369,15 +1395,39 @@
       title = `BẢNG THI ĐUA NGÀNH HÀNG — ${isRT ? 'REALTIME' : 'LŨY KẾ'} (${td.soMonDat}/${td.tongMonCoTarget} ĐẠT)`;
       subtitle = `Tỷ lệ hoàn thành trung bình: ${fmtPct(td.tbPhanTram)}`;
       const ov = computeRevenueOverview(duLieu, caiDat, ngay, { realtime: isRT });
-      summaryText = `DT Quy đổi: ${fmtNum(ov.dtQD)} / ${fmtNum(ov.targetQD)} tr (${fmtPct(isRT ? ov.ptHTQD : ov.ptDuKienQD)})   •   Trả góp: ${fmtPct(ov.phanTramTraGop)}`;
+      summaryText = `DT Quy đổi: ${fmtNum(ov.dtQD)} / ${fmtNum(ov.targetQD)} tr (${fmtPct(isRT ? ov.ptHTQD : ov.ptDuKienQD)})   •   Trả góp: ${fmtPct(ov.phanTramTraGop)}   •   Khách/Bill: ${fmtNum(ov.luotKhach, 0)} / ${fmtNum(ov.soBill, 0)}`;
+
+      if (caiDat?.batHienThiTheoNhomThiDua !== false && Array.isArray(td.groupsDef) && td.groupsDef.length > 0) {
+        const byGid = new Map();
+        for (const r of rows) {
+          const gid = r.groupId || '__other__';
+          if (!byGid.has(gid)) byGid.set(gid, []);
+          byGid.get(gid).push(r);
+        }
+        compBuckets = [];
+        for (const g of td.groupsDef) {
+          const list = byGid.get(g.id);
+          if (list && list.length) {
+            compBuckets.push({ title: String(g.ten || g.id).toUpperCase(), color: GROUP_HEX[g.maMau] || '#0F5132', rows: list });
+            byGid.delete(g.id);
+          }
+        }
+        const rest = byGid.get('__other__');
+        if (rest && rest.length) {
+          compBuckets.push({ title: 'CÁC MÔN KHÁC', color: '#475569', rows: rest });
+        }
+      }
     }
 
     const headerH = 112;
     const summaryH = 44;
     const tblHeadH = 44;
-    const rowH = 46;
+    const rowH = isStaff || isHealth ? 52 : 46;
+    const groupH = 32;
+    const groupCount = compBuckets ? compBuckets.length : 0;
     const bodyRows = Math.max(1, rows.length);
-    const H = PAD + headerH + 12 + summaryH + 12 + tblHeadH + bodyRows * rowH + 46;
+    const bodyH = bodyRows * rowH + groupCount * groupH;
+    const H = PAD + headerH + 12 + summaryH + 12 + tblHeadH + bodyH + 46;
 
     const canvas = document.createElement('canvas');
     canvas.width = W * 2;
@@ -1419,71 +1469,112 @@
     ctx.font = '800 14px system-ui, -apple-system, sans-serif';
     ctx.fillText(summaryText, PAD + 16, y + 27);
 
-    // Header bảng
+    // Header bảng kiểu App iOS (vàng chủ đạo + chữ đen đậm)
     y += summaryH + 12;
-    roundRect(ctx, PAD, y, CW, tblHeadH + bodyRows * rowH, 10);
+    roundRect(ctx, PAD, y, CW, tblHeadH + bodyH, 10);
     ctx.fillStyle = '#FFFFFF';
     ctx.fill();
     ctx.strokeStyle = '#CBD5E1';
     ctx.stroke();
 
-    ctx.fillStyle = '#266BE9';
+    ctx.fillStyle = '#FFD914';
     ctx.fillRect(PAD, y, CW, tblHeadH);
-    ctx.fillStyle = '#FACC15';
-    ctx.fillRect(PAD, y + tblHeadH - 3, CW, 3);
 
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = '#0F172A';
     ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
     if (isStaff || isHealth) {
       ctx.fillText('HẠNG', PAD + 16, y + 27);
       ctx.fillText('NHÂN VIÊN', PAD + 86, y + 27);
-      ctx.fillText('DOANH THU QĐ', PAD + 430, y + 27);
-      ctx.fillText('% HT DT', PAD + 610, y + 27);
-      ctx.fillText(isHealth ? 'ĐIỂM SỨC KHỎE' : '% HT THI ĐUA TB', PAD + 760, y + 27);
+      ctx.fillText('DOANH THU QĐ', PAD + 370, y + 27);
+      ctx.fillText('% HT DT', PAD + 595, y + 27);
+      ctx.fillText(isHealth ? 'ĐIỂM SỨC KHỎE' : '% HT THI ĐUA TB', PAD + 710, y + 27);
       ctx.fillText('SỐ MÔN ĐẠT', PAD + 950, y + 27);
     } else {
-      ctx.fillText('#', PAD + 18, y + 27);
-      ctx.fillText('CHƯƠNG TRÌNH THI ĐUA', PAD + 66, y + 27);
-      ctx.fillText('THỰC HIỆN', PAD + 520, y + 27);
-      ctx.fillText('TARGET', PAD + 680, y + 27);
-      ctx.fillText('CÒN THIẾU / VƯỢT', PAD + 820, y + 27);
-      ctx.fillText(isRT ? '% HT NGÀY' : '% DỰ KIẾN', PAD + 985, y + 27);
+      ctx.fillText('STT', PAD + 16, y + 27);
+      ctx.fillText('CHƯƠNG TRÌNH THI ĐUA', PAD + 62, y + 27);
+      ctx.fillText('THỰC HIỆN', PAD + 490, y + 27);
+      ctx.fillText('TARGET', PAD + 640, y + 27);
+      ctx.fillText('THIẾU / VƯỢT', PAD + 780, y + 27);
+      ctx.fillText(isRT ? 'THỪA/THIẾU LK' : '% DỰ KIẾN', PAD + 935, y + 27);
     }
 
     let ry = y + tblHeadH;
-    const topBgs = ['#FCF9CE', '#F1F8F6', '#FCEFDC'];
-    const botBgs = ['#F9D3D2', '#FAE6E7', '#FDF3F2'];
+    const topBgs = ['#FEF9C3', '#ECFDF5', '#FFEDD5'];
+    const botBgs = ['#FEE2E2', '#FEECEC', '#FEF2F2'];
+
+    const drawCompetitionRow = (r, stt) => {
+      const pct = isRT ? r.phanTramHT : r.phanTramDuBao;
+      const ok = isRT ? r.daDat : r.daDatDuBao;
+      ctx.fillStyle = stt % 2 === 0 ? '#F8FAFC' : '#FFFFFF';
+      ctx.fillRect(PAD + 1, ry, CW - 2, rowH - 1);
+
+      // Thanh tiến độ phủ nền tới hết cột Chương trình Thi đua giống App
+      const progMaxW = 460;
+      const fillW = Math.min(1, Math.max(0, r.phanTramHT / 100)) * progMaxW;
+      if (fillW > 2) {
+        ctx.fillStyle = ok ? 'rgba(34, 197, 94, 0.24)' : pct >= 80 ? 'rgba(59, 130, 246, 0.18)' : 'rgba(148, 163, 184, 0.20)';
+        ctx.fillRect(PAD + 1, ry + 2, fillW, rowH - 4);
+      }
+
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.beginPath();
+      ctx.moveTo(PAD, ry + rowH);
+      ctx.lineTo(PAD + CW, ry + rowH);
+      ctx.stroke();
+
+      ctx.fillStyle = '#475569';
+      ctx.font = '700 13px system-ui, -apple-system, sans-serif';
+      ctx.fillText(String(stt), PAD + 18, ry + 28);
+
+      ctx.fillStyle = r.isStarred ? '#B91C1C' : '#0F172A';
+      ctx.font = '700 13.5px system-ui, -apple-system, sans-serif';
+      const nameTxt = `${r.isStarred ? '★ ' : ''}${r.tenNganhHang}`.slice(0, 44);
+      ctx.fillText(nameTxt, PAD + 62, ry + 28);
+
+      ctx.fillStyle = '#0F172A';
+      ctx.fillText(fmtNum(r.thucHien), PAD + 490, ry + 28);
+      ctx.fillText(fmtNum(r.target), PAD + 640, ry + 28);
+
+      const diff = r.thucHien - r.target;
+      ctx.fillStyle = diff >= 0 ? '#15803D' : '#DC2626';
+      ctx.fillText(diff >= 0 ? `+${fmtNum(diff)}` : fmtNum(diff), PAD + 780, ry + 28);
+
+      if (isRT) {
+        if (r.lkThuaThieuSauRT !== null && r.lkThuaThieuSauRT !== undefined) {
+          const v = r.lkThuaThieuSauRT;
+          const isOk = v >= -0.005;
+          const lbl = isOk ? `+${fmtNum(Math.max(0, v))} ✓` : `-${fmtNum(Math.abs(v))}`;
+          drawStickerPill(ctx, PAD + 935, ry + 27, lbl, isOk ? '#DCFCE7' : '#FEE2E2', isOk ? '#15803D' : '#DC2626', 12);
+        } else {
+          ctx.fillStyle = '#94A3B8';
+          ctx.fillText('—', PAD + 955, ry + 28);
+        }
+      } else {
+        const lbl = `${fmtPct(pct)}${pct >= 100 ? ' ✓' : ''}`;
+        const pillBg = pct >= 100 ? '#DCFCE7' : pct >= 85 ? '#FEF3C7' : '#FEE2E2';
+        const pillFg = pct >= 100 ? '#15803D' : pct >= 85 ? '#B45309' : '#DC2626';
+        drawStickerPill(ctx, PAD + 935, ry + 27, lbl, pillBg, pillFg, 12);
+      }
+      ry += rowH;
+    };
 
     if (rows.length === 0) {
       ctx.fillStyle = '#64748B';
       ctx.font = '600 15px system-ui, -apple-system, sans-serif';
       ctx.fillText('Chưa có dữ liệu cho ngày đã chọn.', PAD + 24, ry + 29);
-    } else {
+    } else if (isStaff || isHealth) {
       rows.forEach((r, idx) => {
-        if (isStaff || isHealth) {
-          ctx.fillStyle = r.isTop
-            ? topBgs[Math.min(idx, 2)]
-            : r.isBottom
-            ? botBgs[Math.min(r.fromBottom, 2)]
-            : idx % 2 === 1
-            ? '#F8FAFC'
-            : '#FFFFFF';
-        } else {
-          const ok = isRT ? r.daDat : r.daDatDuBao;
-          ctx.fillStyle = ok ? '#F0FDF4' : idx % 2 === 1 ? '#F8FAFC' : '#FFFFFF';
-        }
+        ctx.fillStyle = r.isTop
+          ? topBgs[Math.min(idx, 2)]
+          : r.isBottom
+          ? botBgs[Math.min(r.fromBottom, 2)]
+          : idx % 2 === 1
+          ? '#F8FAFC'
+          : '#FFFFFF';
         ctx.fillRect(PAD + 1, ry, CW - 2, rowH - 1);
 
         // Vạch nhấn trái
-        ctx.fillStyle = (isStaff || isHealth)
-          ? r.isTop
-            ? '#F59E0B'
-            : r.isBottom
-            ? '#DC2626'
-            : '#93C5FD'
-          : (isRT ? r.daDat : r.daDatDuBao)
-          ? '#16A34A'
-          : '#F59E0B';
+        ctx.fillStyle = r.isTop ? '#16A34A' : r.isBottom ? '#DC2626' : '#93C5FD';
         ctx.fillRect(PAD + 1, ry, 5, rowH - 1);
 
         ctx.strokeStyle = '#E2E8F0';
@@ -1492,49 +1583,88 @@
         ctx.lineTo(PAD + CW, ry + rowH);
         ctx.stroke();
 
-        if (isStaff || isHealth) {
-          ctx.fillStyle = '#0F172A';
-          ctx.font = '800 14px system-ui, -apple-system, sans-serif';
-          ctx.fillText(`#${r.hang}`, PAD + 18, ry + 28);
-          ctx.fillText(`${r.hoTen} (${r.maNV})`, PAD + 86, ry + 28);
+        // Hạng + Huy chương
+        ctx.fillStyle = '#0F172A';
+        ctx.font = '800 15px system-ui, -apple-system, sans-serif';
+        ctx.fillText(r.medalText || `#${r.hang}`, PAD + 16, ry + 32);
 
-          ctx.fillStyle = '#15803D';
-          ctx.fillText(`${fmtNum(r.dtQD)} tr`, PAD + 430, ry + 28);
+        // Tên nhân viên + MSNV
+        ctx.fillStyle = '#0F172A';
+        ctx.font = '800 14px system-ui, -apple-system, sans-serif';
+        ctx.fillText(r.hoTen || r.maNV, PAD + 86, ry + 23);
+        ctx.fillStyle = '#64748B';
+        ctx.font = '600 11.5px system-ui, -apple-system, sans-serif';
+        ctx.fillText(`id: ${r.maNV}`, PAD + 86, ry + 41);
 
-          const ptDT = r.phanTramHTDT !== null ? fmtPct(r.phanTramHTDT) : '--';
-          ctx.fillStyle = (r.phanTramHTDT || 0) >= 100 ? '#15803D' : (r.phanTramHTDT || 0) >= 80 ? '#B45309' : '#DC2626';
-          ctx.fillText(ptDT, PAD + 610, ry + 28);
-
-          const metric2 = isHealth ? r.diemSucKhoe : r.phanTramHTTB;
-          ctx.fillStyle = metric2 >= 95 ? '#15803D' : metric2 >= 75 ? '#B45309' : '#DC2626';
-          ctx.fillText(fmtPct(metric2), PAD + 760, ry + 28);
-
-          ctx.fillStyle = '#334155';
-          ctx.fillText(`${r.soMonDat}/${r.tongMonGiao} môn`, PAD + 950, ry + 28);
-        } else {
-          ctx.fillStyle = '#475569';
-          ctx.font = '700 13px system-ui, -apple-system, sans-serif';
-          ctx.fillText(String(idx + 1), PAD + 18, ry + 28);
-
-          ctx.fillStyle = '#0F172A';
-          ctx.font = '700 13.5px system-ui, -apple-system, sans-serif';
-          const nameTxt = `${r.isStarred ? '⭐ ' : ''}${r.tenNganhHang}`.slice(0, 46);
-          ctx.fillText(nameTxt, PAD + 66, ry + 28);
-
-          ctx.fillText(fmtNum(r.thucHien), PAD + 520, ry + 28);
-          ctx.fillText(fmtNum(r.target), PAD + 680, ry + 28);
-
-          const diff = r.thucHien - r.target;
-          ctx.fillStyle = diff >= 0 ? '#15803D' : '#DC2626';
-          ctx.fillText(diff >= 0 ? `+${fmtNum(diff)}` : fmtNum(diff), PAD + 820, ry + 28);
-
-          const pct = isRT ? r.phanTramHT : r.phanTramDuBao;
-          ctx.fillStyle = pct >= 100 ? '#15803D' : pct >= 85 ? '#B45309' : '#DC2626';
-          ctx.font = '800 14px system-ui, -apple-system, sans-serif';
-          ctx.fillText(fmtPct(pct), PAD + 985, ry + 28);
+        // Doanh thu QĐ + Sticker TOP/BOT
+        let dtX = PAD + 370;
+        if (r.badgeDT) {
+          const pw = drawStickerPill(
+            ctx,
+            dtX,
+            ry + 30,
+            r.badgeDT.text,
+            r.badgeDT.isTop ? '#15803D' : '#DC2626',
+            '#FFFFFF',
+            11
+          );
+          dtX += pw + 8;
         }
+        ctx.fillStyle = '#15803D';
+        ctx.font = '800 14.5px system-ui, -apple-system, sans-serif';
+        ctx.fillText(`${fmtNum(r.dtQD)} tr`, dtX, ry + 31);
+
+        // % HT DT
+        const ptDT = r.phanTramHTDT !== null ? fmtPct(r.phanTramHTDT) : '--';
+        ctx.fillStyle = (r.phanTramHTDT || 0) >= 100 ? '#15803D' : (r.phanTramHTDT || 0) >= 80 ? '#B45309' : '#DC2626';
+        ctx.font = '800 14px system-ui, -apple-system, sans-serif';
+        ctx.fillText(ptDT, PAD + 595, ry + 31);
+
+        // % HT Thi đua TB + Sticker TOP/BOT
+        let tbX = PAD + 710;
+        if (!isHealth && r.badgeTB) {
+          const pw2 = drawStickerPill(
+            ctx,
+            tbX,
+            ry + 30,
+            r.badgeTB.text,
+            r.badgeTB.isTop ? '#15803D' : '#DC2626',
+            '#FFFFFF',
+            11
+          );
+          tbX += pw2 + 8;
+        }
+        const metric2 = isHealth ? r.diemSucKhoe : r.phanTramHTTB;
+        ctx.fillStyle = metric2 >= 95 ? '#15803D' : metric2 >= 75 ? '#B45309' : '#DC2626';
+        ctx.font = '800 14px system-ui, -apple-system, sans-serif';
+        ctx.fillText(fmtPct(metric2), tbX, ry + 31);
+
+        // Số môn đạt
+        ctx.fillStyle = '#334155';
+        ctx.font = '700 13.5px system-ui, -apple-system, sans-serif';
+        ctx.fillText(`${r.soMonDat}/${r.tongMonGiao} môn`, PAD + 950, ry + 31);
+
         ry += rowH;
       });
+    } else if (compBuckets) {
+      let stt = 0;
+      for (const b of compBuckets) {
+        const datCnt = b.rows.filter((x) => (isRT ? x.daDat : x.daDatDuBao)).length;
+        ctx.fillStyle = b.color;
+        ctx.fillRect(PAD + 1, ry, CW - 2, groupH);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
+        ctx.fillText(`${b.title} (${b.rows.length} môn)`, PAD + 14, ry + 21);
+        const rightTxt = `${isRT ? 'Đạt' : 'DK đạt'}: ${datCnt}/${b.rows.length} môn`;
+        ctx.fillText(rightTxt, PAD + CW - ctx.measureText(rightTxt).width - 14, ry + 21);
+        ry += groupH;
+        for (const r of b.rows) {
+          stt += 1;
+          drawCompetitionRow(r, stt);
+        }
+      }
+    } else {
+      rows.forEach((r, idx) => drawCompetitionRow(r, idx + 1));
     }
 
     ctx.fillStyle = '#64748B';

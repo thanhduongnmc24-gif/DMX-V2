@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v67-exact-numbers-kpi-header';
+const CACHE_NAME = 'dmx275-pwa-v68-nv-app-table-export-stickers';
 const APP_SHELL = [
   '/',
   '/index.html',
