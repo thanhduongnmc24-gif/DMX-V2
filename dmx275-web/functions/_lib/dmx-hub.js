@@ -753,11 +753,12 @@ export async function ensureTenantOwnerAndStores(env, user, requestedStoreId = '
     const salt = webAdmin?.salt || generateSaltHex();
     const pwHash = webAdmin?.password_hash || (await hashPassword(generateSaltHex(20), salt));
     const newOwnerId = crypto.randomUUID();
+    const isSuperTenant = isSuperAdminUsername(tenantId) ? 1 : 0;
     await env.DB.prepare(
       `INSERT OR IGNORE INTO dmx_users (id, username, email, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, token_version, created_at)
-       VALUES (?, ?, '', ?, ?, ?, 1, 1, 1, 1, 1, 1, 1, ?)`
+       VALUES (?, ?, '', ?, ?, ?, 1, ?, 1, 1, 1, 1, 1, ?)`
     )
-      .bind(newOwnerId, tenantId, pwHash, salt, isSuperAdminUsername(tenantId) ? 1 : 0, isoNow)
+      .bind(newOwnerId, tenantId, pwHash, salt, isSuperTenant, isSuperTenant, isoNow)
       .run();
     owner = await env.DB.prepare(
       'SELECT id, username, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_dung_web, is_active FROM dmx_users WHERE lower(username) = ? LIMIT 1'

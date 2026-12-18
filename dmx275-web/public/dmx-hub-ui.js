@@ -32,6 +32,7 @@
     activeStore: null,
     caiDat: {},
     policies: { allow_staff_board_view: false },
+    canViewProvinceVtb: false,
     ngay: '',
     dataVersion: 0,
     duLieu: {},
@@ -228,6 +229,10 @@
   function applyBootstrapPayload(data) {
     hubState.mode = data.mode;
     hubState.policies = data.policies || { allow_staff_board_view: false };
+    hubState.canViewProvinceVtb = Boolean(data.can_view_province_vtb);
+    if (!hubState.canViewProvinceVtb && hubState.compSubTab === 'vtb') {
+      hubState.compSubTab = 'store';
+    }
 
     if (data.mode === 'staff_personal') {
       hubState.personalData = data.personal;
@@ -928,7 +933,7 @@
         <button type="button" class="hub-pill-tab${hubState.compSubTab === 'store' ? ' active' : ''}" data-comp-sub="store">🏆 Thi đua Ngành hàng</button>
         <button type="button" class="hub-pill-tab${hubState.compSubTab === 'tracked' ? ' active' : ''}" data-comp-sub="tracked">🎯 Theo dõi môn</button>
         <button type="button" class="hub-pill-tab${hubState.compSubTab === 'chart' ? ' active' : ''}" data-comp-sub="chart">📈 Biểu đồ</button>
-        ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.compSubTab === 'vtb' ? ' active' : ''}" data-comp-sub="vtb">🏅 Thi đua Tỉnh (VTB)</button>` : ''}
+        ${!isReadonly && hubState.canViewProvinceVtb ? `<button type="button" class="hub-pill-tab${hubState.compSubTab === 'vtb' ? ' active' : ''}" data-comp-sub="vtb">🏅 Thi đua Tỉnh (VTB)</button>` : ''}
         ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.compSubTab === 'inventory' ? ' active' : ''}" data-comp-sub="inventory">📦 Lọc Tồn kho Excel</button>` : ''}
       </div>
     `;
@@ -1090,58 +1095,10 @@
       `;
     }
 
-    if (hubState.compSubTab === 'vtb' && !isReadonly) {
-      const vtb = hubState.vtbResult || hubState.duLieu?.thiDuaTinh || null;
+    if (hubState.compSubTab === 'vtb' && !isReadonly && hubState.canViewProvinceVtb) {
       return `
         ${subNav}
-        <div class="hub-card">
-          <div class="hub-card-head">
-            <div>
-              <h3>🏅 Phân tích File Excel Thi Đua Tỉnh (VTB — Top 35% / Giữa / Bottom)</h3>
-              <p class="muted">Đọc trực tiếp file .xlsx / .csv thi đua vùng, tự xếp hạng và đánh dấu Top 35% siêu thị dẫn đầu</p>
-            </div>
-            <div>
-              <input type="file" id="hub-vtb-file" accept=".xlsx,.xls,.csv" class="hidden" />
-              <button type="button" class="btn btn-primary btn-sm" id="btn-hub-pick-vtb">📂 Nạp file Excel Thi đua Tỉnh</button>
-            </div>
-          </div>
-          ${
-            vtb?.stores?.length
-              ? `
-                <div class="table-wrap">
-                  <table class="data-table hub-dense-table">
-                    <thead>
-                      <tr>
-                        <th>Hạng</th>
-                        <th>Siêu thị</th>
-                        <th style="text-align:right">Thực hiện</th>
-                        <th style="text-align:right">Target</th>
-                        <th style="text-align:center">% Hoàn thành</th>
-                        <th style="text-align:center">Nhóm vùng</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      ${vtb.stores
-                        .map(
-                          (s) => `
-                            <tr class="${s.nhom === 'TOP 35%' ? 'hub-tr-top1' : s.nhom === 'BOTTOM' ? 'hub-tr-bot1' : ''}">
-                              <td><b>#${s.hang}</b></td>
-                              <td><b>${esc(s.tenSieuThi)}</b></td>
-                              <td style="text-align:right">${C.fmtNum(s.thucHien)}</td>
-                              <td style="text-align:right">${C.fmtNum(s.target)}</td>
-                              <td style="text-align:center"><b>${C.fmtPct(s.phanTramHT)}</b></td>
-                              <td style="text-align:center"><span class="hub-pill ${s.nhom === 'TOP 35%' ? 'ok' : s.nhom === 'BOTTOM' ? 'bad' : 'warn'}">${esc(s.nhom)}</span></td>
-                            </tr>
-                          `
-                        )
-                        .join('')}
-                    </tbody>
-                  </table>
-                </div>
-              `
-              : '<div class="empty-state">Hãy chọn file Excel (.xlsx / .csv) Thi đua Tỉnh để xem bảng xếp hạng toàn vùng.</div>'
-          }
-        </div>
+        ${window.DMXProvinceVTB ? window.DMXProvinceVTB.render() : '<div class="empty-state">Đang tải module Thi đua Tỉnh...</div>'}
       `;
     }
 
@@ -1348,7 +1305,7 @@
             </select>
             ${!isReadonly ? `<button type="button" class="app-td-tool-btn" data-comp-sub="tracked">🎯 Theo dõi</button>` : ''}
             <button type="button" class="app-td-tool-btn" data-comp-sub="chart">📈 Biểu đồ</button>
-            ${!isReadonly ? `<button type="button" class="app-td-tool-btn" data-comp-sub="vtb">🏅 VTB</button>` : ''}
+            ${!isReadonly && hubState.canViewProvinceVtb ? `<button type="button" class="app-td-tool-btn" data-comp-sub="vtb">🏅 VTB</button>` : ''}
           </div>
         </div>
         <div class="app-td-board">
@@ -3007,19 +2964,10 @@
       await saveDaySections(null, { caiDatPatch: { danhSachCumTuLocBo: arr } });
     });
 
-    // VTB & Inventory Excel readers
-    root.querySelector('#btn-hub-pick-vtb')?.addEventListener('click', () => root.querySelector('#hub-vtb-file')?.click());
-    root.querySelector('#hub-vtb-file')?.addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      if (!file || !window.XLSX) return;
-      const buf = await file.arrayBuffer();
-      const wb = window.XLSX.read(buf, { type: 'array' });
-      const sheet = wb.Sheets[wb.SheetNames[0]];
-      const aoa = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
-      const parsed = C.parseProvinceExcelRows(aoa);
-      hubState.vtbResult = parsed;
-      await saveDaySections({ thiDuaTinh: parsed }, { successMsg: `Đã phân tích ${parsed.stores.length} siêu thị trong tỉnh!` });
-    });
+    // VTB Province full App-parity events & Inventory Excel reader
+    if (hubState.compSubTab === 'vtb' && hubState.canViewProvinceVtb && window.DMXProvinceVTB) {
+      window.DMXProvinceVTB.bindEvents(root, () => renderHubView());
+    }
 
     root.querySelector('#btn-hub-pick-inv')?.addEventListener('click', () => root.querySelector('#hub-inv-file')?.click());
     root.querySelector('#hub-inv-file')?.addEventListener('change', async (e) => {

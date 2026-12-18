@@ -68,11 +68,15 @@ export async function onRequestGet(context) {
     ngay
   );
 
+  const isSuper = isSuperAdminUser(user);
+  const canViewProvinceVtb = isSuper || (user.role === 'admin' && Number(ctx.owner?.cho_xem_thi_dua_tinh) === 1);
+
   return jsonResponse({
     ok: true,
     mode: 'management_full',
     role: user.role,
-    is_super_admin: isSuperAdminUser(user),
+    is_super_admin: isSuper,
+    can_view_province_vtb: canViewProvinceVtb,
     tenant_id: ctx.tenantId,
     policies,
     stores: ctx.stores,

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v75-top-table-hscroll';
+const CACHE_NAME = 'dmx275-pwa-v76-province-vtb';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -9,6 +9,7 @@ const APP_SHELL = [
   '/vendor/xlsx.mini.min.js',
   '/dmx-hub-core.js',
   '/app.js',
+  '/province-vtb.js',
   '/dmx-hub-ui.js',
   '/portal-ops.js',
   '/area-map.js',
