@@ -1,4 +1,4 @@
-import { DEFAULT_DMX_WORKER_URL, getUserTenantId, isSuperAdminUser, jsonResponse, requireAdmin } from '../../_lib/auth.js';
+import { DEFAULT_DMX_WORKER_URL, isSuperAdminUser, jsonResponse, requireAdmin } from '../../_lib/auth.js';
 import { ensureUnifiedHubSchema } from '../../_lib/dmx-hub.js';
 
 async function callWorkerAdminUsers(env, user, payload) {
@@ -8,7 +8,7 @@ async function callWorkerAdminUsers(env, user, payload) {
     return { error: jsonResponse({ error: 'Chưa cấu hình cầu nối Worker (DMX_WORKER_URL / DMX_SYNC_SECRET).' }, 503) };
   }
   const isSuper = isSuperAdminUser(user);
-  const tenantId = isSuper ? 'duongnt' : getUserTenantId(user);
+  const tenantId = isSuper ? 'duongnt' : String(user?.tenant_id || user?.username || 'dung').trim().toLowerCase();
   const resp = await fetch(`${workerBase}/api/dmx/web-hub/bridge`, {
     method: 'POST',
     headers: {
