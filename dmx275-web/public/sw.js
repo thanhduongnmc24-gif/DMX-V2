@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v64-store-sync-multikey';
+const CACHE_NAME = 'dmx275-pwa-v65-direct-ocr-rt-lk-gap';
 const APP_SHELL = [
   '/',
   '/index.html',

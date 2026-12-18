@@ -1840,13 +1840,16 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
     }
   }
   if (sawQuota429) {
+    // IP dùng chung của Cloudflare Pages thường bị Google giới hạn 429; trả cấu hình để trình duyệt gọi trực tiếp từ IP máy người dùng (giống hệt App iOS)
     return {
-      error: jsonResponse(
-        {
-          error: `Gemini API Key đã hết hạn mức miễn phí (HTTP 429 — đã thử ${keys.length} key). Hãy nhập thêm Key dự phòng 2/3 trong mục "LINE Bot, Fanpage & ST → Cài đặt Siêu thị" hoặc đợi 1 phút rồi quét lại.`,
-        },
-        429
-      ),
+      data: {
+        ok: false,
+        fallback_direct: true,
+        keys: keys.slice(0, 3),
+        models: initialModels,
+        prompt: buildWebOcrPrompt(che_do),
+        message: `IP máy chủ Cloudflare bị giới hạn (429), đang chuyển sang quét trực tiếp từ máy bạn...`,
+      },
     };
   }
   return { error: jsonResponse({ error: `Quét ảnh OCR thất bại: ${lastErr}` }, 502) };

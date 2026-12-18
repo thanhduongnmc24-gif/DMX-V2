@@ -1468,7 +1468,7 @@ extension ManHinhChinh {
                         dsThiDuaDaNapUI = ds
                         cheDoThiDuaDaNapUI = cheDoDoanhThu
                         kieuHienThiDaNapUI = kieuHienTai
-                        bangThiDua.ganDanhSach(ds, cheDo: cheDoDoanhThu)
+                        bangThiDua.ganDanhSach(ds, cheDo: cheDoDoanhThu, danhSachLuyKe: duLieu.danhSachThiDua)
                     }
                 case .nhanVien:
                     bangNhanVien.capNhat(cho: ngayHienTai, cheDo: cheDoDoanhThu)

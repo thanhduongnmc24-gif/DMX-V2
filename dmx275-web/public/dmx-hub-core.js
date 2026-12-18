@@ -268,6 +268,25 @@
     const validGroupIds = new Set(groupsDef.map((g) => g.id));
     const factor = monthForecastFactor(ngayYmd, duLieu?.doanhThu);
 
+    // Khi đang xem Realtime: ánh xạ số Thừa/Thiếu của Lũy kế để tính "Thừa/Thiếu LK sau trừ Realtime"
+    const lkByKey = new Map();
+    if (realtime && Array.isArray(duLieu?.danhSachThiDua)) {
+      for (const lkItem of duLieu.danhSachThiDua) {
+        const lkGoc = String(lkItem?.tenNganhHangGoc || lkItem?.tenNganhHang || '').trim();
+        const lkThucHien = num(lkItem?.thucHien);
+        const lkTargetGoc = num(lkItem?.targetGoc) > 0 ? num(lkItem?.targetGoc) : num(lkItem?.target);
+        const lkPtDC = num(lkItem?.phanTramDieuChinhTarget) >= 50 && num(lkItem?.phanTramDieuChinhTarget) <= 200
+          ? num(lkItem.phanTramDieuChinhTarget)
+          : 100;
+        const lkTarget = num(lkItem?.target) > 0 ? num(lkItem.target) : lkTargetGoc * (lkPtDC / 100);
+        const info = { thucHien: lkThucHien, target: lkTarget, chenhLech: lkThucHien - lkTarget };
+        const k1 = normalizeSubjectKey(lkGoc);
+        const k2 = normalizeKey(lkGoc);
+        if (k1) lkByKey.set(k1, info);
+        if (k2) lkByKey.set(k2, info);
+      }
+    }
+
     const allRows = rawList.map((item, idx) => {
       const goc = String(item?.tenNganhHangGoc || item?.tenNganhHang || '').trim();
       const tenHienThi = stripFilterPhrases(goc || item?.tenNganhHang, filterWords);
@@ -315,6 +334,11 @@
         trackedSet.has(subjectKey) ||
         trackedSet.has(key) ||
         trackedSet.has(dispKey);
+      const lkMatch = realtime ? (lkByKey.get(subjectKey) || lkByKey.get(key) || lkByKey.get(dispKey) || null) : null;
+      const lkChenhLechGoc = lkMatch ? lkMatch.chenhLech : null;
+      // Thừa/Thiếu Lũy kế sau khi cộng thêm số bán được của Realtime hôm nay (nếu đang thiếu -20, bán thêm 5 -> còn thiếu -15)
+      const lkThuaThieuSauRT = lkMatch ? lkMatch.chenhLech + thucHien : null;
+
       return {
         idx,
         id: item?.id || `mon-${idx}`,
@@ -332,6 +356,8 @@
         phanTramDuBao,
         chenhLech: thucHien - target,
         conThieu: Math.max(0, target - thucHien),
+        lkChenhLechGoc,
+        lkThuaThieuSauRT,
         daDat: phanTramHT >= 99.995,
         daDatDuBao: phanTramDuBao >= 99.995,
         isStarred,

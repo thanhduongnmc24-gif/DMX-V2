@@ -1291,6 +1291,17 @@
                     r.chenhLech >= 0
                       ? `<span class="app-td-ok">Đã đạt</span>`
                       : `<span class="app-td-miss">Thiếu ${C.fmtNum(r.conThieu)}</span>`;
+                  const dkCellHtml = hubState.realtime
+                    ? (() => {
+                        if (r.lkThuaThieuSauRT === null || r.lkThuaThieuSauRT === undefined) {
+                          return `<span class="app-td-dk-pill">—</span>`;
+                        }
+                        const v = r.lkThuaThieuSauRT;
+                        const cls = v >= -0.005 ? 'is-ok' : 'is-bad';
+                        const txt = v >= -0.005 ? `+${C.fmtNum(Math.max(0, v))} ✓` : `-${C.fmtNum(Math.abs(v))}`;
+                        return `<span class="app-td-dk-pill ${cls}">${txt}</span>`;
+                      })()
+                    : `<span class="app-td-dk-pill ${dkBadgeCls}">${Math.round(pctDK)}%${pctDK >= 100 ? ' ✓' : ''}</span>`;
                   return `
                     <div class="app-td-row" data-edit-subject="${r.idx}">
                       <div class="app-td-fill ${fillCls}" style="width:${fillPct}%"></div>
@@ -1302,7 +1313,7 @@
                       </div>
                       <div class="app-td-cell app-td-ht ${htCls}">${C.fmtPct(pctHT, 2)}</div>
                       <div class="app-td-cell app-td-dk">
-                        <span class="app-td-dk-pill ${dkBadgeCls}">${Math.round(pctDK)}%${pctDK >= 100 ? ' ✓' : ''}</span>
+                        ${dkCellHtml}
                       </div>
                     </div>
                   `;
@@ -1340,7 +1351,7 @@
             <div class="app-td-name">Môn thi đua</div>
             <div class="app-td-th">TH / Target</div>
             <div class="app-td-ht">HT</div>
-            <div class="app-td-dk">${hubState.realtime ? 'HT ngày' : 'DK tháng'}</div>
+            <div class="app-td-dk">${hubState.realtime ? 'Thừa/Thiếu LK' : 'DK tháng'}</div>
           </div>
           ${rowsHtml}
         </div>
@@ -1349,7 +1360,7 @@
 
     // Giao diện PC Màn hình lớn: bảng đầy đủ cột + chia nhóm giống App + thanh tiến độ chỉ kéo tới cột Loại
     const pcBuckets = buildGroupedBuckets(td.rows || []);
-    const colSpan = hubState.realtime ? 7 : 9;
+    const colSpan = hubState.realtime ? 8 : 9;
     return `
       ${subNav}
       <div class="hub-card">
@@ -1365,7 +1376,11 @@
                 <th style="text-align:right">Target</th>
                 <th style="text-align:right">Còn thiếu / Vượt</th>
                 <th style="text-align:center">% HT</th>
-                ${!hubState.realtime ? '<th style="text-align:right">Dự kiến tháng</th><th style="text-align:center">% Dự kiến</th>' : ''}
+                ${
+                  hubState.realtime
+                    ? '<th style="text-align:right" title="Thừa/Thiếu Lũy kế sau khi trừ đi số đã bán thêm trong Realtime hôm nay">Thừa/Thiếu LK</th>'
+                    : '<th style="text-align:right">Dự kiến tháng</th><th style="text-align:center">% Dự kiến</th>'
+                }
               </tr>
             </thead>
             <tbody>
@@ -1411,10 +1426,18 @@
                                 <td style="text-align:right;font-weight:700;color:${r.chenhLech >= 0 ? '#15803d' : '#dc2626'}">${r.chenhLech >= 0 ? `+${C.fmtNum(r.chenhLech)}` : `-${C.fmtNum(r.conThieu)}`}</td>
                                 <td style="text-align:center">${C.fmtPct(r.phanTramHT)}</td>
                                 ${
-                                  !hubState.realtime
-                                    ? `<td style="text-align:right">${C.fmtNum(r.duKien)}</td>
+                                  hubState.realtime
+                                    ? (() => {
+                                        if (r.lkThuaThieuSauRT === null || r.lkThuaThieuSauRT === undefined) {
+                                          return `<td style="text-align:right" class="muted">—</td>`;
+                                        }
+                                        const v = r.lkThuaThieuSauRT;
+                                        const isOk = v >= -0.005;
+                                        const tip = `Lũy kế gốc: ${r.lkChenhLechGoc >= 0 ? '+' : ''}${C.fmtNum(r.lkChenhLechGoc)} | Realtime hôm nay: +${C.fmtNum(r.thucHien)}`;
+                                        return `<td style="text-align:right" title="${esc(tip)}"><span class="hub-pill ${isOk ? 'ok' : 'bad'}">${isOk ? `+${C.fmtNum(Math.max(0, v))} ✓` : `-${C.fmtNum(Math.abs(v))}`}</span></td>`;
+                                      })()
+                                    : `<td style="text-align:right">${C.fmtNum(r.duKien)}</td>
                                        <td style="text-align:center"><span class="hub-pill ${pct >= 100 ? 'ok' : pct >= 85 ? 'warn' : 'bad'}">${C.fmtPct(pct)}</span></td>`
-                                    : ''
                                 }
                               </tr>
                             `;
@@ -2059,6 +2082,105 @@
     return dataUrl.replace(/^data:image\/jpeg;base64,/, '');
   }
 
+  async function scanImageDirectFromBrowser(b64, mimeType, directCfg) {
+    const cleanB64 = String(b64 || '').replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '').trim();
+    const keys = Array.isArray(directCfg?.keys) ? directCfg.keys : [];
+    const baseModels = Array.isArray(directCfg?.models) && directCfg.models.length
+      ? directCfg.models
+      : ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.7-flash', 'gemini-3.8-flash', 'gemini-flash-latest'];
+    const promptText = directCfg?.prompt || 'Đọc bảng số liệu ĐMX và trả về JSON.';
+
+    let lastErr = 'Không đọc được JSON từ Gemini.';
+    for (const key of keys) {
+      const tried = new Set();
+      const queue = [...baseModels];
+      let discovered = false;
+
+      for (let qi = 0; qi < queue.length; qi++) {
+        const model = queue[qi];
+        if (!model || tried.has(model)) continue;
+        tried.add(model);
+
+        const isGemini3 = /^gemini-3/i.test(model);
+        const genCfg = {
+          temperature: 0,
+          maxOutputTokens: 32768,
+          responseMimeType: 'application/json',
+          ...(isGemini3 ? { thinkingConfig: { thinkingLevel: 'minimal' } } : {}),
+        };
+        try {
+          let resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': key,
+            },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: promptText }, { inlineData: { mimeType: mimeType || 'image/jpeg', data: cleanB64 } }] }],
+              generationConfig: genCfg,
+            }),
+          });
+          if (resp.status === 400 && genCfg.thinkingConfig) {
+            const { thinkingConfig, ...plainCfg } = genCfg;
+            resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: promptText }, { inlineData: { mimeType: mimeType || 'image/jpeg', data: cleanB64 } }] }],
+                generationConfig: plainCfg,
+              }),
+            });
+          }
+          if (!resp.ok) {
+            const errJ = await resp.json().catch(() => null);
+            const detail = errJ?.error?.message ? ` (${String(errJ.error.message).slice(0, 120)})` : '';
+            lastErr = `${model}: HTTP ${resp.status}${detail}`;
+            if (resp.status === 401 || resp.status === 403 || /API_KEY_INVALID/i.test(detail)) break;
+            if (resp.status === 404 && !discovered) {
+              discovered = true;
+              try {
+                const listR = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=100`, {
+                  headers: { 'x-goog-api-key': key },
+                });
+                if (listR.ok) {
+                  const listD = await listR.json().catch(() => null);
+                  const live = (Array.isArray(listD?.models) ? listD.models : [])
+                    .filter((m) => Array.isArray(m?.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+                    .map((m) => String(m?.name || '').replace(/^models\//, '').trim())
+                    .filter((n) => /^gemini-/i.test(n) && /flash/i.test(n) && !/2\.5|2\.0|1\.5|1\.0|tts|audio|image|embedding|aqa|vision|robotics/i.test(n))
+                    .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+                  for (const lm of live) if (!tried.has(lm) && !queue.includes(lm)) queue.push(lm);
+                }
+              } catch {}
+            }
+            continue;
+          }
+          const raw = await resp.json().catch(() => null);
+          const parts = raw?.candidates?.[0]?.content?.parts || [];
+          const txt = parts
+            .filter((p) => p?.thought !== true)
+            .map((p) => (typeof p?.text === 'string' ? p.text : ''))
+            .join('\n')
+            .trim()
+            .replace(/^```(?:json)?\s*/i, '')
+            .replace(/\s*```$/i, '')
+            .trim();
+          const s = txt.indexOf('{');
+          const e = txt.lastIndexOf('}');
+          if (s >= 0 && e > s) {
+            const parsed = JSON.parse(txt.slice(s, e + 1));
+            if (parsed && typeof parsed === 'object') {
+              return { ok: true, model, result: parsed, viaDirect: true };
+            }
+          }
+        } catch (err) {
+          lastErr = `${model}: ${err?.message || 'Lỗi mạng'}`;
+        }
+      }
+    }
+    throw new Error(`Quét trực tiếp từ máy thất bại: ${lastErr}`);
+  }
+
   async function processOcrFiles(fileList) {
     const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
     if (!files.length || !hubState.activeStore) return;
@@ -2069,22 +2191,36 @@
     let combinedDuLieu = { ...hubState.duLieu };
     let mergedSections = {};
     const allTags = [];
+    let cachedDirectCfg = null;
 
     for (let i = 0; i < files.length; i++) {
       try {
         const b64 = await compressImageToBase64(files[i]);
         const selectedModel = el('hub-ocr-model-select')?.value || hubState.ocrModel || 'auto';
-        const res = await window.apiFetch('/api/hub/ocr-scan', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            store_id: hubState.activeStore.id,
-            che_do: hubState.realtime ? 'realtime' : 'luy_ke',
-            mime_type: 'image/jpeg',
-            image_base64: b64,
-            model: selectedModel,
-          }),
-        });
+        let res;
+        if (cachedDirectCfg) {
+          hubState.ocrQueue[i] = { name: files[i].name, status: 'pending', message: '⚡ Đang quét trực tiếp qua Gemini...' };
+          renderHubWorkspace();
+          res = await scanImageDirectFromBrowser(b64, 'image/jpeg', cachedDirectCfg);
+        } else {
+          res = await window.apiFetch('/api/hub/ocr-scan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              store_id: hubState.activeStore.id,
+              che_do: hubState.realtime ? 'realtime' : 'luy_ke',
+              mime_type: 'image/jpeg',
+              image_base64: b64,
+              model: selectedModel,
+            }),
+          });
+          if (res?.fallback_direct && Array.isArray(res.keys) && res.keys.length) {
+            cachedDirectCfg = { keys: res.keys, models: res.models, prompt: res.prompt };
+            hubState.ocrQueue[i] = { name: files[i].name, status: 'pending', message: '⚡ Chuyển sang quét trực tiếp từ máy bạn...' };
+            renderHubWorkspace();
+            res = await scanImageDirectFromBrowser(b64, 'image/jpeg', cachedDirectCfg);
+          }
+        }
         const merged = window.DMXHubCore.mergeOcrJsonIntoSections(
           combinedDuLieu,
           res.result,
@@ -2093,7 +2229,7 @@
         combinedDuLieu = { ...combinedDuLieu, ...merged.sections };
         mergedSections = { ...mergedSections, ...merged.sections };
         const msg = merged.summaryTags.join(' • ') || `Đã đọc (${res.result?.loaiAnh || 'báo cáo'})`;
-        hubState.ocrQueue[i] = { name: files[i].name, status: 'ok', message: `✅ ${msg}` };
+        hubState.ocrQueue[i] = { name: files[i].name, status: 'ok', message: `✅ ${msg}${res.model ? ` [${res.model}]` : ''}` };
         allTags.push(...merged.summaryTags);
       } catch (err) {
         hubState.ocrQueue[i] = { name: files[i].name, status: 'err', message: `❌ ${err.message}` };

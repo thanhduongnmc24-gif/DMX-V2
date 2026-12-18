@@ -20,6 +20,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
     }
 
     private var danhSachGoc: [DongThiDua] = []
+    private var bangChenhLechLuyKe: [String: Double] = [:]
     private var danhSachHienThi: [DongThiDua] = []
     private var cacNhomHienThi: [NhomHienThiThiDua] = []
     private var hangBang8Cot: [HangBang8Cot] = []
@@ -360,8 +361,31 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         vc.hienMenuChon(tieuDe: "Sắp xếp ngành hàng", cacMuc: cacMuc)
     }
 
-    func ganDanhSach(_ ds: [DongThiDua], cheDo: LoaiCheDoDoanhThu = .luyKe) {
+    private func napBangChenhLechLuyKe(tu dsLK: [DongThiDua]) {
+        var map: [String: Double] = [:]
+        for item in dsLK {
+            let k = khoaTheoDoi(item)
+            if !k.isEmpty {
+                map[k] = item.chenhLech
+            }
+        }
+        bangChenhLechLuyKe = map
+    }
+
+    private func thuaThieuLuyKeSauRealtime(cho dong: DongThiDua) -> Double? {
+        let k = khoaTheoDoi(dong)
+        guard let lkChenhLech = bangChenhLechLuyKe[k] else { return nil }
+        return lkChenhLech + dong.thucHien
+    }
+
+    func ganDanhSach(_ ds: [DongThiDua], cheDo: LoaiCheDoDoanhThu = .luyKe, danhSachLuyKe: [DongThiDua]? = nil) {
         cheDoDoanhThu = cheDo
+        if cheDo == .realtime {
+            let dsLK = danhSachLuyKe ?? KhoDuLieu.dungChung.duLieuNgay(Date()).danhSachThiDua
+            napBangChenhLechLuyKe(tu: dsLK)
+        } else {
+            bangChenhLechLuyKe = [:]
+        }
         danhSachGoc = KhoDuLieu.gopDanhSachThiDua(cu: [], moi: ds)
         capNhatGiaoDienNutDuKien()
         capNhatMenuMonTheoDoi()
@@ -892,7 +916,8 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             tieuDe = ["STT", "NGÀNH HÀNG (BẤM XEM NV)", "ĐVT", "THỰC HIỆN", "TARGET", "% HT THÁNG", "DT/SL DỰ KIẾN", "% DỰ KIẾN"]
         } else {
             let cotHT = (cheDoHienThi == .luyKe) ? "% HT THÁNG" : "% HT NGÀY"
-            tieuDe = ["STT", "NGÀNH HÀNG (BẤM XEM NV)", "ĐVT", "THỰC HIỆN", "TARGET", "THIẾU/VƯỢT", cotHT, "% DỰ KIẾN"]
+            let cotCuoi = (cheDoHienThi == .luyKe) ? "% DỰ KIẾN" : "THỪA/THIẾU LK"
+            tieuDe = ["STT", "NGÀNH HÀNG (BẤM XEM NV)", "ĐVT", "THỰC HIỆN", "TARGET", "THIẾU/VƯỢT", cotHT, cotCuoi]
         }
         var xHienTai: CGFloat = 0
 
@@ -961,6 +986,16 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
                 dong.phanTramDuBao.chuoiPhanTram
             ]
         } else {
+            let chuCotCuoi: String
+            if cheDoDoanhThu == .realtime {
+                if let ttLK = thuaThieuLuyKeSauRealtime(cho: dong) {
+                    chuCotCuoi = ttLK >= -0.005 ? "+\(max(0, ttLK).chuoiSoLieu)" : "-\(abs(ttLK).chuoiSoLieu)"
+                } else {
+                    chuCotCuoi = "—"
+                }
+            } else {
+                chuCotCuoi = dong.phanTramDuBao.chuoiPhanTram
+            }
             giaTriCot = [
                 "\(stt)",
                 dong.tenNganhHang,
@@ -969,7 +1004,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
                 dong.target.chuoiSoLieu,
                 dong.chenhLech.chuoiChenhLech,
                 dong.phanTramHT.chuoiPhanTram,
-                dong.phanTramDuBao.chuoiPhanTram
+                chuCotCuoi
             ]
         }
 
@@ -1108,9 +1143,9 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
 
         let tieuDe: [String]
         if laHep {
-            tieuDe = ["STT", "Môn thi đua", "TH / Target", "HT", cheDoHT == .luyKe ? "DK tháng" : "Dự kiến"]
+            tieuDe = ["STT", "Môn thi đua", "TH / Target", "HT", cheDoHT == .luyKe ? "DK tháng" : "Thừa/Thiếu LK"]
         } else {
-            tieuDe = ["STT", "Môn thi đua", "Thực hiện / Target", "Hoàn thành", cheDoHT == .luyKe ? "DK cuối tháng" : "Dự kiến"]
+            tieuDe = ["STT", "Môn thi đua", "Thực hiện / Target", "Hoàn thành", cheDoHT == .luyKe ? "DK cuối tháng" : "Thừa/Thiếu LK"]
         }
         let canLe: [NSTextAlignment] = [.center, .left, .right, .center, .right]
         var x: CGFloat = 0
@@ -1228,24 +1263,41 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         khung.addSubview(lbHT)
         x += w3
 
-        // Cột 4: DK cuối tháng / Dự kiến (pill gọn + dấu ✓ khi đạt)
+        // Cột 4: DK cuối tháng (Lũy kế) hoặc Thừa/Thiếu LK sau trừ Realtime (Realtime)
         let w4 = cot[4]
-        let ttDK = BangMauBCTD.mauTrangThai(phanTram: dong.phanTramDuBao)
         let pillH: CGFloat = laHep ? 24 : 26
         let pillW: CGFloat = w4 - (laHep ? 10 : 18)
         let khungPill = UIView(frame: CGRect(x: x + (laHep ? 4 : 6), y: (chieuCao - pillH) / 2, width: pillW, height: pillH))
-        khungPill.backgroundColor = mauNhom.mauThanhTienDo(choXuatAnh: choXuatAnh).withAlphaComponent(0.58)
         khungPill.layer.cornerRadius = 6
         khungPill.clipsToBounds = true
 
         let lbDK = UILabel(frame: CGRect(x: 4, y: 0, width: pillW - (laHep ? 8 : 12), height: pillH))
-        let ptDKLamTron = Int(round(dong.phanTramDuBao))
-        lbDK.text = dong.daHoanThanhDuBao ? "\(ptDKLamTron)% ✓" : "\(ptDKLamTron)%"
-        lbDK.font = .monospacedDigitSystemFont(ofSize: laHep ? 11 : 13, weight: .heavy)
-        lbDK.textColor = ttDK.chu
+        if cheDoDoanhThu == .realtime {
+            if let ttLK = thuaThieuLuyKeSauRealtime(cho: dong) {
+                let daDatLK = ttLK >= -0.005
+                lbDK.text = daDatLK ? "+\(max(0, ttLK).chuoiSoVN) ✓" : "-\(abs(ttLK).chuoiSoVN)"
+                lbDK.textColor = daDatLK
+                    ? UIColor(red: 0.08, green: 0.48, blue: 0.28, alpha: 1.0)
+                    : UIColor(red: 0.76, green: 0.14, blue: 0.14, alpha: 1.0)
+                khungPill.backgroundColor = daDatLK
+                    ? UIColor(red: 0.16, green: 0.72, blue: 0.44, alpha: 0.20)
+                    : UIColor(red: 0.88, green: 0.22, blue: 0.22, alpha: 0.16)
+            } else {
+                lbDK.text = "—"
+                lbDK.textColor = mauChuChinh.withAlphaComponent(0.55)
+                khungPill.backgroundColor = mauNhom.mauThanhTienDo(choXuatAnh: choXuatAnh).withAlphaComponent(0.30)
+            }
+        } else {
+            let ttDK = BangMauBCTD.mauTrangThai(phanTram: dong.phanTramDuBao)
+            khungPill.backgroundColor = mauNhom.mauThanhTienDo(choXuatAnh: choXuatAnh).withAlphaComponent(0.58)
+            let ptDKLamTron = Int(round(dong.phanTramDuBao))
+            lbDK.text = dong.daHoanThanhDuBao ? "\(ptDKLamTron)% ✓" : "\(ptDKLamTron)%"
+            lbDK.textColor = ttDK.chu
+        }
+        lbDK.font = .monospacedDigitSystemFont(ofSize: laHep ? 10.5 : 12.5, weight: .heavy)
         lbDK.textAlignment = .right
         lbDK.adjustsFontSizeToFitWidth = true
-        lbDK.minimumScaleFactor = 0.72
+        lbDK.minimumScaleFactor = 0.68
         khungPill.addSubview(lbDK)
         khung.addSubview(khungPill)
 
