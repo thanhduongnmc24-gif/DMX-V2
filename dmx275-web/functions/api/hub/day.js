@@ -1,10 +1,12 @@
 import { isGuestLikeRole, jsonResponse, requireAuth } from '../../_lib/auth.js';
 import {
+  clearStoreData,
   ensureTenantOwnerAndStores,
   getTenantHubPolicies,
   loadStoreMonthDataset,
   patchStoreDayAndSettings,
   sanitizeCaiDatForClient,
+  syncActiveStoreFromWorker,
 } from '../../_lib/dmx-hub.js';
 
 export async function onRequestGet(context) {
@@ -20,8 +22,12 @@ export async function onRequestGet(context) {
   const url = new URL(request.url);
   const storeId = url.searchParams.get('store_id') || '';
   const ngay = url.searchParams.get('ngay') || '';
+  const forceSync = url.searchParams.get('force_sync') === '1';
 
-  const ctx = await ensureTenantOwnerAndStores(env, user, storeId);
+  const ctx = await ensureTenantOwnerAndStores(env, user, storeId, null, { forceSync });
+  if (ctx.activeStore) {
+    await syncActiveStoreFromWorker(env, ctx, ctx.activeStore, { force: forceSync });
+  }
   if (user.role === 'user') {
     const policies = await getTenantHubPolicies(env, ctx.tenantId);
     if (!policies.allow_staff_board_view) {
@@ -52,6 +58,21 @@ export async function onRequestPatch(context) {
   }
 
   const result = await patchStoreDayAndSettings(env, auth.user, body);
+  if (result.error) return result.error;
+  return jsonResponse(result.data, 200);
+}
+
+export async function onRequestDelete(context) {
+  const { request, env } = context;
+  const auth = await requireAuth(request, env);
+  if (auth.error) return auth.error;
+
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== 'object') {
+    return jsonResponse({ error: 'Tham số xóa dữ liệu không hợp lệ.' }, 400);
+  }
+
+  const result = await clearStoreData(env, auth.user, body);
   if (result.error) return result.error;
   return jsonResponse(result.data, 200);
 }

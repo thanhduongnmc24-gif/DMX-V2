@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v81-clear-pc-posts';
+const CACHE_NAME = 'dmx275-pwa-v82-clear-data-2way-sync';
 const APP_SHELL = [
   '/',
   '/index.html',

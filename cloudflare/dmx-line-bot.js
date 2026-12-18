@@ -8583,7 +8583,7 @@ async function handleWebHubBridgeApi(request, env, url) {
         }
 
         const byStoreDays = {};
-        const dayLimit = isSuper ? 15 : 35;
+        const dayLimit = 35;
         for (const st of storeList) {
           const { results: dRows } = await db
             .prepare(
@@ -8678,6 +8678,152 @@ async function handleWebHubBridgeApi(request, env, url) {
           data_version: Number(after?.data_version || 1),
           updated_at: after?.ngay_cap_nhat || isoNow,
         });
+      }
+
+      if (action === "sync_store_days") {
+        const sid = String(body?.store_id || "").trim();
+        const access = await resolveStoreAccess(env, virtualUser, sid);
+        if (!access?.sieuThiId) return jsonResponse({ ok: false, error: "Không tìm thấy siêu thị hợp lệ." }, 404);
+        const [stRow, daysRes] = await Promise.all([
+          db
+            .prepare("SELECT id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_cap_nhat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1")
+            .bind(access.sieuThiId, access.ownerUserId)
+            .first(),
+          db
+            .prepare(
+              `SELECT d.ngay, d.du_lieu, COALESCE(v.data_version, 1) AS data_version, d.ngay_cap_nhat
+               FROM dmx_du_lieu_ngay d
+               LEFT JOIN dmx_du_lieu_ngay_ver v
+                 ON v.nguoi_dung_id = d.nguoi_dung_id AND v.sieu_thi_id = d.sieu_thi_id AND v.ngay = d.ngay
+               WHERE d.nguoi_dung_id = ? AND d.sieu_thi_id = ?
+               ORDER BY d.ngay DESC LIMIT 35`
+            )
+            .bind(access.ownerUserId, access.sieuThiId)
+            .all(),
+        ]);
+        return jsonResponse({
+          ok: true,
+          store: stRow || null,
+          days: daysRes?.results || [],
+        });
+      }
+
+      if (action === "clear_data") {
+        const sid = String(body?.store_id || "").trim();
+        const ngay = String(body?.ngay || "").trim();
+        const scope = String(body?.scope || "").trim().toLowerCase();
+        const validScopes = new Set(["dt_rt", "dt_lk", "td_rt", "td_lk", "nv", "all"]);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(ngay) || !validScopes.has(scope)) {
+          return jsonResponse({ loi: "Tham số xóa dữ liệu không hợp lệ." }, 400);
+        }
+        const access = await resolveStoreAccess(env, virtualUser, sid);
+        if (!access?.sieuThiId) return jsonResponse({ loi: "Không tìm thấy siêu thị hợp lệ." }, 404);
+
+        const isoNow = new Date().toISOString();
+        const isMonthScope = scope === "dt_lk" || scope === "td_lk" || scope === "nv" || scope === "all";
+        const monthPrefix = ngay.slice(0, 7);
+
+        const rowsRes = isMonthScope
+          ? await db
+              .prepare("SELECT ngay, du_lieu FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ? AND sieu_thi_id = ? AND ngay LIKE ?")
+              .bind(access.ownerUserId, access.sieuThiId, `${monthPrefix}%`)
+              .all()
+          : await db
+              .prepare("SELECT ngay, du_lieu FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ? AND sieu_thi_id = ? AND ngay = ?")
+              .bind(access.ownerUserId, access.sieuThiId, ngay)
+              .all();
+
+        const dayMap = new Map();
+        for (const r of rowsRes?.results || []) {
+          dayMap.set(String(r.ngay), safeJsonParse(r.du_lieu, {}) || {});
+        }
+        if (!dayMap.has(ngay)) {
+          dayMap.set(ngay, { khoaNgay: ngay });
+        }
+
+        const clearObjByScope = (dl, dStr) => {
+          const next = { ...(dl || {}), khoaNgay: dStr };
+          if (scope === "dt_rt" || scope === "all") {
+            next.doanhThuRealtime = {};
+          }
+          if (scope === "dt_lk" || scope === "all") {
+            next.doanhThu = {};
+          }
+          if (scope === "td_rt" || scope === "all") {
+            next.danhSachThiDuaRealtime = [];
+            next.thiDuaNhanVienRealtime = {};
+          }
+          if (scope === "td_lk" || scope === "all") {
+            next.danhSachThiDua = [];
+            next.thiDuaNhanVien = {};
+            if (next.sucKhoeBoSungNhanVien && typeof next.sucKhoeBoSungNhanVien === "object") {
+              const skCopy = { ...next.sucKhoeBoSungNhanVien };
+              for (const k of Object.keys(skCopy)) {
+                if (skCopy[k] && typeof skCopy[k] === "object") {
+                  const emp = { ...skCopy[k] };
+                  delete emp.phanTramThiDuaCaNhan;
+                  skCopy[k] = emp;
+                }
+              }
+              next.sucKhoeBoSungNhanVien = skCopy;
+            }
+          }
+          if (scope === "nv" || scope === "all") {
+            next.doanhThuNhanVien = [];
+            next.doanhThuNhanVienRealtime = [];
+            next.sucKhoeBoSungNhanVien = {};
+            next.thiDuaNhanVien = {};
+            next.thiDuaNhanVienRealtime = {};
+          }
+          next.capNhatLuc = "";
+          return next;
+        };
+
+        const stmts = [];
+        for (const [dStr, rawDl] of dayMap.entries()) {
+          const cleared = clearObjByScope(rawDl, dStr);
+          stmts.push(
+            db
+              .prepare(
+                `INSERT INTO dmx_du_lieu_ngay (id, nguoi_dung_id, sieu_thi_id, ngay, du_lieu, ngay_tao, ngay_cap_nhat)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(nguoi_dung_id, sieu_thi_id, ngay) DO UPDATE SET
+                   du_lieu = excluded.du_lieu,
+                   ngay_cap_nhat = excluded.ngay_cap_nhat`
+              )
+              .bind(crypto.randomUUID(), access.ownerUserId, access.sieuThiId, dStr, JSON.stringify(cleared), isoNow, isoNow),
+            db
+              .prepare(
+                `INSERT INTO dmx_du_lieu_ngay_ver (nguoi_dung_id, sieu_thi_id, ngay, data_version, updated_by, ngay_cap_nhat)
+                 VALUES (?, ?, ?, 1, 'web', ?)
+                 ON CONFLICT(nguoi_dung_id, sieu_thi_id, ngay) DO UPDATE SET
+                   data_version = dmx_du_lieu_ngay_ver.data_version + 1,
+                   updated_by = 'web',
+                   ngay_cap_nhat = excluded.ngay_cap_nhat`
+              )
+              .bind(access.ownerUserId, access.sieuThiId, dStr, isoNow)
+          );
+        }
+
+        if (scope === "td_lk" || scope === "all") {
+          const stRow = await db
+            .prepare("SELECT cai_dat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1")
+            .bind(access.sieuThiId, access.ownerUserId)
+            .first();
+          const cd = safeJsonParse(stRow?.cai_dat, {}) || {};
+          if (Array.isArray(cd.monThiDuaTheoDoiLuyKe) && cd.monThiDuaTheoDoiLuyKe.length) {
+            cd.monThiDuaTheoDoiLuyKe = [];
+            stmts.push(
+              db
+                .prepare("UPDATE dmx_sieu_thi SET cai_dat = ?, ngay_cap_nhat = ? WHERE id = ? AND nguoi_dung_id = ?")
+                .bind(JSON.stringify(cd), isoNow, access.sieuThiId, access.ownerUserId)
+            );
+          }
+        }
+
+        stmts.push(prepareBumpSyncMetaStmt(db, { data: true, isoNow }));
+        await db.batch(stmts);
+        return jsonResponse({ ok: true, cleared_days: dayMap.size, scope, updated_at: isoNow });
       }
 
       if (action === "store_mutation") {

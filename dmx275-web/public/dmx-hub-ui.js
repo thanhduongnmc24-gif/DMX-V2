@@ -263,13 +263,24 @@
     }
   }
 
-  async function loadHubBootstrap({ storeId = '', ngay = '', silent = false } = {}) {
+  function clearOfflineSnapshots() {
+    try {
+      const toDel = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(HUB_CACHE_PREFIX)) toDel.push(k);
+      }
+      toDel.forEach((k) => localStorage.removeItem(k));
+    } catch {}
+  }
+
+  async function loadHubBootstrap({ storeId = '', ngay = '', silent = false, forceSync = false } = {}) {
     const user = window.state?.user;
     if (!user || user.role === 'guest' || user.role === 'pg_manager') return;
 
     const cacheKey = `${user.tenant_id || 'dung'}:${user.username}:${storeId || 'default'}`;
-    // Stale-While-Revalidate: nếu có cache trên máy và không chọn ngày cụ thể khác, vẽ NGAY 0ms rồi đồng bộ ngầm!
-    const snapBefore = !ngay ? readOfflineSnapshot(cacheKey) : null;
+    // Stale-While-Revalidate: nếu có cache trên máy và không yêu cầu ép đồng bộ mới, vẽ NGAY 0ms rồi đồng bộ ngầm!
+    const snapBefore = !ngay && !forceSync ? readOfflineSnapshot(cacheKey) : null;
     if (snapBefore?.payload && !hubState.activeStore && !hubState.personalData) {
       applyBootstrapPayload(snapBefore.payload);
       hubState.offlineCached = false;
@@ -284,12 +295,14 @@
       const qs = new URLSearchParams();
       if (storeId) qs.set('store_id', storeId);
       if (ngay) qs.set('ngay', ngay);
+      if (forceSync) qs.set('force_sync', '1');
       const url = `/api/hub/bootstrap${qs.toString() ? `?${qs.toString()}` : ''}`;
       const data = await window.apiFetch(url);
 
       hubState.offlineCached = false;
       applyBootstrapPayload(data);
       if (!ngay) saveOfflineSnapshot(cacheKey, data);
+      if (forceSync) toast('🔄 Đã đồng bộ số liệu mới nhất từ hệ thống!');
     } catch (err) {
       const snap = readOfflineSnapshot(cacheKey);
       if (snap?.payload) {
@@ -578,8 +591,9 @@
                 : `<strong class="app-pwa-store-lbl">🏢 ${esc(hubState.activeStore?.ten_sieu_thi || 'Siêu thị')}</strong>`
             }
             <input type="date" id="hub-date-input" class="app-pwa-date" value="${esc(hubState.ngay)}" aria-label="Chọn ngày" />
-            <button type="button" class="app-pwa-icon-btn" id="btn-hub-refresh" title="Làm mới">↻</button>
+            <button type="button" class="app-pwa-icon-btn" id="btn-hub-refresh" title="Đồng bộ mới nhất">↻</button>
             <button type="button" class="app-pwa-icon-btn app-pwa-icon-export" id="btn-hub-export-png" title="Xuất ảnh">📤</button>
+            ${!isReadonly ? `<button type="button" class="app-pwa-icon-btn app-pwa-icon-danger" id="btn-hub-clear-data" title="Xóa dữ liệu">🗑️</button>` : ''}
           </div>
           <div class="app-pwa-mode-bar">
             <button type="button" class="app-pwa-mode-btn${!hubState.realtime ? ' active' : ''}" data-hub-rt="0">📊 Lũy kế</button>
@@ -614,7 +628,8 @@
         <div class="hub-ctx-right">
           <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-export-png">🖼️ Xuất ảnh</button>
           ${isPC && !isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-export-xlsx">📗 Excel</button>` : ''}
-          <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-refresh" title="Tải lại từ D1">🔄</button>
+          ${!isReadonly ? `<button type="button" class="btn btn-danger-outline btn-sm" id="btn-hub-clear-data" title="Xóa dữ liệu đã quét (đồng bộ 2 chiều với App)">🗑️ Xóa DL</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-refresh" title="Đồng bộ số liệu mới nhất từ App & D1">🔄</button>
         </div>
       </div>
     `;
@@ -2380,6 +2395,129 @@
     toast('🖼️ Đã tải ảnh báo cáo PNG!');
   }
 
+  function openClearDataModal() {
+    if (!hubState.activeStore) return;
+    const ngay = hubState.ngay || new Date().toISOString().slice(0, 10);
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ngay);
+    const ngayVN = m ? `${m[3]}/${m[2]}/${m[1]}` : ngay;
+    const storeName = hubState.activeStore?.ten_sieu_thi || 'Siêu thị';
+
+    const items = [
+      {
+        scope: 'dt_rt',
+        icon: '🗑️',
+        title: 'Xóa Doanh thu Realtime',
+        desc: `Chỉ xóa Doanh thu Realtime của ngày ${ngayVN}.`,
+        danger: false,
+      },
+      {
+        scope: 'dt_lk',
+        icon: '🗑️',
+        title: 'Xóa Doanh thu Lũy kế',
+        desc: `Xóa sạch Doanh thu Lũy kế toàn bộ tháng chứa ngày ${ngayVN}.`,
+        danger: false,
+      },
+      {
+        scope: 'td_rt',
+        icon: '🗑️',
+        title: 'Xóa Thi đua Realtime',
+        desc: `Xóa Thi đua ngành hàng & Thi đua NV Realtime của ngày ${ngayVN}.`,
+        danger: false,
+      },
+      {
+        scope: 'td_lk',
+        icon: '🗑️',
+        title: 'Xóa Thi đua Lũy kế',
+        desc: `Xóa Thi đua ngành hàng & Thi đua NV Lũy kế toàn bộ tháng chứa ngày ${ngayVN}.`,
+        danger: false,
+      },
+      {
+        scope: 'nv',
+        icon: '🗑️',
+        title: 'Xóa Doanh thu & Thi đua Nhân viên',
+        desc: `Xóa sạch Doanh thu, Sức khỏe 27 điểm và Thi đua Nhân viên toàn tháng chứa ngày ${ngayVN}.`,
+        danger: false,
+      },
+      {
+        scope: 'all',
+        icon: '🔥',
+        title: 'Xóa TẤT CẢ dữ liệu đã quét',
+        desc: `Xóa sạch Doanh thu (LK & RT), Thi đua (LK & RT) và toàn bộ Nhân viên / Sức khỏe của tháng chứa ngày ${ngayVN}.`,
+        danger: true,
+      },
+    ];
+
+    const overlay = document.createElement('div');
+    overlay.className = 'hub-modal-backdrop';
+    overlay.innerHTML = `
+      <div class="hub-modal-card hub-clear-modal" role="dialog" aria-modal="true">
+        <div class="hub-modal-head">
+          <div>
+            <h3 style="margin:0">🗑️ Xóa dữ liệu — ${esc(storeName)}</h3>
+            <p class="muted" style="margin:4px 0 0;font-size:.82rem">Ngày ${esc(ngayVN)} • Xóa xong tự đồng bộ 2 chiều sang App iOS &amp; Bot LINE</p>
+          </div>
+          <button type="button" class="icon-btn" id="btn-close-clear-modal" aria-label="Đóng">&times;</button>
+        </div>
+        <div class="hub-clear-list">
+          ${items
+            .map(
+              (it) => `
+            <button type="button" class="hub-clear-opt${it.danger ? ' is-all' : ''}" data-clear-scope="${it.scope}">
+              <span class="hub-clear-opt-title">${it.icon} ${esc(it.title)}</span>
+              <span class="hub-clear-opt-desc">${esc(it.desc)}</span>
+            </button>`
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+
+    const closeModal = () => overlay.remove();
+    overlay.querySelector('#btn-close-clear-modal')?.addEventListener('click', closeModal);
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) closeModal();
+    });
+
+    overlay.querySelectorAll('[data-clear-scope]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const scope = btn.dataset.clearScope;
+        const item = items.find((x) => x.scope === scope);
+        if (!item) return;
+        if (!confirm(`Xác nhận: ${item.title}?\n\n${item.desc}`)) return;
+
+        btn.disabled = true;
+        try {
+          const res = await window.apiFetch('/api/hub/day', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              store_id: hubState.activeStore.id,
+              ngay,
+              scope,
+            }),
+          });
+          clearOfflineSnapshots();
+          if (res?.dataset) {
+            hubState.duLieu = res.dataset.du_lieu || {};
+            hubState.monthDays = res.dataset.month_days || {};
+            hubState.dataVersion = Number(res.dataset.data_version || 0);
+            hubState.availableDates = res.dataset.available_dates || [];
+          }
+          if (scope === 'td_lk' || scope === 'all') {
+            if (hubState.caiDat) hubState.caiDat.monThiDuaTheoDoiLuyKe = [];
+          }
+          closeModal();
+          toast(`✅ Đã ${item.title.toLowerCase()} và đồng bộ lên hệ thống!`);
+          renderHubWorkspace();
+        } catch (err) {
+          btn.disabled = false;
+          toast(err.message || 'Không thể xóa dữ liệu.');
+        }
+      });
+    });
+  }
+
   function shiftDate(ymd, deltaDays) {
     const d = /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? new Date(`${ymd}T00:00:00Z`) : new Date();
     d.setUTCDate(d.getUTCDate() + deltaDays);
@@ -2670,8 +2808,10 @@
     });
 
     root.querySelector('#btn-hub-refresh')?.addEventListener('click', () => {
-      loadHubBootstrap({ storeId: hubState.activeStore?.id, ngay: hubState.ngay });
+      clearOfflineSnapshots();
+      loadHubBootstrap({ storeId: hubState.activeStore?.id, ngay: hubState.ngay, forceSync: true });
     });
+    root.querySelector('#btn-hub-clear-data')?.addEventListener('click', openClearDataModal);
     root.querySelector('#btn-hub-export-png')?.addEventListener('click', handleExportReportImage);
     root.querySelector('#btn-hub-export-xlsx')?.addEventListener('click', () => {
       try {

@@ -679,7 +679,7 @@ async function performWorkerBridgeSync(env, tenantId, isSuper, syncKey, syncFlag
   }
 }
 
-async function tryHydrateFromWorkerBridgeIfEmpty(env, tenantId, isSuper, waitUntil = null) {
+async function tryHydrateFromWorkerBridgeIfEmpty(env, tenantId, isSuper, waitUntil = null, forceSync = false) {
   const syncSecret = String(env.DMX_SYNC_SECRET || '').trim();
   if (syncSecret.length < 12 || typeof fetch !== 'function') return false;
   if (env.DISABLE_REMOTE_HUB_BRIDGE === '1') return false;
@@ -716,11 +716,15 @@ async function tryHydrateFromWorkerBridgeIfEmpty(env, tenantId, isSuper, waitUnt
   const lastSyncMs = Number(lastSyncRow?.value || 0);
   const isBridgeDb = bridgeFlagRow?.value === '1';
   // Nếu DB đã có sẵn dữ liệu thật (đã gộp sang dmx-v2-db) và chưa từng bật chế độ cầu nối thì bỏ qua
-  if (dayCount > 0 && !isBridgeDb) return false;
-  // Nếu đang chạy cầu nối trên portal-db và mới đồng bộ < 5 phút trước thì dùng ngay dữ liệu D1
-  if (dayCount > 0 && isBridgeDb && Date.now() - lastSyncMs < 300_000) return false;
+  if (dayCount > 0 && !isBridgeDb && !forceSync) return false;
+  // Nếu forceSync -> đồng bộ trực tiếp ngay lập tức
+  if (forceSync) {
+    return performWorkerBridgeSync(env, tenantId, isSuper, syncKey, syncFlagKey);
+  }
+  // Nếu đang chạy cầu nối trên portal-db và mới đồng bộ < 3 phút trước thì dùng ngay danh sách siêu thị (chi tiết siêu thị đang xem sẽ đồng bộ nhanh qua syncActiveStoreFromWorker)
+  if (dayCount > 0 && isBridgeDb && Date.now() - lastSyncMs < 180_000) return false;
 
-  // Nếu D1 đã có dữ liệu sẵn và trình chạy hỗ trợ waitUntil -> trả kết quả NGAY (<100ms) và đồng bộ mới ở nền!
+  // Nếu D1 đã có dữ liệu sẵn và trình chạy hỗ trợ waitUntil -> trả kết quả NGAY (<100ms) và đồng bộ toàn bộ ở nền!
   if (dayCount > 0 && typeof waitUntil === 'function') {
     waitUntil(performWorkerBridgeSync(env, tenantId, isSuper, syncKey, syncFlagKey));
     return false;
@@ -729,12 +733,131 @@ async function tryHydrateFromWorkerBridgeIfEmpty(env, tenantId, isSuper, waitUnt
   return performWorkerBridgeSync(env, tenantId, isSuper, syncKey, syncFlagKey);
 }
 
-export async function ensureTenantOwnerAndStores(env, user, requestedStoreId = '', waitUntil = null) {
+export async function syncActiveStoreFromWorker(env, ctx, store, { force = false } = {}) {
+  const syncSecret = String(env.DMX_SYNC_SECRET || '').trim();
+  if (syncSecret.length < 12 || typeof fetch !== 'function' || env.DISABLE_REMOTE_HUB_BRIDGE === '1' || !store?.id) {
+    return false;
+  }
+
+  const bridgeFlagRow = await env.DB.prepare('SELECT value FROM app_settings WHERE tenant_id = ? AND key = ? LIMIT 1')
+    .bind(DEFAULT_TENANT_ID, 'hub_bridge_mode')
+    .first()
+    .catch(() => null);
+  const isBridgeDb = bridgeFlagRow?.value === '1';
+  if (!isBridgeDb && !force) return false;
+
+  const storeSyncKey = `hub_store_sync_at:${store.id}`;
+  if (!force) {
+    const lastRow = await env.DB.prepare('SELECT value FROM app_settings WHERE tenant_id = ? AND key = ? LIMIT 1')
+      .bind(DEFAULT_TENANT_ID, storeSyncKey)
+      .first()
+      .catch(() => null);
+    const lastMs = Number(lastRow?.value || 0);
+    // Cooldown cực ngắn (8 giây) để khi xóa/quét trên App là Web cập nhật gần như tức thì
+    if (Date.now() - lastMs < 8_000) return false;
+  }
+
+  const workerBase = String(env.DMX_WORKER_URL || env.DMX_SYNC_WORKER_URL || DEFAULT_DMX_WORKER_URL)
+    .trim()
+    .replace(/\/+$/, '');
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 7000) : null;
+
+  try {
+    const res = await fetch(`${workerBase}/api/dmx/web-hub/bridge`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${syncSecret}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        action: 'sync_store_days',
+        tenant_id: ctx?.tenantId || 'dung',
+        is_super_admin: Boolean(ctx?.isSuper),
+        store_id: store.id,
+      }),
+      ...(ctrl ? { signal: ctrl.signal } : {}),
+    });
+    if (!res.ok) return false;
+    const data = await res.json().catch(() => null);
+    if (!data?.ok) return false;
+
+    const isoNow = new Date().toISOString();
+    const stmts = [];
+    const ownerId = String(data.store?.nguoi_dung_id || store.owner_user_id || '');
+    if (data.store && ownerId) {
+      const storeWhere = force ? '' : ' AND ? >= ngay_cap_nhat';
+      const storeBinds = [
+        data.store.ma_sieu_thi || store.ma_sieu_thi,
+        data.store.ten_sieu_thi || store.ten_sieu_thi,
+        data.store.cai_dat || '{}',
+        data.store.ngay_cap_nhat || isoNow,
+        store.id,
+        ownerId,
+      ];
+      if (!force) storeBinds.push(data.store.ngay_cap_nhat || isoNow);
+      stmts.push(
+        env.DB.prepare(
+          `UPDATE dmx_sieu_thi
+           SET ma_sieu_thi = ?, ten_sieu_thi = ?, cai_dat = ?, ngay_cap_nhat = ?
+           WHERE id = ? AND nguoi_dung_id = ?${storeWhere}`
+        ).bind(...storeBinds)
+      );
+      if (ctx) {
+        const parsedCd = safeJsonParse(data.store.cai_dat, null);
+        if (parsedCd && typeof parsedCd === 'object') {
+          ctx.activeCaiDat = parsedCd;
+        }
+        if (data.store.ten_sieu_thi) store.ten_sieu_thi = data.store.ten_sieu_thi;
+        if (data.store.ma_sieu_thi) store.ma_sieu_thi = data.store.ma_sieu_thi;
+      }
+    }
+
+    const days = Array.isArray(data.days) ? data.days : [];
+    const dayUpdateClause = force ? '' : ' WHERE excluded.ngay_cap_nhat >= dmx_du_lieu_ngay.ngay_cap_nhat';
+    for (const dr of days) {
+      if (!dr?.ngay) continue;
+      stmts.push(
+        env.DB.prepare(
+          `INSERT INTO dmx_du_lieu_ngay (id, nguoi_dung_id, sieu_thi_id, ngay, du_lieu, ngay_tao, ngay_cap_nhat)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(nguoi_dung_id, sieu_thi_id, ngay) DO UPDATE SET
+             du_lieu = excluded.du_lieu,
+             ngay_cap_nhat = excluded.ngay_cap_nhat${dayUpdateClause}`
+        ).bind(crypto.randomUUID(), ownerId, store.id, dr.ngay, dr.du_lieu || '{}', isoNow, dr.ngay_cap_nhat || isoNow),
+        env.DB.prepare(
+          `INSERT INTO dmx_du_lieu_ngay_ver (nguoi_dung_id, sieu_thi_id, ngay, data_version, updated_by, ngay_cap_nhat)
+           VALUES (?, ?, ?, ?, 'bridge', ?)
+           ON CONFLICT(nguoi_dung_id, sieu_thi_id, ngay) DO UPDATE SET
+             data_version = MAX(dmx_du_lieu_ngay_ver.data_version, excluded.data_version),
+             ngay_cap_nhat = excluded.ngay_cap_nhat`
+        ).bind(ownerId, store.id, dr.ngay, Number(dr.data_version || 1), dr.ngay_cap_nhat || isoNow)
+      );
+    }
+
+    const nowMs = Date.now();
+    stmts.push(
+      env.DB.prepare(
+        `INSERT INTO app_settings (tenant_id, key, value, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(tenant_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+      ).bind(DEFAULT_TENANT_ID, storeSyncKey, String(nowMs), nowMs)
+    );
+    await runD1BatchChunked(env.DB, stmts, 40);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function ensureTenantOwnerAndStores(env, user, requestedStoreId = '', waitUntil = null, { forceSync = false } = {}) {
   await ensureUnifiedHubSchema(env);
   const isSuper = isSuperAdminUser(user);
   const tenantId = getUserTenantId(user);
 
-  await tryHydrateFromWorkerBridgeIfEmpty(env, tenantId, isSuper, waitUntil);
+  await tryHydrateFromWorkerBridgeIfEmpty(env, tenantId, isSuper, waitUntil, forceSync);
 
   let owner = await env.DB.prepare(
     'SELECT id, username, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_dung_web, is_active FROM dmx_users WHERE lower(username) = ? LIMIT 1'
@@ -886,9 +1009,11 @@ export function sanitizeCaiDatForClient(caiDat, user) {
 }
 
 export async function syncStoreMutationToWorker(env, ctx, { sub_action, store_id, owner_user_id, ma_sieu_thi = '', ten_sieu_thi = '' }) {
-  const workerBase = String(env?.DMX_SYNC_WORKER_URL || '').trim().replace(/\/+$/, '');
+  const workerBase = String(env?.DMX_WORKER_URL || env?.DMX_SYNC_WORKER_URL || DEFAULT_DMX_WORKER_URL)
+    .trim()
+    .replace(/\/+$/, '');
   const syncSecret = String(env?.DMX_SYNC_SECRET || '').trim();
-  if (!workerBase || !syncSecret || typeof fetch !== 'function') return;
+  if (!workerBase || syncSecret.length < 12 || env?.DISABLE_REMOTE_HUB_BRIDGE === '1' || typeof fetch !== 'function') return;
   try {
     await fetch(`${workerBase}/api/dmx/web-hub/bridge`, {
       method: 'POST',
@@ -1192,10 +1317,21 @@ export async function patchStoreDayAndSettings(env, user, payload) {
     await bumpUnifiedSyncMeta(env, { data: true });
   }
 
-  // Nếu đang chạy song song trước khi gộp DB trên Dashboard thì đẩy bản ghi qua cầu nối Worker ở nền
+  // Nếu đang chạy chế độ cầu nối (portal-db <-> dmx-v2-db) thì đồng bộ 2 chiều ngay sang Worker
   const syncSecret = String(env.DMX_SYNC_SECRET || '').trim();
-  if (syncSecret.length >= 12 && env.ENABLE_WORKER_MIRROR_WRITE === '1' && typeof fetch === 'function') {
-    const workerBase = String(env.DMX_WORKER_URL || DEFAULT_DMX_WORKER_URL).trim().replace(/\/+$/, '');
+  const bridgeFlagRow = await env.DB.prepare('SELECT value FROM app_settings WHERE tenant_id = ? AND key = ? LIMIT 1')
+    .bind(DEFAULT_TENANT_ID, 'hub_bridge_mode')
+    .first()
+    .catch(() => null);
+  const shouldMirror =
+    syncSecret.length >= 12 &&
+    env.DISABLE_REMOTE_HUB_BRIDGE !== '1' &&
+    (bridgeFlagRow?.value === '1' || env.ENABLE_WORKER_MIRROR_WRITE === '1') &&
+    typeof fetch === 'function';
+  if (shouldMirror) {
+    const workerBase = String(env.DMX_WORKER_URL || env.DMX_SYNC_WORKER_URL || DEFAULT_DMX_WORKER_URL)
+      .trim()
+      .replace(/\/+$/, '');
     await fetch(`${workerBase}/api/dmx/web-hub/bridge`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${syncSecret}`, 'Content-Type': 'application/json' },
@@ -1221,6 +1357,156 @@ export async function patchStoreDayAndSettings(env, user, payload) {
       updated_at: isoNow,
       du_lieu: finalDuLieu,
       cai_dat: updatedCaiDat ? sanitizeCaiDatForClient(updatedCaiDat, user) : undefined,
+    },
+  };
+}
+
+export async function clearStoreData(env, user, payload) {
+  const isAdmin = user.role === 'admin' || isSuperAdminUser(user);
+  const isManager = user.role === 'manager';
+  if (!isAdmin && !isManager) {
+    return { error: jsonResponse({ error: 'Bạn không có quyền xóa dữ liệu kinh doanh của siêu thị.' }, 403) };
+  }
+
+  const ngay = String(payload?.ngay || '').trim();
+  const scope = String(payload?.scope || '').trim().toLowerCase();
+  const validScopes = new Set(['dt_rt', 'dt_lk', 'td_rt', 'td_lk', 'nv', 'all']);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ngay) || !validScopes.has(scope)) {
+    return { error: jsonResponse({ error: 'Tham số xóa dữ liệu không hợp lệ.' }, 400) };
+  }
+
+  const ctx = await ensureTenantOwnerAndStores(env, user, payload?.store_id);
+  const store = ctx.activeStore;
+  if (!store) {
+    return { error: jsonResponse({ error: 'Không tìm thấy siêu thị hợp lệ.' }, 404) };
+  }
+
+  const isoNow = new Date().toISOString();
+  const isMonthScope = scope === 'dt_lk' || scope === 'td_lk' || scope === 'nv' || scope === 'all';
+  const monthPrefix = ngay.slice(0, 7);
+
+  const rowsRes = isMonthScope
+    ? await env.DB.prepare('SELECT ngay, du_lieu FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ? AND sieu_thi_id = ? AND ngay LIKE ?')
+        .bind(store.owner_user_id, store.id, `${monthPrefix}%`)
+        .all()
+    : await env.DB.prepare('SELECT ngay, du_lieu FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ? AND sieu_thi_id = ? AND ngay = ?')
+        .bind(store.owner_user_id, store.id, ngay)
+        .all();
+
+  const dayMap = new Map();
+  for (const r of rowsRes?.results || []) {
+    dayMap.set(String(r.ngay), safeJsonParse(r.du_lieu, {}) || {});
+  }
+  if (!dayMap.has(ngay)) {
+    dayMap.set(ngay, { khoaNgay: ngay });
+  }
+
+  const clearObj = (dl, dStr) => {
+    const next = { ...(dl || {}), khoaNgay: dStr };
+    if (scope === 'dt_rt' || scope === 'all') next.doanhThuRealtime = {};
+    if (scope === 'dt_lk' || scope === 'all') next.doanhThu = {};
+    if (scope === 'td_rt' || scope === 'all') {
+      next.danhSachThiDuaRealtime = [];
+      next.thiDuaNhanVienRealtime = {};
+    }
+    if (scope === 'td_lk' || scope === 'all') {
+      next.danhSachThiDua = [];
+      next.thiDuaNhanVien = {};
+      if (next.sucKhoeBoSungNhanVien && typeof next.sucKhoeBoSungNhanVien === 'object') {
+        const skCopy = { ...next.sucKhoeBoSungNhanVien };
+        for (const k of Object.keys(skCopy)) {
+          if (skCopy[k] && typeof skCopy[k] === 'object') {
+            const emp = { ...skCopy[k] };
+            delete emp.phanTramThiDuaCaNhan;
+            skCopy[k] = emp;
+          }
+        }
+        next.sucKhoeBoSungNhanVien = skCopy;
+      }
+    }
+    if (scope === 'nv' || scope === 'all') {
+      next.doanhThuNhanVien = [];
+      next.doanhThuNhanVienRealtime = [];
+      next.sucKhoeBoSungNhanVien = {};
+      next.thiDuaNhanVien = {};
+      next.thiDuaNhanVienRealtime = {};
+    }
+    next.capNhatLuc = '';
+    return next;
+  };
+
+  const stmts = [];
+  for (const [dStr, rawDl] of dayMap.entries()) {
+    const cleared = clearObj(rawDl, dStr);
+    stmts.push(
+      env.DB.prepare(
+        `INSERT INTO dmx_du_lieu_ngay (id, nguoi_dung_id, sieu_thi_id, ngay, du_lieu, ngay_tao, ngay_cap_nhat)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(nguoi_dung_id, sieu_thi_id, ngay) DO UPDATE SET
+           du_lieu = excluded.du_lieu,
+           ngay_cap_nhat = excluded.ngay_cap_nhat`
+      ).bind(crypto.randomUUID(), store.owner_user_id, store.id, dStr, JSON.stringify(cleared), isoNow, isoNow),
+      env.DB.prepare(
+        `INSERT INTO dmx_du_lieu_ngay_ver (nguoi_dung_id, sieu_thi_id, ngay, data_version, updated_by, ngay_cap_nhat)
+         VALUES (?, ?, ?, 1, ?, ?)
+         ON CONFLICT(nguoi_dung_id, sieu_thi_id, ngay) DO UPDATE SET
+           data_version = dmx_du_lieu_ngay_ver.data_version + 1,
+           updated_by = excluded.updated_by,
+           ngay_cap_nhat = excluded.ngay_cap_nhat`
+      ).bind(store.owner_user_id, store.id, dStr, String(user.username || 'web'), isoNow)
+    );
+  }
+
+  if (scope === 'td_lk' || scope === 'all') {
+    const rawRow = await env.DB.prepare('SELECT cai_dat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1')
+      .bind(store.id, store.owner_user_id)
+      .first();
+    const curCd = safeJsonParse(rawRow?.cai_dat, {}) || {};
+    if (Array.isArray(curCd.monThiDuaTheoDoiLuyKe) && curCd.monThiDuaTheoDoiLuyKe.length) {
+      curCd.monThiDuaTheoDoiLuyKe = [];
+      stmts.push(
+        env.DB.prepare('UPDATE dmx_sieu_thi SET cai_dat = ?, ngay_cap_nhat = ? WHERE id = ? AND nguoi_dung_id = ?').bind(
+          JSON.stringify(curCd),
+          isoNow,
+          store.id,
+          store.owner_user_id
+        )
+      );
+    }
+  }
+
+  await runD1BatchChunked(env.DB, stmts, 40);
+  await bumpUnifiedSyncMeta(env, { data: true });
+
+  // Đồng bộ 2 chiều ngay sang Worker (dmx-v2-db) để App iOS & Bot LINE VPS cũng xóa theo
+  const syncSecret = String(env.DMX_SYNC_SECRET || '').trim();
+  if (syncSecret.length >= 12 && env.DISABLE_REMOTE_HUB_BRIDGE !== '1' && typeof fetch === 'function') {
+    const workerBase = String(env.DMX_WORKER_URL || env.DMX_SYNC_WORKER_URL || DEFAULT_DMX_WORKER_URL)
+      .trim()
+      .replace(/\/+$/, '');
+    await fetch(`${workerBase}/api/dmx/web-hub/bridge`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${syncSecret}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'clear_data',
+        tenant_id: ctx.tenantId,
+        is_super_admin: ctx.isSuper,
+        store_id: store.id,
+        ngay,
+        scope,
+      }),
+    }).catch(() => {});
+  }
+
+  const dataset = await loadStoreMonthDataset(env, store.owner_user_id, store.id, ngay);
+  return {
+    data: {
+      ok: true,
+      store_id: store.id,
+      ngay,
+      scope,
+      cleared_days: dayMap.size,
+      dataset,
     },
   };
 }
