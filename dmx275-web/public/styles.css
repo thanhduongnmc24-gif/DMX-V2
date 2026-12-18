@@ -7151,11 +7151,46 @@ html[data-theme='dark-neon'] .drawer-group-toggle:hover {
   }
 }
 
-/* --- CHẾ ĐỘ 2: DI ĐỘNG PWA (Thanh điều hướng đáy vừa tầm ngón cái + Safe-Area) --- */
-html[data-shell='pwa'] #topbar-shell-switch {
+/* --- Ẩn nút chuyển Bản PC / Bản PWA trên topbar ở cả 2 chế độ cho gọn --- */
+#topbar-shell-switch {
   display: none !important;
 }
 
+/* --- Bản PC gọn gàng: gom thanh chọn Siêu thị · Ngày · Lũy kế/Realtime · Xuất ảnh trên 1 hàng --- */
+html[data-shell='pc'] .hub-context-bar {
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  gap: 8px;
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+html[data-shell='pc'] .hub-ctx-left {
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+html[data-shell='pc'] .hub-ctx-left .hub-select {
+  max-width: 240px;
+  min-width: 150px;
+}
+
+html[data-shell='pc'] .hub-ctx-right {
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+html[data-shell='pc'] .hub-pill-tabs {
+  margin-bottom: 10px;
+}
+
+html[data-shell='pc'] .hub-card {
+  padding: 14px 16px;
+}
+
+/* --- CHẾ ĐỘ 2: DI ĐỘNG PWA (Thanh điều hướng đáy vừa tầm ngón cái + Safe-Area) --- */
 html[data-shell='pwa'] #app-shell:not(.hidden) main.container {
   padding: 6px 6px calc(78px + env(safe-area-inset-bottom));
 }

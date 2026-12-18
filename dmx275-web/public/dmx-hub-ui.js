@@ -477,19 +477,13 @@
       bodyHtml = renderOverviewTab(isPC);
     }
 
-    const shellStripHtml = isPC
-      ? `<div class="hub-shell-badge-strip">
-          <span>💻 Giao diện Bàn làm việc PC màn hình lớn — Bảng rộng đa cột, sửa ô trực tiếp &amp; kéo-thả hàng loạt</span>
-          ${hubState.offlineCached ? '<span class="hub-offline-pill">⚡ Bản lưu đệm Offline</span>' : ''}
-        </div>`
-      : hubState.offlineCached
+    const shellStripHtml = hubState.offlineCached
       ? `<div class="hub-shell-badge-strip"><span class="hub-offline-pill">⚡ Bản lưu đệm Offline</span></div>`
       : '';
 
     root.innerHTML = `
       ${shellStripHtml}
       ${contextBarHtml}
-      ${isPC ? tabsHtml : ''}
       <div class="hub-tab-panel">${bodyHtml}</div>
     `;
 
@@ -559,7 +553,6 @@
             <button type="button" class="hub-seg-btn${!hubState.realtime ? ' active' : ''}" data-hub-rt="0">📊 Lũy kế</button>
             <button type="button" class="hub-seg-btn${hubState.realtime ? ' active' : ''}" data-hub-rt="1">⚡ Realtime</button>
           </div>
-          ${hubState.dataVersion > 0 ? `<span class="hub-ver-pill" title="Mã phiên bản chống ghi đè chéo App - Web">Đồng bộ v${hubState.dataVersion}</span>` : ''}
         </div>
         <div class="hub-ctx-right">
           <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-export-png">🖼️ Xuất ảnh</button>
@@ -2501,9 +2494,14 @@
     try {
       const st = await window.apiFetch('/api/admin/d1-merge');
       const c = st.counts || {};
+      const daDongBo = Number(c.dmx_daily_rows || 0) > 0 && Number(c.dmx_stores || 0) > 0;
+      const btnExport = el('btn-admin-export-d1');
+      const btnMerge = el('btn-admin-merge-d1');
+      if (btnExport) btnExport.classList.toggle('hidden', daDongBo);
+      if (btnMerge) btnMerge.classList.toggle('hidden', daDongBo);
       box.innerHTML = `
         <div class="storage-stats" style="margin-top:8px">
-          <div class="stat-box"><span class="stat-label">Chế độ D1</span><strong>1 D1 Hợp Nhất</strong></div>
+          <div class="stat-box"><span class="stat-label">Chế độ D1</span><strong style="${daDongBo ? 'color:#16a34a' : ''}">${daDongBo ? '✅ Đã đồng bộ' : '1 D1 Hợp Nhất'}</strong></div>
           <div class="stat-box"><span class="stat-label">Chế độ R2</span><strong style="color:#16a34a">2 Bucket Riêng</strong></div>
           <div class="stat-box"><span class="stat-label">Siêu thị / Ngày số</span><strong>${c.dmx_stores || 0} ST / ${c.dmx_daily_rows || 0}</strong></div>
           <div class="stat-box"><span class="stat-label">User / Bài / Check-in</span><strong>${c.web_users || 0} / ${c.web_posts || 0} / ${c.web_checkins || 0}</strong></div>
