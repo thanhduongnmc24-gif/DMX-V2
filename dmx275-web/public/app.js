@@ -2655,7 +2655,91 @@ window.DMX275Core = {
   normSearchStr,
 };
 
+function initTableTopScrollbars() {
+  const attached = new WeakMap();
+
+  function syncBar(wrap) {
+    const rec = attached.get(wrap);
+    if (!rec) return;
+    const { topBar, inner } = rec;
+    const sw = wrap.scrollWidth;
+    const cw = wrap.clientWidth;
+    if (cw > 0 && sw > cw + 2) {
+      inner.style.width = `${sw}px`;
+      topBar.classList.remove('is-hidden');
+      if (Math.abs(topBar.scrollLeft - wrap.scrollLeft) > 1) {
+        topBar.scrollLeft = wrap.scrollLeft;
+      }
+    } else {
+      topBar.classList.add('is-hidden');
+    }
+  }
+
+  function attach(wrap) {
+    if (!wrap || attached.has(wrap) || !wrap.parentNode) return;
+    const topBar = document.createElement('div');
+    topBar.className = 'table-top-scroll is-hidden';
+    topBar.setAttribute('aria-hidden', 'true');
+    const inner = document.createElement('div');
+    inner.className = 'table-top-scroll-inner';
+    topBar.appendChild(inner);
+    wrap.parentNode.insertBefore(topBar, wrap);
+
+    let syncing = false;
+    topBar.addEventListener('scroll', () => {
+      if (syncing) return;
+      syncing = true;
+      wrap.scrollLeft = topBar.scrollLeft;
+      syncing = false;
+    }, { passive: true });
+    wrap.addEventListener('scroll', () => {
+      if (syncing) return;
+      syncing = true;
+      topBar.scrollLeft = wrap.scrollLeft;
+      syncing = false;
+    }, { passive: true });
+
+    attached.set(wrap, { topBar, inner });
+
+    if (typeof ResizeObserver === 'function') {
+      const ro = new ResizeObserver(() => syncBar(wrap));
+      ro.observe(wrap);
+      const tbl = wrap.querySelector('table');
+      if (tbl) ro.observe(tbl);
+    }
+    if (typeof MutationObserver === 'function') {
+      const mo = new MutationObserver(() => requestAnimationFrame(() => syncBar(wrap)));
+      mo.observe(wrap, { childList: true, subtree: true });
+    }
+    requestAnimationFrame(() => syncBar(wrap));
+  }
+
+  function scanAll() {
+    document.querySelectorAll('.table-wrap').forEach((wrap) => {
+      attach(wrap);
+      syncBar(wrap);
+    });
+  }
+
+  scanAll();
+  window.addEventListener('resize', scanAll, { passive: true });
+  window.addEventListener('hashchange', () => setTimeout(scanAll, 120));
+
+  if (typeof MutationObserver === 'function') {
+    let timer = null;
+    const bodyObs = new MutationObserver(() => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        scanAll();
+      }, 150);
+    });
+    bodyObs.observe(document.body, { childList: true, subtree: true });
+  }
+}
+
 window.addEventListener('hashchange', handleRoute);
 
 applyTheme(getSavedTheme());
+initTableTopScrollbars();
 checkSession();

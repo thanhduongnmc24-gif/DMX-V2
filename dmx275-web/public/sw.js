@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v74-visible-hscroll';
+const CACHE_NAME = 'dmx275-pwa-v75-top-table-hscroll';
 const APP_SHELL = [
   '/',
   '/index.html',

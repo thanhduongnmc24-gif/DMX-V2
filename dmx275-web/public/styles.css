@@ -1073,12 +1073,52 @@ html[data-theme='dark-neon'] .stat-box strong {
   margin-bottom: 14px;
 }
 
+.table-top-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  height: 14px;
+  margin-bottom: 4px;
+  scrollbar-width: auto;
+  scrollbar-color: #94a3b8 rgba(15, 23, 42, 0.06);
+}
+
+.table-top-scroll.is-hidden {
+  display: none;
+}
+
+.table-top-scroll-inner {
+  height: 1px;
+}
+
+.table-top-scroll::-webkit-scrollbar {
+  height: 10px;
+}
+
+.table-top-scroll::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.06);
+  border-radius: 999px;
+}
+
+.table-top-scroll::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.table-top-scroll::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+  background-clip: content-box;
+}
+
 .table-wrap {
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
   overflow-y: auto;
-  max-height: 72vh;
+  max-height: 62vh;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-x pan-y;
   scrollbar-width: auto;
