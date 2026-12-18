@@ -752,17 +752,93 @@ async function sendGroupTextWithMentions(chat, rawText) {
   }
 }
 
-async function acceptInvitations() {
-  const all = await base.talk.getAllChatMids({
-    request: { withMemberChats: true, withInvitedChats: true },
-    syncReason: "INTERNAL",
-  });
-  for (const chatMid of all.invitedChatMids || []) {
-    await base.talk.acceptChatInvitation({
-      request: { reqSeq: await base.getReqseq(), chatMid },
-    });
-    console.log(`ACCEPTED_GROUP=${chatMid}`);
+const AUTO_ACCEPT_FRIENDS = String(process.env.LINE_AUTO_ACCEPT_FRIENDS ?? "1").trim() !== "0";
+const FRIEND_ACCEPT_INTERVAL_MS = 60_000;
+const FRIEND_RETRY_COOLDOWN_MS = 30 * 60_000;
+let lastFriendAcceptAt = 0;
+const attemptedFriendMids = new Map(); // mid -> timestamp
+
+async function acceptFriendRequests() {
+  if (!AUTO_ACCEPT_FRIENDS) return 0;
+  const now = Date.now();
+  if (now - lastFriendAcceptAt < FRIEND_ACCEPT_INTERVAL_MS) return 0;
+  lastFriendAcceptAt = now;
+
+  if (typeof base.talk?.getRecommendationIds !== "function") return 0;
+  let recommended = [];
+  try {
+    const res = await base.talk.getRecommendationIds({ syncReason: "INTERNAL" });
+    recommended = Array.isArray(res) ? res : Array.isArray(res?.mids) ? res.mids : [];
+  } catch (err) {
+    console.error("FETCH_FRIEND_RECOMMENDATIONS_FAILED", err?.message || err);
+    return 0;
   }
+  if (!recommended.length) return 0;
+
+  let existingFriends = new Set();
+  if (typeof base.talk?.getAllContactIds === "function") {
+    try {
+      const ids = await base.talk.getAllContactIds({ syncReason: "INTERNAL" });
+      if (Array.isArray(ids)) existingFriends = new Set(ids);
+    } catch {}
+  }
+
+  let acceptedCount = 0;
+  for (const rawMid of recommended) {
+    const mid = String(rawMid || "").trim();
+    if (!mid || !mid.startsWith("u") || existingFriends.has(mid)) continue;
+    const prevTry = attemptedFriendMids.get(mid) || 0;
+    if (now - prevTry < FRIEND_RETRY_COOLDOWN_MS) continue;
+    attemptedFriendMids.set(mid, now);
+
+    let ok = false;
+    try {
+      if (typeof base.relation?.addFriendByMid === "function") {
+        await base.relation.addFriendByMid({ mid });
+        ok = true;
+      } else if (typeof base.talk?.findAndAddContactsByMid === "function") {
+        await base.talk.findAndAddContactsByMid({
+          reqSeq: await base.getReqseq(),
+          mid,
+          type: 0,
+          reference: "",
+        });
+        ok = true;
+      }
+    } catch (err) {
+      console.error(`ACCEPT_FRIEND_FAILED=${mid}`, err?.message || err);
+    }
+
+    if (ok) {
+      acceptedCount += 1;
+      console.log(`ACCEPTED_FRIEND=${mid}`);
+      if (acceptedCount >= 10) break;
+      await new Promise((r) => setTimeout(r, 1_100));
+    }
+  }
+  return acceptedCount;
+}
+
+async function acceptInvitations() {
+  try {
+    const all = await base.talk.getAllChatMids({
+      request: { withMemberChats: true, withInvitedChats: true },
+      syncReason: "INTERNAL",
+    });
+    for (const chatMid of all?.invitedChatMids || []) {
+      try {
+        await base.talk.acceptChatInvitation({
+          request: { reqSeq: await base.getReqseq(), chatMid },
+        });
+        console.log(`ACCEPTED_GROUP=${chatMid}`);
+      } catch (err) {
+        console.error(`ACCEPT_GROUP_FAILED=${chatMid}`, err?.message || err);
+      }
+    }
+  } catch (err) {
+    console.error("LIST_INVITED_GROUPS_FAILED", err?.message || err);
+  }
+  await acceptFriendRequests();
 }
 
 // ============================================================================

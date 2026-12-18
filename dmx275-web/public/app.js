@@ -232,13 +232,17 @@ document.querySelectorAll('.drawer-group-toggle').forEach((btn) => {
   btn.addEventListener('click', () => {
     const grp = btn.closest('.drawer-group');
     if (!grp) return;
-    const isCollapsed = grp.classList.toggle('collapsed');
-    btn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
-    const saved = loadDrawerGroupStates();
-    if (grp.dataset.group) {
-      saved[grp.dataset.group] = isCollapsed;
-      saveDrawerGroupStates(saved);
-    }
+    const willOpen = grp.classList.contains('collapsed');
+    // Chế độ Accordion: chỉ mở 1 nhóm tại 1 thời điểm để sidebar luôn gọn 1 màn hình
+    document.querySelectorAll('.drawer-group').forEach((other) => {
+      if (other !== grp) {
+        other.classList.add('collapsed');
+        const otherBtn = other.querySelector('.drawer-group-toggle');
+        if (otherBtn) otherBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+    grp.classList.toggle('collapsed', !willOpen);
+    btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
   });
 });
 
@@ -430,6 +434,8 @@ function enterApp() {
   const tenantLabel = String(state.user.tenant_id || 'dung').toUpperCase();
   $('drawer-user-title').textContent = `${state.user.username.toUpperCase()} · ${tenantLabel}`;
   $('current-user-name').textContent = displayName;
+  const avEl = $('drawer-avatar-initial');
+  if (avEl) avEl.textContent = String(displayName || state.user.username || 'D').trim().charAt(0).toUpperCase() || 'D';
   try {
     if (state.user.tenant_id) localStorage.setItem('dmx275_workspace', state.user.tenant_id);
   } catch {}

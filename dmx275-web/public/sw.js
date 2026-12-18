@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v70-compact-collapsed-menu';
+const CACHE_NAME = 'dmx275-pwa-v71-pro-sidebar';
 const APP_SHELL = [
   '/',
   '/index.html',
