@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v79-compact-acct-cards';
+const CACHE_NAME = 'dmx275-pwa-v80-app-parity-export';
 const APP_SHELL = [
   '/',
   '/index.html',

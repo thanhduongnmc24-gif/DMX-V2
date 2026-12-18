@@ -625,10 +625,13 @@
   function renderAppStyleKpiGrid(ov, td) {
     const C = window.DMXHubCore;
     const pctMain = hubState.realtime ? ov.ptHTQD : ov.ptDuKienQD;
-    const tyLeThiDua = td.tongMonCoTarget > 0 ? (td.soMonDat / td.tongMonCoTarget) * 100 : 0;
+    const tyLeThiDua = td.tongMonCoTarget > 0 ? Math.round((td.soMonDat / td.tongMonCoTarget) * 100) : 0;
     const tgVal = ov.tangGiamCungKy || 0;
-    const tgStr = `${tgVal > 0 ? '+' : ''}${C.fmtNum(tgVal)}%`;
+    const tgStr = `${tgVal > 0 ? '+' : ''}${C.fmtPct(tgVal)}`;
     const tgCls = tgVal > 0 ? 'is-up' : tgVal < 0 ? 'is-down' : '';
+    const targetSub = ov.targetQD > 0 && ov.ptHTQD > 0
+      ? `TARGET: ${C.fmtNum(ov.targetQD)} (${C.fmtPct(ov.ptHTQD)})`
+      : `TARGET: ${C.fmtNum(ov.targetQD)}`;
 
     return `
       <div class="app-kpi-wrap">
@@ -636,37 +639,37 @@
           <div class="app-kpi-box app-kpi-green">
             <div class="app-kpi-t">🎯 DT QUY ĐỔI</div>
             <div class="app-kpi-v">${C.fmtNum(ov.dtQD)}</div>
-            <div class="app-kpi-s">TARGET: ${C.fmtNum(ov.targetQD)}</div>
+            <div class="app-kpi-s">${targetSub}</div>
           </div>
           <div class="app-kpi-box app-kpi-blue">
-            <div class="app-kpi-t">📈 ${hubState.realtime ? '% HT NGÀY' : '% HT QĐ DỰ KIẾN'}</div>
+            <div class="app-kpi-t">📈 ${hubState.realtime ? '% HT TARGET NGÀY' : '% HT QĐ DỰ KIẾN'}</div>
             <div class="app-kpi-v">${C.fmtPct(pctMain)}</div>
-            <div class="app-kpi-s">${hubState.realtime ? `THIẾU: ${C.fmtNum(ov.conThieuQD)}` : `DTQĐ DK: ${C.fmtNum(ov.duKienQD)}`}</div>
+            <div class="app-kpi-s">${hubState.realtime ? `DT QĐ / TARGET: ${C.fmtNum(ov.dtQD)} / ${C.fmtNum(ov.targetQD)}` : `DTQĐ DK: ${C.fmtNum(ov.duKienQD)}`}</div>
           </div>
           <div class="app-kpi-box app-kpi-sage">
-            <div class="app-kpi-t">🏆 THI ĐUA</div>
+            <div class="app-kpi-t">🏆 THI ĐUA HOÀN THÀNH</div>
             <div class="app-kpi-v">${td.soMonDat}/${td.tongMonCoTarget}</div>
-            <div class="app-kpi-s">TỶ LỆ: ${C.fmtPct(tyLeThiDua)}</div>
+            <div class="app-kpi-s">TỶ LỆ: ${tyLeThiDua}%</div>
           </div>
         </div>
         <div class="app-kpi-row2">
           <div class="app-kpi-mini">
             <div class="app-kpi-mt">💳 % TRẢ GÓP</div>
             <div class="app-kpi-mv">${C.fmtPct(ov.phanTramTraGop)}</div>
-            <div class="app-kpi-ms">DT: ${C.fmtNum(ov.dtThuc)}</div>
+            <div class="app-kpi-ms">DT: ${C.fmtNum(ov.doanhThuTraGop)}</div>
           </div>
           <div class="app-kpi-mini">
             <div class="app-kpi-mt">👥 LƯỢT KHÁCH</div>
             <div class="app-kpi-mv">${C.fmtNum(ov.luotKhach, 0)}</div>
-            <div class="app-kpi-ms">BILL: ${C.fmtNum(ov.soBill, 0)}</div>
+            <div class="app-kpi-ms">BILL: ${C.fmtNum(ov.soBill, 0)} | PVTC: ${C.fmtPct(ov.phanTramPVTC)}</div>
           </div>
           <div class="app-kpi-mini">
             <div class="app-kpi-mt">🔄 % QUY ĐỔI</div>
-            <div class="app-kpi-mv">${C.fmtPct(ov.tyLeQD)}</div>
+            <div class="app-kpi-mv">${C.fmtPct(ov.phanTramQuyDoi)}</div>
             <div class="app-kpi-ms">MỤC TIÊU: 50%</div>
           </div>
           <div class="app-kpi-mini">
-            <div class="app-kpi-mt">📈 TĂNG/GIẢM</div>
+            <div class="app-kpi-mt">📈 TĂNG/GIẢM CÙNG KỲ</div>
             <div class="app-kpi-mv ${tgCls}">${tgStr}</div>
             <div class="app-kpi-ms">TB3T: ${C.fmtNum(ov.tb3Thang)}</div>
           </div>
@@ -702,7 +705,7 @@
         <div class="hub-kpi-card">
           <span class="hub-kpi-lbl">DOANH THU THỰC &amp; TỶ LỆ QĐ</span>
           <strong class="hub-kpi-val">${C.fmtNum(ov.dtThuc)} <small>tr</small></strong>
-          <span class="hub-kpi-sub">Hệ số QĐ: <b>${C.fmtPct(ov.tyLeQD)}</b> · Trả chậm: <b>${C.fmtPct(ov.phanTramTraGop)}</b></span>
+          <span class="hub-kpi-sub">% Quy đổi: <b>${C.fmtPct(ov.phanTramQuyDoi)}</b> · Trả chậm: <b>${C.fmtPct(ov.phanTramTraGop)}</b></span>
         </div>
         <div class="hub-kpi-card">
           <span class="hub-kpi-lbl">KHÁCH HÀNG &amp; THI ĐUA</span>
@@ -2329,7 +2332,13 @@
   async function handleExportReportImage() {
     const C = window.DMXHubCore;
     let type = hubState.realtime ? 'thi_dua_realtime' : 'thi_dua_luyke';
-    if (hubState.activeTab === 'staff') {
+    let activeDot = null;
+    if (hubState.activeTab === 'competition' && hubState.compSubTab === 'tracked') {
+      const dsDot = Array.isArray(hubState.caiDat?.danhSachDotThiDua) ? hubState.caiDat.danhSachDotThiDua : [];
+      const activeDotId = hubState.selectedDotId || hubState.caiDat?.idDotThiDuaDangChon || dsDot[0]?.id || '';
+      activeDot = dsDot.find((d) => String(d.id) === String(activeDotId)) || dsDot[0] || null;
+      if (activeDot) type = 'theo_doi_mon';
+    } else if (hubState.activeTab === 'staff') {
       type =
         hubState.staffSubTab === 'health'
           ? 'suc_khoe_doi_ngu'
@@ -2337,7 +2346,7 @@
           ? 'xep_hang_nv_realtime'
           : 'xep_hang_nv_luyke';
     }
-    toast('⏳ Đang dựng ảnh báo cáo sắc nét...');
+    toast('⏳ Đang dựng ảnh báo cáo chuẩn App iOS...');
     const blob = await C.renderReportCanvasBlob({
       type,
       storeName: hubState.activeStore?.ten_sieu_thi || 'ĐMX Hub',
@@ -2345,6 +2354,11 @@
       capNhatLuc: hubState.duLieu?.capNhatLuc || '',
       duLieu: hubState.duLieu,
       caiDat: hubState.caiDat,
+      monthDays: hubState.monthDays,
+      activeDot,
+      sortMode: hubState.compSort,
+      onlyTracked: hubState.compOnlyTracked,
+      groupEnabled: hubState.compGroupEnabled,
     });
     if (!blob) return;
 
