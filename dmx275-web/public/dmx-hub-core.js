@@ -335,38 +335,115 @@
     const targetSieuThi = (num(revST.targetQuyDoi) || num(revST.targetThuc)) * (ptAdj / 100);
     const targetMoiNV = totalStaff > 0 && targetSieuThi > 0 ? targetSieuThi / totalStaff : 0;
 
+    const stripMonthPrefix = (s) =>
+      String(s || '')
+        .replace(/^[★⭐+\s]+/, '')
+        .replace(/^t\d{1,2}\s*[-–—:.\s]+/i, '')
+        .replace(/\s*\((?:DT|SL)\)\s*$/i, '')
+        .trim();
+
+    const filterWords = Array.isArray(caiDat?.danhSachCumTuLocBo) ? caiDat.danhSachCumTuLocBo : [];
+    const bangEntries = Object.entries(bangTDNV).map(([rawK, val]) => ({
+      rawK,
+      kFull: normalizeKey(rawK),
+      kClean: normalizeKey(stripMonthPrefix(rawK)),
+      kLoc: normalizeKey(stripFilterPhrases(rawK, filterWords)),
+      val,
+    }));
+
+    const findMapForMon = (mon) => {
+      const goc = String(mon.tenNganhHangGoc || mon.tenNganhHang || '').trim();
+      const ten = String(mon.tenNganhHang || goc).trim();
+      const cands = new Set(
+        [
+          normalizeKey(goc),
+          normalizeKey(ten),
+          normalizeKey(stripMonthPrefix(goc)),
+          normalizeKey(stripMonthPrefix(ten)),
+          normalizeKey(stripFilterPhrases(goc, filterWords)),
+          normalizeKey(stripMonthPrefix(stripFilterPhrases(goc, filterWords))),
+        ].filter(Boolean)
+      );
+      // 1. Khớp chính xác theo bất kỳ biến thể khóa nào (có hoặc không có "T12 - ")
+      for (const e of bangEntries) {
+        if (cands.has(e.kFull) || cands.has(e.kClean) || cands.has(e.kLoc)) {
+          return e.val;
+        }
+      }
+      // 2. Khớp tiền tố/chứa nhau cho tên môn dài bị dấu "..." (vd: "Hút bụi / Máy Lọc KK / ...")
+      for (const e of bangEntries) {
+        const ek = e.kClean || e.kFull;
+        if (!ek || ek.length < 6) continue;
+        for (const ck of cands) {
+          if (ck.length >= 6 && (ek.includes(ck) || ck.includes(ek))) {
+            return e.val;
+          }
+        }
+      }
+      return null;
+    };
+
+    const readValFromMapMon = (mapMon, nv) => {
+      if (!mapMon || typeof mapMon !== 'object') return 0;
+      let raw = mapMon[nv.maNV] ?? mapMon[nv.maKey] ?? mapMon[nv.maKey.toLowerCase()];
+      if (raw === undefined) {
+        const foundK = Object.keys(mapMon).find((k) => !k.startsWith('__') && normalizeMaNV(k) === nv.maKey);
+        if (foundK) raw = mapMon[foundK];
+      }
+      if (raw && typeof raw === 'object') return num(raw.thucHien ?? raw.value ?? raw.val);
+      return num(raw);
+    };
+
+    const chiaTargetMap = caiDat?.chiaTargetNganhHang && typeof caiDat.chiaTargetNganhHang === 'object' ? caiDat.chiaTargetNganhHang : {};
+    const chiaTargetEntries = Object.entries(chiaTargetMap).map(([k, list]) => ({
+      kFull: normalizeKey(k),
+      kClean: normalizeKey(stripMonthPrefix(k)),
+      set: new Set((Array.isArray(list) ? list : []).map(normalizeMaNV).filter(Boolean)),
+    }));
+
+    const findAssignedSetForMon = (mon) => {
+      const goc = String(mon.tenNganhHangGoc || mon.tenNganhHang || '').trim();
+      const k1 = normalizeKey(goc);
+      const k2 = normalizeKey(stripMonthPrefix(goc));
+      const hit = chiaTargetEntries.find((e) => (e.set.size > 0) && (e.kFull === k1 || e.kClean === k2 || e.kFull === k2));
+      return hit ? hit.set : null;
+    };
+
     // Tính điểm thi đua từng môn cho mỗi NV
     const enriched = baseList.map((nv) => {
       let soMonDat = 0;
       let tongPTMon = 0;
+      let tongMonDuocGiao = 0;
       const chiTietMon = [];
 
       for (const mon of cacMon) {
         const goc = String(mon.tenNganhHangGoc || mon.tenNganhHang || '').trim();
         const keyNorm = normalizeKey(goc);
-        let mapMon = bangTDNV[keyNorm] || bangTDNV[goc] || null;
-        if (!mapMon) {
-          const fk = Object.keys(bangTDNV).find((k) => normalizeKey(k) === keyNorm);
-          if (fk) mapMon = bangTDNV[fk];
-        }
-        const tgCaNhan = totalStaff > 0 ? num(mon.target) / totalStaff : 0;
-        const thCaNhan = mapMon ? num(mapMon[nv.maNV] ?? mapMon[nv.maKey] ?? mapMon[nv.maKey.toLowerCase()]) : 0;
+        const mapMon = findMapForMon(mon);
+        const assignedSet = findAssignedSetForMon(mon);
+        const duocGiao = !assignedSet || assignedSet.has(nv.maKey);
+        const soNguoiChia = assignedSet ? assignedSet.size : totalStaff;
+        const tgCaNhan = duocGiao && soNguoiChia > 0 ? num(mon.target) / soNguoiChia : 0;
+        const thCaNhan = readValFromMapMon(mapMon, nv);
         const ptMon = tgCaNhan > 0.0001 ? (thCaNhan / tgCaNhan) * 100 : 0;
-        if (ptMon >= 99.995) soMonDat++;
-        tongPTMon += Math.min(200, Math.max(0, ptMon));
+        if (duocGiao) {
+          tongMonDuocGiao++;
+          if (ptMon >= 99.995) soMonDat++;
+          tongPTMon += Math.min(200, Math.max(0, ptMon));
+        }
         chiTietMon.push({
           khoaMon: keyNorm,
-          tenMon: stripFilterPhrases(goc, caiDat?.danhSachCumTuLocBo),
+          tenMon: stripFilterPhrases(goc, filterWords),
           loaiChiTieu: mon.loaiChiTieu || 'DT',
           thucHienMonST: num(mon.thucHien),
           thucHien: thCaNhan,
           targetCaNhan: tgCaNhan,
           phanTramHT: ptMon,
-          daDat: ptMon >= 99.995,
+          daDat: duocGiao && ptMon >= 99.995,
         });
       }
 
-      const phanTramHTTB = cacMon.length > 0 ? tongPTMon / cacMon.length : 0;
+      const phanTramHTTB = tongMonDuocGiao > 0 ? tongPTMon / tongMonDuocGiao : 0;
       const phanTramHTDT = targetMoiNV > 0.0001 ? (nv.dtQD / targetMoiNV) * 100 : null;
       const phanTramTiTrong = Math.abs(nv.phanTramTiTrongGoc) > 0.001
         ? nv.phanTramTiTrongGoc
@@ -374,7 +451,7 @@
         ? (nv.dtQD / tongDTDuong) * 100
         : 0;
 
-      const diemSucKhoe = cacMon.length > 0 && phanTramHTDT !== null
+      const diemSucKhoe = tongMonDuocGiao > 0 && phanTramHTDT !== null
         ? phanTramHTDT * 0.55 + phanTramHTTB * 0.45
         : phanTramHTDT !== null
         ? phanTramHTDT
@@ -383,7 +460,7 @@
       return {
         ...nv,
         soMonDat,
-        tongMonGiao: cacMon.length,
+        tongMonGiao: tongMonDuocGiao || cacMon.length,
         phanTramHTTB,
         phanTramHTDT,
         phanTramTiTrong,

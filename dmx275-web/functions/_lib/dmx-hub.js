@@ -919,7 +919,26 @@ export async function loadStoreMonthDataset(env, ownerUserId, storeId, targetDat
     }
   }
 
-  const activeDuLieu = chosenRow ? safeJsonParse(chosenRow.du_lieu, {}) || {} : {};
+  const activeDuLieu = chosenRow ? { ...(safeJsonParse(chosenRow.du_lieu, {}) || {}) } : {};
+  // Nếu ngày hiện tại chưa quét lại thiDuaNhanVien / doanhThuNhanVien / sucKhoeBoSungNhanVien,
+  // tự kế thừa bản gần nhất trong cùng tháng (giống hệt VPS renderer.mjs) để không bị về 0.
+  const sameMonthSorted = Object.entries(monthDays)
+    .filter(([dStr]) => dStr <= effectiveDate)
+    .sort((a, b) => b[0].localeCompare(a[0]));
+  const isEmptyObj = (o) => !o || typeof o !== 'object' || Object.keys(o).length === 0;
+  const isEmptyArr = (a) => !Array.isArray(a) || a.length === 0;
+  if (isEmptyObj(activeDuLieu.thiDuaNhanVien)) {
+    const hit = sameMonthSorted.find(([, d]) => !isEmptyObj(d?.thiDuaNhanVien));
+    if (hit) activeDuLieu.thiDuaNhanVien = hit[1].thiDuaNhanVien;
+  }
+  if (isEmptyArr(activeDuLieu.doanhThuNhanVien)) {
+    const hit = sameMonthSorted.find(([, d]) => !isEmptyArr(d?.doanhThuNhanVien));
+    if (hit) activeDuLieu.doanhThuNhanVien = hit[1].doanhThuNhanVien;
+  }
+  if (isEmptyObj(activeDuLieu.sucKhoeBoSungNhanVien)) {
+    const hit = sameMonthSorted.find(([, d]) => !isEmptyObj(d?.sucKhoeBoSungNhanVien));
+    if (hit) activeDuLieu.sucKhoeBoSungNhanVien = hit[1].sucKhoeBoSungNhanVien;
+  }
   return {
     ngay: effectiveDate,
     exists: Boolean(chosenRow),
@@ -1285,21 +1304,57 @@ function evaluateEmployeeInStore(storeRow, dayRows, targetMaNV, targetDate) {
   const targetMoiNVRT = totalStaff > 0 && stTargetRT > 0 ? stTargetRT / totalStaff : 0;
 
   // Điểm các môn thi đua cá nhân (chỉ lấy dữ liệu của đúng nhân viên này)
+  const stripMonthPrefix = (s) =>
+    String(s || '')
+      .replace(/^[★⭐+\s]+/, '')
+      .replace(/^t\d{1,2}\s*[-–—:.\s]+/i, '')
+      .replace(/\s*\((?:DT|SL)\)\s*$/i, '')
+      .trim();
   const cacMon = Array.isArray(duLieu.danhSachThiDua) ? duLieu.danhSachThiDua.filter((m) => num(m?.target) > 0) : [];
   const bangTDNV = duLieu.thiDuaNhanVien && typeof duLieu.thiDuaNhanVien === 'object' ? duLieu.thiDuaNhanVien : {};
+  const bangEntries = Object.entries(bangTDNV).map(([k, v]) => ({
+    kFull: normalizeCompareKey(k),
+    kClean: normalizeCompareKey(stripMonthPrefix(k)),
+    val: v,
+  }));
   const subjects = [];
   let soMonDat = 0;
   for (const mon of cacMon) {
     const tenMon = String(mon.tenNganhHang || mon.tenNganhHangGoc || '').trim();
     if (!tenMon) continue;
-    const keyNorm = normalizeCompareKey(mon.tenNganhHangGoc || tenMon);
-    let mapMon = bangTDNV[keyNorm] || bangTDNV[normalizeCompareKey(tenMon)] || null;
+    const goc = String(mon.tenNganhHangGoc || tenMon).trim();
+    const cands = new Set(
+      [
+        normalizeCompareKey(goc),
+        normalizeCompareKey(tenMon),
+        normalizeCompareKey(stripMonthPrefix(goc)),
+        normalizeCompareKey(stripMonthPrefix(tenMon)),
+      ].filter(Boolean)
+    );
+    let mapMon = null;
+    for (const e of bangEntries) {
+      if (cands.has(e.kFull) || cands.has(e.kClean)) {
+        mapMon = e.val;
+        break;
+      }
+    }
     if (!mapMon) {
-      const foundKey = Object.keys(bangTDNV).find((k) => normalizeCompareKey(k) === keyNorm);
-      if (foundKey) mapMon = bangTDNV[foundKey];
+      for (const e of bangEntries) {
+        const ek = e.kClean || e.kFull;
+        if (ek.length < 6) continue;
+        if ([...cands].some((ck) => ck.length >= 6 && (ek.includes(ck) || ck.includes(ek)))) {
+          mapMon = e.val;
+          break;
+        }
+      }
     }
     const targetCaNhan = totalStaff > 0 ? num(mon.target) / totalStaff : 0;
-    const thucHienCaNhan = mapMon ? num(mapMon[targetMaNV] ?? mapMon[String(targetMaNV).toLowerCase()]) : 0;
+    let rawVal = mapMon ? (mapMon[targetMaNV] ?? mapMon[String(targetMaNV).toLowerCase()]) : undefined;
+    if (rawVal === undefined && mapMon && typeof mapMon === 'object') {
+      const fk = Object.keys(mapMon).find((k) => !k.startsWith('__') && normalizeMaNVCode(k) === targetMaNV);
+      if (fk) rawVal = mapMon[fk];
+    }
+    const thucHienCaNhan = rawVal && typeof rawVal === 'object' ? num(rawVal.thucHien ?? rawVal.value) : num(rawVal);
     const ptHT = targetCaNhan > 0.0001 ? (thucHienCaNhan / targetCaNhan) * 100 : 0;
     if (ptHT >= 99.995) soMonDat++;
     subjects.push({
