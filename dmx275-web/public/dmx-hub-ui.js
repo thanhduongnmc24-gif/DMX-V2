@@ -402,16 +402,54 @@
     }
   }
 
+  let personalAiReqSeq = 0;
+
   async function loadPersonalPreviewForManager(maNVOverride = '') {
     try {
       const rk = window.DMXHubCore.computeEmployeeRanking(hubState.duLieu, hubState.caiDat, { realtime: false });
       const targetMa = maNVOverride || userMaOrFirst(rk.rows);
       if (!targetMa) return;
-      const data = await window.apiFetch(`/api/hub/my-performance?ma_nv=${encodeURIComponent(targetMa)}&ngay=${encodeURIComponent(hubState.ngay)}`);
+      const reqSeq = ++personalAiReqSeq;
+      hubState.personalLoading = true;
+      renderHubWorkspace();
+
+      // Bước 1: Tải nhanh thông tin & số liệu cá nhân (<150ms, KHÔNG chờ Gemini)
+      const data = await window.apiFetch(
+        `/api/hub/my-performance?ma_nv=${encodeURIComponent(targetMa)}&ngay=${encodeURIComponent(hubState.ngay)}&include_ai=0`
+      );
+      if (reqSeq !== personalAiReqSeq) return;
+      hubState.personalLoading = false;
       hubState.personalData = data;
       renderHubWorkspace();
+
+      // Bước 2: Nếu có Gemini Key, tải lời nhắn AI ngầm và tự cập nhật khi có kết quả
+      if (data?.ai_pending && Array.isArray(data.stores) && data.stores.length > 0) {
+        window
+          .apiFetch(
+            `/api/hub/my-performance?ma_nv=${encodeURIComponent(targetMa)}&ngay=${encodeURIComponent(hubState.ngay)}&only_ai=1`
+          )
+          .then((aiRes) => {
+            if (reqSeq !== personalAiReqSeq) return;
+            if (hubState.personalData && Array.isArray(hubState.personalData.stores) && hubState.personalData.stores[0]) {
+              if (aiRes?.ai_cheer) {
+                hubState.personalData.stores[0].ai_cheer = aiRes.ai_cheer;
+              }
+              hubState.personalData.ai_pending = false;
+              const banner = document.querySelector('#hub-personal-ai-cheer-0');
+              if (banner) {
+                banner.innerHTML = `<strong>🤖 Góc AI Truyền Lửa:</strong> ${esc(hubState.personalData.stores[0].ai_cheer)}`;
+              }
+            }
+          })
+          .catch(() => {
+            if (reqSeq !== personalAiReqSeq) return;
+            if (hubState.personalData) hubState.personalData.ai_pending = false;
+          });
+      }
     } catch (err) {
+      hubState.personalLoading = false;
       toast(err.message);
+      renderHubWorkspace();
     }
   }
 
@@ -754,13 +792,20 @@
   function renderOcrAndInputTab(isPC) {
     const C = window.DMXHubCore;
     const rev = (hubState.realtime ? hubState.duLieu?.doanhThuRealtime : hubState.duLieu?.doanhThu) || {};
+    const keyMask = hubState.caiDat?.geminiApiKeyMask || hubState.caiDat?.geminiApiKey2Mask || '';
+    const keyBadge = keyMask
+      ? `<span class="hub-pill ok" title="Gemini API Key đã cấu hình">🔑 Key ${esc(keyMask)}</span>`
+      : `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-goto-key-settings" title="Chưa nhập key riêng cho siêu thị này — bấm để vào Cài đặt nhập Gemini API Key">⚠️ Nhập Gemini Key</button>`;
 
     return `
       <div class="${isPC ? 'hub-split-2' : 'hub-stack'}">
         <div class="hub-card">
           <div class="hub-card-head">
-            <h3>📷 Quét ảnh Báo cáo bằng Gemini Flash AI</h3>
-            <span class="muted">Tự nhận diện Lũy kế / Realtime &amp; 7 loại bảng ĐMX</span>
+            <div>
+              <h3>📷 Quét ảnh Báo cáo bằng Gemini Flash AI</h3>
+              <span class="muted">Tự nhận diện Lũy kế / Realtime &amp; 7 loại bảng ĐMX</span>
+            </div>
+            <div>${keyBadge}</div>
           </div>
           ${
             isPC
@@ -1145,6 +1190,17 @@
       return buckets;
     };
 
+    const GROUP_COLORS = {
+      xanh_duong: { label: 'Xanh dương', bg: '#1d4ed8', light: '#eff6ff' },
+      vang_cam: { label: 'Vàng cam', bg: '#b45309', light: '#fffbeb' },
+      xanh_la: { label: 'Xanh lá', bg: '#0f5132', light: '#ecfdf5' },
+      tim: { label: 'Tím', bg: '#6d28d9', light: '#f5f3ff' },
+      do_san_ho: { label: 'Đỏ san hô', bg: '#be123c', light: '#fff1f2' },
+      xanh_ngoc: { label: 'Xanh ngọc', bg: '#0f766e', light: '#f0fdfa' },
+      xam: { label: 'Xám', bg: '#475569', light: '#f8fafc' },
+    };
+    const groupColorBg = (maMau) => (GROUP_COLORS[maMau] || GROUP_COLORS.xanh_la).bg;
+
     const toolbar = `
       <div class="hub-card-head">
         <div>
@@ -1152,7 +1208,7 @@
           ${isPC && !isReadonly ? '<span class="muted">Mẹo bản PC: Bấm trực tiếp vào số Thực hiện hoặc Target trên bảng để sửa nhanh</span>' : ''}
         </div>
         <div class="hub-btn-row hub-comp-toolbar">
-          <button type="button" class="btn ${hubState.compGroupEnabled ? 'btn-primary' : 'btn-ghost'} btn-sm" id="btn-app-toggle-group" title="Bật/tắt chia nhóm ngành hàng từ App">🗂️ ${groupsDef.length} nhóm</button>
+          <button type="button" class="btn ${hubState.compGroupEnabled ? 'btn-primary' : 'btn-ghost'} btn-sm" id="btn-hub-config-groups" title="Mở bảng chia nhóm & chọn màu sắc giống App">🗂️ ${hubState.compGroupEnabled ? `Chia nhóm (${groupsDef.length})` : 'Chia nhóm'}</button>
           <button type="button" class="btn ${hubState.compShowProgress ? 'btn-primary' : 'btn-ghost'} btn-sm" id="btn-hub-toggle-progress" title="Bật/tắt thanh tiến độ trên cột Chương trình Thi đua">📊 Tiến độ</button>
           ${td.hasTrackedFilter ? `<button type="button" class="btn ${hubState.compOnlyTracked ? 'btn-primary' : 'btn-ghost'} btn-sm" id="btn-hub-toggle-tracked" title="Chỉ hiện các môn đang theo dõi trên App">🎯 ${hubState.compOnlyTracked ? `Theo dõi (${td.trackedCount})` : `Tất cả (${td.rawCount})`}</button>` : ''}
           <select id="hub-comp-sort" class="hub-select">
@@ -1193,7 +1249,7 @@
                 (r) => (hubState.realtime ? r.phanTramHT : r.phanTramDuBao) >= 100
               ).length;
               const groupHead = bucket.title
-                ? `<div class="app-td-group-head">
+                ? `<div class="app-td-group-head" style="background:${groupColorBg(bucket.maMau)}">
                     <span>${esc(bucket.title)} (${bucket.rows.length} môn)</span>
                     <span>${hubState.realtime ? 'Đạt' : 'DK đạt'}: ${dkDatCount}/${bucket.rows.length} môn</span>
                   </div>`
@@ -1242,7 +1298,7 @@
             <button type="button" class="app-td-seg-btn${hubState.compFilter === 'fail' ? ' active' : ''}" data-comp-filter="fail">Chưa đạt (${failRows.length})</button>
           </div>
           <div class="app-td-tools">
-            <button type="button" class="app-td-tool-btn${hubState.compGroupEnabled ? ' active' : ''}" id="btn-app-toggle-group">🗂️ ${groupsDef.length > 0 ? `${groupsDef.length} nhóm` : 'Nhóm'}</button>
+            <button type="button" class="app-td-tool-btn${hubState.compGroupEnabled ? ' active' : ''}" id="btn-hub-config-groups">🗂️ ${groupsDef.length > 0 ? `${groupsDef.length} nhóm` : 'Nhóm'}</button>
             <select id="hub-comp-sort" class="app-td-sort-sel" aria-label="Sắp xếp">
               <option value="pct_desc"${hubState.compSort === 'pct_desc' ? ' selected' : ''}>${sortLabels.pct_desc}</option>
               <option value="pct_asc"${hubState.compSort === 'pct_asc' ? ' selected' : ''}>${sortLabels.pct_asc}</option>
@@ -1299,7 +1355,7 @@
                         const groupRow = bucket.title
                           ? `<tr class="hub-td-group-tr">
                               <td colspan="${colSpan}">
-                                <div class="hub-td-group-bar">
+                                <div class="hub-td-group-bar" style="background:${groupColorBg(bucket.maMau)}">
                                   <span>${esc(bucket.title)} (${bucket.rows.length} môn)</span>
                                   <span>${hubState.realtime ? 'Đạt' : 'DK đạt'}: ${dkDatCount}/${bucket.rows.length} môn</span>
                                 </div>
@@ -1682,8 +1738,11 @@
         })()
       : '';
 
+    if (hubState.personalLoading && !p) {
+      return `${managerPicker}<div class="hub-card"><p class="muted">⏳ Đang tải thông tin nhân viên đã chọn...</p></div>`;
+    }
     if (!p) {
-      return `${managerPicker}<div class="hub-card"><p class="muted">Đang tải hồ sơ cá nhân...</p></div>`;
+      return `${managerPicker}<div class="hub-card"><p class="muted">Chọn một nhân viên ở trên để xem ngay doanh thu, sức khỏe &amp; các môn thi đua cá nhân.</p></div>`;
     }
     if (!p.linked) {
       return `
@@ -1718,7 +1777,7 @@
       <div class="${isPC && p.stores.length > 1 ? 'hub-split-2' : 'hub-stack'}">
         ${p.stores
           .map(
-            (st) => `
+            (st, idxSt) => `
               <div class="hub-card">
                 <div class="hub-card-head">
                   <div>
@@ -1730,8 +1789,12 @@
                   </span>
                 </div>
 
-                <div class="hub-ai-cheer-banner">
-                  <strong>🤖 Góc AI Truyền Lửa:</strong> ${esc(st.ai_cheer)}
+                <div class="hub-ai-cheer-banner" id="hub-personal-ai-cheer-${idxSt}">
+                  <strong>🤖 Góc AI Truyền Lửa:</strong> ${
+                    idxSt === 0 && p.ai_pending
+                      ? `${esc(st.ai_cheer)} <span class="muted" style="font-size:0.8em">(⏳ đang tải gợi ý AI...)</span>`
+                      : esc(st.ai_cheer)
+                  }
                 </div>
 
                 <div class="hub-kpi-grid" style="margin-top:10px">
@@ -2157,6 +2220,209 @@
     return d.toISOString().slice(0, 10);
   }
 
+  function openGroupConfigModal() {
+    const C = window.DMXHubCore;
+    const isReadonly = hubState.mode === 'staff_personal';
+    const COLOR_OPTIONS = [
+      { id: 'xanh_duong', label: 'Xanh dương', hex: '#1d4ed8' },
+      { id: 'vang_cam', label: 'Vàng cam', hex: '#b45309' },
+      { id: 'xanh_la', label: 'Xanh lá', hex: '#0f5132' },
+      { id: 'tim', label: 'Tím', hex: '#6d28d9' },
+      { id: 'do_san_ho', label: 'Đỏ san hô', hex: '#be123c' },
+      { id: 'xanh_ngoc', label: 'Xanh ngọc', hex: '#0f766e' },
+      { id: 'xam', label: 'Xám', hex: '#475569' },
+    ];
+
+    const td = C.computeCompetitionBoard(hubState.duLieu, hubState.caiDat, hubState.ngay, {
+      realtime: hubState.realtime,
+      sortMode: 'name_az',
+      onlyTracked: false,
+    });
+
+    let enabled = hubState.compGroupEnabled;
+    let groups = (td.groupsDef || []).map((g) => ({
+      id: String(g.id),
+      ten: String(g.ten || g.tenNhom || 'Nhóm mới'),
+      maMau: String(g.maMau || g.mauSac || 'xanh_duong'),
+    }));
+    const assignMap = {};
+    for (const r of td.rows || []) {
+      const sk = (r.subjectKey || C.normalizeSubjectKey(r.tenNganhHangGoc) || r.key).toUpperCase();
+      assignMap[sk] = r.groupId || '';
+    }
+
+    const oldModal = document.getElementById('hub-group-config-modal');
+    if (oldModal) oldModal.remove();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'hub-group-config-modal';
+    overlay.className = 'hub-modal-backdrop';
+
+    const renderModalBody = () => {
+      const groupOpts = (selectedId) =>
+        `<option value="">— Chưa phân nhóm —</option>` +
+        groups
+          .map((g) => `<option value="${esc(g.id)}"${g.id === selectedId ? ' selected' : ''}>${esc(g.ten)}</option>`)
+          .join('');
+
+      overlay.innerHTML = `
+        <div class="hub-modal-box hub-group-modal-box">
+          <div class="hub-card-head" style="margin-bottom:10px">
+            <div>
+              <h3>🗂️ Chia nhóm môn thi đua &amp; Chọn màu sắc</h3>
+              <p class="muted" style="margin:2px 0 0">Đồng bộ trực tiếp 2 chiều giữa Web 275 và App iOS</p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-close-group-modal">✕ Đóng</button>
+          </div>
+
+          <label class="hub-group-toggle-row">
+            <input type="checkbox" id="chk-group-enabled"${enabled ? ' checked' : ''} />
+            <strong>Bật hiển thị bảng thi đua theo nhóm ngành hàng</strong>
+          </label>
+
+          <div class="hub-group-section-head">
+            <strong>1. Danh sách Nhóm &amp; Màu tiêu đề (${groups.length} nhóm)</strong>
+            ${
+              !isReadonly
+                ? `<div class="hub-btn-row">
+                     <button type="button" class="btn btn-ghost btn-sm" id="btn-group-add">+ Thêm nhóm</button>
+                   </div>`
+                : ''
+            }
+          </div>
+
+          <div class="hub-group-def-list">
+            ${groups
+              .map(
+                (g, gi) => `
+                  <div class="hub-group-def-item" data-gi="${gi}">
+                    <input type="text" class="hub-input-sm hub-group-name-inp" data-gi="${gi}" value="${esc(g.ten)}" placeholder="Tên nhóm..." ${isReadonly ? 'disabled' : ''} />
+                    <div class="hub-color-swatches">
+                      ${COLOR_OPTIONS.map(
+                        (c) => `
+                          <button type="button" class="hub-color-dot${g.maMau === c.id ? ' active' : ''}" data-gi="${gi}" data-color="${c.id}" title="${c.label}" style="background:${c.hex}" ${isReadonly ? 'disabled' : ''}></button>
+                        `
+                      ).join('')}
+                    </div>
+                    ${
+                      !isReadonly && groups.length > 1
+                        ? `<button type="button" class="btn btn-ghost btn-sm hub-group-del-btn" data-gi="${gi}" title="Xóa nhóm">🗑</button>`
+                        : ''
+                    }
+                  </div>
+                `
+              )
+              .join('')}
+          </div>
+
+          <div class="hub-group-section-head" style="margin-top:12px">
+            <strong>2. Phân bổ từng môn thi đua vào nhóm (${(td.rows || []).length} môn)</strong>
+          </div>
+
+          <div class="hub-group-assign-list">
+            ${(td.rows || [])
+              .map((r) => {
+                const sk = (r.subjectKey || C.normalizeSubjectKey(r.tenNganhHangGoc) || r.key).toUpperCase();
+                return `
+                  <div class="hub-group-assign-row">
+                    <span class="hub-group-subj-lbl">${r.isStarred ? '⭐ ' : ''}${esc(r.tenNganhHang)}</span>
+                    <select class="hub-select hub-group-assign-sel" data-sk="${esc(sk)}" ${isReadonly ? 'disabled' : ''}>
+                      ${groupOpts(assignMap[sk] || '')}
+                    </select>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+
+          <div class="hub-modal-footer">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-cancel-group-modal">Hủy</button>
+            ${
+              !isReadonly
+                ? `<button type="button" class="btn btn-primary btn-sm" id="btn-save-group-modal">💾 Lưu chia nhóm</button>`
+                : `<button type="button" class="btn btn-primary btn-sm" id="btn-apply-group-toggle">Áp dụng chế độ xem</button>`
+            }
+          </div>
+        </div>
+      `;
+
+      overlay.querySelector('#btn-close-group-modal')?.addEventListener('click', () => overlay.remove());
+      overlay.querySelector('#btn-cancel-group-modal')?.addEventListener('click', () => overlay.remove());
+      overlay.querySelector('#chk-group-enabled')?.addEventListener('change', (e) => {
+        enabled = Boolean(e.target.checked);
+      });
+      overlay.querySelectorAll('.hub-group-name-inp').forEach((inp) => {
+        inp.addEventListener('input', (e) => {
+          const i = Number(inp.dataset.gi);
+          if (groups[i]) groups[i].ten = e.target.value;
+        });
+      });
+      overlay.querySelectorAll('.hub-color-dot').forEach((dot) => {
+        dot.addEventListener('click', () => {
+          const i = Number(dot.dataset.gi);
+          if (groups[i]) {
+            groups[i].maMau = dot.dataset.color;
+            renderModalBody();
+          }
+        });
+      });
+      overlay.querySelectorAll('.hub-group-del-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const i = Number(btn.dataset.gi);
+          if (!groups[i]) return;
+          const delId = groups[i].id;
+          groups.splice(i, 1);
+          for (const k of Object.keys(assignMap)) {
+            if (assignMap[k] === delId) assignMap[k] = '';
+          }
+          renderModalBody();
+        });
+      });
+      overlay.querySelector('#btn-group-add')?.addEventListener('click', () => {
+        const nextColor = COLOR_OPTIONS[groups.length % COLOR_OPTIONS.length].id;
+        groups.push({ id: `nhom_${Date.now()}`, ten: `NHÓM MỚI ${groups.length + 1}`, maMau: nextColor });
+        renderModalBody();
+      });
+      overlay.querySelectorAll('.hub-group-assign-sel').forEach((sel) => {
+        sel.addEventListener('change', (e) => {
+          assignMap[sel.dataset.sk] = e.target.value || '';
+        });
+      });
+      overlay.querySelector('#btn-apply-group-toggle')?.addEventListener('click', () => {
+        hubState.compGroupEnabled = enabled;
+        overlay.remove();
+        renderHubWorkspace();
+      });
+      overlay.querySelector('#btn-save-group-modal')?.addEventListener('click', async () => {
+        const cleanGroups = groups
+          .map((g) => ({ id: g.id, ten: String(g.ten || '').trim() || 'Nhóm thi đua', maMau: g.maMau || 'xanh_duong' }))
+          .filter((g) => g.id);
+        const cleanPhanNhom = {};
+        for (const [k, gid] of Object.entries(assignMap)) {
+          if (gid && cleanGroups.some((g) => g.id === gid)) {
+            cleanPhanNhom[k] = gid;
+          }
+        }
+        hubState.compGroupEnabled = enabled;
+        overlay.remove();
+        await saveDaySections(null, {
+          caiDatPatch: {
+            nhomMonThiDua: cleanGroups,
+            phanNhomMonThiDua: cleanPhanNhom,
+            batHienThiTheoNhomThiDua: enabled,
+          },
+          successMsg: `Đã lưu ${cleanGroups.length} nhóm thi đua & đồng bộ App!`,
+        });
+      });
+    };
+
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) overlay.remove();
+    });
+    renderModalBody();
+    document.body.appendChild(overlay);
+  }
+
   function bindHubEvents(root) {
     const C = window.DMXHubCore;
 
@@ -2385,6 +2651,15 @@
         renderHubWorkspace();
       });
     });
+    root.querySelector('#btn-hub-goto-key-settings')?.addEventListener('click', () => {
+      hubState.activeTab = 'automation';
+      renderHubWorkspace();
+    });
+
+    root.querySelector('#btn-hub-config-groups')?.addEventListener('click', () => {
+      openGroupConfigModal();
+    });
+
     root.querySelector('#btn-app-toggle-group')?.addEventListener('click', () => {
       hubState.compGroupEnabled = !hubState.compGroupEnabled;
       renderHubWorkspace();
@@ -2579,6 +2854,10 @@
     });
 
     // Personal preview for manager
+    root.querySelector('#hub-preview-nv-select')?.addEventListener('change', (e) => {
+      const ma = e.target.value || '';
+      if (ma) loadPersonalPreviewForManager(ma);
+    });
     root.querySelector('#btn-hub-preview-nv')?.addEventListener('click', () => {
       const ma = el('hub-preview-nv-select')?.value || '';
       if (ma) loadPersonalPreviewForManager(ma);
@@ -2620,20 +2899,6 @@
         },
         successMsg: 'Đã lưu cấu hình Siêu thị, Nhân sự & Phân quyền xem bảng!',
       });
-    });
-
-    root.querySelector('#btn-hub-rename-store')?.addEventListener('click', async () => {
-      if (!hubState.activeStore) return;
-      const ma = prompt('Mã siêu thị:', hubState.activeStore.ma_sieu_thi);
-      if (!ma) return;
-      const ten = prompt('Tên hiển thị siêu thị:', hubState.activeStore.ten_sieu_thi);
-      if (!ten) return;
-      await window.apiFetch('/api/hub/stores', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'rename', store_id: hubState.activeStore.id, ma_sieu_thi: ma, ten_sieu_thi: ten }),
-      });
-      await loadHubBootstrap({ storeId: hubState.activeStore.id, ngay: hubState.ngay });
     });
 
     root.querySelector('#btn-hub-delete-store')?.addEventListener('click', async () => {

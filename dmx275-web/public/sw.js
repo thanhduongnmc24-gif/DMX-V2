@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v61-groups-tracked-chart';
+const CACHE_NAME = 'dmx275-pwa-v62-group-modal-fast-nv';
 const APP_SHELL = [
   '/',
   '/index.html',

@@ -1427,7 +1427,7 @@ function evaluateEmployeeInStore(storeRow, dayRows, targetMaNV, targetDate) {
   };
 }
 
-export async function getStaffPersonalPerformance(env, user, requestedDate = '') {
+export async function getStaffPersonalPerformance(env, user, requestedDate = '', { includeAi = false, onlyAi = false } = {}) {
   if (isGuestLikeRole(user?.role)) {
     return { error: jsonResponse({ error: 'Tài khoản PG không được truy cập dữ liệu kinh doanh nhân viên.' }, 403) };
   }
@@ -1450,24 +1450,64 @@ export async function getStaffPersonalPerformance(env, user, requestedDate = '')
     .bind(ctx.owner.id)
     .all();
 
-  const matchedStores = [];
-  for (const st of storeRows || []) {
-    const { results: dRows } = await env.DB.prepare(
-      'SELECT ngay, du_lieu FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ? AND sieu_thi_id = ? ORDER BY ngay DESC LIMIT 31'
+  const storesList = Array.isArray(storeRows) ? storeRows : [];
+  const hasReqDate = /^\d{4}-\d{2}-\d{2}$/.test(String(requestedDate || ''));
+
+  // Tải song song tối đa 3 ngày gần nhất thay vì 31 ngày để phản hồi < 150ms
+  const matchedStores = (
+    await Promise.all(
+      storesList.map(async (st) => {
+        let dRows = [];
+        if (hasReqDate) {
+          const exact = await env.DB.prepare(
+            'SELECT ngay, du_lieu FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ? AND sieu_thi_id = ? AND ngay <= ? ORDER BY ngay DESC LIMIT 3'
+          )
+            .bind(ctx.owner.id, st.id, requestedDate)
+            .all();
+          dRows = exact?.results || [];
+        }
+        if (!dRows.length) {
+          const latest = await env.DB.prepare(
+            'SELECT ngay, du_lieu FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ? AND sieu_thi_id = ? ORDER BY ngay DESC LIMIT 3'
+          )
+            .bind(ctx.owner.id, st.id)
+            .all();
+          dRows = latest?.results || [];
+        }
+        return evaluateEmployeeInStore(st, dRows, targetMaNV, requestedDate);
+      })
     )
-      .bind(ctx.owner.id, st.id)
-      .all();
-    const card = evaluateEmployeeInStore(st, dRows || [], targetMaNV, requestedDate);
-    if (card) matchedStores.push(card);
+  ).filter(Boolean);
+
+  if (onlyAi) {
+    let liveCheer = '';
+    if (matchedStores.length > 0 && typeof fetch === 'function') {
+      const firstStoreRaw = storesList.find((s) => String(s.id) === matchedStores[0].store_id);
+      const firstCaiDat = safeJsonParse(firstStoreRaw?.cai_dat, {}) || {};
+      const keys = await resolveGeminiApiKeys(env, firstCaiDat, ctx.owner.id);
+      if (keys.length) {
+        liveCheer = await tryGenerateGeminiPersonalCheer(keys[0], matchedStores).catch(() => '');
+      }
+    }
+    return {
+      data: {
+        linked: true,
+        ma_nv: targetMaNV,
+        ai_cheer: liveCheer || matchedStores[0]?.ai_cheer || '',
+        ai_live: Boolean(liveCheer),
+      },
+    };
   }
 
-  // Nếu có Gemini API key ở siêu thị hoặc biến môi trường thì sinh câu khích lệ AI cá nhân hóa mới mẻ
+  // Mặc định trả số liệu ngay lập tức (không chờ Gemini), chỉ gọi AI đồng bộ nếu includeAi=true
+  let hasGeminiKey = false;
   if (matchedStores.length > 0) {
-    const firstStoreRaw = (storeRows || []).find((s) => String(s.id) === matchedStores[0].store_id);
+    const firstStoreRaw = storesList.find((s) => String(s.id) === matchedStores[0].store_id);
     const firstCaiDat = safeJsonParse(firstStoreRaw?.cai_dat, {}) || {};
-    const apiKey = pickGeminiApiKey(firstCaiDat, env);
-    if (apiKey && typeof fetch === 'function') {
-      const liveCheer = await tryGenerateGeminiPersonalCheer(apiKey, matchedStores).catch(() => '');
+    const keys = await resolveGeminiApiKeys(env, firstCaiDat, ctx.owner.id);
+    hasGeminiKey = keys.length > 0;
+    if (includeAi && hasGeminiKey && typeof fetch === 'function') {
+      const liveCheer = await tryGenerateGeminiPersonalCheer(keys[0], matchedStores).catch(() => '');
       if (liveCheer) {
         matchedStores[0].ai_cheer = liveCheer;
       }
@@ -1484,6 +1524,7 @@ export async function getStaffPersonalPerformance(env, user, requestedDate = '')
       store_count: matchedStores.length,
       tong_doanh_thu_luy_ke: Math.round(tongDTLK * 100) / 100,
       tong_doanh_thu_realtime: Math.round(tongDTRT * 100) / 100,
+      ai_pending: hasGeminiKey && !includeAi,
       stores: matchedStores,
     },
   };
@@ -1501,6 +1542,44 @@ export function pickGeminiApiKey(caiDat, env) {
     .map((k) => String(k || '').trim())
     .filter((k) => k.length >= 20);
   return candidates[0] || '';
+}
+
+async function resolveGeminiApiKeys(env, caiDat, ownerUserId = '') {
+  const seen = new Set();
+  const out = [];
+  const pushKey = (k) => {
+    const clean = String(k || '').trim();
+    if (clean.length >= 20 && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  };
+  pushKey(caiDat?.geminiApiKey);
+  pushKey(caiDat?.geminiApiKey2);
+  pushKey(caiDat?.geminiApiKey3);
+  pushKey(env?.GEMINI_API_KEY);
+
+  // Kế thừa Gemini API Key từ siêu thị khác cùng tài khoản hoặc tài khoản admin trong D1 nếu siêu thị hiện tại chưa nhập
+  if (!out.length && env?.DB) {
+    try {
+      const { results } = await env.DB.prepare(
+        `SELECT cai_dat FROM dmx_sieu_thi
+         WHERE cai_dat LIKE '%geminiApiKey%'
+         ORDER BY CASE WHEN nguoi_dung_id = ? THEN 0 ELSE 1 END ASC, ngay_cap_nhat DESC
+         LIMIT 6`
+      )
+        .bind(String(ownerUserId || ''))
+        .all();
+      for (const row of results || []) {
+        const cd = safeJsonParse(row?.cai_dat, {}) || {};
+        pushKey(cd.geminiApiKey);
+        pushKey(cd.geminiApiKey2);
+        pushKey(cd.geminiApiKey3);
+        if (out.length >= 3) break;
+      }
+    } catch {}
+  }
+  return out;
 }
 
 async function tryGenerateGeminiPersonalCheer(apiKey, cards) {
@@ -1591,25 +1670,43 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
     .bind(ctx.activeStore.id, ctx.activeStore.owner_user_id)
     .first();
   const caiDat = safeJsonParse(rawStore?.cai_dat, {}) || {};
-  const keys = [caiDat.geminiApiKey, caiDat.geminiApiKey2, caiDat.geminiApiKey3, env.GEMINI_API_KEY]
-    .map((k) => String(k || '').trim())
-    .filter((k) => k.length >= 20);
+  const keys = await resolveGeminiApiKeys(env, caiDat, ctx.activeStore.owner_user_id);
 
   if (!keys.length) {
     return {
       error: jsonResponse(
-        { error: 'Chưa cấu hình Gemini API Key cho siêu thị này. Hãy vào Cài đặt Siêu thị trên Web hoặc App để nhập Gemini API Key.' },
+        { error: 'Chưa cấu hình Gemini API Key cho siêu thị này. Hãy vào mục "LINE Bot, Fanpage & ST" → Cài đặt Siêu thị để nhập Gemini API Key.' },
         400
       ),
     };
   }
 
-  const models = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.7-flash', 'gemini-3.8-flash'];
+  const preferredModel = String(caiDat.geminiModel || '').trim();
+  const baseModels = [
+    'gemini-3.6-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-3.5-flash',
+    'gemini-3.7-flash',
+    'gemini-3.8-flash',
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+  ];
+  const models = preferredModel
+    ? [preferredModel, ...baseModels.filter((m) => m !== preferredModel)]
+    : baseModels;
+
   let lastErr = 'Không đọc được kết quả JSON từ ảnh.';
   for (const key of keys) {
     for (const model of models) {
+      const isGemini3 = /^gemini-3/i.test(model);
+      const genCfg = {
+        temperature: 0,
+        maxOutputTokens: 32768,
+        responseMimeType: 'application/json',
+        ...(isGemini3 ? { thinkingConfig: { thinkingLevel: 'minimal' } } : {}),
+      };
       try {
-        const res = await fetch(
+        let res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
           {
             method: 'POST',
@@ -1623,17 +1720,40 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
                   ],
                 },
               ],
-              generationConfig: {
-                temperature: 0,
-                maxOutputTokens: 32768,
-                responseMimeType: 'application/json',
-                thinkingConfig: { thinkingLevel: 'minimal' },
-              },
+              generationConfig: genCfg,
             }),
           }
         );
+        // Nếu model không hỗ trợ thinkingConfig (HTTP 400), thử lại 1 lần không kèm thinkingConfig
+        if (res.status === 400 && genCfg.thinkingConfig) {
+          const { thinkingConfig, ...plainCfg } = genCfg;
+          res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [
+                  {
+                    parts: [
+                      { text: buildWebOcrPrompt(che_do) },
+                      { inlineData: { mimeType: mime_type || 'image/jpeg', data: cleanB64 } },
+                    ],
+                  },
+                ],
+                generationConfig: plainCfg,
+              }),
+            }
+          );
+        }
         if (!res.ok) {
-          lastErr = `Gemini HTTP ${res.status}`;
+          const errBody = await res.json().catch(() => null);
+          const errDetail = errBody?.error?.message ? ` (${String(errBody.error.message).slice(0, 120)})` : '';
+          lastErr = `${model}: HTTP ${res.status}${errDetail}`;
+          // Nếu lỗi API Key không hợp lệ (400 API_KEY_INVALID / 401 / 403), chuyển sang key tiếp theo ngay
+          if (res.status === 401 || res.status === 403 || /API_KEY_INVALID|API key not valid/i.test(errDetail)) {
+            break;
+          }
           continue;
         }
         const raw = await res.json().catch(() => null);
@@ -1642,7 +1762,7 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
           return { data: { ok: true, model, result: parsed } };
         }
       } catch (e) {
-        lastErr = e?.message || 'Lỗi kết nối Gemini API.';
+        lastErr = `${model}: ${e?.message || 'Lỗi kết nối Gemini API.'}`;
       }
     }
   }
