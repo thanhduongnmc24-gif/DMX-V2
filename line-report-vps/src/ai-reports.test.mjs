@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { processNextVpsAiReportJob, buildSecretarySummaryFromJob } from "./ai-reports.mjs";
+import {
+  processNextVpsAiReportJob,
+  buildSecretarySummaryFromJob,
+  fetchLiveMorningDigestOnVps,
+  parseRssPubDateMs,
+} from "./ai-reports.mjs";
 
 test("VPS ai-reports processes both Executive Secretary and Morning Briefing jobs with Gemini and fallback", async () => {
   const jobs = [
@@ -83,6 +88,41 @@ test("VPS ai-reports processes both Executive Secretary and Morning Briefing job
     assert.equal(completed[1].status, "done");
     assert.ok(completed[1].soTin >= 1);
     assert.match(completed[1].tieuDe, /Bản tin Sáng 07:30/);
+    assert.match(completed[1].noiDung, /Tổng hợp theo giờ thực tế:/);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
+
+test("fetchLiveMorningDigestOnVps syncs real date from HTTP Date header, drops stale (>36h) articles, and sorts newest-first", async () => {
+  assert.equal(Number.isFinite(parseRssPubDateMs("Sat, 19 Dec 26 16:30:00 +0700")), true);
+  assert.equal(Number.isFinite(parseRssPubDateMs("12/19/2026 5:34:00 PM")), true);
+
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(
+      `<?xml version="1.0"?><rss version="2.0"><channel>
+        <item><title>Tin cũ 3 tháng trước phải bị loại</title><pubDate>Mon, 15 Sep 2026 08:00:00 +0700</pubDate></item>
+        <item><title>Tin hôm qua hợp lệ</title><pubDate>Fri, 18 Dec 2026 20:00:00 +0700</pubDate></item>
+        <item><title>Tin nóng mới đăng hôm nay</title><pubDate>Sat, 19 Dec 2026 17:30:00 +0700</pubDate></item>
+      </channel></rss>`,
+      {
+        status: 200,
+        headers: {
+          "Content-Type": "application/rss+xml",
+          Date: "Sat, 19 Dec 2026 13:00:00 GMT",
+        },
+      }
+    );
+
+  try {
+    const digest = await fetchLiveMorningDigestOnVps();
+    assert.equal(digest.dateMeta.todayVN, "19/12/2026");
+    assert.equal(digest.dateMeta.yesterdayVN, "18/12/2026");
+    const allTitles = [...digest.tech, ...digest.world, ...digest.trends].map((x) => x.title);
+    assert.equal(allTitles.includes("Tin cũ 3 tháng trước phải bị loại"), false);
+    assert.equal(digest.tech[0]?.title, "Tin nóng mới đăng hôm nay");
+    assert.equal(digest.tech[1]?.title, "Tin hôm qua hợp lệ");
   } finally {
     globalThis.fetch = oldFetch;
   }

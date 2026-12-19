@@ -454,12 +454,84 @@ function decodeHtmlText(raw) {
     .trim();
 }
 
-function parseRssItems(xml, sourceLabel, maxItems = 8) {
-  const items = [];
+function getVietnamDateMeta(nowMs) {
+  const safeMs = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const fmtParts = (ms) => {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Ho_Chi_Minh",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date(ms));
+    const get = (t) => parts.find((p) => p.type === t)?.value || "";
+    return {
+      y: get("year"),
+      mo: get("month"),
+      d: get("day"),
+      hh: get("hour"),
+      mm: get("minute"),
+    };
+  };
+  const t = fmtParts(safeMs);
+  const y = fmtParts(safeMs - 24 * 3600 * 1000);
+  return {
+    nowMs: safeMs,
+    todayYmd: `${t.y}-${t.mo}-${t.d}`,
+    yesterdayYmd: `${y.y}-${y.mo}-${y.d}`,
+    todayVN: `${t.d}/${t.mo}/${t.y}`,
+    yesterdayVN: `${y.d}/${y.mo}/${y.y}`,
+    nowTimeVN: `${t.hh}:${t.mm} ${t.d}/${t.mo}/${t.y}`,
+  };
+}
+
+function formatPubDateVN(ms) {
+  if (!Number.isFinite(ms)) return "";
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(ms));
+  const get = (t) => parts.find((p) => p.type === t)?.value || "";
+  return `${get("day")}/${get("month")} ${get("hour")}:${get("minute")}`;
+}
+
+export function parseRssPubDateMs(rawPubDate) {
+  const raw = String(rawPubDate || "").replace(/\u202f/g, " ").replace(/\s+/g, " ").trim();
+  if (!raw) return NaN;
+  // Định dạng kiểu Tuổi Trẻ: "12/19/2026 5:34:00 PM" (giờ Việt Nam +07:00)
+  const usMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)$/i.exec(raw);
+  if (usMatch) {
+    const mo = Number(usMatch[1]);
+    const day = Number(usMatch[2]);
+    const yr = Number(usMatch[3]);
+    let hr = Number(usMatch[4]);
+    const min = Number(usMatch[5]);
+    const sec = Number(usMatch[6] || 0);
+    const ap = usMatch[7].toUpperCase();
+    if (ap === "PM" && hr < 12) hr += 12;
+    if (ap === "AM" && hr === 12) hr = 0;
+    const iso = `${yr}-${String(mo).padStart(2, "0")}-${String(day).padStart(2, "0")}T${String(hr).padStart(2, "0")}:${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")}+07:00`;
+    return Date.parse(iso);
+  }
+  // Chuẩn hóa năm 2 chữ số (vd: "Sat, 19 Dec 26 16:30:00 +0700" của Thanh Niên)
+  const normalized = raw.replace(/\b(\d{1,2}\s+[A-Za-z]{3}\s+)(\d{2})(\s+\d{2}:\d{2})/, "$120$2$3");
+  const parsed = Date.parse(normalized);
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
+
+function parseRssItems(xml, sourceLabel, maxItems = 8, nowMs = Date.now(), maxAgeHours = 36) {
+  const rawItems = [];
   const itemRe = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
   const seen = new Set();
+  const maxAgeMs = maxAgeHours * 3600 * 1000;
   let m;
-  while ((m = itemRe.exec(String(xml || ""))) !== null && items.length < maxItems) {
+  while ((m = itemRe.exec(String(xml || ""))) !== null) {
     const block = m[1] || "";
     const pick = (tag) => {
       const r = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i").exec(block);
@@ -470,18 +542,30 @@ function parseRssItems(xml, sourceLabel, maxItems = 8) {
     const key = title.toLowerCase().slice(0, 80);
     if (seen.has(key)) continue;
     seen.add(key);
+
+    const pubDateRaw = pick("pubDate");
+    const pubMs = parseRssPubDateMs(pubDateRaw);
+    if (Number.isFinite(pubMs)) {
+      const ageMs = nowMs - pubMs;
+      // Loại bỏ tuyệt đối mọi tin cũ hơn 36 giờ (hoặc tin lệch thời gian bất thường)
+      if (ageMs > maxAgeMs || ageMs < -6 * 3600 * 1000) continue;
+    }
+
     const desc = pick("description").slice(0, 220);
     const traffic = pick("ht:approx_traffic");
     const newsTitle = pick("ht:news_item_title").slice(0, 180);
-    items.push({
+    rawItems.push({
       title: title.slice(0, 180),
       desc,
       source: sourceLabel,
+      pubMs: Number.isFinite(pubMs) ? pubMs : 0,
+      pubVN: Number.isFinite(pubMs) ? formatPubDateVN(pubMs) : "",
       ...(traffic ? { traffic } : {}),
       ...(newsTitle ? { newsTitle } : {}),
     });
   }
-  return items;
+  rawItems.sort((a, b) => (b.pubMs || 0) - (a.pubMs || 0));
+  return rawItems.slice(0, maxItems);
 }
 
 async function fetchSingleFeed(url, label, maxItems) {
@@ -495,17 +579,22 @@ async function fetchSingleFeed(url, label, maxItems) {
       },
       signal: ctrl.signal,
     });
-    if (!res.ok) return [];
+    if (!res.ok) return { xml: "", serverDateMs: NaN, label, maxItems };
+    const dateHdr = res.headers?.get?.("date") || "";
+    const serverDateMs = dateHdr ? Date.parse(dateHdr) : NaN;
     const xml = await res.text();
-    return parseRssItems(xml, label, maxItems);
+    return { xml, serverDateMs, label, maxItems };
   } catch {
-    return [];
+    return { xml: "", serverDateMs: NaN, label, maxItems };
   } finally {
     clearTimeout(timer);
   }
 }
 
 export async function fetchLiveMorningDigestOnVps() {
+  // Lấy mốc ngày hiện tại trước khi dựng query tìm kiếm tin tức 24h gần nhất
+  const preMeta = getVietnamDateMeta(Date.now());
+  const afterDate = preMeta.yesterdayYmd;
   const feedDefs = [
     { group: "tech", label: "VnExpress Số Hóa", max: 7, url: "https://vnexpress.net/rss/so-hoa.rss" },
     { group: "tech", label: "Thanh Niên Công nghệ", max: 6, url: "https://thanhnien.vn/rss/cong-nghe.rss" },
@@ -514,7 +603,7 @@ export async function fetchLiveMorningDigestOnVps() {
       group: "tech",
       label: "Tin Điện máy & Gia dụng",
       max: 10,
-      url: "https://news.google.com/rss/search?q=%C4%91i%E1%BB%87n+m%C3%A1y+xanh+OR+tivi+OR+t%E1%BB%A7+l%E1%BA%A1nh+OR+%C4%91i%E1%BB%81u+h%C3%B2a+OR+gia+d%E1%BB%A5ng+OR+%C4%91i%E1%BB%87n+tho%E1%BA%A1i+when:2d&hl=vi&gl=VN&ceid=VN:vi",
+      url: `https://news.google.com/rss/search?q=%C4%91i%E1%BB%87n+m%C3%A1y+xanh+OR+tivi+OR+t%E1%BB%A7+l%E1%BA%A1nh+OR+%C4%91i%E1%BB%81u+h%C3%B2a+OR+gia+d%E1%BB%A5ng+OR+%C4%91i%E1%BB%87n+tho%E1%BA%A1i+when:1d+after:${afterDate}&hl=vi&gl=VN&ceid=VN:vi`,
     },
     { group: "world", label: "VnExpress Nổi bật", max: 7, url: "https://vnexpress.net/rss/tin-noi-bat.rss" },
     { group: "world", label: "VnExpress Thế giới", max: 7, url: "https://vnexpress.net/rss/the-gioi.rss" },
@@ -525,35 +614,59 @@ export async function fetchLiveMorningDigestOnVps() {
       group: "trends",
       label: "Xu hướng Mạng Xã Hội",
       max: 8,
-      url: "https://news.google.com/rss/search?q=(%22hot+trend%22+OR+%22xu+h%C6%B0%E1%BB%9Bng%22+OR+TikTok+OR+viral+OR+%22g%C3%A2y+s%E1%BB%91t%22)+when:2d&hl=vi&gl=VN&ceid=VN:vi",
+      url: `https://news.google.com/rss/search?q=(%22hot+trend%22+OR+%22xu+h%C6%B0%E1%BB%9Bng%22+OR+TikTok+OR+viral+OR+%22g%C3%A2y+s%E1%BB%91t%22)+when:1d+after:${afterDate}&hl=vi&gl=VN&ceid=VN:vi`,
     },
   ];
 
   const settled = await Promise.allSettled(feedDefs.map((f) => fetchSingleFeed(f.url, f.label, f.max)));
+
+  // Bước 1: Đồng bộ thời gian thực từ HTTP Date header của máy chủ Google/VnExpress (chống lệch đồng hồ cục bộ)
+  const validServerDates = [];
+  for (const r of settled) {
+    if (r.status === "fulfilled" && Number.isFinite(r.value?.serverDateMs)) {
+      validServerDates.push(r.value.serverDateMs);
+    }
+  }
+  validServerDates.sort((a, b) => a - b);
+  const authoritativeNowMs = validServerDates.length > 0
+    ? validServerDates[Math.floor(validServerDates.length / 2)]
+    : Date.now();
+  const dateMeta = getVietnamDateMeta(authoritativeNowMs);
+
+  // Bước 2: Lọc cứng tin đăng trong vòng 36 giờ tính từ ngày giờ hiện tại & sắp xếp mới nhất lên đầu
   const buckets = { tech: [], world: [], trends: [] };
   const seen = new Set();
   settled.forEach((res, idx) => {
-    if (res.status !== "fulfilled" || !Array.isArray(res.value)) return;
+    if (res.status !== "fulfilled" || !res.value?.xml) return;
     const grp = feedDefs[idx].group;
-    for (const item of res.value) {
+    const parsed = parseRssItems(res.value.xml, res.value.label, res.value.maxItems, authoritativeNowMs, 36);
+    for (const item of parsed) {
       const k = item.title.toLowerCase().slice(0, 75);
       if (seen.has(k)) continue;
       seen.add(k);
       buckets[grp].push(item);
     }
   });
+
+  buckets.tech.sort((a, b) => (b.pubMs || 0) - (a.pubMs || 0));
+  buckets.world.sort((a, b) => (b.pubMs || 0) - (a.pubMs || 0));
+  buckets.trends.sort((a, b) => (b.pubMs || 0) - (a.pubMs || 0));
+
   return {
     tech: buckets.tech.slice(0, 22),
     world: buckets.world.slice(0, 20),
     trends: buckets.trends.slice(0, 16),
     total: buckets.tech.length + buckets.world.length + buckets.trends.length,
+    dateMeta,
   };
 }
 
 function buildMorningBriefingPrompt(ngayVN, digest) {
+  const meta = digest?.dateMeta || getVietnamDateMeta(Date.now());
   const fmtList = (arr) =>
     arr
       .map((it, i) => {
+        const timeTag = it.pubVN ? ` · ${it.pubVN}` : "";
         const extra = [
           it.traffic ? `lượt tìm: ${it.traffic}` : "",
           it.newsTitle ? `tin liên quan: ${it.newsTitle}` : "",
@@ -561,19 +674,25 @@ function buildMorningBriefingPrompt(ngayVN, digest) {
         ]
           .filter(Boolean)
           .join(" | ");
-        return `${i + 1}. [${it.source}] ${it.title}${extra ? ` — ${extra}` : ""}`;
+        return `${i + 1}. [${it.source}${timeTag}] ${it.title}${extra ? ` — ${extra}` : ""}`;
       })
       .join("\n");
 
   return [
-    `Bạn là **Trợ lý Tin tức & Thị trường buổi sáng** phục vụ Quản lý và Nhân viên siêu thị Điện Máy Xanh (ĐMX). Hôm nay là ngày ${ngayVN} (bản tin 07:30 sáng).`,
-    "Dựa HOÀN TOÀN vào danh sách tin tức & xu hướng thực tế mới cào bên dưới (TUYỆT ĐỐI KHÔNG bịa sự kiện, không bịa giá bán hay tên sản phẩm không có trong nguồn), hãy biên tập thành một **Bản tin Sáng 07:30** súc tích, hấp dẫn, dễ đọc trong 2 phút theo đúng 4 phần sau:",
+    `Bạn là **Trợ lý Tin tức & Thị trường buổi sáng** phục vụ Quản lý và Nhân viên siêu thị Điện Máy Xanh (ĐMX).`,
+    `⏰ THỜI GIAN THỰC HIỆN TẠI (giờ Việt Nam): ${meta.nowTimeVN} — Hôm nay là ngày ${meta.todayVN} (hôm qua là ngày ${meta.yesterdayVN}).`,
+    `QUY TẮC NGHIÊM NGẶT VỀ ĐỘ CHÍNH XÁC THỜI GIAN:`,
+    `- Toàn bộ nguồn tin bên dưới đã được lấy trực tiếp lúc ${meta.nowTimeVN}, lọc cứng trong 24–36 giờ gần nhất (${meta.yesterdayVN} – ${meta.todayVN}) và xếp mới nhất lên đầu.`,
+    `- TUYỆT ĐỐI KHÔNG dùng kiến thức cũ từ quá khứ, KHÔNG bịa thêm con số hay chi tiết không có trong nguồn.`,
+    `- BẮT BUỘC ghi ngắn gọn nguồn và ngày giờ đăng ở cuối mỗi gạch đầu dòng theo đúng nhãn nguồn (VD: "(VnExpress · ${meta.todayVN.slice(0, 5)} 17:48)" hoặc "(Google Trends VN · ${meta.todayVN.slice(0, 5)})") để người đọc kiểm chứng ngay là tin nóng mới nhất hôm nay/hôm qua.`,
+    "",
+    "Hãy biên tập thành **Bản tin Sáng 07:30** súc tích, dễ đọc trong 2 phút theo đúng 4 phần sau:",
     "",
     "📱 1. CÔNG NGHỆ, GIA DỤNG & THỊ TRƯỜNG ĐIỆN MÁY (LIÊN QUAN ĐMX)",
-    "- Chọn lọc 4–6 tin đắt giá nhất về smartphone, TV, tủ lạnh, máy giặt, điều hòa, đồ gia dụng thông minh, AI tiêu dùng, xu hướng mua sắm hoặc động thái của ĐMX / MWG / đối thủ bán lẻ.",
+    "- Chọn lọc 4–6 tin đắt giá, mới nhất về smartphone, TV, tủ lạnh, máy giặt, điều hòa, đồ gia dụng thông minh, AI tiêu dùng, xu hướng mua sắm hoặc động thái của ĐMX / MWG / đối thủ bán lẻ.",
     "",
-    "🌍 2. TIN NỔI BẬT HÔM QUA — THẾ GIỚI, CHÍNH TRỊ, KINH TẾ & XÃ HỘI",
-    "- Chọn lọc 4–6 sự kiện đáng chú ý nhất từ hôm qua đến sáng nay (Việt Nam & Thế giới: chính trị, kinh tế, thị trường, đời sống xã hội nổi bật).",
+    `🌍 2. TIN NỔI BẬT HÔM QUA & HÔM NAY (${meta.yesterdayVN.slice(0, 5)} – ${meta.todayVN.slice(0, 5)}) — THẾ GIỚI, CHÍNH TRỊ, KINH TẾ & XÃ HỘI`,
+    "- Chọn lọc 4–6 sự kiện đáng chú ý nhất vừa xảy ra từ hôm qua đến hôm nay (Việt Nam & Thế giới: chính trị, kinh tế, thị trường, đời sống xã hội nổi bật).",
     "",
     "🔥 3. TOP TRENDING CÁC NỀN TẢNG & HOT SEARCH VIỆT NAM",
     "- Tổng hợp 5–7 từ khóa Hot Search trên Google VN (ghi rõ lượng tìm kiếm nếu có) và các chủ đề đang viral trên TikTok / Facebook / YouTube / MXH tại Việt Nam, giải thích ngắn 1 câu lý do gây sốt.",
@@ -581,13 +700,13 @@ function buildMorningBriefingPrompt(ngayVN, digest) {
     "💡 4. GỢI Ý GÓC TƯ VẤN & ĐĂNG BÀI BẮT TREND HÔM NAY CHO ĐỘI NGŨ ĐMX",
     "- Đưa 3 gợi ý thực tế ngay trong ngày (1 câu mở chuyện với khách tại siêu thị, 1 ý tưởng video/bài đăng Facebook-TikTok bắt trend liên quan sản phẩm ĐMX, 1 lưu ý kích cầu mua sắm).",
     "",
-    "=== NGUỒN TIN CÔNG NGHỆ & ĐIỆN MÁY ===",
+    "=== NGUỒN TIN CÔNG NGHỆ & ĐIỆN MÁY (MỚI NHẤT TRƯỚC) ===",
     fmtList(digest.tech) || "(Không có dữ liệu)",
     "",
-    "=== NGUỒN TIN THỜI SỰ, THẾ GIỚI, KINH TẾ, XÃ HỘI ===",
+    "=== NGUỒN TIN THỜI SỰ, THẾ GIỚI, KINH TẾ, XÃ HỘI (MỚI NHẤT TRƯỚC) ===",
     fmtList(digest.world) || "(Không có dữ liệu)",
     "",
-    "=== NGUỒN HOT SEARCH GOOGLE VN & XU HƯỚNG MXH ===",
+    "=== NGUỒN HOT SEARCH GOOGLE VN & XU HƯỚNG MXH (MỚI NHẤT TRƯỚC) ===",
     fmtList(digest.trends) || "(Không có dữ liệu)",
     "",
     "Yêu cầu định dạng: Tiếng Việt tự nhiên, gọn gàng, dùng gạch đầu dòng (•), KHÔNG dùng bảng Markdown, độ dài khoảng 500–750 từ.",
@@ -595,15 +714,18 @@ function buildMorningBriefingPrompt(ngayVN, digest) {
 }
 
 function buildMorningDigestFallback(ngayVN, digest) {
+  const meta = digest?.dateMeta || getVietnamDateMeta(Date.now());
   const sec = (arr, limit, isTrend = false) =>
     arr.slice(0, limit).map((it) => {
+      const timeTag = it.pubVN ? ` · ${it.pubVN}` : "";
       if (isTrend && it.traffic) {
-        return `• ${it.title} (${it.traffic})${it.newsTitle ? ` — ${it.newsTitle}` : ""}`;
+        return `• ${it.title} (${it.traffic})${it.newsTitle ? ` — ${it.newsTitle}` : ""} (${it.source}${timeTag})`;
       }
-      return `• ${it.title} (${it.source})`;
+      return `• ${it.title} (${it.source}${timeTag})`;
     });
   return [
-    `☀️ BẢN TIN SÁNG 07:30 — NGÀY ${ngayVN}`,
+    `☀️ BẢN TIN SÁNG 07:30 — NGÀY ${meta.todayVN || ngayVN}`,
+    `📅 Tổng hợp theo giờ thực tế: ${meta.nowTimeVN} (Lọc tin mới nhất ${meta.yesterdayVN} – ${meta.todayVN})`,
     "",
     "📱 1. CÔNG NGHỆ, GIA DỤNG & THỊ TRƯỜNG ĐIỆN MÁY",
     ...(sec(digest.tech, 6).length ? sec(digest.tech, 6) : ["• Đang cập nhật tin công nghệ & điện máy mới nhất."]),
@@ -649,11 +771,13 @@ export async function processNextVpsAiReportJob({ claimFn = vpsClaimAiReportJob,
     try {
       if (job.loai === "morning_briefing") {
         const digest = await fetchLiveMorningDigestOnVps();
+        const meta = digest.dateMeta || getVietnamDateMeta(Date.now());
+        const displayNgayVN = meta.todayVN || ngayVN;
         let noiDung = "";
         let nguon = "VPS RSS Digest";
 
         if (digest.total > 0 && Array.isArray(job.api_keys) && job.api_keys.length > 0) {
-          const prompt = buildMorningBriefingPrompt(ngayVN, digest);
+          const prompt = buildMorningBriefingPrompt(displayNgayVN, digest);
           const aiRes = await callGeminiTextOnVps({
             prompt,
             apiKeys: job.api_keys,
@@ -662,19 +786,22 @@ export async function processNextVpsAiReportJob({ claimFn = vpsClaimAiReportJob,
             temperature: 0.45,
           });
           if (aiRes.ok && aiRes.text) {
-            noiDung = aiRes.text;
+            const stampLine = `📅 Tổng hợp theo giờ thực tế: ${meta.nowTimeVN} (Lọc cứng tin mới ${meta.yesterdayVN} – ${meta.todayVN})`;
+            noiDung = aiRes.text.includes("Tổng hợp theo giờ thực tế:")
+              ? aiRes.text
+              : `${stampLine}\n\n${aiRes.text}`;
             nguon = `VPS Gemini (${aiRes.model})`;
           }
         }
 
         if (!noiDung) {
-          noiDung = buildMorningDigestFallback(ngayVN, digest);
+          noiDung = buildMorningDigestFallback(displayNgayVN, digest);
         }
 
-        const tieuDe = `☀️ Bản tin Sáng 07:30 — ${ngayVN}`;
+        const tieuDe = `☀️ Bản tin Sáng 07:30 — ${displayNgayVN}`;
         const tomTat = extractBriefPreview(
           noiDung,
-          `Tổng hợp Công nghệ ĐMX, Thời sự Thế giới - Xã hội & Top Hot Search ngày ${ngayVN}.`
+          `Tổng hợp Công nghệ ĐMX, Thời sự Thế giới - Xã hội & Top Hot Search ngày ${displayNgayVN}.`
         );
         await completeFn({
           id: job.id,
