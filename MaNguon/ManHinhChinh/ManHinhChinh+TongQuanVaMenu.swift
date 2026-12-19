@@ -23,7 +23,22 @@ extension ManHinhChinh {
         ngan.translatesAutoresizingMaskIntoConstraints = false
         cuon.addSubview(ngan)
 
-        let theChao = UIView()
+        segTabTongQuan.selectedSegmentIndex = tabTongQuanDangChon.rawValue
+        segTabTongQuan.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
+        segTabTongQuan.backgroundColor = BangMauBCTD.nenHeaderPhu
+        segTabTongQuan.setTitleTextAttributes([
+            .foregroundColor: BangMauBCTD.chuChinh,
+            .font: UIFont.systemFont(ofSize: 13.0, weight: .bold)
+        ], for: .normal)
+        segTabTongQuan.setTitleTextAttributes([
+            .foregroundColor: UIColor.white,
+            .font: UIFont.systemFont(ofSize: 13.0, weight: .heavy)
+        ], for: .selected)
+        segTabTongQuan.addTarget(self, action: #selector(doiTabTongQuan(_:)), for: .valueChanged)
+        segTabTongQuan.translatesAutoresizingMaskIntoConstraints = false
+        segTabTongQuan.heightAnchor.constraint(equalToConstant: 36).isActive = true
+
+        let theChao = theChaoTongQuan
         theChao.backgroundColor = BangMauBCTD.nenMenuToi
         theChao.layer.cornerRadius = 12
         theChao.layer.borderWidth = 1
@@ -137,9 +152,116 @@ extension ManHinhChinh {
             tag: 105
         )
 
+        // Thẻ Tab 2: Tiến độ Nhóm hàng & Nhân sự nổi bật (đồng bộ phong cách Web 275)
+        theTienDoTongQuan.backgroundColor = BangMauBCTD.nenThe
+        theTienDoTongQuan.layer.cornerRadius = 14
+        theTienDoTongQuan.layer.borderWidth = 1
+        theTienDoTongQuan.layer.borderColor = BangMauBCTD.vienThe.cgColor
+        theTienDoTongQuan.clipsToBounds = true
+        theTienDoTongQuan.isHidden = (tabTongQuanDangChon != .tienDoNoiBat)
+
+        let nganTrongTienDo = UIStackView()
+        nganTrongTienDo.axis = .vertical
+        nganTrongTienDo.spacing = 12
+        nganTrongTienDo.translatesAutoresizingMaskIntoConstraints = false
+        theTienDoTongQuan.addSubview(nganTrongTienDo)
+
+        let lbTieuDeCardTienDo = UILabel()
+        lbTieuDeCardTienDo.text = "🔥 Tiến độ Nhóm hàng & Nhân sự nổi bật"
+        lbTieuDeCardTienDo.font = .systemFont(ofSize: 15.5, weight: .heavy)
+        lbTieuDeCardTienDo.textColor = BangMauBCTD.chuTieuDe
+        lbTieuDeCardTienDo.numberOfLines = 0
+        lbTieuDeCardTienDo.lineBreakMode = .byWordWrapping
+        lbTieuDeCardTienDo.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+
+        lbQuyTacNVTongQuan.text = "0 NV"
+        lbQuyTacNVTongQuan.font = .systemFont(ofSize: 12.0, weight: .semibold)
+        lbQuyTacNVTongQuan.textColor = BangMauBCTD.chuMo
+        lbQuyTacNVTongQuan.textAlignment = .right
+        lbQuyTacNVTongQuan.numberOfLines = 0
+        lbQuyTacNVTongQuan.setContentHuggingPriority(.required, for: .horizontal)
+
+        let hangTieuDeTienDo = UIStackView(arrangedSubviews: [lbTieuDeCardTienDo, lbQuyTacNVTongQuan])
+        hangTieuDeTienDo.axis = .horizontal
+        hangTieuDeTienDo.spacing = 8
+        hangTieuDeTienDo.alignment = .center
+
+        segCheDoTienDoTongQuan.selectedSegmentIndex = cheDoTienDoTongQuan == .realtime ? 1 : 0
+        segCheDoTienDoTongQuan.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
+        segCheDoTienDoTongQuan.backgroundColor = BangMauBCTD.nenThePhu
+        segCheDoTienDoTongQuan.setTitleTextAttributes([
+            .foregroundColor: BangMauBCTD.chuPhu,
+            .font: UIFont.systemFont(ofSize: 12.5, weight: .bold)
+        ], for: .normal)
+        segCheDoTienDoTongQuan.setTitleTextAttributes([
+            .foregroundColor: UIColor.white,
+            .font: UIFont.systemFont(ofSize: 12.5, weight: .heavy)
+        ], for: .selected)
+        segCheDoTienDoTongQuan.addTarget(self, action: #selector(doiCheDoTienDoTongQuan(_:)), for: .valueChanged)
+        segCheDoTienDoTongQuan.heightAnchor.constraint(equalToConstant: 32).isActive = true
+
+        lbTieuDeNganhHangTQ.text = "NGÀNH HÀNG TRỌNG TÂM"
+        lbTieuDeNganhHangTQ.font = .systemFont(ofSize: 12.0, weight: .heavy)
+        lbTieuDeNganhHangTQ.textColor = BangMauBCTD.chuPhu
+        lbTieuDeNganhHangTQ.numberOfLines = 0
+
+        nganDanhSachNganhHangTQ.axis = .vertical
+        nganDanhSachNganhHangTQ.spacing = 6
+
+        nutMoRongNganhHangTQ.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .bold)
+        nutMoRongNganhHangTQ.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutMoRongNganhHangTQ.contentHorizontalAlignment = .center
+        nutMoRongNganhHangTQ.addTarget(self, action: #selector(bamMoRongNganhHangTongQuan), for: .touchUpInside)
+        nutMoRongNganhHangTQ.isHidden = true
+
+        let cotNganhHang = UIStackView(arrangedSubviews: [lbTieuDeNganhHangTQ, nganDanhSachNganhHangTQ, nutMoRongNganhHangTQ])
+        cotNganhHang.axis = .vertical
+        cotNganhHang.spacing = 8
+
+        lbTieuDeNhanVienTQ.text = "DẪN ĐẦU DOANH THU NHÂN VIÊN"
+        lbTieuDeNhanVienTQ.font = .systemFont(ofSize: 12.0, weight: .heavy)
+        lbTieuDeNhanVienTQ.textColor = BangMauBCTD.chuPhu
+        lbTieuDeNhanVienTQ.numberOfLines = 0
+
+        nganDanhSachNhanVienTQ.axis = .vertical
+        nganDanhSachNhanVienTQ.spacing = 6
+
+        nutMoRongNhanVienTQ.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .bold)
+        nutMoRongNhanVienTQ.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutMoRongNhanVienTQ.contentHorizontalAlignment = .center
+        nutMoRongNhanVienTQ.addTarget(self, action: #selector(bamMoRongNhanVienTongQuan), for: .touchUpInside)
+        nutMoRongNhanVienTQ.isHidden = true
+
+        let cotNhanVien = UIStackView(arrangedSubviews: [lbTieuDeNhanVienTQ, nganDanhSachNhanVienTQ, nutMoRongNhanVienTQ])
+        cotNhanVien.axis = .vertical
+        cotNhanVien.spacing = 8
+
+        nganHaiCotTienDoTongQuan.axis = .vertical
+        nganHaiCotTienDoTongQuan.spacing = 16
+        nganHaiCotTienDoTongQuan.alignment = .fill
+        nganHaiCotTienDoTongQuan.distribution = .fill
+        nganHaiCotTienDoTongQuan.addArrangedSubview(cotNganhHang)
+        nganHaiCotTienDoTongQuan.addArrangedSubview(cotNhanVien)
+
+        nganTrongTienDo.addArrangedSubview(hangTieuDeTienDo)
+        nganTrongTienDo.addArrangedSubview(segCheDoTienDoTongQuan)
+        nganTrongTienDo.addArrangedSubview(nganHaiCotTienDoTongQuan)
+
+        ngan.addArrangedSubview(segTabTongQuan)
         ngan.addArrangedSubview(theChao)
+        ngan.addArrangedSubview(theTienDoTongQuan)
+
+        let caoTomTatConstraint = nhanTomTatTongQuan.heightAnchor.constraint(equalToConstant: max(420, UIScreen.main.bounds.height * 0.75))
+        caoTomTatConstraint.priority = UILayoutPriority(999)
+        let dayTienDoConstraint = nganTrongTienDo.bottomAnchor.constraint(equalTo: theTienDoTongQuan.bottomAnchor, constant: -14)
+        dayTienDoConstraint.priority = UILayoutPriority(999)
 
         NSLayoutConstraint.activate([
+            nganTrongTienDo.topAnchor.constraint(equalTo: theTienDoTongQuan.topAnchor, constant: 14),
+            nganTrongTienDo.leadingAnchor.constraint(equalTo: theTienDoTongQuan.leadingAnchor, constant: 12),
+            nganTrongTienDo.trailingAnchor.constraint(equalTo: theTienDoTongQuan.trailingAnchor, constant: -12),
+            dayTienDoConstraint,
+
             khungTongQuan.topAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor),
             khungTongQuan.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             khungTongQuan.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -173,7 +295,7 @@ extension ManHinhChinh {
             nhanTomTatTongQuan.leadingAnchor.constraint(equalTo: vachVangChao.trailingAnchor, constant: 12),
             nhanTomTatTongQuan.trailingAnchor.constraint(equalTo: theChao.trailingAnchor, constant: -14),
             nhanTomTatTongQuan.bottomAnchor.constraint(equalTo: theChao.bottomAnchor, constant: -14),
-            nhanTomTatTongQuan.heightAnchor.constraint(equalToConstant: max(420, UIScreen.main.bounds.height * 0.75))
+            caoTomTatConstraint
         ])
     }
 
@@ -543,8 +665,420 @@ extension ManHinhChinh {
         present(hop, animated: true)
     }
 
+    @objc func doiTabTongQuan(_ sender: UISegmentedControl) {
+        tabTongQuanDangChon = TabTongQuan(rawValue: sender.selectedSegmentIndex) ?? .baoCaoVanBan
+        capNhatHienThiTabTongQuan()
+        napDuLieu()
+    }
+
+    @objc func doiCheDoTienDoTongQuan(_ sender: UISegmentedControl) {
+        cheDoTienDoTongQuan = (sender.selectedSegmentIndex == 1) ? .realtime : .luyKe
+        napDuLieu()
+    }
+
+    @objc func bamMoRongNganhHangTongQuan() {
+        moRongNganhHangTongQuan.toggle()
+        napDuLieu()
+    }
+
+    @objc func bamMoRongNhanVienTongQuan() {
+        moRongNhanVienTongQuan.toggle()
+        napDuLieu()
+    }
+
+    func capNhatHienThiTabTongQuan() {
+        let laTienDo = (tabTongQuanDangChon == .tienDoNoiBat)
+        segTabTongQuan.selectedSegmentIndex = tabTongQuanDangChon.rawValue
+        theChaoTongQuan.isHidden = laTienDo
+        theTienDoTongQuan.isHidden = !laTienDo
+        capNhatBoCucHaiCotTienDoTongQuan()
+    }
+
+    func capNhatBoCucHaiCotTienDoTongQuan() {
+        let rong = khungTongQuan.bounds.width > 0 ? khungTongQuan.bounds.width : view.bounds.width
+        let haiCot = rong >= 660
+        let targetAxis: NSLayoutConstraint.Axis = haiCot ? .horizontal : .vertical
+        if nganHaiCotTienDoTongQuan.axis != targetAxis {
+            nganHaiCotTienDoTongQuan.axis = targetAxis
+            nganHaiCotTienDoTongQuan.distribution = haiCot ? .fillEqually : .fill
+            nganHaiCotTienDoTongQuan.alignment = haiCot ? .top : .fill
+            nganHaiCotTienDoTongQuan.spacing = haiCot ? 14 : 16
+        }
+    }
+
+    func dinhDangPhanTramGonVN(_ value: Double, soLeToiDa: Int = 1) -> String {
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "vi_VN")
+        f.numberStyle = .decimal
+        f.minimumFractionDigits = 0
+        f.maximumFractionDigits = soLeToiDa
+        let s = f.string(from: NSNumber(value: value)) ?? String(format: "%.\(soLeToiDa)f", value)
+        return "\(s)%"
+    }
+
+    func taoBadgePhanTramTongQuan(chu: String, nen: UIColor, mauChu: UIColor) -> UIView {
+        let khung = UIView()
+        khung.backgroundColor = nen
+        khung.layer.cornerRadius = 11
+        khung.clipsToBounds = true
+        khung.translatesAutoresizingMaskIntoConstraints = false
+
+        let lb = UILabel()
+        lb.text = chu
+        lb.font = UIFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .heavy)
+        lb.textColor = mauChu
+        lb.textAlignment = .center
+        lb.setContentHuggingPriority(.required, for: .horizontal)
+        lb.setContentCompressionResistancePriority(.required, for: .horizontal)
+        lb.translatesAutoresizingMaskIntoConstraints = false
+        khung.addSubview(lb)
+
+        NSLayoutConstraint.activate([
+            khung.widthAnchor.constraint(greaterThanOrEqualToConstant: 66),
+            lb.topAnchor.constraint(equalTo: khung.topAnchor, constant: 4),
+            lb.bottomAnchor.constraint(equalTo: khung.bottomAnchor, constant: -4),
+            lb.leadingAnchor.constraint(equalTo: khung.leadingAnchor, constant: 8),
+            lb.trailingAnchor.constraint(equalTo: khung.trailingAnchor, constant: -8)
+        ])
+        return khung
+    }
+
+    func taoDongNganhHangNoiBatTQ(dong: DongThiDua, coSao: Bool, laRealtime: Bool) -> UIView {
+        let row = UIView()
+        row.backgroundColor = BangMauBCTD.nenThe
+        row.layer.cornerRadius = 10
+        row.layer.borderWidth = 1
+        row.layer.borderColor = BangMauBCTD.vienThe.cgColor
+
+        let tenLoc = KhoDuLieu.apDungLocTuCaiDat(dong.tenNganhHang)
+        let lbTen = UILabel()
+        lbTen.text = coSao ? "⭐ \(tenLoc)" : tenLoc
+        lbTen.font = .systemFont(ofSize: 13.5, weight: .semibold)
+        lbTen.textColor = BangMauBCTD.chuChinh
+        lbTen.numberOfLines = 1
+        lbTen.lineBreakMode = .byTruncatingTail
+        lbTen.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        lbTen.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let lbSo = UILabel()
+        lbSo.text = "\(dong.thucHien.chuoiSoGonVN)/\(dong.target.chuoiSoGonVN)"
+        lbSo.font = UIFont.monospacedDigitSystemFont(ofSize: 13.0, weight: .bold)
+        lbSo.textColor = BangMauBCTD.chuTieuDe
+        lbSo.textAlignment = .right
+        lbSo.setContentHuggingPriority(.required, for: .horizontal)
+        lbSo.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let pt = laRealtime ? dong.phanTramHT : dong.phanTramDuBao
+        let mau = BangMauBCTD.mauTrangThai(phanTram: pt)
+        let badge = taoBadgePhanTramTongQuan(
+            chu: dinhDangPhanTramGonVN(pt, soLeToiDa: 1),
+            nen: mau.pill,
+            mauChu: mau.chu
+        )
+
+        let hang = UIStackView(arrangedSubviews: [lbTen, lbSo, badge])
+        hang.axis = .horizontal
+        hang.spacing = 8
+        hang.alignment = .center
+        hang.translatesAutoresizingMaskIntoConstraints = false
+        row.addSubview(hang)
+
+        NSLayoutConstraint.activate([
+            hang.topAnchor.constraint(equalTo: row.topAnchor, constant: 8),
+            hang.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -8),
+            hang.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 10),
+            hang.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -10)
+        ])
+        return row
+    }
+
+    func taoDongNhanVienNoiBatTQ(
+        item: TongHopNhanVien,
+        hangThu: Int,
+        soTop: Int,
+        soBottom: Int,
+        tongNV: Int,
+        targetMoiNV: Double
+    ) -> UIView {
+        let laTop = soTop > 0 && hangThu <= soTop && abs(item.doanhThuQD) > 0.0001
+        let laBottom = !laTop && soBottom > 0 && (tongNV - hangThu) < soBottom && tongNV > soTop
+
+        let row = UIView()
+        row.layer.cornerRadius = 10
+        row.layer.borderWidth = 1
+        if laTop {
+            row.backgroundColor = BangMauBCTD.vangKhaNenDong
+            row.layer.borderColor = BangMauBCTD.vangKhaPill.cgColor
+        } else if laBottom {
+            row.backgroundColor = BangMauBCTD.doYeuNenDong
+            row.layer.borderColor = BangMauBCTD.doYeuPill.cgColor
+        } else {
+            row.backgroundColor = BangMauBCTD.nenThe
+            row.layer.borderColor = BangMauBCTD.vienThe.cgColor
+        }
+
+        let huyHieu = KhoDuLieu.huyChuongHang(hangThu, gioiHanTop: soTop)
+        let tenAttr = NSMutableAttributedString(
+            string: "\(huyHieu) ",
+            attributes: [
+                .font: UIFont.systemFont(ofSize: 13.5, weight: .heavy),
+                .foregroundColor: BangMauBCTD.chuTieuDe
+            ]
+        )
+        tenAttr.append(NSAttributedString(
+            string: item.nhanVien.hoTen,
+            attributes: [
+                .font: UIFont.systemFont(ofSize: 13.5, weight: .semibold),
+                .foregroundColor: BangMauBCTD.chuChinh
+            ]
+        ))
+        if !item.nhanVien.maNV.isEmpty {
+            tenAttr.append(NSAttributedString(
+                string: " (\(item.nhanVien.maNV))",
+                attributes: [
+                    .font: UIFont.systemFont(ofSize: 12.0, weight: .medium),
+                    .foregroundColor: BangMauBCTD.chuMo
+                ]
+            ))
+        }
+
+        let lbTen = UILabel()
+        lbTen.attributedText = tenAttr
+        lbTen.numberOfLines = 1
+        lbTen.lineBreakMode = .byTruncatingTail
+        lbTen.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        lbTen.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let lbDT = UILabel()
+        lbDT.text = "\(item.doanhThuQD.chuoiSoGonVN) tr"
+        lbDT.font = UIFont.monospacedDigitSystemFont(ofSize: 13.0, weight: .bold)
+        lbDT.textColor = BangMauBCTD.chuTieuDe
+        lbDT.textAlignment = .right
+        lbDT.setContentHuggingPriority(.required, for: .horizontal)
+        lbDT.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let badgeView: UIView
+        if targetMoiNV > 0.0001 {
+            let ptHTDT = (item.doanhThuQD / targetMoiNV) * 100.0
+            let mauBadge: (chu: UIColor, pill: UIColor)
+            if ptHTDT >= 99.995 {
+                mauBadge = (BangMauBCTD.xanhDatChu, BangMauBCTD.xanhDatPill)
+            } else if ptHTDT >= 70.0 {
+                mauBadge = (BangMauBCTD.vangKhaChu, BangMauBCTD.vangKhaPill)
+            } else {
+                mauBadge = (BangMauBCTD.doYeuChu, BangMauBCTD.doYeuPill)
+            }
+            badgeView = taoBadgePhanTramTongQuan(
+                chu: dinhDangPhanTramGonVN(ptHTDT, soLeToiDa: 2),
+                nen: mauBadge.pill,
+                mauChu: mauBadge.chu
+            )
+        } else {
+            badgeView = taoBadgePhanTramTongQuan(
+                chu: "—",
+                nen: BangMauBCTD.nenThePhu,
+                mauChu: BangMauBCTD.chuMo
+            )
+        }
+
+        let hang = UIStackView(arrangedSubviews: [lbTen, lbDT, badgeView])
+        hang.axis = .horizontal
+        hang.spacing = 8
+        hang.alignment = .center
+        hang.translatesAutoresizingMaskIntoConstraints = false
+        row.addSubview(hang)
+
+        NSLayoutConstraint.activate([
+            hang.topAnchor.constraint(equalTo: row.topAnchor, constant: 8),
+            hang.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -8),
+            hang.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 10),
+            hang.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -10)
+        ])
+        return row
+    }
+
+    func capNhatTabTienDoNoiBatTongQuan(duLieu: DuLieuNgayDMX) {
+        let kho = KhoDuLieu.dungChung
+        let caiDat = kho.caiDat
+        let cheDo = cheDoTienDoTongQuan
+        let laRT = (cheDo == .realtime)
+        segCheDoTienDoTongQuan.selectedSegmentIndex = laRT ? 1 : 0
+
+        // 1. Lấy danh sách thi đua theo chế độ (Lũy kế fallback sang ngày gần nhất cùng tháng nếu ngày đang chọn chưa quét)
+        var dsGoc: [DongThiDua]
+        if laRT {
+            dsGoc = duLieu.danhSachThiDuaRealtime
+        } else if !duLieu.danhSachThiDua.isEmpty {
+            dsGoc = duLieu.danhSachThiDua
+        } else {
+            let khoaNgay = duLieu.khoaNgay
+            let thang = String(khoaNgay.prefix(7))
+            let lichSu = kho.layBanSaoAnToan().cacNgay
+            let khoaGanNhat = lichSu.keys.filter { k in
+                k.hasPrefix(thang) && k <= khoaNgay && lichSu[k]?.danhSachThiDua.isEmpty == false
+            }.max()
+            let ngayLK = khoaGanNhat.flatMap { TienIchNgay.khoa.date(from: $0) }
+            dsGoc = ngayLK.map { kho.duLieu(cho: $0).danhSachThiDua } ?? []
+        }
+
+        // Lọc theo danh sách môn đang theo dõi (nếu người dùng có chọn)
+        let tapTheoDoi = Set(caiDat.khoaMonTheoDoi(cho: cheDo))
+        if !tapTheoDoi.isEmpty {
+            dsGoc = dsGoc.filter { dong in
+                let k = KhoDuLieu.chuanHoaKhoaLienMachThiDua(dong.tenNganhHangGoc.isEmpty ? dong.tenNganhHang : dong.tenNganhHangGoc)
+                return tapTheoDoi.contains(k)
+            }
+        }
+
+        let dsCoTarget = dsGoc.filter { $0.target > 0.0001 }
+        let soMonDat = dsCoTarget.filter { laRT ? $0.daDat : $0.daHoanThanhDuBao }.count
+        lbTieuDeNganhHangTQ.text = "NGÀNH HÀNG TRỌNG TÂM (\(soMonDat)/\(dsCoTarget.count) ĐẠT)"
+
+        let khoaMon: (DongThiDua) -> String = { dong in
+            KhoDuLieu.chuanHoaKhoaLienMachThiDua(dong.tenNganhHangGoc.isEmpty ? dong.tenNganhHang : dong.tenNganhHangGoc)
+        }
+        let dsSapXep = dsGoc.sorted { a, b in
+            let saoA = caiDat.coDanhDauSao(khoa: khoaMon(a))
+            let saoB = caiDat.coDanhDauSao(khoa: khoaMon(b))
+            if saoA != saoB { return saoA }
+            let ptA = laRT ? a.phanTramHT : a.phanTramDuBao
+            let ptB = laRT ? b.phanTramHT : b.phanTramDuBao
+            if abs(ptA - ptB) > 0.001 { return ptA > ptB }
+            return a.tenNganhHang.localizedCaseInsensitiveCompare(b.tenNganhHang) == .orderedAscending
+        }
+
+        nganDanhSachNganhHangTQ.arrangedSubviews.forEach { v in
+            nganDanhSachNganhHangTQ.removeArrangedSubview(v)
+            v.removeFromSuperview()
+        }
+
+        if dsSapXep.isEmpty {
+            let lbTrong = UILabel()
+            lbTrong.text = "Chưa có dữ liệu thi đua \(cheDo.tieuDe.lowercased()) cho ngày này."
+            lbTrong.font = .systemFont(ofSize: 13.0, weight: .medium)
+            lbTrong.textColor = BangMauBCTD.chuMo
+            lbTrong.numberOfLines = 0
+            nganDanhSachNganhHangTQ.addArrangedSubview(lbTrong)
+            nutMoRongNganhHangTQ.isHidden = true
+        } else {
+            let gioiHan = 8
+            let dsHien = moRongNganhHangTongQuan ? dsSapXep : Array(dsSapXep.prefix(gioiHan))
+            for dong in dsHien {
+                let coSao = caiDat.coDanhDauSao(khoa: khoaMon(dong))
+                nganDanhSachNganhHangTQ.addArrangedSubview(
+                    taoDongNganhHangNoiBatTQ(dong: dong, coSao: coSao, laRealtime: laRT)
+                )
+            }
+            if dsSapXep.count > gioiHan {
+                nutMoRongNganhHangTQ.isHidden = false
+                nutMoRongNganhHangTQ.setTitle(
+                    moRongNganhHangTongQuan ? "Thu gọn ▴" : "Xem tất cả (\(dsSapXep.count) ngành hàng) ▾",
+                    for: .normal
+                )
+            } else {
+                nutMoRongNganhHangTQ.isHidden = true
+            }
+        }
+
+        // 2. Dẫn đầu Doanh thu Nhân viên
+        let dsNV = kho.tongHopNhanVien(den: ngayHienTai, sapXep: .doanhThuQD, cheDo: cheDo)
+        let (soTop, soBottom) = KhoDuLieu.soLuongTopBottom(tongNV: dsNV.count)
+        lbQuyTacNVTongQuan.text = "\(dsNV.count) NV (Quy tắc \(soTop) Top / \(soBottom) Bottom)"
+        let tgInfo = kho.targetDoanhThuMoiNhanVien(
+            cho: ngayHienTai,
+            cheDo: cheDo,
+            soNhanVien: dsNV.isEmpty ? nil : dsNV.count
+        )
+
+        nganDanhSachNhanVienTQ.arrangedSubviews.forEach { v in
+            nganDanhSachNhanVienTQ.removeArrangedSubview(v)
+            v.removeFromSuperview()
+        }
+
+        if dsNV.isEmpty {
+            let lbTrongNV = UILabel()
+            lbTrongNV.text = "Chưa có dữ liệu doanh thu nhân viên \(cheDo.tieuDe.lowercased())."
+            lbTrongNV.font = .systemFont(ofSize: 13.0, weight: .medium)
+            lbTrongNV.textColor = BangMauBCTD.chuMo
+            lbTrongNV.numberOfLines = 0
+            nganDanhSachNhanVienTQ.addArrangedSubview(lbTrongNV)
+            nutMoRongNhanVienTQ.isHidden = true
+        } else {
+            let gioiHanNV = 6
+            let dsNVHien = moRongNhanVienTongQuan ? dsNV : Array(dsNV.prefix(gioiHanNV))
+            for (idx, nv) in dsNVHien.enumerated() {
+                nganDanhSachNhanVienTQ.addArrangedSubview(
+                    taoDongNhanVienNoiBatTQ(
+                        item: nv,
+                        hangThu: idx + 1,
+                        soTop: soTop,
+                        soBottom: soBottom,
+                        tongNV: dsNV.count,
+                        targetMoiNV: tgInfo.targetMoiNV
+                    )
+                )
+            }
+            if dsNV.count > gioiHanNV {
+                nutMoRongNhanVienTQ.isHidden = false
+                nutMoRongNhanVienTQ.setTitle(
+                    moRongNhanVienTongQuan ? "Thu gọn ▴" : "Xem tất cả (\(dsNV.count) NV) ▾",
+                    for: .normal
+                )
+            } else {
+                nutMoRongNhanVienTQ.isHidden = true
+            }
+        }
+        capNhatBoCucHaiCotTienDoTongQuan()
+    }
+
     @objc func saoChepTongQuan() {
-        UIPasteboard.general.string = nhanTomTatTongQuan.text
+        if tabTongQuanDangChon == .tienDoNoiBat {
+            let kho = KhoDuLieu.dungChung
+            let caiDat = kho.caiDat
+            let cheDo = cheDoTienDoTongQuan
+            let laRT = (cheDo == .realtime)
+            let dl = kho.duLieu(cho: ngayHienTai)
+            var dsGoc = laRT ? dl.danhSachThiDuaRealtime : dl.danhSachThiDua
+            let tapTheoDoi = Set(caiDat.khoaMonTheoDoi(cho: cheDo))
+            if !tapTheoDoi.isEmpty {
+                dsGoc = dsGoc.filter { dong in
+                    let k = KhoDuLieu.chuanHoaKhoaLienMachThiDua(dong.tenNganhHangGoc.isEmpty ? dong.tenNganhHang : dong.tenNganhHangGoc)
+                    return tapTheoDoi.contains(k)
+                }
+            }
+            let dsSapXep = dsGoc.sorted { a, b in
+                let kA = KhoDuLieu.chuanHoaKhoaLienMachThiDua(a.tenNganhHangGoc.isEmpty ? a.tenNganhHang : a.tenNganhHangGoc)
+                let kB = KhoDuLieu.chuanHoaKhoaLienMachThiDua(b.tenNganhHangGoc.isEmpty ? b.tenNganhHang : b.tenNganhHangGoc)
+                let saoA = caiDat.coDanhDauSao(khoa: kA)
+                let saoB = caiDat.coDanhDauSao(khoa: kB)
+                if saoA != saoB { return saoA }
+                return (laRT ? a.phanTramHT : a.phanTramDuBao) > (laRT ? b.phanTramHT : b.phanTramDuBao)
+            }
+            let dsNV = kho.tongHopNhanVien(den: ngayHienTai, sapXep: .doanhThuQD, cheDo: cheDo)
+            let (soTop, soBottom) = KhoDuLieu.soLuongTopBottom(tongNV: dsNV.count)
+            let tgMoiNV = kho.targetDoanhThuMoiNhanVien(cho: ngayHienTai, cheDo: cheDo, soNhanVien: dsNV.isEmpty ? nil : dsNV.count).targetMoiNV
+            var lines: [String] = [
+                "🔥 TIẾN ĐỘ NHÓM HÀNG & NHÂN SỰ NỔI BẬT (\(cheDo.tieuDe.uppercased()))",
+                "• \(dsNV.count) NV (Quy tắc \(soTop) Top / \(soBottom) Bottom)",
+                "",
+                "📌 \(lbTieuDeNganhHangTQ.text ?? "NGÀNH HÀNG TRỌNG TÂM"):"
+            ]
+            for dong in dsSapXep.prefix(8) {
+                let pt = laRT ? dong.phanTramHT : dong.phanTramDuBao
+                let k = KhoDuLieu.chuanHoaKhoaLienMachThiDua(dong.tenNganhHangGoc.isEmpty ? dong.tenNganhHang : dong.tenNganhHangGoc)
+                let sao = caiDat.coDanhDauSao(khoa: k) ? "⭐ " : ""
+                lines.append("• \(sao)\(KhoDuLieu.apDungLocTuCaiDat(dong.tenNganhHang)): \(dong.thucHien.chuoiSoGonVN)/\(dong.target.chuoiSoGonVN) (\(dinhDangPhanTramGonVN(pt, soLeToiDa: 1)))")
+            }
+            lines.append("")
+            lines.append("🏆 DẪN ĐẦU DOANH THU NHÂN VIÊN:")
+            for (i, nv) in dsNV.prefix(6).enumerated() {
+                let ptStr = tgMoiNV > 0.0001 ? " (\(dinhDangPhanTramGonVN((nv.doanhThuQD / tgMoiNV) * 100.0, soLeToiDa: 2)))" : ""
+                lines.append("\(KhoDuLieu.huyChuongHang(i + 1, gioiHanTop: soTop)) \(nv.nhanVien.hoTen): \(nv.doanhThuQD.chuoiSoGonVN) tr\(ptStr)")
+            }
+            UIPasteboard.general.string = lines.joined(separator: "\n")
+        } else {
+            UIPasteboard.general.string = nhanTomTatTongQuan.text
+        }
         let tb = UIAlertController(title: "Đã sao chép", message: "Thông tin tổng quan đã được lưu vào clipboard.", preferredStyle: .alert)
         tb.addAction(UIAlertAction(title: "Đóng", style: .default))
         present(tb, animated: true)
@@ -1315,6 +1849,8 @@ extension ManHinhChinh {
 
         switch mucMenuChinh {
         case .tongQuan:
+            capNhatHienThiTabTongQuan()
+            capNhatTabTienDoNoiBatTongQuan(duLieu: duLieu)
             capNhatMenuCaTongQuan()
             capNhatMenuNVTongQuan()
             let tapMaNVChon = layTapMaNVChonTongQuan()

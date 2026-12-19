@@ -25,6 +25,17 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             }
         }
     }
+    enum TabTongQuan: Int, CaseIterable {
+        case baoCaoVanBan = 0
+        case tienDoNoiBat = 1
+
+        var tieuDe: String {
+            switch self {
+            case .baoCaoVanBan: return "📋 Báo cáo văn bản"
+            case .tienDoNoiBat: return "🔥 Tiến độ nổi bật"
+            }
+        }
+    }
     enum CheDoQuetAnh {
         case doanhThu(LoaiCheDoDoanhThu)
         case thiDua(LoaiCheDoDoanhThu)
@@ -142,6 +153,22 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
     // 5. Khung nội dung cho các mục khác trong Menu (Tổng quan, Báo cáo AI, Cài đặt, Quản trị, Mở rộng)
     let khungTongQuan = UIView()
+    var tabTongQuanDangChon: TabTongQuan = .baoCaoVanBan
+    var cheDoTienDoTongQuan: LoaiCheDoDoanhThu = .luyKe
+    var moRongNganhHangTongQuan: Bool = false
+    var moRongNhanVienTongQuan: Bool = false
+    let segTabTongQuan = UISegmentedControl(items: TabTongQuan.allCases.map(\.tieuDe))
+    let theChaoTongQuan = UIView()
+    let theTienDoTongQuan = UIView()
+    let lbQuyTacNVTongQuan = UILabel()
+    let segCheDoTienDoTongQuan = UISegmentedControl(items: ["📊 Lũy kế", "⚡ Realtime"])
+    let nganHaiCotTienDoTongQuan = UIStackView()
+    let lbTieuDeNganhHangTQ = UILabel()
+    let nganDanhSachNganhHangTQ = UIStackView()
+    let nutMoRongNganhHangTQ = UIButton(type: .system)
+    let lbTieuDeNhanVienTQ = UILabel()
+    let nganDanhSachNhanVienTQ = UIStackView()
+    let nutMoRongNhanVienTQ = UIButton(type: .system)
     var caTongQuanDangChon: CaBaoCaoTongQuan = .dauCa
     let nutChonCaTongQuan = UIButton(type: .system)
     let nutChonNVTongQuan = UIButton(type: .system)
@@ -244,6 +271,11 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         navigationController?.setNavigationBarHidden(true, animated: animated)
         capNhatNgayMoiNeuQuaNgay()
         napDuLieu()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        capNhatBoCucHaiCotTienDoTongQuan()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
