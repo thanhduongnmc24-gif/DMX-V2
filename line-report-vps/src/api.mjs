@@ -154,6 +154,36 @@ export async function vpsCompleteScanJob({ id, status, tomTat, ketQuaJson = "", 
   });
 }
 
+export async function vpsClaimAiReportJob() {
+  const data = await vpsJsonRequest("/api/vps/ai-jobs/claim", { method: "POST", body: {} });
+  return data?.job || null;
+}
+
+export async function vpsCompleteAiReportJob({
+  id,
+  status = "done",
+  tieuDe = "",
+  noiDung = "",
+  tomTat = "",
+  nguon = "",
+  soTin = 0,
+  loi = "",
+}) {
+  await vpsJsonRequest("/api/vps/ai-jobs/complete", {
+    method: "POST",
+    body: {
+      id,
+      status,
+      tieu_de: tieuDe,
+      noi_dung: noiDung,
+      tom_tat: tomTat,
+      nguon,
+      so_tin: soTin,
+      loi,
+    },
+  });
+}
+
 export async function vpsLoadStoreDataset(userId, sieuThiId) {
   const data = await vpsJsonRequest("/api/vps/store-dataset", {
     query: { uid: userId, sid: sieuThiId },

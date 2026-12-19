@@ -199,17 +199,94 @@ struct BanTinSangDMX: Codable {
     }
 }
 
+struct BaoCaoAIVPSDMX: Codable {
+    var id: String
+    var loai: String
+    var nguoiDungId: String?
+    var sieuThiId: String?
+    var tenSieuThi: String?
+    var ngay: String
+    var fingerprint: String?
+    var status: String
+    var tieuDe: String?
+    var noiDung: String?
+    var tomTat: String?
+    var nguon: String?
+    var soTin: Int?
+    var loi: String?
+    var daXem: Int?
+    var ngayTao: String?
+    var ngayCapNhat: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case loai
+        case nguoiDungId = "nguoi_dung_id"
+        case sieuThiId = "sieu_thi_id"
+        case tenSieuThi = "ten_sieu_thi"
+        case ngay
+        case fingerprint
+        case status
+        case tieuDe = "tieu_de"
+        case noiDung = "noi_dung"
+        case tomTat = "tom_tat"
+        case nguon
+        case soTin = "so_tin"
+        case loi
+        case daXem = "da_xem"
+        case ngayTao = "ngay_tao"
+        case ngayCapNhat = "ngay_cap_nhat"
+    }
+}
+
 private struct PhanHoiBanTinSangDMX: Decodable {
     var ok: Bool?
     var briefing: BanTinSangDMX?
+    var activeJob: BaoCaoAIVPSDMX?
+    var job: BaoCaoAIVPSDMX?
+    var queued: Bool?
     var ngayHomNay: String?
     var laHomNay: Bool?
 
     enum CodingKeys: String, CodingKey {
         case ok
         case briefing
+        case activeJob = "active_job"
+        case job
+        case queued
         case ngayHomNay = "ngay_hom_nay"
         case laHomNay = "la_hom_nay"
+    }
+}
+
+private struct PhanHoiGuiBaoCaoAIVPS: Decodable {
+    var ok: Bool?
+    var queued: Bool?
+    var cached: Bool?
+    var job: BaoCaoAIVPSDMX?
+}
+
+private struct PhanHoiBaoCaoAIMoiNhatVPS: Decodable {
+    var ok: Bool?
+    var latestDone: BaoCaoAIVPSDMX?
+    var activeJob: BaoCaoAIVPSDMX?
+
+    enum CodingKeys: String, CodingKey {
+        case ok
+        case latestDone = "latest_done"
+        case activeJob = "active_job"
+    }
+}
+
+private struct PhanHoiBaoCaoAIChuaXemVPS: Decodable {
+    var ok: Bool?
+    var job: BaoCaoAIVPSDMX?
+    var pendingCount: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case ok
+        case job
+        case pendingCount = "pending_count"
     }
 }
 
@@ -2390,9 +2467,9 @@ final class DichVuDongBo {
         guiWorkerDMXKhongCanDuLieu(path: "/api/dmx/scan-jobs/ack", method: "POST", bodyDict: ["job_id": jobId]) { _ in }
     }
 
-    func taiBanTinSang(ngay: String? = nil, tuTaoNeuThieu: Bool = false, hoanTat: @escaping (Result<(BanTinSangDMX?, Bool), Error>) -> Void) {
+    func taiBanTinSang(ngay: String? = nil, tuTaoNeuThieu: Bool = false, hoanTat: @escaping (Result<(BanTinSangDMX?, Bool, BaoCaoAIVPSDMX?), Error>) -> Void) {
         guard daDangNhap else {
-            DispatchQueue.main.async { hoanTat(.success((nil, false))) }
+            DispatchQueue.main.async { hoanTat(.success((nil, false, nil))) }
             return
         }
         var items: [URLQueryItem] = []
@@ -2402,11 +2479,11 @@ final class DichVuDongBo {
         if tuTaoNeuThieu {
             items.append(URLQueryItem(name: "auto", value: "1"))
         }
-        guiWorkerDMX(path: "/api/dmx/morning-briefing", queryItems: items, method: "GET", timeout: 45) { (kq: Result<PhanHoiBanTinSangDMX, Error>) in
+        guiWorkerDMX(path: "/api/dmx/morning-briefing", queryItems: items, method: "GET", timeout: 22) { (kq: Result<PhanHoiBanTinSangDMX, Error>) in
             DispatchQueue.main.async {
                 switch kq {
                 case .success(let res):
-                    hoanTat(.success((res.briefing, res.laHomNay ?? false)))
+                    hoanTat(.success((res.briefing, res.laHomNay ?? false, res.activeJob)))
                 case .failure(let err):
                     hoanTat(.failure(err))
                 }
@@ -2414,23 +2491,94 @@ final class DichVuDongBo {
         }
     }
 
-    func taoLaiBanTinSang(hoanTat: @escaping (Result<(BanTinSangDMX?, Bool), Error>) -> Void) {
+    func guiYeuCauBaoCaoAILenVPS(
+        loai: String,
+        sieuThiId: String? = nil,
+        tenSieuThi: String = "",
+        ngay: String = "",
+        fingerprint: String = "",
+        summary: [String: Any]? = nil,
+        force: Bool = false,
+        hoanTat: @escaping (Result<(BaoCaoAIVPSDMX?, Bool, Bool), Error>) -> Void
+    ) {
         guard daDangNhap else {
             DispatchQueue.main.async {
                 hoanTat(.failure(NSError(domain: "DMXSync", code: 401, userInfo: [NSLocalizedDescriptionKey: "Chưa đăng nhập."])))
             }
             return
         }
-        guiWorkerDMX(path: "/api/dmx/morning-briefing/generate", method: "POST", bodyDict: [String: Any](), timeout: 50) { (kq: Result<PhanHoiBanTinSangDMX, Error>) in
+        var body: [String: Any] = [
+            "loai": loai,
+            "force": force
+        ]
+        if let sieuThiId, !sieuThiId.isEmpty { body["sieu_thi_id"] = sieuThiId }
+        if !tenSieuThi.isEmpty { body["ten_sieu_thi"] = tenSieuThi }
+        if !ngay.isEmpty { body["ngay"] = ngay }
+        if !fingerprint.isEmpty { body["fingerprint"] = fingerprint }
+        if let summary { body["summary"] = summary }
+        let prefModel = KhoDuLieu.dungChung.caiDat.geminiModel
+        if !prefModel.isEmpty { body["preferred_model"] = prefModel }
+
+        guiWorkerDMX(path: "/api/dmx/ai-reports/enqueue", method: "POST", bodyDict: body, sieuThiId: sieuThiId, timeout: 20) { (kq: Result<PhanHoiGuiBaoCaoAIVPS, Error>) in
             DispatchQueue.main.async {
                 switch kq {
                 case .success(let res):
-                    hoanTat(.success((res.briefing, res.laHomNay ?? true)))
+                    hoanTat(.success((res.job, res.queued ?? false, res.cached ?? false)))
                 case .failure(let err):
                     hoanTat(.failure(err))
                 }
             }
         }
+    }
+
+    func layBaoCaoAIMoiNhatTuVPS(
+        sieuThiId: String? = nil,
+        ngay: String,
+        hoanTat: @escaping (BaoCaoAIVPSDMX?, BaoCaoAIVPSDMX?) -> Void
+    ) {
+        guard daDangNhap else {
+            DispatchQueue.main.async { hoanTat(nil, nil) }
+            return
+        }
+        var items: [URLQueryItem] = [
+            URLQueryItem(name: "loai", value: "secretary"),
+            URLQueryItem(name: "ngay", value: ngay)
+        ]
+        if let sieuThiId, !sieuThiId.isEmpty {
+            items.append(URLQueryItem(name: "sieu_thi_id", value: sieuThiId))
+        }
+        guiWorkerDMX(path: "/api/dmx/ai-reports/latest", queryItems: items, method: "GET", sieuThiId: sieuThiId, timeout: 18) { (kq: Result<PhanHoiBaoCaoAIMoiNhatVPS, Error>) in
+            DispatchQueue.main.async {
+                switch kq {
+                case .success(let res):
+                    hoanTat(res.latestDone, res.activeJob)
+                case .failure:
+                    hoanTat(nil, nil)
+                }
+            }
+        }
+    }
+
+    func kiemTraBaoCaoAIVPSChuaXem(hoanTat: @escaping (BaoCaoAIVPSDMX?, Int) -> Void) {
+        guard daDangNhap else {
+            DispatchQueue.main.async { hoanTat(nil, 0) }
+            return
+        }
+        guiWorkerDMX(path: "/api/dmx/ai-reports/latest-unread", method: "GET", timeout: 16) { (kq: Result<PhanHoiBaoCaoAIChuaXemVPS, Error>) in
+            DispatchQueue.main.async {
+                switch kq {
+                case .success(let res):
+                    hoanTat(res.job, res.pendingCount ?? 0)
+                case .failure:
+                    hoanTat(nil, 0)
+                }
+            }
+        }
+    }
+
+    func xacNhanDaXemBaoCaoAIVPS(jobId: String) {
+        guard daDangNhap, !jobId.isEmpty else { return }
+        guiWorkerDMXKhongCanDuLieu(path: "/api/dmx/ai-reports/ack", method: "POST", bodyDict: ["job_id": jobId]) { _ in }
     }
 
     private func luuKeychain(_ phien: PhienDangNhapDMX) {
@@ -2458,6 +2606,7 @@ extension Notification.Name {
     static let yeuCauTaoLaiAnhBaoCaoBot = Notification.Name("yeuCauTaoLaiAnhBaoCaoBot")
     static let taiKhoanDMXBiDangXuat = Notification.Name("taiKhoanDMXBiDangXuat")
     static let moBanTinSangDMX = Notification.Name("moBanTinSangDMX")
+    static let moBaoCaoThuKyAIDMX = Notification.Name("moBaoCaoThuKyAIDMX")
     static let sieuThiDMXDaThayDoi = Notification.Name("sieuThiDMXDaThayDoi")
     static let quyenTaiKhoanDMXDaThayDoi = Notification.Name("quyenTaiKhoanDMXDaThayDoi")
     static let cauHinhAIMessengerDaCapNhat = Notification.Name("cauHinhAIMessengerDaCapNhat")

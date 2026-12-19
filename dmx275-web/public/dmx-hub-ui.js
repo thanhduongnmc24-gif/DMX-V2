@@ -62,6 +62,8 @@
   let vpsScanPollTimer = null;
   let vpsScanBusy = false;
   let aiSecretaryTimer = null;
+  let aiSecretaryPollTimer = null;
+  let morningPollTimer = null;
   const AI_SECRETARY_CACHE_PREFIX = 'dmx275_ai_secretary_v1:';
   const MORNING_SEEN_KEY = 'dmx275_morning_briefing_seen_v1';
 
@@ -487,10 +489,69 @@
     }
   }
 
+  function stopMorningPoll() {
+    if (morningPollTimer) {
+      clearTimeout(morningPollTimer);
+      morningPollTimer = null;
+    }
+  }
+
+  function startMorningPoll(jobId) {
+    stopMorningPoll();
+    if (!jobId) return;
+    let attempts = 0;
+    const maxAttempts = 35; // ~105 giây tối đa, không bao giờ quay mãi
+
+    const pollOnce = async () => {
+      attempts++;
+      try {
+        const res = await window.apiFetch(`/api/hub/morning-briefing?job_id=${encodeURIComponent(jobId)}`);
+        const job = res?.job;
+        if (job?.status === 'done' && job?.noi_dung) {
+          stopMorningPoll();
+          hubState.morningBriefingLoading = false;
+          hubState.morningBriefing = {
+            ngay: job.ngay,
+            tieu_de: job.tieu_de,
+            noi_dung: job.noi_dung,
+            tom_tat: job.tom_tat,
+            nguon: job.nguon,
+            so_tin: job.so_tin,
+            ngay_cap_nhat: job.ngay_cap_nhat,
+          };
+          hubState.morningBriefingIsToday = true;
+          hubState.morningBriefingNotice = hubState.aiCardSubTab === 'morning' ? null : hubState.morningBriefing;
+          if (hubState.aiCardSubTab === 'morning') markMorningBriefingSeen(job.ngay);
+          toast('✅ VPS đã tổng hợp xong Bản tin Sáng 07:30!');
+          renderHubWorkspace();
+          return;
+        }
+        if (job?.status === 'error') {
+          stopMorningPoll();
+          hubState.morningBriefingLoading = false;
+          toast(`❌ VPS tổng hợp Bản tin Sáng lỗi: ${job.loi || 'Vui lòng thử lại'}`);
+          renderHubWorkspace();
+          return;
+        }
+      } catch {}
+
+      if (attempts < maxAttempts) {
+        morningPollTimer = setTimeout(pollOnce, 3000);
+      } else {
+        stopMorningPoll();
+        hubState.morningBriefingLoading = false;
+        toast('🖥️ VPS vẫn đang tổng hợp ngầm Bản tin Sáng — khi xong sẽ gửi thông báo về máy bạn.');
+        renderHubWorkspace();
+      }
+    };
+
+    morningPollTimer = setTimeout(pollOnce, 2500);
+  }
+
   async function loadMorningBriefing({ force = false, silent = true, auto = false } = {}) {
     const user = window.state?.user;
     if (!user || user.role === 'guest' || user.role === 'pg_manager') return;
-    if (hubState.morningBriefingLoading) return;
+    if (hubState.morningBriefingLoading && !force) return;
 
     hubState.morningBriefingLoading = true;
     if (!silent || hubState.aiCardSubTab === 'morning' || hubState.activeTab === 'my-card') {
@@ -505,13 +566,25 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({}),
         });
+        if (res?.queued && res?.job?.id) {
+          toast('🖥️ Đã gửi yêu cầu tổng hợp Bản tin Sáng sang VPS — khi xong sẽ thông báo ngay!');
+          startMorningPoll(res.job.id);
+          renderHubWorkspace();
+          return;
+        }
       } else {
         res = await window.apiFetch(`/api/hub/morning-briefing${auto ? '?auto=1' : ''}`);
       }
       const b = res?.briefing || null;
       hubState.morningBriefing = b;
       hubState.morningBriefingIsToday = Boolean(res?.la_hom_nay);
-      hubState.morningBriefingLoading = false;
+
+      if (res?.active_job?.id && (res.active_job.status === 'pending' || res.active_job.status === 'processing')) {
+        hubState.morningBriefingLoading = true;
+        startMorningPoll(res.active_job.id);
+      } else {
+        hubState.morningBriefingLoading = false;
+      }
 
       if (b?.ngay && b?.noi_dung) {
         let seenNgay = '';
@@ -535,9 +608,67 @@
     }
   }
 
+  function stopSecretaryAiPoll() {
+    if (aiSecretaryPollTimer) {
+      clearTimeout(aiSecretaryPollTimer);
+      aiSecretaryPollTimer = null;
+    }
+  }
+
+  function startSecretaryAiPoll(jobId, storeId, ngay, fp, storeName) {
+    stopSecretaryAiPoll();
+    if (!jobId) return;
+    let attempts = 0;
+    const maxAttempts = 35; // ~105s tối đa, không bao giờ quay mãi
+
+    const pollOnce = async () => {
+      attempts++;
+      try {
+        const res = await window.apiFetch(`/api/hub/ai-briefing?job_id=${encodeURIComponent(jobId)}`);
+        const job = res?.job;
+        if (job?.status === 'done' && job?.noi_dung) {
+          stopSecretaryAiPoll();
+          const nowLabel = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+          const text = String(job.noi_dung).trim();
+          const source = String(job.nguon || 'VPS AI');
+          hubState.aiBriefingText = text;
+          hubState.aiBriefingMeta = { source, updatedAt: nowLabel, fingerprint: fp || job.fingerprint || '', loading: false };
+          writeSecretaryAiCache(storeId, ngay, { fingerprint: fp || job.fingerprint || '', analysis: text, source, updatedAt: nowLabel });
+          hubState.aiNewReportNotice = {
+            storeName: storeName || hubState.activeStore?.ten_sieu_thi || 'Siêu thị',
+            ngay,
+            source,
+          };
+          toast('✅ VPS đã tổng hợp xong Báo cáo Trợ lý AI!');
+          renderHubWorkspace();
+          return;
+        }
+        if (job?.status === 'error') {
+          stopSecretaryAiPoll();
+          hubState.aiBriefingMeta = { ...hubState.aiBriefingMeta, loading: false };
+          toast(`❌ VPS phân tích AI lỗi: ${job.loi || 'Vui lòng thử lại'}`);
+          renderHubWorkspace();
+          return;
+        }
+      } catch {}
+
+      if (attempts < maxAttempts) {
+        aiSecretaryPollTimer = setTimeout(pollOnce, 3000);
+      } else {
+        stopSecretaryAiPoll();
+        hubState.aiBriefingMeta = { ...hubState.aiBriefingMeta, loading: false };
+        toast('🖥️ VPS vẫn đang tổng hợp ngầm — bạn có thể làm việc khác, khi xong sẽ có thông báo đẩy.');
+        renderHubWorkspace();
+      }
+    };
+
+    aiSecretaryPollTimer = setTimeout(pollOnce, 2500);
+  }
+
   async function runSecretaryAiBriefing({ force = false, silentAuto = false } = {}) {
     if (!hubState.activeStore || hubState.mode !== 'management_full') return;
     const storeId = hubState.activeStore.id;
+    const storeName = hubState.activeStore.ten_sieu_thi || 'Siêu thị';
     const ngay = hubState.ngay;
     const fp = computeStoreAiFingerprint();
     if (!fp) {
@@ -549,7 +680,7 @@
     if (!force && cached?.analysis && cached.fingerprint === fp) {
       hubState.aiBriefingText = cached.analysis;
       hubState.aiBriefingMeta = {
-        source: cached.source || 'Trợ lý AI',
+        source: cached.source || 'VPS AI',
         updatedAt: cached.updatedAt || '',
         fingerprint: fp,
         loading: false,
@@ -558,7 +689,8 @@
       return;
     }
 
-    if (hubState.aiBriefingMeta.loading) return;
+    if (hubState.aiBriefingMeta.loading && !force) return;
+    stopSecretaryAiPoll();
     hubState.aiBriefingMeta = { ...hubState.aiBriefingMeta, loading: true, fingerprint: fp };
     if (hubState.activeTab === 'overview') renderHubWorkspace();
 
@@ -569,43 +701,88 @@
         body: JSON.stringify({
           store_id: storeId,
           ngay,
+          fingerprint: fp,
+          force,
           summary: buildSecretarySummaryPayload(),
         }),
       });
+      if (res?.queued && res?.job?.id) {
+        if (!silentAuto) {
+          toast('🖥️ Đã gửi yêu cầu phân tích sang VPS — bạn cứ dùng bình thường, khi xong sẽ thông báo!');
+        }
+        startSecretaryAiPoll(res.job.id, storeId, ngay, fp, storeName);
+        if (hubState.activeTab === 'overview') renderHubWorkspace();
+        return;
+      }
+
       const nowLabel = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-      const text = String(res?.analysis || '').trim();
-      const source = String(res?.source || 'Trợ lý AI');
+      const text = String(res?.analysis || res?.job?.noi_dung || '').trim();
+      const source = String(res?.source || res?.job?.nguon || 'VPS AI');
       hubState.aiBriefingText = text;
       hubState.aiBriefingMeta = { source, updatedAt: nowLabel, fingerprint: fp, loading: false };
       if (text) {
         writeSecretaryAiCache(storeId, ngay, { fingerprint: fp, analysis: text, source, updatedAt: nowLabel });
         if (silentAuto) {
-          hubState.aiNewReportNotice = {
-            storeName: hubState.activeStore?.ten_sieu_thi || 'Siêu thị',
-            ngay,
-            source,
-          };
+          hubState.aiNewReportNotice = { storeName, ngay, source };
         }
       }
       renderHubWorkspace();
     } catch (err) {
       hubState.aiBriefingMeta = { ...hubState.aiBriefingMeta, loading: false };
-      if (!silentAuto) toast(err.message || 'Không tạo được báo cáo Trợ lý AI.');
+      if (!silentAuto) toast(err.message || 'Không gửi được yêu cầu báo cáo Trợ lý AI lên VPS.');
       if (hubState.activeTab === 'overview') renderHubWorkspace();
     }
   }
 
-  function scheduleAutoSecretaryAiIfNeeded() {
+  async function scheduleAutoSecretaryAiIfNeeded() {
     if (hubState.mode !== 'management_full' || !hubState.activeStore) return;
     const storeId = hubState.activeStore.id;
+    const storeName = hubState.activeStore.ten_sieu_thi || 'Siêu thị';
     const ngay = hubState.ngay;
     const fp = computeStoreAiFingerprint();
+
+    // 1. Luôn kiểm tra nhanh xem VPS đã có bản báo cáo hoàn chỉnh sẵn trên D1 chưa (từ App iOS hoặc lần quét VPS trước)
+    try {
+      const latestRes = await window.apiFetch(
+        `/api/hub/ai-briefing?store_id=${encodeURIComponent(storeId)}&ngay=${encodeURIComponent(ngay)}`
+      );
+      if (latestRes?.latest_done?.noi_dung) {
+        const done = latestRes.latest_done;
+        const tsLabel = done.ngay_cap_nhat
+          ? new Date(done.ngay_cap_nhat).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+          : '';
+        hubState.aiBriefingText = done.noi_dung;
+        hubState.aiBriefingMeta = {
+          source: done.nguon || 'VPS AI',
+          updatedAt: tsLabel,
+          fingerprint: done.fingerprint || fp || '',
+          loading: false,
+        };
+        writeSecretaryAiCache(storeId, ngay, {
+          fingerprint: done.fingerprint || fp || '',
+          analysis: done.noi_dung,
+          source: done.nguon || 'VPS AI',
+          updatedAt: tsLabel,
+        });
+        if (hubState.activeTab === 'overview') renderHubWorkspace();
+        if (!latestRes?.active_job && (!fp || !done.fingerprint || done.fingerprint === fp)) {
+          return;
+        }
+      }
+      if (latestRes?.active_job?.id) {
+        hubState.aiBriefingMeta = { ...hubState.aiBriefingMeta, loading: true };
+        startSecretaryAiPoll(latestRes.active_job.id, storeId, ngay, fp, storeName);
+        if (hubState.activeTab === 'overview') renderHubWorkspace();
+        return;
+      }
+    } catch {}
+
     if (!fp) return;
     const cached = readSecretaryAiCache(storeId, ngay);
     if (cached?.analysis && cached.fingerprint === fp) {
       hubState.aiBriefingText = cached.analysis;
       hubState.aiBriefingMeta = {
-        source: cached.source || 'Trợ lý AI',
+        source: cached.source || 'VPS AI',
         updatedAt: cached.updatedAt || '',
         fingerprint: fp,
         loading: false,

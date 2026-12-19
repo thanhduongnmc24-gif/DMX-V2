@@ -186,6 +186,8 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     var banTinSangHienTai: BanTinSangDMX?
     var banTinSangLaHomNay: Bool = false
     var dangTaiBanTinSang: Bool = false
+    var boDemChoBaoCaoAIVPS: Timer?
+    var soLanThamDoBaoCaoAIVPS: Int = 0
     var caTongQuanDangChon: CaBaoCaoTongQuan = .dauCa
     let nutChonCaTongQuan = UIButton(type: .system)
     let nutChonNVTongQuan = UIButton(type: .system)
@@ -271,6 +273,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         NotificationCenter.default.addObserver(self, selector: #selector(ungDungTroLai), name: UIApplication.willEnterForegroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(ngayHeThongThayDoi), name: .NSCalendarDayChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(xuLyMoBanTinSangTuThongBao), name: .moBanTinSangDMX, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(xuLyMoBaoCaoThuKyAITuThongBao), name: .moBaoCaoThuKyAIDMX, object: nil)
         if !BoNhoSieuThiDMX.idDangChon.isEmpty {
             DichVuDongBo.dungChung.taiDuLieu()
             DichVuDongBo.dungChung.taiDanhSachSieuThi { _ in }
@@ -285,6 +288,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { [weak self] in
             self?.kiemTraBanTinSangMoi(hienPopupNeuMoi: true)
+            self?.kiemTraKetQuaBaoCaoAIVPSChuaXem()
         }
     }
 
@@ -310,6 +314,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     deinit {
         congViecTaoAnhBot?.cancel()
         congViecThuKyAI?.cancel()
+        boDemChoBaoCaoAIVPS?.invalidate()
         maLanTaoAnhBot = UUID()
         NotificationCenter.default.removeObserver(self)
     }
@@ -373,6 +378,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         DichVuDongBo.dungChung.taiDuLieu()
         kiemTraVaHienPopupKetQuaQuetVPS()
         kiemTraBanTinSangMoi(hienPopupNeuMoi: true)
+        kiemTraKetQuaBaoCaoAIVPSChuaXem()
     }
 
     // MARK: - Thanh điều hướng trên cùng (Nút mở Menu + Chọn ngày + Nhập số / Xuất ảnh / Cài đặt)

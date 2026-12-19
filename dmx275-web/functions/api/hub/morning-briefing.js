@@ -28,6 +28,23 @@ export async function onRequestGet(context) {
   }
 
   const url = new URL(request.url);
+  const jobId = String(url.searchParams.get('job_id') || '').trim();
+  if (jobId) {
+    const resp = await fetch(`${workerBase}/api/dmx/web-hub/bridge`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ action: 'ai_report_status', job_id: jobId }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return jsonResponse({ error: data.loi || data.error || `HTTP ${resp.status}` }, resp.status);
+    }
+    return jsonResponse({ ok: true, job: data.job || null });
+  }
+
   const ngay = String(url.searchParams.get('ngay') || '').trim();
   const auto = url.searchParams.get('auto') === '1';
 
@@ -58,7 +75,7 @@ export async function onRequestPost(context) {
   const isAdmin = user.role === 'admin' || isSuperAdminUser(user);
   const isManager = user.role === 'manager';
   if (!isAdmin && !isManager) {
-    return jsonResponse({ error: 'Chỉ Quản lý hoặc Admin mới được tạo lại Bản tin Sáng.' }, 403);
+    return jsonResponse({ error: 'Chỉ Quản lý hoặc Admin mới được yêu cầu VPS tạo lại Bản tin Sáng.' }, 403);
   }
 
   const { workerBase, secret } = getWorkerBridgeCfg(env);
@@ -82,7 +99,7 @@ export async function onRequestPost(context) {
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
-    return jsonResponse({ error: data.loi || data.error || `Không tạo được Bản tin Sáng (HTTP ${resp.status})` }, resp.status);
+    return jsonResponse({ error: data.loi || data.error || `Không gửi được yêu cầu lên VPS (HTTP ${resp.status})` }, resp.status);
   }
   return jsonResponse({ ok: true, ...data });
 }

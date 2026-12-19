@@ -954,13 +954,284 @@ export default {
   async scheduled(controller, env, ctx) {
     const cronExpr = String(controller?.cron || "").trim();
     if (cronExpr === "30 0 * * *") {
-      ctx.waitUntil(taoVaThongBaoBanTinSang(env, { force: true, notifyPush: true }));
+      // Đẩy yêu cầu tổng hợp Bản tin Sáng 07:30 sang hàng đợi VPS (VPS xử lý mượt, không bị timeout Worker rồi bắn Push về máy người dùng)
+      ctx.waitUntil(
+        enqueueAiReportJob(env, {
+          loai: "morning_briefing",
+          force: true,
+          notifyPush: true,
+        })
+      );
       return;
     }
     // Bot OA chỉ trả lời lệnh tương tác; gửi ảnh theo lịch, văn bản theo lịch và nhắc @tag chưa trả lời do Bot VPS đảm nhiệm.
     ctx.waitUntil(donDuLieuTamHetHan(env));
   },
 };
+
+const aiReportJobsTableReadyDbs = new WeakSet();
+
+async function ensureAiReportJobsTable(db) {
+  if (!db || aiReportJobsTableReadyDbs.has(db)) return;
+  await db.batch([
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS dmx_ai_report_jobs (
+        id TEXT PRIMARY KEY,
+        loai TEXT NOT NULL DEFAULT 'secretary',
+        nguoi_dung_id TEXT NOT NULL DEFAULT '',
+        sieu_thi_id TEXT NOT NULL DEFAULT '',
+        ten_sieu_thi TEXT NOT NULL DEFAULT '',
+        ngay TEXT NOT NULL DEFAULT '',
+        fingerprint TEXT NOT NULL DEFAULT '',
+        payload_json TEXT NOT NULL DEFAULT '{}',
+        api_keys_json TEXT NOT NULL DEFAULT '[]',
+        preferred_model TEXT NOT NULL DEFAULT 'auto',
+        status TEXT NOT NULL DEFAULT 'pending',
+        tieu_de TEXT NOT NULL DEFAULT '',
+        noi_dung TEXT NOT NULL DEFAULT '',
+        tom_tat TEXT NOT NULL DEFAULT '',
+        nguon TEXT NOT NULL DEFAULT '',
+        so_tin INTEGER NOT NULL DEFAULT 0,
+        loi TEXT NOT NULL DEFAULT '',
+        da_xem INTEGER NOT NULL DEFAULT 0,
+        notify_push INTEGER NOT NULL DEFAULT 1,
+        ngay_tao TEXT NOT NULL DEFAULT '',
+        ngay_cap_nhat TEXT NOT NULL DEFAULT ''
+      )`
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_dmx_ai_jobs_status ON dmx_ai_report_jobs(status, ngay_tao ASC)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_dmx_ai_jobs_store ON dmx_ai_report_jobs(nguoi_dung_id, sieu_thi_id, ngay, loai, ngay_cap_nhat DESC)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_dmx_ai_jobs_unread ON dmx_ai_report_jobs(nguoi_dung_id, da_xem, status, ngay_cap_nhat DESC)"),
+  ]);
+  aiReportJobsTableReadyDbs.add(db);
+}
+
+function serializeAiReportJobPublic(row) {
+  if (!row || !row.id) return null;
+  return {
+    id: String(row.id),
+    loai: String(row.loai || "secretary"),
+    nguoi_dung_id: String(row.nguoi_dung_id || ""),
+    sieu_thi_id: String(row.sieu_thi_id || ""),
+    ten_sieu_thi: String(row.ten_sieu_thi || ""),
+    ngay: String(row.ngay || ""),
+    fingerprint: String(row.fingerprint || ""),
+    status: String(row.status || "pending"),
+    tieu_de: String(row.tieu_de || ""),
+    noi_dung: String(row.noi_dung || ""),
+    tom_tat: String(row.tom_tat || ""),
+    nguon: String(row.nguon || ""),
+    so_tin: Number(row.so_tin || 0),
+    loi: String(row.loi || ""),
+    da_xem: Number(row.da_xem || 0),
+    ngay_tao: String(row.ngay_tao || ""),
+    ngay_cap_nhat: String(row.ngay_cap_nhat || ""),
+  };
+}
+
+async function collectOwnerGeminiKeysForAi(db, env, ownerUserId, sieuThiId, extraKeys = []) {
+  const keys = [];
+  const add = (k) => {
+    const clean = String(k || "").trim();
+    if (clean.length >= 20 && !keys.includes(clean)) keys.push(clean);
+  };
+  for (const k of Array.isArray(extraKeys) ? extraKeys : []) add(k);
+  if (db && ownerUserId) {
+    try {
+      const { results } = await db
+        .prepare(
+          `SELECT id, cai_dat FROM dmx_sieu_thi
+           WHERE nguoi_dung_id = ?
+           ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END ASC, ngay_cap_nhat DESC
+           LIMIT 6`
+        )
+        .bind(String(ownerUserId), String(sieuThiId || ""))
+        .all();
+      for (const r of results || []) {
+        const cd = safeJsonParse(r?.cai_dat, {}) || {};
+        add(cd.geminiApiKey);
+        add(cd.geminiApiKey2);
+        add(cd.geminiApiKey3);
+      }
+    } catch {}
+  }
+  add(env?.GEMINI_API_KEY);
+  return keys.slice(0, 6);
+}
+
+async function enqueueAiReportJob(env, params = {}) {
+  const db = env?.DB ? getDb(env) : null;
+  if (!db) return { job: null, cached: false };
+  await ensureAiReportJobsTable(db);
+
+  const loai = params.loai === "morning_briefing" ? "morning_briefing" : "secretary";
+  const vnNow = layGioVietNam();
+  const ngay = /^\d{4}-\d{2}-\d{2}$/.test(String(params.ngay || "").trim())
+    ? String(params.ngay).trim()
+    : vnNow.ngay;
+  const ownerUserId = loai === "morning_briefing" ? "" : String(params.nguoiDungId || "").trim();
+  const sieuThiId = loai === "morning_briefing" ? "" : String(params.sieuThiId || "").trim();
+  const fingerprint = String(params.fingerprint || "").trim().slice(0, 200);
+  const force = Boolean(params.force);
+  const notifyPush = params.notifyPush !== false;
+  const nowIso = new Date().toISOString();
+  const activeCutoffIso = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+
+  // 1. Tránh tạo trùng nếu đang có job pending/processing (< 3 phút) cho cùng mục tiêu
+  const activeExisting = await db
+    .prepare(
+      `SELECT * FROM dmx_ai_report_jobs
+       WHERE loai = ? AND nguoi_dung_id = ? AND sieu_thi_id = ? AND ngay = ?
+         AND status IN ('pending', 'processing') AND ngay_cap_nhat >= ?
+       ORDER BY ngay_tao DESC LIMIT 1`
+    )
+    .bind(loai, ownerUserId, sieuThiId, ngay, activeCutoffIso)
+    .first();
+  if (activeExisting?.id) {
+    return { job: serializeAiReportJobPublic(activeExisting), cached: false, alreadyRunning: true };
+  }
+
+  // 2. Nếu không ép chạy lại và đã có bản done khớp fingerprint (hoặc Bản tin Sáng hôm nay) -> trả ngay không cần chờ
+  if (!force) {
+    if (loai === "morning_briefing") {
+      await ensureMorningBriefingTable(db);
+      const existingBT = await db
+        .prepare("SELECT ngay, tieu_de, noi_dung, tom_tat, nguon, so_tin, tao_luc, ngay_cap_nhat FROM dmx_ban_tin_sang WHERE ngay = ? LIMIT 1")
+        .bind(ngay)
+        .first();
+      if (existingBT?.noi_dung) {
+        return {
+          job: {
+            id: `morning-${ngay}`,
+            loai: "morning_briefing",
+            nguoi_dung_id: "",
+            sieu_thi_id: "",
+            ten_sieu_thi: "",
+            ngay,
+            fingerprint: "",
+            status: "done",
+            tieu_de: existingBT.tieu_de,
+            noi_dung: existingBT.noi_dung,
+            tom_tat: existingBT.tom_tat,
+            nguon: existingBT.nguon,
+            so_tin: Number(existingBT.so_tin || 0),
+            loi: "",
+            da_xem: 1,
+            ngay_tao: existingBT.tao_luc,
+            ngay_cap_nhat: existingBT.ngay_cap_nhat,
+          },
+          cached: true,
+        };
+      }
+    } else if (fingerprint) {
+      const doneMatch = await db
+        .prepare(
+          `SELECT * FROM dmx_ai_report_jobs
+           WHERE loai = 'secretary' AND nguoi_dung_id = ? AND sieu_thi_id = ? AND ngay = ?
+             AND fingerprint = ? AND status = 'done' AND noi_dung <> ''
+           ORDER BY ngay_cap_nhat DESC LIMIT 1`
+        )
+        .bind(ownerUserId, sieuThiId, ngay, fingerprint)
+        .first();
+      if (doneMatch?.id) {
+        return { job: serializeAiReportJobPublic(doneMatch), cached: true };
+      }
+    }
+  }
+
+  let tenSieuThi = String(params.tenSieuThi || "").trim();
+  let preferredModel = String(params.preferredModel || "auto").trim();
+  let apiKeys = [];
+  if (loai === "morning_briefing") {
+    apiKeys = await collectSystemGeminiKeys(db, env);
+  } else {
+    apiKeys = await collectOwnerGeminiKeysForAi(db, env, ownerUserId, sieuThiId, params.extraApiKeys);
+    if (sieuThiId && ownerUserId) {
+      const stInfo = await db
+        .prepare("SELECT ten_sieu_thi, cai_dat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1")
+        .bind(sieuThiId, ownerUserId)
+        .first()
+        .catch(() => null);
+      if (stInfo?.ten_sieu_thi && !tenSieuThi) tenSieuThi = String(stInfo.ten_sieu_thi);
+      const cd = safeJsonParse(stInfo?.cai_dat, {}) || {};
+      if ((!preferredModel || preferredModel === "auto") && cd.geminiModel) {
+        preferredModel = String(cd.geminiModel).trim();
+      }
+    }
+  }
+
+  const payloadObj = params.summary && typeof params.summary === "object"
+    ? { summary: params.summary }
+    : {};
+  const jobId = crypto.randomUUID();
+
+  await db
+    .prepare(
+      `INSERT INTO dmx_ai_report_jobs
+        (id, loai, nguoi_dung_id, sieu_thi_id, ten_sieu_thi, ngay, fingerprint, payload_json, api_keys_json, preferred_model, status, tieu_de, noi_dung, tom_tat, nguon, so_tin, loi, da_xem, notify_push, ngay_tao, ngay_cap_nhat)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', '', '', '', 0, '', 0, ?, ?, ?)`
+    )
+    .bind(
+      jobId,
+      loai,
+      ownerUserId,
+      sieuThiId,
+      tenSieuThi,
+      ngay,
+      fingerprint,
+      JSON.stringify(payloadObj).slice(0, 48000),
+      JSON.stringify(apiKeys),
+      preferredModel || "auto",
+      notifyPush ? 1 : 0,
+      nowIso,
+      nowIso
+    )
+    .run();
+
+  return {
+    job: {
+      id: jobId,
+      loai,
+      nguoi_dung_id: ownerUserId,
+      sieu_thi_id: sieuThiId,
+      ten_sieu_thi: tenSieuThi,
+      ngay,
+      fingerprint,
+      status: "pending",
+      tieu_de: "",
+      noi_dung: "",
+      tom_tat: "",
+      nguon: "",
+      so_tin: 0,
+      loi: "",
+      da_xem: 0,
+      ngay_tao: nowIso,
+      ngay_cap_nhat: nowIso,
+    },
+    cached: false,
+  };
+}
+
+async function guiThongBaoPushBaoCaoAI(env, payload = {}) {
+  const secret = String(env?.DMX_SYNC_SECRET || "").trim();
+  if (!secret || secret.length < 16) return { ok: false, skipped: true };
+  const baseDmx275 = String(env?.DMX275_URL || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
+  try {
+    const res = await fetch(`${baseDmx275}/api/sync/morning-briefing-notify`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, ...data };
+  } catch (err) {
+    console.error("AI report push notify error", err);
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
 
 const MORNING_BRIEFING_MODELS = [
   "gemini-3.6-flash",
@@ -1400,6 +1671,7 @@ async function layBanTinSangHienTai(env, options = {}) {
   const { ngay = "", autoGenerate = false } = options || {};
   const db = getDb(env);
   await ensureMorningBriefingTable(db);
+  await ensureAiReportJobsTable(db);
 
   const vnNow = layGioVietNam();
   const todayYmd = vnNow.ngay;
@@ -1410,12 +1682,32 @@ async function layBanTinSangHienTai(env, options = {}) {
     .bind(targetYmd)
     .first();
 
+  let activeJob = null;
   if (!row && targetYmd === todayYmd) {
     const [hhStr, mmStr] = String(vnNow.gio || "00:00").split(":");
     const mins = (Number(hhStr) || 0) * 60 + (Number(mmStr) || 0);
     if (autoGenerate || mins >= 7 * 60 + 30) {
-      row = await taoVaThongBaoBanTinSang(env, { force: false, notifyPush: false });
+      const enq = await enqueueAiReportJob(env, {
+        loai: "morning_briefing",
+        ngay: todayYmd,
+        force: false,
+        notifyPush: true,
+      });
+      if (enq?.job && (enq.job.status === "pending" || enq.job.status === "processing")) {
+        activeJob = enq.job;
+      }
     }
+  } else {
+    const activeCutoff = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+    const running = await db
+      .prepare(
+        `SELECT * FROM dmx_ai_report_jobs
+         WHERE loai = 'morning_briefing' AND ngay = ? AND status IN ('pending', 'processing') AND ngay_cap_nhat >= ?
+         ORDER BY ngay_tao DESC LIMIT 1`
+      )
+      .bind(targetYmd, activeCutoff)
+      .first();
+    if (running?.id) activeJob = serializeAiReportJobPublic(running);
   }
 
   if (!row) {
@@ -1426,6 +1718,7 @@ async function layBanTinSangHienTai(env, options = {}) {
 
   return {
     briefing: row || null,
+    active_job: activeJob,
     ngay_hom_nay: todayYmd,
     la_hom_nay: Boolean(row && row.ngay === todayYmd),
   };
@@ -4735,6 +5028,188 @@ function mergeVpsScanResultIntoDay(curDuLieu, parsed, fallbackCheDo = "luy_ke", 
       }
 
       await db.batch(batchStmts);
+      // Sau khi VPS quét ảnh và gộp xong số liệu mới -> tự động đẩy 1 job Thư ký AI lên hàng đợi VPS phân tích ngầm
+      if (status === "done" && existing.nguoi_dung_id && existing.sieu_thi_id && /^\d{4}-\d{2}-\d{2}$/.test(String(existing.ngay || ""))) {
+        try {
+          await enqueueAiReportJob(env, {
+            loai: "secretary",
+            nguoiDungId: String(existing.nguoi_dung_id),
+            sieuThiId: String(existing.sieu_thi_id),
+            ngay: String(existing.ngay),
+            fingerprint: `scan:${id}`,
+            force: true,
+            notifyPush: true,
+          });
+        } catch (err) {
+          console.error("Auto-enqueue secretary AI job after VPS scan error", err);
+        }
+      }
+      return jsonResponse({ ok: true });
+    }
+
+    // 9. Hàng đợi Tổng hợp Báo cáo AI trên VPS (Thư ký Điều hành + Bản tin Sáng 07:30)
+    if (method === "POST" && path === "/api/vps/ai-jobs/claim") {
+      await ensureAiReportJobsTable(db);
+      const nowIso = new Date().toISOString();
+      const staleIso = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+      await db
+        .prepare("UPDATE dmx_ai_report_jobs SET status = 'pending', ngay_cap_nhat = ? WHERE status = 'processing' AND ngay_cap_nhat < ?")
+        .bind(nowIso, staleIso)
+        .run();
+
+      const row = await db
+        .prepare("SELECT * FROM dmx_ai_report_jobs WHERE status = 'pending' ORDER BY ngay_tao ASC LIMIT 1")
+        .first();
+      if (!row?.id) {
+        return jsonResponse({ job: null });
+      }
+      await db
+        .prepare("UPDATE dmx_ai_report_jobs SET status = 'processing', ngay_cap_nhat = ? WHERE id = ?")
+        .bind(nowIso, String(row.id))
+        .run();
+
+      const apiKeys = safeJsonParse(row.api_keys_json, []) || [];
+      const payload = safeJsonParse(row.payload_json, {}) || {};
+      let storeCaiDat = null;
+      let dayDuLieu = null;
+      let recentDays = [];
+
+      if (String(row.loai) === "secretary" && row.nguoi_dung_id && row.sieu_thi_id) {
+        const [stRow, daysRes] = await Promise.all([
+          db
+            .prepare("SELECT ten_sieu_thi, cai_dat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1")
+            .bind(String(row.sieu_thi_id), String(row.nguoi_dung_id))
+            .first()
+            .catch(() => null),
+          db
+            .prepare(
+              `SELECT ngay, du_lieu FROM dmx_du_lieu_ngay
+               WHERE nguoi_dung_id = ? AND sieu_thi_id = ? AND ngay LIKE ?
+               ORDER BY ngay DESC LIMIT 31`
+            )
+            .bind(String(row.nguoi_dung_id), String(row.sieu_thi_id), `${String(row.ngay || "").slice(0, 7)}%`)
+            .all()
+            .catch(() => ({ results: [] })),
+        ]);
+        storeCaiDat = safeJsonParse(stRow?.cai_dat, {}) || {};
+        const rows = Array.isArray(daysRes?.results) ? daysRes.results : [];
+        recentDays = rows.map((r) => ({ ngay: String(r.ngay), du_lieu: safeJsonParse(r.du_lieu, {}) || {} }));
+        dayDuLieu = recentDays.find((d) => d.ngay === String(row.ngay))?.du_lieu || recentDays[0]?.du_lieu || {};
+      }
+
+      return jsonResponse({
+        job: {
+          id: String(row.id),
+          loai: String(row.loai || "secretary"),
+          nguoi_dung_id: String(row.nguoi_dung_id || ""),
+          sieu_thi_id: String(row.sieu_thi_id || ""),
+          ten_sieu_thi: String(row.ten_sieu_thi || ""),
+          ngay: String(row.ngay || ""),
+          fingerprint: String(row.fingerprint || ""),
+          preferred_model: String(row.preferred_model || "auto"),
+          api_keys: Array.isArray(apiKeys) ? apiKeys : [],
+          payload,
+          store_cai_dat: storeCaiDat,
+          day_du_lieu: dayDuLieu,
+          recent_days: recentDays,
+        },
+      });
+    }
+
+    if (method === "POST" && path === "/api/vps/ai-jobs/complete") {
+      await ensureAiReportJobsTable(db);
+      const body = await request.json().catch(() => ({}));
+      const id = String(body?.id || "").trim();
+      if (!id) return jsonResponse({ loi: "Thiếu id job báo cáo AI." }, 400);
+
+      const existing = await db
+        .prepare("SELECT * FROM dmx_ai_report_jobs WHERE id = ? LIMIT 1")
+        .bind(id)
+        .first();
+      if (!existing?.id) return jsonResponse({ loi: "Không tìm thấy job báo cáo AI." }, 404);
+
+      const status = body?.status === "error" ? "error" : "done";
+      const tieuDe = String(body?.tieu_de || "").trim().slice(0, 220);
+      const noiDung = String(body?.noi_dung || "").trim().slice(0, 32000);
+      const tomTat = String(body?.tom_tat || "").trim().slice(0, 400);
+      const nguon = String(body?.nguon || "VPS AI").trim().slice(0, 120);
+      const soTin = Number(body?.so_tin || 0) || 0;
+      const loi = String(body?.loi || "").trim().slice(0, 800);
+      const nowIso = new Date().toISOString();
+
+      await db
+        .prepare(
+          `UPDATE dmx_ai_report_jobs
+           SET status = ?, tieu_de = ?, noi_dung = ?, tom_tat = ?, nguon = ?, so_tin = ?, loi = ?,
+               api_keys_json = '[]', payload_json = '{}', da_xem = 0, ngay_cap_nhat = ?
+           WHERE id = ?`
+        )
+        .bind(status, tieuDe, noiDung, tomTat, nguon, soTin, loi, nowIso, id)
+        .run();
+
+      const loai = String(existing.loai || "secretary");
+      const ngay = String(existing.ngay || layGioVietNam().ngay);
+
+      if (status === "done" && noiDung && loai === "morning_briefing") {
+        await ensureMorningBriefingTable(db);
+        await db
+          .prepare(
+            `INSERT INTO dmx_ban_tin_sang (ngay, tieu_de, noi_dung, tom_tat, nguon, so_tin, tao_luc, ngay_cap_nhat)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(ngay) DO UPDATE SET
+               tieu_de = excluded.tieu_de,
+               noi_dung = excluded.noi_dung,
+               tom_tat = excluded.tom_tat,
+               nguon = excluded.nguon,
+               so_tin = excluded.so_tin,
+               ngay_cap_nhat = excluded.ngay_cap_nhat`
+          )
+          .bind(
+            ngay,
+            tieuDe || `☀️ Bản tin Sáng 07:30 — ${formatIsoDateVN(ngay)}`,
+            noiDung,
+            tomTat || extractMorningBriefingSummary(noiDung, formatIsoDateVN(ngay)),
+            nguon,
+            soTin,
+            nowIso,
+            nowIso
+          )
+          .run();
+      }
+
+      // Bắn Web Push thông báo về điện thoại/máy tính ngay khi VPS hoàn tất
+      if (status === "done" && noiDung && Number(existing.notify_push) === 1) {
+        if (loai === "morning_briefing") {
+          await guiThongBaoPushBaoCaoAI(env, {
+            scope: "all",
+            ngay,
+            tieu_de: tieuDe || `☀️ Bản tin Sáng 07:30 — ${formatIsoDateVN(ngay)}`,
+            tom_tat: tomTat || extractMorningBriefingSummary(noiDung, formatIsoDateVN(ngay)),
+            url: "/#hub-morning",
+            tag: `dmx-morning-${ngay}`,
+          });
+        } else if (existing.nguoi_dung_id) {
+          const ownerRow = await db
+            .prepare("SELECT username FROM dmx_users WHERE id = ? LIMIT 1")
+            .bind(String(existing.nguoi_dung_id))
+            .first()
+            .catch(() => null);
+          const tenantUsername = normalizeDmxUsername(ownerRow?.username || "");
+          if (tenantUsername) {
+            const stName = String(existing.ten_sieu_thi || "Siêu thị ĐMX");
+            await guiThongBaoPushBaoCaoAI(env, {
+              scope: "tenant",
+              tenant_username: tenantUsername,
+              ngay,
+              tieu_de: tieuDe || `🤖 Trợ lý AI đã phân tích xong — ${stName}`,
+              tom_tat: tomTat || `Đã tổng hợp Doanh thu, Thi đua, Nhân sự & Kế hoạch ngày ${formatIsoDateVN(ngay)}. Chạm để xem chi tiết.`,
+              url: "/#hub-overview",
+              tag: `dmx-ai-sec-${existing.sieu_thi_id || "st"}-${ngay}`,
+            });
+          }
+        }
+      }
+
       return jsonResponse({ ok: true });
     }
 
@@ -6139,7 +6614,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
       }
     }
 
-    // --- 2D. BẢN TIN SÁNG 07:30 (CÔNG NGHỆ ĐMX, THỜI SỰ HÔM QUA & HOT TREND) ---
+    // --- 2D. BẢN TIN SÁNG 07:30 & HÀNG ĐỢI BÁO CÁO AI TRÊN VPS ---
     if (path === "/api/dmx/morning-briefing" && method === "GET") {
       const ngayParam = String(url.searchParams.get("ngay") || "").trim();
       const autoParam = url.searchParams.get("auto") === "1";
@@ -6150,14 +6625,134 @@ async function handleDmxApi(request, env, url, ctx = null) {
     if (path === "/api/dmx/morning-briefing/generate" && method === "POST") {
       const body = await request.json().catch(() => ({}));
       const notifyPush = Boolean(body?.notify_push && user.laAdmin);
-      const row = await taoVaThongBaoBanTinSang(env, { force: true, notifyPush });
+      const enq = await enqueueAiReportJob(env, {
+        loai: "morning_briefing",
+        force: true,
+        notifyPush,
+      });
       const vnNow = layGioVietNam();
       return jsonResponse({
         ok: true,
-        briefing: row,
+        queued: true,
+        job: enq.job,
         ngay_hom_nay: vnNow.ngay,
-        la_hom_nay: Boolean(row && row.ngay === vnNow.ngay),
       });
+    }
+
+    if (path.startsWith("/api/dmx/ai-reports/")) {
+      const db = getDb(env);
+      await ensureAiReportJobsTable(db);
+      const nowIso = new Date().toISOString();
+
+      if (method === "POST" && path === "/api/dmx/ai-reports/enqueue") {
+        const body = await request.json().catch(() => ({}));
+        const loai = body?.loai === "morning_briefing" ? "morning_briefing" : "secretary";
+        let ownerUid = user.id;
+        let sid = "";
+        let tenST = String(body?.ten_sieu_thi || "").trim();
+        if (loai === "secretary") {
+          const reqSid = String(body?.sieu_thi_id || request.headers.get("x-dmx-store-id") || "").trim();
+          const access = await resolveStoreAccess(env, user, reqSid);
+          if (!access) return jsonResponse({ loi: "Không tìm thấy siêu thị hợp lệ." }, 404);
+          ownerUid = access.ownerUserId;
+          sid = access.sieuThiId;
+        }
+        const enq = await enqueueAiReportJob(env, {
+          loai,
+          nguoiDungId: ownerUid,
+          sieuThiId: sid,
+          tenSieuThi: tenST,
+          ngay: String(body?.ngay || "").trim(),
+          fingerprint: String(body?.fingerprint || "").trim(),
+          summary: body?.summary && typeof body.summary === "object" ? body.summary : null,
+          preferredModel: String(body?.preferred_model || "auto"),
+          force: Boolean(body?.force),
+          notifyPush: true,
+        });
+        return jsonResponse({
+          ok: true,
+          queued: !enq.cached,
+          cached: Boolean(enq.cached),
+          job: enq.job,
+        });
+      }
+
+      if (method === "GET" && path === "/api/dmx/ai-reports/latest") {
+        const loai = url.searchParams.get("loai") === "morning_briefing" ? "morning_briefing" : "secretary";
+        const ngayParam = String(url.searchParams.get("ngay") || layGioVietNam().ngay).trim();
+        const activeCutoff = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+        if (loai === "morning_briefing") {
+          const data = await layBanTinSangHienTai(env, { ngay: ngayParam, autoGenerate: false });
+          return jsonResponse({ ok: true, ...data });
+        }
+        const reqSid = String(url.searchParams.get("sieu_thi_id") || request.headers.get("x-dmx-store-id") || "").trim();
+        const access = await resolveStoreAccess(env, user, reqSid);
+        if (!access) return jsonResponse({ ok: true, latest_done: null, active_job: null });
+
+        const [doneRow, activeRow] = await Promise.all([
+          db
+            .prepare(
+              `SELECT * FROM dmx_ai_report_jobs
+               WHERE loai = 'secretary' AND nguoi_dung_id = ? AND sieu_thi_id = ? AND ngay = ?
+                 AND status = 'done' AND noi_dung <> ''
+               ORDER BY ngay_cap_nhat DESC LIMIT 1`
+            )
+            .bind(access.ownerUserId, access.sieuThiId, ngayParam)
+            .first(),
+          db
+            .prepare(
+              `SELECT * FROM dmx_ai_report_jobs
+               WHERE loai = 'secretary' AND nguoi_dung_id = ? AND sieu_thi_id = ? AND ngay = ?
+                 AND status IN ('pending', 'processing') AND ngay_cap_nhat >= ?
+               ORDER BY ngay_tao DESC LIMIT 1`
+            )
+            .bind(access.ownerUserId, access.sieuThiId, ngayParam, activeCutoff)
+            .first(),
+        ]);
+        return jsonResponse({
+          ok: true,
+          latest_done: serializeAiReportJobPublic(doneRow),
+          active_job: serializeAiReportJobPublic(activeRow),
+        });
+      }
+
+      if (method === "GET" && path === "/api/dmx/ai-reports/latest-unread") {
+        const activeCutoff = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+        const [unread, activeCnt] = await Promise.all([
+          db
+            .prepare(
+              `SELECT * FROM dmx_ai_report_jobs
+               WHERE loai = 'secretary' AND nguoi_dung_id = ? AND da_xem = 0 AND status IN ('done', 'error')
+               ORDER BY ngay_cap_nhat DESC LIMIT 1`
+            )
+            .bind(user.id)
+            .first(),
+          db
+            .prepare(
+              `SELECT COUNT(*) AS cnt FROM dmx_ai_report_jobs
+               WHERE (nguoi_dung_id = ? OR loai = 'morning_briefing')
+                 AND status IN ('pending', 'processing') AND ngay_cap_nhat >= ?`
+            )
+            .bind(user.id, activeCutoff)
+            .first(),
+        ]);
+        return jsonResponse({
+          ok: true,
+          job: serializeAiReportJobPublic(unread),
+          pending_count: Number(activeCnt?.cnt || 0),
+        });
+      }
+
+      if (method === "POST" && path === "/api/dmx/ai-reports/ack") {
+        const body = await request.json().catch(() => ({}));
+        const jobId = String(body?.job_id || "").trim();
+        if (!jobId) return jsonResponse({ loi: "Thiếu job_id." }, 400);
+        await db
+          .prepare("UPDATE dmx_ai_report_jobs SET da_xem = 1, ngay_cap_nhat = ? WHERE id = ? AND (nguoi_dung_id = ? OR loai = 'morning_briefing')")
+          .bind(nowIso, jobId, user.id)
+          .run();
+        return jsonResponse({ ok: true });
+      }
     }
 
     // --- 3. ADMIN USER MANAGEMENT ROUTES (CHỈ ADMIN ĐƯỢC XÁC MINH PHÍA SERVER - D1) ---
@@ -9347,14 +9942,26 @@ async function handleWebHubBridgeApi(request, env, url) {
 
       if (action === "morning_briefing_generate") {
         const notifyPush = Boolean(body?.notify_push);
-        const row = await taoVaThongBaoBanTinSang(env, { force: true, notifyPush });
+        const enq = await enqueueAiReportJob(env, {
+          loai: "morning_briefing",
+          force: true,
+          notifyPush,
+        });
         const vnNow = layGioVietNam();
         return jsonResponse({
           ok: true,
-          briefing: row,
+          queued: true,
+          job: enq.job,
           ngay_hom_nay: vnNow.ngay,
-          la_hom_nay: Boolean(row && row.ngay === vnNow.ngay),
         });
+      }
+
+      if (action === "ai_report_status") {
+        await ensureAiReportJobsTable(db);
+        const jobId = String(body?.job_id || "").trim();
+        if (!jobId) return jsonResponse({ loi: "Thiếu job_id." }, 400);
+        const row = await db.prepare("SELECT * FROM dmx_ai_report_jobs WHERE id = ? LIMIT 1").bind(jobId).first();
+        return jsonResponse({ ok: true, job: serializeAiReportJobPublic(row) });
       }
 
       const tenant = normalizeDmxUsername(body?.tenant_id || "dung") || "dung";
@@ -10028,6 +10635,65 @@ async function handleWebHubBridgeApi(request, env, url) {
           .first();
         if (!job?.id) return jsonResponse({ loi: "Không tìm thấy phiên quét." }, 404);
         return jsonResponse({ ok: true, job });
+      }
+
+      if (action === "ai_report_enqueue") {
+        const reqSid = String(body?.store_id || "").trim();
+        const access = await resolveStoreAccess(env, virtualUser, reqSid);
+        if (!access) return jsonResponse({ loi: "Không tìm thấy siêu thị hợp lệ." }, 404);
+        const enq = await enqueueAiReportJob(env, {
+          loai: "secretary",
+          nguoiDungId: access.ownerUserId,
+          sieuThiId: access.sieuThiId,
+          tenSieuThi: String(body?.store_name || ""),
+          ngay: String(body?.ngay || "").trim(),
+          fingerprint: String(body?.fingerprint || "").trim(),
+          summary: body?.summary && typeof body.summary === "object" ? body.summary : null,
+          extraApiKeys: Array.isArray(body?.fallback_api_keys) ? body.fallback_api_keys : [],
+          preferredModel: String(body?.preferred_model || "auto"),
+          force: Boolean(body?.force),
+          notifyPush: true,
+        });
+        return jsonResponse({
+          ok: true,
+          queued: !enq.cached,
+          cached: Boolean(enq.cached),
+          job: enq.job,
+        });
+      }
+
+      if (action === "ai_report_latest") {
+        await ensureAiReportJobsTable(db);
+        const reqSid = String(body?.store_id || "").trim();
+        const access = await resolveStoreAccess(env, virtualUser, reqSid);
+        if (!access) return jsonResponse({ ok: true, latest_done: null, active_job: null });
+        const ngayParam = String(body?.ngay || layGioVietNam().ngay).trim();
+        const activeCutoff = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+        const [doneRow, activeRow] = await Promise.all([
+          db
+            .prepare(
+              `SELECT * FROM dmx_ai_report_jobs
+               WHERE loai = 'secretary' AND nguoi_dung_id = ? AND sieu_thi_id = ? AND ngay = ?
+                 AND status = 'done' AND noi_dung <> ''
+               ORDER BY ngay_cap_nhat DESC LIMIT 1`
+            )
+            .bind(access.ownerUserId, access.sieuThiId, ngayParam)
+            .first(),
+          db
+            .prepare(
+              `SELECT * FROM dmx_ai_report_jobs
+               WHERE loai = 'secretary' AND nguoi_dung_id = ? AND sieu_thi_id = ? AND ngay = ?
+                 AND status IN ('pending', 'processing') AND ngay_cap_nhat >= ?
+               ORDER BY ngay_tao DESC LIMIT 1`
+            )
+            .bind(access.ownerUserId, access.sieuThiId, ngayParam, activeCutoff)
+            .first(),
+        ]);
+        return jsonResponse({
+          ok: true,
+          latest_done: serializeAiReportJobPublic(doneRow),
+          active_job: serializeAiReportJobPublic(activeRow),
+        });
       }
 
       return jsonResponse({ loi: "Action bridge không hợp lệ." }, 400);

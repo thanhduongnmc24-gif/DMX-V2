@@ -2490,48 +2490,36 @@ test("Unified Web Hub Bridge on Worker: dmx_du_lieu_ngay_ver tracking, regular o
   assert.equal(importedUser.ma_nv, "24939");
 });
 
-test("07:30 VN cron generates Morning Briefing (Tech/DMX + World + Trends), triggers Web Push, and serves App iOS & Web Hub bridge", async () => {
+test("VPS AI Reports Queue: 07:30 Morning Briefing + Executive Secretary enqueue, VPS claim/complete, Web Push, App iOS latest-unread & ack", async () => {
   const DB = createTestD1();
   const SYNC_SECRET = "test-sync-secret-morning-briefing-2026";
+  const VPS_SECRET = "test-vps-secret-ai-reports-2026";
   const env = {
     DB,
     JWT_SECRET,
     DMX_ADMIN_INIT_PASS: "Admin#2026",
     DMX_SYNC_SECRET: SYNC_SECRET,
+    VPS_R2_UPLOAD_SECRET: VPS_SECRET,
     DMX275_URL: "https://dmx275.example",
     GEMINI_API_KEY: "AIzaSyTestMorningBriefingKey1234567890",
   };
   const admin = (await loginAs(env, "duongnt", "Admin#2026")).data;
 
-  const pushCalls = [];
-  const fakeRss = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>
-    <item><title><![CDATA[Samsung ra mắt TV AI mới tại Việt Nam]]></title><description>Công nghệ xử lý hình ảnh mới</description></item>
-    <item><title>Giá vàng thế giới biến động mạnh phiên hôm qua</title><description>Kinh tế toàn cầu chú ý</description></item>
-    <item><title>iphone 18</title><ht:approx_traffic>50K+</ht:approx_traffic><ht:news_item><ht:news_item_title>Rò rỉ thiết kế mới</ht:news_item_title></ht:news_item></item>
-  </channel></rss>`;
-  const fakeAiBody = [
-    "📱 1. CÔNG NGHỆ, GIA DỤNG & THỊ TRƯỜNG ĐIỆN MÁY (LIÊN QUAN ĐMX)",
-    "• Samsung ra mắt dòng TV AI mới tối ưu tiết kiệm điện và nâng cấp hình ảnh 4K tại Việt Nam.",
-    "",
-    "🌍 2. TIN NỔI BẬT HÔM QUA — THẾ GIỚI, CHÍNH TRỊ, KINH TẾ & XÃ HỘI",
-    "• Giá vàng thế giới biến động mạnh trong phiên giao dịch hôm qua trước thông tin kinh tế mới.",
-    "",
-    "🔥 3. TOP TRENDING CÁC NỀN TẢNG & HOT SEARCH VIỆT NAM",
-    "• iphone 18 (50K+ tìm kiếm) — Rò rỉ thiết kế mới đang gây sốt trên mạng xã hội Việt Nam.",
-    "",
-    "💡 4. GỢI Ý GÓC TƯ VẤN & ĐĂNG BÀI BẮT TREND HÔM NAY CHO ĐỘI NGŨ ĐMX",
-    "• Mở lời với khách về ưu đãi nâng cấp TV AI mới và làm video ngắn bắt trend công nghệ.",
-  ].join("\n");
+  // Tạo sẵn 1 siêu thị cho admin
+  const storesRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/stores", {
+      method: "GET",
+      headers: { Authorization: `Bearer ${admin.access_token}` },
+    }),
+    env,
+    {}
+  );
+  const storeId = (await storesRes.json()).sieuThi[0].id;
 
+  const pushCalls = [];
   const oldFetch = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     const u = String(typeof url === "string" ? url : url.url);
-    if (u.startsWith("https://generativelanguage.googleapis.com/")) {
-      return new Response(
-        JSON.stringify({ candidates: [{ content: { parts: [{ text: fakeAiBody }] } }] }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      );
-    }
     if (u === "https://dmx275.example/api/sync/morning-briefing-notify") {
       pushCalls.push({
         auth: init.headers?.Authorization || init.headers?.authorization || "",
@@ -2539,21 +2527,56 @@ test("07:30 VN cron generates Morning Briefing (Tech/DMX + World + Trends), trig
       });
       return new Response(JSON.stringify({ ok: true, sent: 5 }), { status: 200 });
     }
-    return new Response(fakeRss, { status: 200, headers: { "Content-Type": "application/rss+xml" } });
+    throw new Error(`Unexpected external fetch: ${u}`);
   };
 
   try {
+    // 1. 07:30 VN cron enqueues morning_briefing onto VPS queue (ZERO external fetch inside Worker!)
     const waitTasks = [];
     await worker.scheduled({ cron: "30 0 * * *" }, env, { waitUntil: (p) => waitTasks.push(p) });
     await Promise.all(waitTasks);
 
-    // 1. Web Push notification triggered at 07:30 with DMX_SYNC_SECRET
+    // 2. VPS claims morning_briefing job
+    const claimMorningRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/vps/ai-jobs/claim", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${VPS_SECRET}`, "Content-Type": "application/json" },
+        body: "{}",
+      }),
+      env,
+      {}
+    );
+    assert.equal(claimMorningRes.status, 200);
+    const morningJob = (await claimMorningRes.json()).job;
+    assert.ok(morningJob?.id);
+    assert.equal(morningJob.loai, "morning_briefing");
+    assert.equal(morningJob.api_keys.includes("AIzaSyTestMorningBriefingKey1234567890"), true);
+
+    // 3. VPS completes morning_briefing -> saves to dmx_ban_tin_sang + fires global Web Push
+    const completeMorningRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/vps/ai-jobs/complete", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${VPS_SECRET}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: morningJob.id,
+          status: "done",
+          tieu_de: "☀️ Bản tin Sáng 07:30 — 19/12/2026",
+          noi_dung: "📱 1. CÔNG NGHỆ, GIA DỤNG & ĐIỆN MÁY\n• TV AI mới ra mắt\n🔥 3. TOP TRENDING\n• Hot Search VN",
+          tom_tat: "TV AI mới ra mắt • Hot Search VN",
+          nguon: "VPS Gemini (gemini-3.6-flash)",
+          so_tin: 42,
+        }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(completeMorningRes.status, 200);
     assert.equal(pushCalls.length, 1);
     assert.equal(pushCalls[0].auth, `Bearer ${SYNC_SECRET}`);
-    assert.match(pushCalls[0].body.tieu_de, /Bản tin Sáng 07:30/);
-    assert.ok(pushCalls[0].body.tom_tat.length > 20);
+    assert.equal(pushCalls[0].body.scope, "all");
+    assert.equal(pushCalls[0].body.url, "/#hub-morning");
 
-    // 2. App iOS GET /api/dmx/morning-briefing returns saved today briefing
+    // 4. App iOS GET /api/dmx/morning-briefing & Web Hub bridge morning_briefing_get return saved briefing
     const appRes = await worker.fetch(
       new Request("https://dmx-line-bot.example/api/dmx/morning-briefing", {
         method: "GET",
@@ -2562,14 +2585,11 @@ test("07:30 VN cron generates Morning Briefing (Tech/DMX + World + Trends), trig
       env,
       {}
     );
-    assert.equal(appRes.status, 200);
     const appData = await appRes.json();
     assert.equal(appData.ok, true);
     assert.equal(appData.la_hom_nay, true);
     assert.match(appData.briefing.noi_dung, /CÔNG NGHỆ, GIA DỤNG/);
-    assert.match(appData.briefing.noi_dung, /TOP TRENDING/);
 
-    // 3. Web Hub bridge action morning_briefing_get returns same briefing
     const bridgeRes = await worker.fetch(
       new Request("https://dmx-line-bot.example/api/dmx/web-hub/bridge", {
         method: "POST",
@@ -2579,11 +2599,103 @@ test("07:30 VN cron generates Morning Briefing (Tech/DMX + World + Trends), trig
       env,
       {}
     );
-    assert.equal(bridgeRes.status, 200);
     const bridgeData = await bridgeRes.json();
     assert.equal(bridgeData.ok, true);
-    assert.equal(bridgeData.la_hom_nay, true);
     assert.equal(bridgeData.briefing.ngay, appData.briefing.ngay);
+
+    // 5. App iOS enqueues Executive Secretary AI report onto VPS (<100ms, non-blocking)
+    const enqSecRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/ai-reports/enqueue", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          loai: "secretary",
+          sieu_thi_id: storeId,
+          ten_sieu_thi: "ĐMX 275 Quang Trung",
+          ngay: "2026-12-19",
+          fingerprint: "fp-test-1",
+          summary: { dtQD: 8163, targetQD: 11481, soMonDat: 9, tongMon: 21 },
+          force: true,
+        }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(enqSecRes.status, 200);
+    const enqSecData = await enqSecRes.json();
+    assert.equal(enqSecData.queued, true);
+    assert.ok(enqSecData.job?.id);
+
+    // 6. VPS claims & completes Executive Secretary job -> triggers tenant Web Push + App iOS unread popup
+    const claimSecRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/vps/ai-jobs/claim", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${VPS_SECRET}`, "Content-Type": "application/json" },
+        body: "{}",
+      }),
+      env,
+      {}
+    );
+    const secJob = (await claimSecRes.json()).job;
+    assert.equal(secJob.id, enqSecData.job.id);
+    assert.equal(secJob.loai, "secretary");
+
+    const compSecRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/vps/ai-jobs/complete", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${VPS_SECRET}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: secJob.id,
+          status: "done",
+          tieu_de: "🤖 Trợ lý AI đã phân tích xong — ĐMX 275 Quang Trung",
+          noi_dung: "📊 1. ĐÁNH GIÁ DOANH THU\n• Lũy kế đạt 8.163/11.481 tr\n🎯 4. VIỆC CẦN LÀM NGAY\n• Chốt các ngành sát đích.",
+          tom_tat: "Lũy kế đạt 8.163/11.481 tr • Chốt các ngành sát đích.",
+          nguon: "VPS Gemini (gemini-3.6-flash)",
+        }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(compSecRes.status, 200);
+    assert.equal(pushCalls.length, 2);
+    assert.equal(pushCalls[1].body.scope, "tenant");
+    assert.equal(pushCalls[1].body.tenant_username, "duongnt");
+    assert.equal(pushCalls[1].body.url, "/#hub-overview");
+
+    // 7. App iOS latest-unread returns the finished report & ack clears it
+    const unreadRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/ai-reports/latest-unread", {
+        method: "GET",
+        headers: { Authorization: `Bearer ${admin.access_token}` },
+      }),
+      env,
+      {}
+    );
+    const unreadData = await unreadRes.json();
+    assert.equal(unreadData.job?.id, secJob.id);
+    assert.match(unreadData.job?.noi_dung, /ĐÁNH GIÁ DOANH THU/);
+
+    const ackRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/ai-reports/ack", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ job_id: secJob.id }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(ackRes.status, 200);
+    const unreadAfter = await (
+      await worker.fetch(
+        new Request("https://dmx-line-bot.example/api/dmx/ai-reports/latest-unread", {
+          method: "GET",
+          headers: { Authorization: `Bearer ${admin.access_token}` },
+        }),
+        env,
+        {}
+      )
+    ).json();
+    assert.equal(unreadAfter.job, null);
   } finally {
     globalThis.fetch = oldFetch;
   }

@@ -223,13 +223,13 @@ final class DichVuGeminiAI {
     /// Không nhúng sẵn API Key mặc định vào mã nguồn (người dùng tự nhập Key cá nhân trong Cài đặt).
     static let khoaMacDinh = ""
 
-    /// Ưu tiên Gemini 3.5 / 3.6 Flash ổn định trên Free Tier, dự phòng 3.5 Flash-Lite, 3.7 Flash và 2.5 Flash.
+    /// Ưu tiên Gemini Flash 3.x (bỏ hoàn toàn Gemini 2.5 đã ngừng hoạt động).
     static let cacModelMienPhi: [(ma: String, ten: String)] = [
-        ("gemini-3.5-flash", "Gemini 3.5 Flash"),
         ("gemini-3.6-flash", "Gemini 3.6 Flash"),
         ("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"),
+        ("gemini-3.5-flash", "Gemini 3.5 Flash"),
         ("gemini-3.7-flash", "Gemini 3.7 Flash"),
-        ("gemini-2.5-flash", "Gemini 2.5 Flash")
+        ("gemini-flash-latest", "Gemini Flash Latest")
     ]
 
     /// Các gợi ý yêu cầu nhanh để người dùng bấm 1 chạm khi xuất báo cáo / Excel / PowerPoint
@@ -889,7 +889,7 @@ final class DichVuGeminiAI {
             return
         }
 
-        var req = URLRequest(url: url, timeoutInterval: 32)
+        var req = URLRequest(url: url, timeoutInterval: 18)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
 

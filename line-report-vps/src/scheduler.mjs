@@ -23,6 +23,17 @@ async function loadGeminiScannerMod() {
   }
   return cachedGeminiScannerMod;
 }
+
+let cachedAiReportsMod = undefined;
+async function loadAiReportsMod() {
+  if (cachedAiReportsMod !== undefined) return cachedAiReportsMod;
+  try {
+    cachedAiReportsMod = await import("./ai-reports.mjs");
+  } catch {
+    cachedAiReportsMod = null;
+  }
+  return cachedAiReportsMod;
+}
 import {
   buildMentionPayload,
   extractIncomingMentions,
@@ -1915,6 +1926,16 @@ async function runSingleTick() {
     }
   } catch (err) {
     console.error("VPS_SCAN_JOB_TICK_ERROR:", err?.message || err);
+  }
+
+  // 0b. Xử lý các job Báo cáo AI (Thư ký Điều hành & Bản tin Sáng 07:30) trên hàng đợi VPS
+  try {
+    const aiReportsMod = await loadAiReportsMod();
+    if (aiReportsMod?.processNextVpsAiReportJob) {
+      await aiReportsMod.processNextVpsAiReportJob();
+    }
+  } catch (err) {
+    console.error("VPS_AI_REPORT_TICK_ERROR:", err?.message || err);
   }
 
   // 2. Gửi báo cáo riêng (DM) cho tài khoản gắn nhóm đối với các tin @tag đã quá hạn chưa có người trả lời

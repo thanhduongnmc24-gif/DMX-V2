@@ -37,6 +37,10 @@ import UserNotifications
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                 NotificationCenter.default.post(name: .moBanTinSangDMX, object: nil)
             }
+        } else if id.hasPrefix("dmx.baoCaoAI.") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                NotificationCenter.default.post(name: .moBaoCaoThuKyAIDMX, object: nil)
+            }
         }
         completionHandler()
     }
