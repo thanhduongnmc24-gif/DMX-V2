@@ -951,11 +951,485 @@ export default {
     return new Response("OK", { status: 200 });
   },
 
-  async scheduled(_controller, env, ctx) {
+  async scheduled(controller, env, ctx) {
+    const cronExpr = String(controller?.cron || "").trim();
+    if (cronExpr === "30 0 * * *") {
+      ctx.waitUntil(taoVaThongBaoBanTinSang(env, { force: true, notifyPush: true }));
+      return;
+    }
     // Bot OA chỉ trả lời lệnh tương tác; gửi ảnh theo lịch, văn bản theo lịch và nhắc @tag chưa trả lời do Bot VPS đảm nhiệm.
     ctx.waitUntil(donDuLieuTamHetHan(env));
   },
 };
+
+const MORNING_BRIEFING_MODELS = [
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.5-flash",
+  "gemini-3.7-flash",
+  "gemini-flash-latest",
+];
+
+const morningBriefingTableReadyDbs = new WeakSet();
+
+async function ensureMorningBriefingTable(db) {
+  if (!db || morningBriefingTableReadyDbs.has(db)) return;
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS dmx_ban_tin_sang (
+        ngay TEXT PRIMARY KEY,
+        tieu_de TEXT NOT NULL DEFAULT '',
+        noi_dung TEXT NOT NULL DEFAULT '',
+        tom_tat TEXT NOT NULL DEFAULT '',
+        nguon TEXT NOT NULL DEFAULT 'gemini',
+        so_tin INTEGER NOT NULL DEFAULT 0,
+        tao_luc TEXT NOT NULL DEFAULT '',
+        ngay_cap_nhat TEXT NOT NULL DEFAULT ''
+      )`
+    )
+    .run();
+  morningBriefingTableReadyDbs.add(db);
+}
+
+const HTML_ENTITY_MAP = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  ndash: "–",
+  mdash: "—",
+  lsquo: "‘",
+  rsquo: "’",
+  ldquo: "“",
+  rdquo: "”",
+  hellip: "…",
+  agrave: "à", aacute: "á", acirc: "â", atilde: "ã",
+  Agrave: "À", Aacute: "Á", Acirc: "Â", Atilde: "Ã",
+  egrave: "è", eacute: "é", ecirc: "ê",
+  Egrave: "È", Eacute: "É", Ecirc: "Ê",
+  igrave: "ì", iacute: "í",
+  Igrave: "Ì", Iacute: "Í",
+  ograve: "ò", oacute: "ó", ocirc: "ô", otilde: "õ",
+  Ograve: "Ò", Oacute: "Ó", Ocirc: "Ô", Otilde: "Õ",
+  ugrave: "ù", uacute: "ú",
+  Ugrave: "Ù", Uacute: "Ú",
+  yacute: "ý", Yacute: "Ý",
+};
+
+function decodeHtmlBriefingText(raw) {
+  const s = String(raw || "")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const cp = parseInt(hex, 16);
+      return Number.isFinite(cp) ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const cp = parseInt(dec, 10);
+      return Number.isFinite(cp) ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&([a-zA-Z]+);/g, (full, name) => (Object.prototype.hasOwnProperty.call(HTML_ENTITY_MAP, name) ? HTML_ENTITY_MAP[name] : full));
+  return s.replace(/\s+/g, " ").trim();
+}
+
+function parseRssFeedItems(xml, sourceLabel, maxItems = 8) {
+  const items = [];
+  const itemRe = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+  let m;
+  const seen = new Set();
+  while ((m = itemRe.exec(String(xml || ""))) !== null && items.length < maxItems) {
+    const block = m[1] || "";
+    const pick = (tag) => {
+      const r = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i").exec(block);
+      return r ? decodeHtmlBriefingText(r[1]) : "";
+    };
+    const title = pick("title");
+    if (!title) continue;
+    const key = title.toLowerCase().slice(0, 80);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const desc = pick("description").slice(0, 220);
+    const pubDate = pick("pubDate");
+    const traffic = pick("ht:approx_traffic");
+    const newsTitle = pick("ht:news_item_title").slice(0, 180);
+    items.push({
+      title: title.slice(0, 180),
+      desc,
+      pubDate,
+      source: sourceLabel,
+      ...(traffic ? { traffic } : {}),
+      ...(newsTitle ? { newsTitle } : {}),
+    });
+  }
+  return items;
+}
+
+async function fetchSingleRss(url, sourceLabel, maxItems) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 6500);
+  try {
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; DMXMorningBriefing/1.0)",
+        Accept: "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
+      },
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return [];
+    const xml = await res.text();
+    return parseRssFeedItems(xml, sourceLabel, maxItems);
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchMorningNewsDigest() {
+  const feedDefs = [
+    // Nhóm 1: Công nghệ, Gia dụng, Điện máy & Điện Máy Xanh
+    { group: "tech", label: "VnExpress Số Hóa", max: 7, url: "https://vnexpress.net/rss/so-hoa.rss" },
+    { group: "tech", label: "Thanh Niên Công nghệ", max: 6, url: "https://thanhnien.vn/rss/cong-nghe.rss" },
+    { group: "tech", label: "Tuổi Trẻ Nhịp sống số", max: 6, url: "https://tuoitre.vn/rss/nhip-song-so.rss" },
+    {
+      group: "tech",
+      label: "Tin Điện máy & Gia dụng",
+      max: 10,
+      url: "https://news.google.com/rss/search?q=%C4%91i%E1%BB%87n+m%C3%A1y+xanh+OR+tivi+OR+t%E1%BB%A7+l%E1%BA%A1nh+OR+%C4%91i%E1%BB%81u+h%C3%B2a+OR+gia+d%E1%BB%A5ng+OR+%C4%91i%E1%BB%87n+tho%E1%BA%A1i+when:2d&hl=vi&gl=VN&ceid=VN:vi",
+    },
+    // Nhóm 2: Thời sự hôm qua — Thế giới, Chính trị, Kinh tế, Xã hội
+    { group: "world", label: "VnExpress Nổi bật", max: 7, url: "https://vnexpress.net/rss/tin-noi-bat.rss" },
+    { group: "world", label: "VnExpress Thế giới", max: 7, url: "https://vnexpress.net/rss/the-gioi.rss" },
+    { group: "world", label: "VnExpress Kinh doanh", max: 6, url: "https://vnexpress.net/rss/kinh-doanh.rss" },
+    { group: "world", label: "Google News VN", max: 6, url: "https://news.google.com/rss?hl=vi&gl=VN&ceid=VN:vi" },
+    // Nhóm 3: Top Trending & Hot Search VN
+    { group: "trends", label: "Google Hot Search VN", max: 10, url: "https://trends.google.com/trending/rss?geo=VN" },
+    {
+      group: "trends",
+      label: "Xu hướng Mạng Xã Hội",
+      max: 8,
+      url: "https://news.google.com/rss/search?q=(%22hot+trend%22+OR+%22xu+h%C6%B0%E1%BB%9Bng%22+OR+TikTok+OR+viral+OR+%22g%C3%A2y+s%E1%BB%91t%22)+when:2d&hl=vi&gl=VN&ceid=VN:vi",
+    },
+  ];
+
+  const settled = await Promise.allSettled(feedDefs.map((f) => fetchSingleRss(f.url, f.label, f.max)));
+  const buckets = { tech: [], world: [], trends: [] };
+  const seen = new Set();
+  settled.forEach((res, idx) => {
+    if (res.status !== "fulfilled" || !Array.isArray(res.value)) return;
+    const grp = feedDefs[idx].group;
+    for (const item of res.value) {
+      const k = item.title.toLowerCase().slice(0, 75);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      buckets[grp].push(item);
+    }
+  });
+  return {
+    tech: buckets.tech.slice(0, 22),
+    world: buckets.world.slice(0, 20),
+    trends: buckets.trends.slice(0, 16),
+    total: buckets.tech.length + buckets.world.length + buckets.trends.length,
+  };
+}
+
+async function collectSystemGeminiKeys(db, env) {
+  const keys = [];
+  const add = (k) => {
+    const clean = String(k || "").trim();
+    if (clean.length >= 20 && !keys.includes(clean)) keys.push(clean);
+  };
+  add(env?.GEMINI_API_KEY);
+  if (db) {
+    try {
+      const { results } = await db
+        .prepare(
+          `SELECT st.cai_dat, u.username, u.la_admin
+           FROM dmx_sieu_thi st
+           LEFT JOIN dmx_users u ON u.id = st.nguoi_dung_id
+           ORDER BY CASE WHEN lower(COALESCE(u.username, '')) = ? THEN 0 WHEN COALESCE(u.la_admin, 0) = 1 THEN 1 ELSE 2 END ASC, st.ngay_cap_nhat DESC
+           LIMIT 12`
+        )
+        .bind(DMX_ROOT_ADMIN)
+        .all();
+      for (const r of results || []) {
+        const cd = safeJsonParse(r?.cai_dat, {}) || {};
+        add(cd.geminiApiKey);
+        add(cd.geminiApiKey2);
+        add(cd.geminiApiKey3);
+        if (keys.length >= 6) break;
+      }
+    } catch {}
+  }
+  return keys.slice(0, 6);
+}
+
+function buildMorningBriefingPrompt(ngayVN, digest) {
+  const formatList = (arr) =>
+    arr
+      .map((it, i) => {
+        const extra = [
+          it.traffic ? `lượt tìm: ${it.traffic}` : "",
+          it.newsTitle ? `tin liên quan: ${it.newsTitle}` : "",
+          it.desc ? it.desc.slice(0, 140) : "",
+        ]
+          .filter(Boolean)
+          .join(" | ");
+        return `${i + 1}. [${it.source}] ${it.title}${extra ? ` — ${extra}` : ""}`;
+      })
+      .join("\n");
+
+  return [
+    `Bạn là **Trợ lý Tin tức & Thị trường buổi sáng** phục vụ Quản lý và Nhân viên siêu thị Điện Máy Xanh (ĐMX). Hôm nay là ngày ${ngayVN} (bản tin 07:30 sáng).`,
+    "Dựa HOÀN TOÀN vào danh sách tin tức & xu hướng thực tế mới cào bên dưới (TUYỆT ĐỐI KHÔNG bịa sự kiện, không bịa giá bán hay tên sản phẩm không có trong nguồn), hãy biên tập thành một **Bản tin Sáng 07:30** súc tích, hấp dẫn, dễ đọc trong 2 phút theo đúng 4 phần sau:",
+    "",
+    "📱 1. CÔNG NGHỆ, GIA DỤNG & THỊ TRƯỜNG ĐIỆN MÁY (LIÊN QUAN ĐMX)",
+    "- Chọn lọc 4–6 tin đắt giá nhất về smartphone, TV, tủ lạnh, máy giặt, điều hòa, đồ gia dụng thông minh, AI tiêu dùng, xu hướng mua sắm hoặc động thái của ĐMX / MWG / đối thủ bán lẻ.",
+    "- Mỗi ý ngắn gọn 1–2 câu, nêu rõ sản phẩm/hãng và tác động tới khách mua hàng.",
+    "",
+    "🌍 2. TIN NỔI BẬT HÔM QUA — THẾ GIỚI, CHÍNH TRỊ, KINH TẾ & XÃ HỘI",
+    "- Chọn lọc 4–6 sự kiện đáng chú ý nhất từ hôm qua đến sáng nay (Việt Nam & Thế giới: chính trị, kinh tế, thị trường, đời sống xã hội nổi bật).",
+    "- Trình bày khách quan, rõ ràng, giúp anh em nắm nhanh thời sự trước ca làm.",
+    "",
+    "🔥 3. TOP TRENDING CÁC NỀN TẢNG & HOT SEARCH VIỆT NAM",
+    "- Tổng hợp 5–7 từ khóa Hot Search trên Google VN (ghi rõ lượng tìm kiếm nếu có) và các chủ đề đang viral trên TikTok / Facebook / YouTube / MXH tại Việt Nam.",
+    "- Giải thích ngắn 1 câu lý do đang gây sốt để mọi người bắt kịp câu chuyện.",
+    "",
+    "💡 4. GỢI Ý GÓC TƯ VẤN & ĐĂNG BÀI BẮT TREND HÔM NAY CHO ĐỘI NGŨ ĐMX",
+    "- Đưa 3 gợi ý thực tế ngay trong ngày (1 câu mở chuyện với khách hàng tại siêu thị, 1 ý tưởng video ngắn / bài đăng Facebook-TikTok bắt trend liên quan sản phẩm ĐMX, 1 lưu ý thời tiết/sự kiện kích cầu mua sắm).",
+    "",
+    "=== NGUỒN TIN CÔNG NGHỆ & ĐIỆN MÁY ===",
+    formatList(digest.tech) || "(Không có dữ liệu)",
+    "",
+    "=== NGUỒN TIN THỜI SỰ, THẾ GIỚI, KINH TẾ, XÃ HỘI ===",
+    formatList(digest.world) || "(Không có dữ liệu)",
+    "",
+    "=== NGUỒN HOT SEARCH GOOGLE VN & XU HƯỚNG MXH ===",
+    formatList(digest.trends) || "(Không có dữ liệu)",
+    "",
+    "Yêu cầu định dạng: Tiếng Việt tự nhiên, gọn gàng, dùng gạch đầu dòng (•), KHÔNG dùng bảng Markdown, KHÔNG tự nhận là AI, độ dài khoảng 500–750 từ.",
+  ].join("\n");
+}
+
+function buildMorningBriefingFallback(ngayVN, digest) {
+  const sec = (arr, limit, isTrend = false) =>
+    arr.slice(0, limit).map((it) => {
+      if (isTrend && it.traffic) {
+        return `• ${it.title} (${it.traffic})${it.newsTitle ? ` — ${it.newsTitle}` : ""}`;
+      }
+      return `• ${it.title} (${it.source})`;
+    });
+  return [
+    `☀️ BẢN TIN SÁNG 07:30 — NGÀY ${ngayVN}`,
+    "",
+    "📱 1. CÔNG NGHỆ, GIA DỤNG & THỊ TRƯỜNG ĐIỆN MÁY",
+    ...(sec(digest.tech, 6).length ? sec(digest.tech, 6) : ["• Đang cập nhật tin công nghệ & điện máy mới nhất."]),
+    "",
+    "🌍 2. TIN NỔI BẬT HÔM QUA — THẾ GIỚI, CHÍNH TRỊ, KINH TẾ & XÃ HỘI",
+    ...(sec(digest.world, 6).length ? sec(digest.world, 6) : ["• Đang cập nhật điểm tin thời sự nổi bật."]),
+    "",
+    "🔥 3. TOP TRENDING CÁC NỀN TẢNG & HOT SEARCH VIỆT NAM",
+    ...(sec(digest.trends, 7, true).length ? sec(digest.trends, 7, true) : ["• Đang cập nhật từ khóa tìm kiếm nổi bật tại Việt Nam."]),
+    "",
+    "💡 4. GỢI Ý CHO ĐỘI NGŨ ĐMX HÔM NAY",
+    "• Dùng các tin công nghệ & gia dụng nổi bật phía trên làm chủ đề mở lời tự nhiên khi tiếp khách tại quầy.",
+    "• Bắt nhịp các từ khóa Hot Search / sự kiện trong ngày để đăng bài Facebook, Zalo & TikTok tăng tương tác cho siêu thị.",
+  ].join("\n");
+}
+
+function extractMorningBriefingSummary(noiDung, ngayVN) {
+  const lines = String(noiDung || "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.startsWith("•") || l.startsWith("-"))
+    .map((l) => l.replace(/^[•\-*\s]+/, "").replace(/\*\*/g, "").trim())
+    .filter(Boolean);
+  if (lines.length > 0) {
+    const joined = lines.slice(0, 2).join(" • ");
+    return joined.length > 175 ? `${joined.slice(0, 172)}...` : joined;
+  }
+  return `Tổng hợp Công nghệ ĐMX, Thời sự Thế giới - Xã hội & Top Hot Search Việt Nam ngày ${ngayVN}.`;
+}
+
+async function guiThongBaoPushBanTinSang(env, row) {
+  const secret = String(env?.DMX_SYNC_SECRET || "").trim();
+  if (!secret || secret.length < 16 || !row) return { ok: false, skipped: true };
+  const baseDmx275 = String(env?.DMX275_URL || DEFAULT_DMX275_URL).trim().replace(/\/+$/, "");
+  try {
+    const res = await fetch(`${baseDmx275}/api/sync/morning-briefing-notify`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        ngay: row.ngay,
+        tieu_de: row.tieu_de,
+        tom_tat: row.tom_tat,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, ...data };
+  } catch (err) {
+    console.error("Morning briefing push notify error", err);
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function taoVaThongBaoBanTinSang(env, options = {}) {
+  const { force = false, notifyPush = false } = options || {};
+  const db = env?.DB ? getDb(env) : null;
+  if (!db) return null;
+  await ensureMorningBriefingTable(db);
+
+  const vnNow = layGioVietNam();
+  const ngay = vnNow.ngay;
+  const ngayVN = formatIsoDateVN(ngay);
+
+  if (!force) {
+    const existing = await db
+      .prepare("SELECT ngay, tieu_de, noi_dung, tom_tat, nguon, so_tin, tao_luc, ngay_cap_nhat FROM dmx_ban_tin_sang WHERE ngay = ? LIMIT 1")
+      .bind(ngay)
+      .first();
+    if (existing?.noi_dung) return existing;
+  }
+
+  const digest = await fetchMorningNewsDigest();
+  const apiKeys = await collectSystemGeminiKeys(db, env);
+  let noiDung = "";
+  let nguon = "rss_digest";
+
+  if (apiKeys.length > 0 && digest.total > 0) {
+    const prompt = buildMorningBriefingPrompt(ngayVN, digest);
+    outer: for (const apiKey of apiKeys) {
+      for (const model of MORNING_BRIEFING_MODELS) {
+        const isGemini3 = /^gemini-3/i.test(model);
+        const genCfg = {
+          temperature: 0.45,
+          maxOutputTokens: 3200,
+          ...(isGemini3 ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}),
+        };
+        try {
+          let res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: genCfg,
+              }),
+            }
+          );
+          if (res.status === 400 && genCfg.thinkingConfig) {
+            const { thinkingConfig: _tc, ...plainCfg } = genCfg;
+            res = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  contents: [{ parts: [{ text: prompt }] }],
+                  generationConfig: plainCfg,
+                }),
+              }
+            );
+          }
+          if (res.ok) {
+            const raw = await res.json().catch(() => null);
+            const parts = raw?.candidates?.[0]?.content?.parts || [];
+            const txt = parts
+              .map((p) => (typeof p?.text === "string" ? p.text : ""))
+              .join("\n")
+              .trim();
+            if (txt.length >= 200) {
+              noiDung = txt;
+              nguon = `gemini:${model}`;
+              break outer;
+            }
+          }
+          if (res.status === 401 || res.status === 403) break;
+        } catch {}
+      }
+    }
+  }
+
+  if (!noiDung) {
+    noiDung = buildMorningBriefingFallback(ngayVN, digest);
+  }
+
+  const nowIso = new Date().toISOString();
+  const tieuDe = `☀️ Bản tin Sáng 07:30 — ${ngayVN}`;
+  const tomTat = extractMorningBriefingSummary(noiDung, ngayVN);
+
+  await db
+    .prepare(
+      `INSERT INTO dmx_ban_tin_sang (ngay, tieu_de, noi_dung, tom_tat, nguon, so_tin, tao_luc, ngay_cap_nhat)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(ngay) DO UPDATE SET
+         tieu_de = excluded.tieu_de,
+         noi_dung = excluded.noi_dung,
+         tom_tat = excluded.tom_tat,
+         nguon = excluded.nguon,
+         so_tin = excluded.so_tin,
+         ngay_cap_nhat = excluded.ngay_cap_nhat`
+    )
+    .bind(ngay, tieuDe, noiDung, tomTat, nguon, digest.total, nowIso, nowIso)
+    .run();
+
+  const saved = {
+    ngay,
+    tieu_de: tieuDe,
+    noi_dung: noiDung,
+    tom_tat: tomTat,
+    nguon,
+    so_tin: digest.total,
+    tao_luc: nowIso,
+    ngay_cap_nhat: nowIso,
+  };
+
+  if (notifyPush) {
+    await guiThongBaoPushBanTinSang(env, saved);
+  }
+  return saved;
+}
+
+async function layBanTinSangHienTai(env, options = {}) {
+  const { ngay = "", autoGenerate = false } = options || {};
+  const db = getDb(env);
+  await ensureMorningBriefingTable(db);
+
+  const vnNow = layGioVietNam();
+  const todayYmd = vnNow.ngay;
+  const targetYmd = /^\d{4}-\d{2}-\d{2}$/.test(String(ngay || "").trim()) ? String(ngay).trim() : todayYmd;
+
+  let row = await db
+    .prepare("SELECT ngay, tieu_de, noi_dung, tom_tat, nguon, so_tin, tao_luc, ngay_cap_nhat FROM dmx_ban_tin_sang WHERE ngay = ? LIMIT 1")
+    .bind(targetYmd)
+    .first();
+
+  if (!row && targetYmd === todayYmd) {
+    const [hhStr, mmStr] = String(vnNow.gio || "00:00").split(":");
+    const mins = (Number(hhStr) || 0) * 60 + (Number(mmStr) || 0);
+    if (autoGenerate || mins >= 7 * 60 + 30) {
+      row = await taoVaThongBaoBanTinSang(env, { force: false, notifyPush: false });
+    }
+  }
+
+  if (!row) {
+    row = await db
+      .prepare("SELECT ngay, tieu_de, noi_dung, tom_tat, nguon, so_tin, tao_luc, ngay_cap_nhat FROM dmx_ban_tin_sang ORDER BY ngay DESC LIMIT 1")
+      .first();
+  }
+
+  return {
+    briefing: row || null,
+    ngay_hom_nay: todayYmd,
+    la_hom_nay: Boolean(row && row.ngay === todayYmd),
+  };
+}
 
 async function donDuLieuTamHetHan(env) {
   if (!env.DB) return;
@@ -5665,6 +6139,27 @@ async function handleDmxApi(request, env, url, ctx = null) {
       }
     }
 
+    // --- 2D. BẢN TIN SÁNG 07:30 (CÔNG NGHỆ ĐMX, THỜI SỰ HÔM QUA & HOT TREND) ---
+    if (path === "/api/dmx/morning-briefing" && method === "GET") {
+      const ngayParam = String(url.searchParams.get("ngay") || "").trim();
+      const autoParam = url.searchParams.get("auto") === "1";
+      const data = await layBanTinSangHienTai(env, { ngay: ngayParam, autoGenerate: autoParam });
+      return jsonResponse({ ok: true, ...data });
+    }
+
+    if (path === "/api/dmx/morning-briefing/generate" && method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const notifyPush = Boolean(body?.notify_push && user.laAdmin);
+      const row = await taoVaThongBaoBanTinSang(env, { force: true, notifyPush });
+      const vnNow = layGioVietNam();
+      return jsonResponse({
+        ok: true,
+        briefing: row,
+        ngay_hom_nay: vnNow.ngay,
+        la_hom_nay: Boolean(row && row.ngay === vnNow.ngay),
+      });
+    }
+
     // --- 3. ADMIN USER MANAGEMENT ROUTES (CHỈ ADMIN ĐƯỢC XÁC MINH PHÍA SERVER - D1) ---
 
     if (path.startsWith("/api/dmx/admin/")) {
@@ -8842,6 +9337,26 @@ async function handleWebHubBridgeApi(request, env, url) {
     if (method === "POST" && path === "/api/dmx/web-hub/bridge") {
       const body = await request.json().catch(() => ({}));
       const action = String(body?.action || "").trim();
+
+      if (action === "morning_briefing_get") {
+        const ngayParam = String(body?.ngay || "").trim();
+        const autoParam = Boolean(body?.auto);
+        const data = await layBanTinSangHienTai(env, { ngay: ngayParam, autoGenerate: autoParam });
+        return jsonResponse({ ok: true, ...data });
+      }
+
+      if (action === "morning_briefing_generate") {
+        const notifyPush = Boolean(body?.notify_push);
+        const row = await taoVaThongBaoBanTinSang(env, { force: true, notifyPush });
+        const vnNow = layGioVietNam();
+        return jsonResponse({
+          ok: true,
+          briefing: row,
+          ngay_hom_nay: vnNow.ngay,
+          la_hom_nay: Boolean(row && row.ngay === vnNow.ngay),
+        });
+      }
+
       const tenant = normalizeDmxUsername(body?.tenant_id || "dung") || "dung";
       const isSuper = Boolean(body?.is_super_admin);
 

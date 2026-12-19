@@ -1,7 +1,10 @@
 import UIKit
-@main final class UyQuyenUngDung: UIResponder, UIApplicationDelegate {
+import UserNotifications
+
+@main final class UyQuyenUngDung: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     var cuaSo: UIWindow?
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
         let w = UIWindow(frame: UIScreen.main.bounds)
         cuaSo = w
         apDungPhongCachCuaSo(w)
@@ -10,6 +13,32 @@ import UIKit
             : ManHinhDangNhap()
         w.makeKeyAndVisible()
         return true
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        if #available(iOS 14.0, *) {
+            completionHandler([.banner, .sound, .list])
+        } else {
+            completionHandler([.alert, .sound])
+        }
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let id = response.notification.request.identifier
+        if id.hasPrefix("dmx.banTinSang.") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                NotificationCenter.default.post(name: .moBanTinSangDMX, object: nil)
+            }
+        }
+        completionHandler()
     }
 
     private func apDungPhongCachCuaSo(_ w: UIWindow) {

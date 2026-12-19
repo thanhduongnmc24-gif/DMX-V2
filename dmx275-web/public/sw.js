@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v88-ai-secretary-overview';
+const CACHE_NAME = 'dmx275-pwa-v89-morning-briefing-730';
 const APP_SHELL = [
   '/',
   '/index.html',

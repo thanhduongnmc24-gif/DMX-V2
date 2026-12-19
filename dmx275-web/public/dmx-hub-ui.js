@@ -43,6 +43,11 @@
     aiBriefingText: '',
     aiBriefingMeta: { source: '', updatedAt: '', fingerprint: '', loading: false },
     aiNewReportNotice: null,
+    aiCardSubTab: 'secretary', // 'secretary' | 'morning'
+    morningBriefing: null,
+    morningBriefingIsToday: false,
+    morningBriefingLoading: false,
+    morningBriefingNotice: null,
     vtbResult: null,
     inventoryRows: [],
     inventoryQuery: '',
@@ -58,6 +63,7 @@
   let vpsScanBusy = false;
   let aiSecretaryTimer = null;
   const AI_SECRETARY_CACHE_PREFIX = 'dmx275_ai_secretary_v1:';
+  const MORNING_SEEN_KEY = 'dmx275_morning_briefing_seen_v1';
 
   const el = (id) => document.getElementById(id);
 
@@ -324,6 +330,7 @@
       hubState.loading = false;
       renderHubWorkspace();
       scheduleAutoSecretaryAiIfNeeded();
+      loadMorningBriefing({ force: false, silent: true });
     }
   }
 
@@ -455,12 +462,77 @@
       .map((line) => {
         const t = line.trim();
         if (!t) return '<div style="height:6px"></div>';
-        const isHead = /^(?:📊|🏆|👥|🎯|🚀|🤖|#)/.test(t);
+        const isHead = /^(?:📊|🏆|👥|🎯|🚀|🤖|☀️|📱|🌍|🔥|💡|#)/.test(t);
         const text = t.replace(/^#+\s*/, '');
         if (isHead) return `<div class="hub-ai-sec-h">${esc(text)}</div>`;
         return `<div class="hub-ai-sec-p">${esc(text)}</div>`;
       })
       .join('');
+  }
+
+  function markMorningBriefingSeen(ngay) {
+    if (!ngay) return;
+    try {
+      localStorage.setItem(MORNING_SEEN_KEY, String(ngay));
+    } catch {}
+  }
+
+  function hasUnreadMorningBriefing() {
+    const b = hubState.morningBriefing;
+    if (!b?.ngay || !b?.noi_dung) return false;
+    try {
+      return localStorage.getItem(MORNING_SEEN_KEY) !== String(b.ngay);
+    } catch {
+      return false;
+    }
+  }
+
+  async function loadMorningBriefing({ force = false, silent = true, auto = false } = {}) {
+    const user = window.state?.user;
+    if (!user || user.role === 'guest' || user.role === 'pg_manager') return;
+    if (hubState.morningBriefingLoading) return;
+
+    hubState.morningBriefingLoading = true;
+    if (!silent || hubState.aiCardSubTab === 'morning' || hubState.activeTab === 'my-card') {
+      renderHubWorkspace();
+    }
+
+    try {
+      let res;
+      if (force) {
+        res = await window.apiFetch('/api/hub/morning-briefing', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+      } else {
+        res = await window.apiFetch(`/api/hub/morning-briefing${auto ? '?auto=1' : ''}`);
+      }
+      const b = res?.briefing || null;
+      hubState.morningBriefing = b;
+      hubState.morningBriefingIsToday = Boolean(res?.la_hom_nay);
+      hubState.morningBriefingLoading = false;
+
+      if (b?.ngay && b?.noi_dung) {
+        let seenNgay = '';
+        try {
+          seenNgay = localStorage.getItem(MORNING_SEEN_KEY) || '';
+        } catch {}
+        if (silent && seenNgay !== String(b.ngay)) {
+          hubState.morningBriefingNotice = b;
+        }
+        if (force) {
+          markMorningBriefingSeen(b.ngay);
+          hubState.morningBriefingNotice = null;
+          toast('✅ Đã cập nhật Bản tin Sáng 07:30 mới nhất!');
+        }
+      }
+      renderHubWorkspace();
+    } catch (err) {
+      hubState.morningBriefingLoading = false;
+      if (!silent) toast(err.message || 'Không tải được Bản tin Sáng 07:30.');
+      renderHubWorkspace();
+    }
   }
 
   async function runSecretaryAiBriefing({ force = false, silentAuto = false } = {}) {
@@ -619,6 +691,13 @@
     const user = window.state?.user;
     if (!user || user.role === 'guest' || user.role === 'pg_manager') return;
 
+    const wantsMorning = tabKey === 'morning';
+    if (wantsMorning) {
+      hubState.aiCardSubTab = 'morning';
+      hubState.morningBriefingNotice = null;
+      if (hubState.morningBriefing?.ngay) markMorningBriefingSeen(hubState.morningBriefing.ngay);
+    }
+
     if (user.role === 'user') {
       if (tabKey === 'competition' || tabKey === 'staff') {
         hubState.activeTab = tabKey;
@@ -628,6 +707,8 @@
     } else {
       if (tabKey === 'automation' && user.role !== 'admin' && !user.is_super_admin) {
         toast('Chỉ Chủ siêu thị (Admin) mới truy cập mục LINE Bot, Fanpage AI & Cấu hình gốc.');
+        hubState.activeTab = 'overview';
+      } else if (wantsMorning) {
         hubState.activeTab = 'overview';
       } else {
         hubState.activeTab = tabKey || 'overview';
@@ -640,6 +721,13 @@
       loadHubBootstrap();
     } else {
       renderHubWorkspace();
+      if (wantsMorning) {
+        if (!hubState.morningBriefing) loadMorningBriefing({ force: false, silent: false, auto: true });
+        setTimeout(() => {
+          const target = document.getElementById('hub-ai-secretary-card') || document.getElementById('hub-morning-staff-card');
+          target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 80);
+      }
       if (hubState.activeTab === 'automation') {
         loadAutomationConfigs();
       }
@@ -774,6 +862,21 @@
       ? `<div class="hub-shell-badge-strip"><span class="hub-offline-pill">⚡ Bản lưu đệm Offline</span></div>`
       : '';
 
+    const morningPopupHtml = hubState.morningBriefingNotice
+      ? `
+        <div class="hub-ai-popup-toast hub-ai-popup-morning" id="hub-morning-new-popup">
+          <div class="hub-ai-popup-body">
+            <strong>${esc(hubState.morningBriefingNotice.tieu_de || '☀️ Bản tin Sáng 07:30 mới')}</strong>
+            <span>${esc(hubState.morningBriefingNotice.tom_tat || 'Tổng hợp Công nghệ ĐMX, Thời sự hôm qua & Top Hot Search Việt Nam.')}</span>
+          </div>
+          <div class="hub-ai-popup-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-hub-morning-popup-open">Xem ngay</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-morning-popup-close">Đóng</button>
+          </div>
+        </div>
+      `
+      : '';
+
     const aiPopupHtml = hubState.aiNewReportNotice
       ? `
         <div class="hub-ai-popup-toast" id="hub-ai-new-popup">
@@ -792,6 +895,7 @@
     root.innerHTML = `
       ${shellStripHtml}
       ${contextBarHtml}
+      ${morningPopupHtml}
       ${aiPopupHtml}
       <div class="hub-tab-panel">${bodyHtml}</div>
     `;
@@ -1038,11 +1142,44 @@
     `;
 
     const aiMeta = hubState.aiBriefingMeta || {};
-    const aiStatusText = aiMeta.loading
+    const isMorningTab = hubState.aiCardSubTab === 'morning';
+    const mb = hubState.morningBriefing;
+    const unreadMorningDot = hasUnreadMorningBriefing() ? '<span class="hub-ai-dot"></span>' : '';
+    const canRegenMorning = window.state?.user?.role === 'admin' || window.state?.user?.role === 'manager' || window.state?.user?.is_super_admin;
+
+    const aiStatusText = isMorningTab
+      ? hubState.morningBriefingLoading
+        ? '⏳ Đang tổng hợp Công nghệ ĐMX, Thời sự hôm qua & Top Hot Search VN...'
+        : mb?.noi_dung
+        ? `✅ ${mb.tieu_de || 'Bản tin Sáng 07:30'}${mb.so_tin ? ` · ${mb.so_tin} tin nguồn thực` : ''}${hubState.morningBriefingIsToday ? ' · Hôm nay' : ' · Bản mới nhất'}`
+        : 'Tự động tổng hợp lúc 07:30 mỗi sáng: Công nghệ ĐMX, Thời sự hôm qua & Top Trending.'
+      : aiMeta.loading
       ? '⏳ Thư ký AI đang tổng hợp Doanh thu, Thi đua, Nhân sự & Kế hoạch...'
       : aiMeta.updatedAt
       ? `✅ Cập nhật lúc ${aiMeta.updatedAt}${aiMeta.source ? ` · ${aiMeta.source}` : ''}`
       : 'Tự động tổng hợp điểm mạnh, điểm yếu, đánh giá nhân sự & kế hoạch hành động khi có số liệu.';
+
+    const aiCardBodyHtml = isMorningTab
+      ? mb?.noi_dung
+        ? formatSecretaryReportHtml(mb.noi_dung)
+        : hubState.morningBriefingLoading
+        ? '<span class="muted">Đang cào tin Công nghệ - Gia dụng ĐMX, Thời sự Thế giới - Xã hội &amp; Google Hot Search VN...</span>'
+        : '<span class="muted">Chưa có Bản tin Sáng hôm nay. Hệ thống tự động tạo lúc 07:30 mỗi sáng hoặc bấm "Cập nhật bản tin" để tạo ngay.</span>'
+      : hubState.aiBriefingText
+      ? formatSecretaryReportHtml(hubState.aiBriefingText)
+      : aiMeta.loading
+      ? '<span class="muted">Đang tổng hợp báo cáo chi tiết 5 phần cho Quản lý siêu thị...</span>'
+      : '<span class="muted">Khi siêu thị có số liệu, Trợ lý AI sẽ tự động lập báo cáo điểm mạnh, điểm yếu, đánh giá nhân viên &amp; kế hoạch phát triển tại đây.</span>';
+
+    const aiActionBtnsHtml = isMorningTab
+      ? `
+        ${canRegenMorning ? `<button type="button" class="btn btn-primary btn-sm" id="btn-hub-refresh-morning"${hubState.morningBriefingLoading ? ' disabled' : ''}>${hubState.morningBriefingLoading ? '⏳ Đang tạo...' : '🔄 Cập nhật bản tin'}</button>` : ''}
+        ${mb?.noi_dung ? '<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-copy-morning">📋 Copy</button>' : ''}
+      `
+      : `
+        <button type="button" class="btn btn-primary btn-sm" id="btn-hub-run-ai-briefing"${aiMeta.loading ? ' disabled' : ''}>${aiMeta.loading ? '⏳ Đang phân tích...' : '🔄 Phân tích lại'}</button>
+        ${hubState.aiBriefingText ? '<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-copy-ai-briefing">📋 Copy</button>' : ''}
+      `;
 
     const shiftAndAiHtml = `
       <div class="hub-card">
@@ -1056,23 +1193,18 @@
         </div>
         <textarea id="hub-shift-report-box" class="hub-report-textarea" rows="${isPC ? 10 : 8}" readonly>${esc(shiftText)}</textarea>
         <div class="hub-ai-box hub-ai-secretary-card" id="hub-ai-secretary-card">
+          <div class="hub-ai-subtabs">
+            <button type="button" class="hub-ai-subtab${!isMorningTab ? ' active' : ''}" data-ai-subtab="secretary">📊 Thư ký Điều hành</button>
+            <button type="button" class="hub-ai-subtab${isMorningTab ? ' active' : ''}" data-ai-subtab="morning">☀️ Bản tin Sáng 07:30${unreadMorningDot}</button>
+          </div>
           <div class="hub-ai-head">
             <div>
-              <strong>🤖 Trợ lý AI — Báo cáo Thư ký Điều hành</strong>
+              <strong>${isMorningTab ? '☀️ Bản tin Sáng 07:30 — Công nghệ ĐMX, Thời sự &amp; Hot Trend' : '🤖 Trợ lý AI — Báo cáo Thư ký Điều hành'}</strong>
               <div class="hub-ai-meta">${esc(aiStatusText)}</div>
             </div>
-            <div class="hub-btn-row">
-              <button type="button" class="btn btn-primary btn-sm" id="btn-hub-run-ai-briefing"${aiMeta.loading ? ' disabled' : ''}>${aiMeta.loading ? '⏳ Đang phân tích...' : '🔄 Phân tích lại'}</button>
-              ${hubState.aiBriefingText ? '<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-copy-ai-briefing">📋 Copy</button>' : ''}
-            </div>
+            <div class="hub-btn-row">${aiActionBtnsHtml}</div>
           </div>
-          <div id="hub-ai-briefing-out" class="hub-ai-content">${
-            hubState.aiBriefingText
-              ? formatSecretaryReportHtml(hubState.aiBriefingText)
-              : aiMeta.loading
-              ? '<span class="muted">Đang tổng hợp báo cáo chi tiết 5 phần cho Quản lý siêu thị...</span>'
-              : '<span class="muted">Khi siêu thị có số liệu, Trợ lý AI sẽ tự động lập báo cáo điểm mạnh, điểm yếu, đánh giá nhân viên &amp; kế hoạch phát triển tại đây.</span>'
-          }</div>
+          <div id="hub-ai-briefing-out" class="hub-ai-content">${aiCardBodyHtml}</div>
         </div>
       </div>
     `;
@@ -2204,6 +2336,26 @@
             `
           )
           .join('')}
+        ${
+          isStaffOnly && (hubState.morningBriefing?.noi_dung || hubState.morningBriefingLoading)
+            ? `
+              <div class="hub-card hub-ai-secretary-card" id="hub-morning-staff-card">
+                <div class="hub-card-head">
+                  <div>
+                    <h3>${esc(hubState.morningBriefing?.tieu_de || '☀️ Bản tin Sáng 07:30')}</h3>
+                    <span class="muted">Công nghệ Gia dụng ĐMX · Thời sự Thế giới - Xã hội · Top Hot Search VN</span>
+                  </div>
+                  ${hubState.morningBriefing?.noi_dung ? '<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-copy-morning">📋 Copy</button>' : ''}
+                </div>
+                <div class="hub-ai-content">${
+                  hubState.morningBriefing?.noi_dung
+                    ? formatSecretaryReportHtml(hubState.morningBriefing.noi_dung)
+                    : '<span class="muted">⏳ Đang tải Bản tin Sáng 07:30...</span>'
+                }</div>
+              </div>
+            `
+            : ''
+        }
       </div>
     `;
   }
@@ -3295,6 +3447,45 @@
       await navigator.clipboard.writeText(txt).catch(() => {});
       toast('📋 Đã copy nội dung Báo cáo Ca!');
     });
+    root.querySelectorAll('[data-ai-subtab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTab = btn.dataset.aiSubtab === 'morning' ? 'morning' : 'secretary';
+        hubState.aiCardSubTab = nextTab;
+        if (nextTab === 'morning') {
+          hubState.morningBriefingNotice = null;
+          if (hubState.morningBriefing?.ngay) markMorningBriefingSeen(hubState.morningBriefing.ngay);
+          if (!hubState.morningBriefing && !hubState.morningBriefingLoading) {
+            loadMorningBriefing({ force: false, silent: false, auto: true });
+          }
+        }
+        renderHubWorkspace();
+      });
+    });
+    root.querySelector('#btn-hub-refresh-morning')?.addEventListener('click', () => {
+      loadMorningBriefing({ force: true, silent: false });
+    });
+    root.querySelector('#btn-hub-copy-morning')?.addEventListener('click', async () => {
+      const txt = hubState.morningBriefing?.noi_dung || '';
+      if (!txt) return;
+      await navigator.clipboard.writeText(txt).catch(() => {});
+      toast('📋 Đã copy Bản tin Sáng 07:30!');
+    });
+    root.querySelector('#btn-hub-morning-popup-open')?.addEventListener('click', () => {
+      if (hubState.morningBriefingNotice?.ngay) markMorningBriefingSeen(hubState.morningBriefingNotice.ngay);
+      hubState.morningBriefingNotice = null;
+      hubState.aiCardSubTab = 'morning';
+      if (window.state?.user?.role !== 'user') hubState.activeTab = 'overview';
+      renderHubWorkspace();
+      setTimeout(() => {
+        const target = document.getElementById('hub-ai-secretary-card') || document.getElementById('hub-morning-staff-card');
+        target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    });
+    root.querySelector('#btn-hub-morning-popup-close')?.addEventListener('click', () => {
+      if (hubState.morningBriefingNotice?.ngay) markMorningBriefingSeen(hubState.morningBriefingNotice.ngay);
+      hubState.morningBriefingNotice = null;
+      renderHubWorkspace();
+    });
     root.querySelector('#btn-hub-run-ai-briefing')?.addEventListener('click', () => {
       runSecretaryAiBriefing({ force: true, silentAuto: false });
     });
@@ -3305,6 +3496,7 @@
     });
     root.querySelector('#btn-hub-ai-popup-open')?.addEventListener('click', () => {
       hubState.aiNewReportNotice = null;
+      hubState.aiCardSubTab = 'secretary';
       hubState.activeTab = 'overview';
       renderHubWorkspace();
       setTimeout(() => {

@@ -172,6 +172,8 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     let nganDanhSachNhanVienTQ = UIStackView()
     let nutMoRongNhanVienTQ = UIButton(type: .system)
     let theTroLyAITongQuan = UIView()
+    let segCheDoTroLyAI = UISegmentedControl(items: ["📊 Thư ký Điều hành", "☀️ Bản tin Sáng 7h30"])
+    let lbTieuDeTroLyAI = UILabel()
     let lbTrangThaiTroLyAI = UILabel()
     let vongQuayTroLyAI = UIActivityIndicatorView(style: .medium)
     let nutPhanTichLaiAI = UIButton(type: .system)
@@ -180,6 +182,10 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     var congViecThuKyAI: DispatchWorkItem?
     var dangChayThuKyAI: Bool = false
     var dauVanTayDangChayAI: String = ""
+    var dangXemBanTinSangAI: Bool = false
+    var banTinSangHienTai: BanTinSangDMX?
+    var banTinSangLaHomNay: Bool = false
+    var dangTaiBanTinSang: Bool = false
     var caTongQuanDangChon: CaBaoCaoTongQuan = .dauCa
     let nutChonCaTongQuan = UIButton(type: .system)
     let nutChonNVTongQuan = UIButton(type: .system)
@@ -264,6 +270,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         NotificationCenter.default.addObserver(self, selector: #selector(quyenTaiKhoanDaThayDoi), name: .quyenTaiKhoanDMXDaThayDoi, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(ungDungTroLai), name: UIApplication.willEnterForegroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(ngayHeThongThayDoi), name: .NSCalendarDayChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(xuLyMoBanTinSangTuThongBao), name: .moBanTinSangDMX, object: nil)
         if !BoNhoSieuThiDMX.idDangChon.isEmpty {
             DichVuDongBo.dungChung.taiDuLieu()
             DichVuDongBo.dungChung.taiDanhSachSieuThi { _ in }
@@ -272,8 +279,12 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
                 DichVuDongBo.dungChung.taiDuLieu()
             }
         }
+        lenLichThongBaoBanTinSang7h30()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
             self?.kiemTraVaHienPopupKetQuaQuetVPS()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { [weak self] in
+            self?.kiemTraBanTinSangMoi(hienPopupNeuMoi: true)
         }
     }
 
@@ -361,6 +372,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         DichVuDongBo.dungChung.thucHienKhoiTaoAdminVaXoaTaiKhoanCuNeuCan(batBuoc: true)
         DichVuDongBo.dungChung.taiDuLieu()
         kiemTraVaHienPopupKetQuaQuetVPS()
+        kiemTraBanTinSangMoi(hienPopupNeuMoi: true)
     }
 
     // MARK: - Thanh điều hướng trên cùng (Nút mở Menu + Chọn ngày + Nhập số / Xuất ảnh / Cài đặt)

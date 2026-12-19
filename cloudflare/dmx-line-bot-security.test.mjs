@@ -2489,3 +2489,102 @@ test("Unified Web Hub Bridge on Worker: dmx_du_lieu_ngay_ver tracking, regular o
   assert.equal(importedUser.username, "nv_24939");
   assert.equal(importedUser.ma_nv, "24939");
 });
+
+test("07:30 VN cron generates Morning Briefing (Tech/DMX + World + Trends), triggers Web Push, and serves App iOS & Web Hub bridge", async () => {
+  const DB = createTestD1();
+  const SYNC_SECRET = "test-sync-secret-morning-briefing-2026";
+  const env = {
+    DB,
+    JWT_SECRET,
+    DMX_ADMIN_INIT_PASS: "Admin#2026",
+    DMX_SYNC_SECRET: SYNC_SECRET,
+    DMX275_URL: "https://dmx275.example",
+    GEMINI_API_KEY: "AIzaSyTestMorningBriefingKey1234567890",
+  };
+  const admin = (await loginAs(env, "duongnt", "Admin#2026")).data;
+
+  const pushCalls = [];
+  const fakeRss = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>
+    <item><title><![CDATA[Samsung ra mắt TV AI mới tại Việt Nam]]></title><description>Công nghệ xử lý hình ảnh mới</description></item>
+    <item><title>Giá vàng thế giới biến động mạnh phiên hôm qua</title><description>Kinh tế toàn cầu chú ý</description></item>
+    <item><title>iphone 18</title><ht:approx_traffic>50K+</ht:approx_traffic><ht:news_item><ht:news_item_title>Rò rỉ thiết kế mới</ht:news_item_title></ht:news_item></item>
+  </channel></rss>`;
+  const fakeAiBody = [
+    "📱 1. CÔNG NGHỆ, GIA DỤNG & THỊ TRƯỜNG ĐIỆN MÁY (LIÊN QUAN ĐMX)",
+    "• Samsung ra mắt dòng TV AI mới tối ưu tiết kiệm điện và nâng cấp hình ảnh 4K tại Việt Nam.",
+    "",
+    "🌍 2. TIN NỔI BẬT HÔM QUA — THẾ GIỚI, CHÍNH TRỊ, KINH TẾ & XÃ HỘI",
+    "• Giá vàng thế giới biến động mạnh trong phiên giao dịch hôm qua trước thông tin kinh tế mới.",
+    "",
+    "🔥 3. TOP TRENDING CÁC NỀN TẢNG & HOT SEARCH VIỆT NAM",
+    "• iphone 18 (50K+ tìm kiếm) — Rò rỉ thiết kế mới đang gây sốt trên mạng xã hội Việt Nam.",
+    "",
+    "💡 4. GỢI Ý GÓC TƯ VẤN & ĐĂNG BÀI BẮT TREND HÔM NAY CHO ĐỘI NGŨ ĐMX",
+    "• Mở lời với khách về ưu đãi nâng cấp TV AI mới và làm video ngắn bắt trend công nghệ.",
+  ].join("\n");
+
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(typeof url === "string" ? url : url.url);
+    if (u.startsWith("https://generativelanguage.googleapis.com/")) {
+      return new Response(
+        JSON.stringify({ candidates: [{ content: { parts: [{ text: fakeAiBody }] } }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u === "https://dmx275.example/api/sync/morning-briefing-notify") {
+      pushCalls.push({
+        auth: init.headers?.Authorization || init.headers?.authorization || "",
+        body: JSON.parse(String(init.body || "{}")),
+      });
+      return new Response(JSON.stringify({ ok: true, sent: 5 }), { status: 200 });
+    }
+    return new Response(fakeRss, { status: 200, headers: { "Content-Type": "application/rss+xml" } });
+  };
+
+  try {
+    const waitTasks = [];
+    await worker.scheduled({ cron: "30 0 * * *" }, env, { waitUntil: (p) => waitTasks.push(p) });
+    await Promise.all(waitTasks);
+
+    // 1. Web Push notification triggered at 07:30 with DMX_SYNC_SECRET
+    assert.equal(pushCalls.length, 1);
+    assert.equal(pushCalls[0].auth, `Bearer ${SYNC_SECRET}`);
+    assert.match(pushCalls[0].body.tieu_de, /Bản tin Sáng 07:30/);
+    assert.ok(pushCalls[0].body.tom_tat.length > 20);
+
+    // 2. App iOS GET /api/dmx/morning-briefing returns saved today briefing
+    const appRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/morning-briefing", {
+        method: "GET",
+        headers: { Authorization: `Bearer ${admin.access_token}` },
+      }),
+      env,
+      {}
+    );
+    assert.equal(appRes.status, 200);
+    const appData = await appRes.json();
+    assert.equal(appData.ok, true);
+    assert.equal(appData.la_hom_nay, true);
+    assert.match(appData.briefing.noi_dung, /CÔNG NGHỆ, GIA DỤNG/);
+    assert.match(appData.briefing.noi_dung, /TOP TRENDING/);
+
+    // 3. Web Hub bridge action morning_briefing_get returns same briefing
+    const bridgeRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/web-hub/bridge", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${SYNC_SECRET}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "morning_briefing_get" }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(bridgeRes.status, 200);
+    const bridgeData = await bridgeRes.json();
+    assert.equal(bridgeData.ok, true);
+    assert.equal(bridgeData.la_hom_nay, true);
+    assert.equal(bridgeData.briefing.ngay, appData.briefing.ngay);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});

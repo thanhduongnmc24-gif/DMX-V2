@@ -177,6 +177,42 @@ private struct PhanHoiLienKetLine: Codable {
     var thongBao: String?
 }
 
+struct BanTinSangDMX: Codable {
+    var ngay: String
+    var tieuDe: String
+    var noiDung: String
+    var tomTat: String?
+    var nguon: String?
+    var soTin: Int?
+    var taoLuc: String?
+    var ngayCapNhat: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ngay
+        case tieuDe = "tieu_de"
+        case noiDung = "noi_dung"
+        case tomTat = "tom_tat"
+        case nguon
+        case soTin = "so_tin"
+        case taoLuc = "tao_luc"
+        case ngayCapNhat = "ngay_cap_nhat"
+    }
+}
+
+private struct PhanHoiBanTinSangDMX: Decodable {
+    var ok: Bool?
+    var briefing: BanTinSangDMX?
+    var ngayHomNay: String?
+    var laHomNay: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case ok
+        case briefing
+        case ngayHomNay = "ngay_hom_nay"
+        case laHomNay = "la_hom_nay"
+    }
+}
+
 struct NhomLineDMX: Codable, Hashable {
     var lineGroupId: String
     var tenNhom: String
@@ -2354,6 +2390,49 @@ final class DichVuDongBo {
         guiWorkerDMXKhongCanDuLieu(path: "/api/dmx/scan-jobs/ack", method: "POST", bodyDict: ["job_id": jobId]) { _ in }
     }
 
+    func taiBanTinSang(ngay: String? = nil, tuTaoNeuThieu: Bool = false, hoanTat: @escaping (Result<(BanTinSangDMX?, Bool), Error>) -> Void) {
+        guard daDangNhap else {
+            DispatchQueue.main.async { hoanTat(.success((nil, false))) }
+            return
+        }
+        var items: [URLQueryItem] = []
+        if let ngay, !ngay.isEmpty {
+            items.append(URLQueryItem(name: "ngay", value: ngay))
+        }
+        if tuTaoNeuThieu {
+            items.append(URLQueryItem(name: "auto", value: "1"))
+        }
+        guiWorkerDMX(path: "/api/dmx/morning-briefing", queryItems: items, method: "GET", timeout: 45) { (kq: Result<PhanHoiBanTinSangDMX, Error>) in
+            DispatchQueue.main.async {
+                switch kq {
+                case .success(let res):
+                    hoanTat(.success((res.briefing, res.laHomNay ?? false)))
+                case .failure(let err):
+                    hoanTat(.failure(err))
+                }
+            }
+        }
+    }
+
+    func taoLaiBanTinSang(hoanTat: @escaping (Result<(BanTinSangDMX?, Bool), Error>) -> Void) {
+        guard daDangNhap else {
+            DispatchQueue.main.async {
+                hoanTat(.failure(NSError(domain: "DMXSync", code: 401, userInfo: [NSLocalizedDescriptionKey: "Chưa đăng nhập."])))
+            }
+            return
+        }
+        guiWorkerDMX(path: "/api/dmx/morning-briefing/generate", method: "POST", bodyDict: [String: Any](), timeout: 50) { (kq: Result<PhanHoiBanTinSangDMX, Error>) in
+            DispatchQueue.main.async {
+                switch kq {
+                case .success(let res):
+                    hoanTat(.success((res.briefing, res.laHomNay ?? true)))
+                case .failure(let err):
+                    hoanTat(.failure(err))
+                }
+            }
+        }
+    }
+
     private func luuKeychain(_ phien: PhienDangNhapDMX) {
         guard let data = try? JSONEncoder().encode(phien) else { return }
         xoaKeychain()
@@ -2378,6 +2457,7 @@ extension Notification.Name {
     static let duLieuDMXDaThayDoiTaiMay = Notification.Name("duLieuDMXDaThayDoiTaiMay")
     static let yeuCauTaoLaiAnhBaoCaoBot = Notification.Name("yeuCauTaoLaiAnhBaoCaoBot")
     static let taiKhoanDMXBiDangXuat = Notification.Name("taiKhoanDMXBiDangXuat")
+    static let moBanTinSangDMX = Notification.Name("moBanTinSangDMX")
     static let sieuThiDMXDaThayDoi = Notification.Name("sieuThiDMXDaThayDoi")
     static let quyenTaiKhoanDMXDaThayDoi = Notification.Name("quyenTaiKhoanDMXDaThayDoi")
     static let cauHinhAIMessengerDaCapNhat = Notification.Name("cauHinhAIMessengerDaCapNhat")

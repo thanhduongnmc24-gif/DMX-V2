@@ -2,6 +2,7 @@ import UIKit
 import PhotosUI
 import UniformTypeIdentifiers
 import ImageIO
+import UserNotifications
 
 extension ManHinhChinh {
     // MARK: - Khung nội dung Tổng quan, Báo cáo AI, Cài đặt, Quản trị và các mục mở rộng
@@ -248,16 +249,28 @@ extension ManHinhChinh {
         nganTrongAI.translatesAutoresizingMaskIntoConstraints = false
         theTroLyAITongQuan.addSubview(nganTrongAI)
 
-        let lbTieuDeAI = UILabel()
-        lbTieuDeAI.text = "🤖 Trợ lý AI · Báo cáo Thư ký Điều hành"
-        lbTieuDeAI.font = .systemFont(ofSize: 15.5, weight: .heavy)
-        lbTieuDeAI.textColor = BangMauBCTD.chuTieuDe
-        lbTieuDeAI.numberOfLines = 0
+        segCheDoTroLyAI.selectedSegmentIndex = dangXemBanTinSangAI ? 1 : 0
+        segCheDoTroLyAI.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
+        segCheDoTroLyAI.backgroundColor = BangMauBCTD.nenThePhu
+        segCheDoTroLyAI.setTitleTextAttributes([
+            .foregroundColor: BangMauBCTD.chuPhu,
+            .font: UIFont.systemFont(ofSize: 12.5, weight: .bold)
+        ], for: .normal)
+        segCheDoTroLyAI.setTitleTextAttributes([
+            .foregroundColor: UIColor.white,
+            .font: UIFont.systemFont(ofSize: 12.5, weight: .bold)
+        ], for: .selected)
+        segCheDoTroLyAI.addTarget(self, action: #selector(doiCheDoTroLyAI), for: .valueChanged)
+
+        lbTieuDeTroLyAI.text = "🤖 Trợ lý AI · Báo cáo Thư ký Điều hành"
+        lbTieuDeTroLyAI.font = .systemFont(ofSize: 15.5, weight: .heavy)
+        lbTieuDeTroLyAI.textColor = BangMauBCTD.chuTieuDe
+        lbTieuDeTroLyAI.numberOfLines = 0
 
         vongQuayTroLyAI.hidesWhenStopped = true
         vongQuayTroLyAI.color = BangMauBCTD.xanhChuDao
 
-        let hangTieuDeAI = UIStackView(arrangedSubviews: [lbTieuDeAI, vongQuayTroLyAI])
+        let hangTieuDeAI = UIStackView(arrangedSubviews: [lbTieuDeTroLyAI, vongQuayTroLyAI])
         hangTieuDeAI.axis = .horizontal
         hangTieuDeAI.spacing = 8
         hangTieuDeAI.alignment = .center
@@ -301,6 +314,7 @@ extension ManHinhChinh {
         tvNoiDungTroLyAI.textContainerInset = UIEdgeInsets(top: 12, left: 10, bottom: 14, right: 10)
         tvNoiDungTroLyAI.text = "Chưa có báo cáo phân tích AI cho ngày này. Hãy quét hoặc đồng bộ số liệu siêu thị — Trợ lý AI sẽ tự động tổng hợp báo cáo chi tiết và thông báo ngay cho bạn."
 
+        nganTrongAI.addArrangedSubview(segCheDoTroLyAI)
         nganTrongAI.addArrangedSubview(hangTieuDeAI)
         nganTrongAI.addArrangedSubview(lbTrangThaiTroLyAI)
         nganTrongAI.addArrangedSubview(hangNutAI)
@@ -762,9 +776,38 @@ extension ManHinhChinh {
         napDuLieu()
     }
 
+    @objc func doiCheDoTroLyAI() {
+        dangXemBanTinSangAI = (segCheDoTroLyAI.selectedSegmentIndex == 1)
+        let dl = KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
+        if dangXemBanTinSangAI {
+            if let ngayBT = banTinSangHienTai?.ngay, !ngayBT.isEmpty {
+                UserDefaults.standard.set(ngayBT, forKey: "dmx.banTinSang.daPopupNgay.v1")
+            }
+            if banTinSangHienTai == nil && !dangTaiBanTinSang {
+                kiemTraBanTinSangMoi(hienPopupNeuMoi: false, tuTaoNeuThieu: true)
+            }
+        }
+        capNhatGiaoDienTabTroLyAI(dl: dl)
+    }
+
     @objc func bamPhanTichLaiThuKyAI() {
+        if dangXemBanTinSangAI {
+            taiLaiBanTinSangThuCong()
+            return
+        }
         let dl = KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
         chayPhanTichThuKyAI(dl: dl, epChayLai: true)
+    }
+
+    @objc func xuLyMoBanTinSangTuThongBao() {
+        mucMenuChinh = .tongQuan
+        tabTongQuanDangChon = .troLyAI
+        dangXemBanTinSangAI = true
+        segCheDoTroLyAI.selectedSegmentIndex = 1
+        capNhatTrangThaiMuc()
+        capNhatHienThiTabTongQuan()
+        napDuLieu()
+        kiemTraBanTinSangMoi(hienPopupNeuMoi: false, tuTaoNeuThieu: true)
     }
 
     func capNhatHienThiTabTongQuan() {
@@ -1217,7 +1260,7 @@ extension ManHinhChinh {
         let cacDong = sach.components(separatedBy: "\n")
         for (idx, dong) in cacDong.enumerated() {
             let trimmed = dong.trimmingCharacters(in: .whitespaces)
-            let laTieuDe = trimmed.hasPrefix("📊") || trimmed.hasPrefix("🏆") || trimmed.hasPrefix("👥") || trimmed.hasPrefix("🎯") || trimmed.hasPrefix("🚀") || trimmed.hasPrefix("🤖") || trimmed.hasPrefix("#")
+            let laTieuDe = trimmed.hasPrefix("📊") || trimmed.hasPrefix("🏆") || trimmed.hasPrefix("👥") || trimmed.hasPrefix("🎯") || trimmed.hasPrefix("🚀") || trimmed.hasPrefix("🤖") || trimmed.hasPrefix("☀️") || trimmed.hasPrefix("📱") || trimmed.hasPrefix("🌍") || trimmed.hasPrefix("🔥") || trimmed.hasPrefix("💡") || trimmed.hasPrefix("#")
             let hienDong = trimmed.replacingOccurrences(of: "^#+\\s*", with: "", options: .regularExpression)
             let font: UIFont = laTieuDe
                 ? .systemFont(ofSize: 14.5, weight: .heavy)
@@ -1234,6 +1277,40 @@ extension ManHinhChinh {
     }
 
     func capNhatGiaoDienTabTroLyAI(dl: DuLieuNgayDMX) {
+        segCheDoTroLyAI.selectedSegmentIndex = dangXemBanTinSangAI ? 1 : 0
+
+        if dangXemBanTinSangAI {
+            lbTieuDeTroLyAI.text = "☀️ Bản tin Sáng 07:30 · ĐMX & Hot Trend"
+            nutPhanTichLaiAI.setTitle("🔄 Cập nhật bản tin", for: .normal)
+            nutCopyTroLyAI.setTitle("📋 Copy bản tin", for: .normal)
+            if dangTaiBanTinSang {
+                vongQuayTroLyAI.startAnimating()
+                nutPhanTichLaiAI.isEnabled = false
+                lbTrangThaiTroLyAI.text = "⏳ Đang tổng hợp Công nghệ ĐMX, Thời sự hôm qua & Top Hot Search VN..."
+                if banTinSangHienTai == nil {
+                    tvNoiDungTroLyAI.text = "Đang tải Bản tin Sáng 07:30 từ máy chủ..."
+                    tvNoiDungTroLyAI.textColor = BangMauBCTD.chuMo
+                }
+                return
+            }
+            vongQuayTroLyAI.stopAnimating()
+            nutPhanTichLaiAI.isEnabled = true
+            if let bt = banTinSangHienTai, !bt.noiDung.isEmpty {
+                let soTinTxt = (bt.soTin ?? 0) > 0 ? " · \(bt.soTin ?? 0) nguồn thực" : ""
+                let nhanNgay = banTinSangLaHomNay ? "Hôm nay" : "Bản mới nhất"
+                lbTrangThaiTroLyAI.text = "✅ \(bt.tieuDe)\(soTinTxt) · \(nhanNgay)"
+                tvNoiDungTroLyAI.attributedText = dinhDangVanBanThuKyAI(bt.noiDung)
+            } else {
+                lbTrangThaiTroLyAI.text = "Tự động tổng hợp mỗi sáng lúc 07:30: Công nghệ Gia dụng ĐMX, Thời sự Thế giới - Xã hội & Hot Search VN."
+                tvNoiDungTroLyAI.text = "Chưa có Bản tin Sáng hôm nay. Bấm \"Cập nhật bản tin\" để tổng hợp ngay."
+                tvNoiDungTroLyAI.textColor = BangMauBCTD.chuMo
+            }
+            return
+        }
+
+        lbTieuDeTroLyAI.text = "🤖 Trợ lý AI · Báo cáo Thư ký Điều hành"
+        nutPhanTichLaiAI.setTitle("🔄 Phân tích lại", for: .normal)
+        nutCopyTroLyAI.setTitle("📋 Copy báo cáo", for: .normal)
         let ngayStr = dl.khoaNgay.isEmpty ? TienIchNgay.khoa.string(from: ngayHienTai) : dl.khoaNgay
         if dangChayThuKyAI {
             vongQuayTroLyAI.startAnimating()
@@ -1259,6 +1336,105 @@ extension ManHinhChinh {
             tvNoiDungTroLyAI.text = "Khi bạn quét ảnh hoặc đồng bộ dữ liệu siêu thị, Trợ lý AI sẽ tự động phân tích điểm mạnh, điểm yếu, đánh giá nhân viên và lập kế hoạch hành động rồi thông báo ngay cho bạn."
             tvNoiDungTroLyAI.textColor = BangMauBCTD.chuMo
         }
+    }
+
+    func lenLichThongBaoBanTinSang7h30() {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            guard granted else { return }
+            let id = "dmx.banTinSang.hangNgay.0730"
+            let content = UNMutableNotificationContent()
+            content.title = "☀️ Bản tin Sáng 07:30 đã sẵn sàng"
+            content.body = "Xem ngay điểm tin Công nghệ - Gia dụng ĐMX, Thời sự Thế giới - Xã hội hôm qua & Top Hot Search Việt Nam!"
+            content.sound = .default
+
+            var dateComps = DateComponents()
+            dateComps.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh")
+            dateComps.hour = 7
+            dateComps.minute = 30
+            let trigger = UNCalendarNotificationTrigger(dateMatching: dateComps, repeats: true)
+            let req = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
+            center.removePendingNotificationRequests(withIdentifiers: [id])
+            center.add(req, withCompletionHandler: nil)
+        }
+    }
+
+    func kiemTraBanTinSangMoi(hienPopupNeuMoi: Bool, tuTaoNeuThieu: Bool = false) {
+        guard DichVuDongBo.dungChung.daDangNhap, !dangTaiBanTinSang else { return }
+        dangTaiBanTinSang = true
+        if dangXemBanTinSangAI {
+            capNhatGiaoDienTabTroLyAI(dl: KhoDuLieu.dungChung.duLieu(cho: ngayHienTai))
+        }
+        DichVuDongBo.dungChung.taiBanTinSang(tuTaoNeuThieu: tuTaoNeuThieu) { [weak self] kq in
+            guard let self else { return }
+            self.dangTaiBanTinSang = false
+            switch kq {
+            case .success(let (bt, laHomNay)):
+                if let bt, !bt.noiDung.isEmpty {
+                    self.banTinSangHienTai = bt
+                    self.banTinSangLaHomNay = laHomNay
+                    let khoaDaXem = "dmx.banTinSang.daPopupNgay.v1"
+                    let daXemNgay = UserDefaults.standard.string(forKey: khoaDaXem) ?? ""
+                    let dangXemSan = (self.mucMenuChinh == .tongQuan && self.tabTongQuanDangChon == .troLyAI && self.dangXemBanTinSangAI)
+                    if hienPopupNeuMoi && !dangXemSan && daXemNgay != bt.ngay {
+                        UserDefaults.standard.set(bt.ngay, forKey: khoaDaXem)
+                        self.hienPopupBanTinSangMoi(bt)
+                    }
+                }
+            case .failure:
+                break
+            }
+            if self.dangXemBanTinSangAI {
+                self.capNhatGiaoDienTabTroLyAI(dl: KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai))
+            }
+        }
+    }
+
+    func taiLaiBanTinSangThuCong() {
+        guard !dangTaiBanTinSang else { return }
+        dangTaiBanTinSang = true
+        capNhatGiaoDienTabTroLyAI(dl: KhoDuLieu.dungChung.duLieu(cho: ngayHienTai))
+        DichVuDongBo.dungChung.taoLaiBanTinSang { [weak self] kq in
+            guard let self else { return }
+            self.dangTaiBanTinSang = false
+            switch kq {
+            case .success(let (bt, laHomNay)):
+                if let bt, !bt.noiDung.isEmpty {
+                    self.banTinSangHienTai = bt
+                    self.banTinSangLaHomNay = laHomNay
+                    UserDefaults.standard.set(bt.ngay, forKey: "dmx.banTinSang.daPopupNgay.v1")
+                }
+                self.capNhatGiaoDienTabTroLyAI(dl: KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai))
+            case .failure(let loi):
+                self.vongQuayTroLyAI.stopAnimating()
+                self.nutPhanTichLaiAI.isEnabled = true
+                self.lbTrangThaiTroLyAI.text = "⚠️ Không cập nhật được Bản tin Sáng: \(loi.localizedDescription)"
+            }
+        }
+    }
+
+    func hienPopupBanTinSangMoi(_ bt: BanTinSangDMX) {
+        guard isViewLoaded, view.window != nil, presentedViewController == nil else { return }
+        let tomTat = (bt.tomTat?.isEmpty == false)
+            ? bt.tomTat!
+            : "Tổng hợp Công nghệ - Gia dụng ĐMX, Tin nổi bật Thế giới - Chính trị - Xã hội hôm qua & Top Hot Search Việt Nam."
+        let alert = UIAlertController(
+            title: bt.tieuDe.isEmpty ? "☀️ Bản tin Sáng 07:30 mới" : bt.tieuDe,
+            message: tomTat,
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "Để sau", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Xem ngay", style: .default) { [weak self] _ in
+            guard let self else { return }
+            self.mucMenuChinh = .tongQuan
+            self.tabTongQuanDangChon = .troLyAI
+            self.dangXemBanTinSangAI = true
+            self.segCheDoTroLyAI.selectedSegmentIndex = 1
+            self.capNhatTrangThaiMuc()
+            self.capNhatHienThiTabTongQuan()
+            self.napDuLieu()
+        })
+        present(alert, animated: true)
     }
 
     func lenLichTuDongPhanTichThuKyAI(dl: DuLieuNgayDMX) {
@@ -1346,6 +1522,8 @@ extension ManHinhChinh {
             guard let self else { return }
             self.mucMenuChinh = .tongQuan
             self.tabTongQuanDangChon = .troLyAI
+            self.dangXemBanTinSangAI = false
+            self.segCheDoTroLyAI.selectedSegmentIndex = 0
             self.capNhatHienThiTabTongQuan()
             self.napDuLieu()
         })
