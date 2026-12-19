@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v86-ctxbar-nowrap';
+const CACHE_NAME = 'dmx275-pwa-v87-favicon-icons';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -21,6 +21,10 @@ const APP_SHELL = [
   '/assets/logo-dmx.png',
   '/assets/logo-tgdd.jpg',
   '/manifest.json',
+  '/favicon.ico',
+  '/favicon-32x32.png',
+  '/favicon-16x16.png',
+  '/apple-touch-icon.png',
   '/icon-192.png',
   '/icon-512.png',
 ];
