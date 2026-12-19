@@ -152,53 +152,38 @@ extension ManHinhChinh {
             tag: 105
         )
 
-        // Thẻ Tab 2: Tiến độ Nhóm hàng & Nhân sự nổi bật (đồng bộ phong cách Web 275)
-        theTienDoTongQuan.backgroundColor = BangMauBCTD.nenThe
-        theTienDoTongQuan.layer.cornerRadius = 14
-        theTienDoTongQuan.layer.borderWidth = 1
-        theTienDoTongQuan.layer.borderColor = BangMauBCTD.vienThe.cgColor
-        theTienDoTongQuan.clipsToBounds = true
+        // Tab 1 (Mặc định khi mở App): Doanh thu tương ứng + Ngành hàng trọng tâm + Nhân viên Top đầu & cuối
+        theTienDoTongQuan.backgroundColor = .clear
         theTienDoTongQuan.isHidden = (tabTongQuanDangChon != .tienDoNoiBat)
 
         let nganTrongTienDo = UIStackView()
         nganTrongTienDo.axis = .vertical
-        nganTrongTienDo.spacing = 12
+        nganTrongTienDo.spacing = 10
         nganTrongTienDo.translatesAutoresizingMaskIntoConstraints = false
         theTienDoTongQuan.addSubview(nganTrongTienDo)
 
-        let lbTieuDeCardTienDo = UILabel()
-        lbTieuDeCardTienDo.text = "🔥 Tiến độ Nhóm hàng & Nhân sự nổi bật"
-        lbTieuDeCardTienDo.font = .systemFont(ofSize: 15.5, weight: .heavy)
-        lbTieuDeCardTienDo.textColor = BangMauBCTD.chuTieuDe
-        lbTieuDeCardTienDo.numberOfLines = 0
-        lbTieuDeCardTienDo.lineBreakMode = .byWordWrapping
-        lbTieuDeCardTienDo.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
-
-        lbQuyTacNVTongQuan.text = "0 NV"
-        lbQuyTacNVTongQuan.font = .systemFont(ofSize: 12.0, weight: .semibold)
-        lbQuyTacNVTongQuan.textColor = BangMauBCTD.chuMo
-        lbQuyTacNVTongQuan.textAlignment = .right
-        lbQuyTacNVTongQuan.numberOfLines = 0
-        lbQuyTacNVTongQuan.setContentHuggingPriority(.required, for: .horizontal)
-
-        let hangTieuDeTienDo = UIStackView(arrangedSubviews: [lbTieuDeCardTienDo, lbQuyTacNVTongQuan])
-        hangTieuDeTienDo.axis = .horizontal
-        hangTieuDeTienDo.spacing = 8
-        hangTieuDeTienDo.alignment = .center
-
         segCheDoTienDoTongQuan.selectedSegmentIndex = cheDoTienDoTongQuan == .realtime ? 1 : 0
         segCheDoTienDoTongQuan.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
-        segCheDoTienDoTongQuan.backgroundColor = BangMauBCTD.nenThePhu
+        segCheDoTienDoTongQuan.backgroundColor = BangMauBCTD.nenThe
         segCheDoTienDoTongQuan.setTitleTextAttributes([
             .foregroundColor: BangMauBCTD.chuPhu,
-            .font: UIFont.systemFont(ofSize: 12.5, weight: .bold)
+            .font: UIFont.systemFont(ofSize: 13.0, weight: .bold)
         ], for: .normal)
         segCheDoTienDoTongQuan.setTitleTextAttributes([
             .foregroundColor: UIColor.white,
-            .font: UIFont.systemFont(ofSize: 12.5, weight: .heavy)
+            .font: UIFont.systemFont(ofSize: 13.0, weight: .heavy)
         ], for: .selected)
         segCheDoTienDoTongQuan.addTarget(self, action: #selector(doiCheDoTienDoTongQuan(_:)), for: .valueChanged)
-        segCheDoTienDoTongQuan.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        segCheDoTienDoTongQuan.heightAnchor.constraint(equalToConstant: 34).isActive = true
+
+        cumDoanhThuTongQuan.translatesAutoresizingMaskIntoConstraints = false
+
+        let khungBangNoiBatTQ = UIView()
+        khungBangNoiBatTQ.backgroundColor = BangMauBCTD.nenThe
+        khungBangNoiBatTQ.layer.cornerRadius = 14
+        khungBangNoiBatTQ.layer.borderWidth = 1
+        khungBangNoiBatTQ.layer.borderColor = BangMauBCTD.vienThe.cgColor
+        khungBangNoiBatTQ.clipsToBounds = true
 
         lbTieuDeNganhHangTQ.text = "NGÀNH HÀNG TRỌNG TÂM"
         lbTieuDeNganhHangTQ.font = .systemFont(ofSize: 12.0, weight: .heavy)
@@ -218,7 +203,7 @@ extension ManHinhChinh {
         cotNganhHang.axis = .vertical
         cotNganhHang.spacing = 8
 
-        lbTieuDeNhanVienTQ.text = "DẪN ĐẦU DOANH THU NHÂN VIÊN"
+        lbTieuDeNhanVienTQ.text = "NHÂN VIÊN DẪN ĐẦU & CẦN THÚC ĐẨY"
         lbTieuDeNhanVienTQ.font = .systemFont(ofSize: 12.0, weight: .heavy)
         lbTieuDeNhanVienTQ.textColor = BangMauBCTD.chuPhu
         lbTieuDeNhanVienTQ.numberOfLines = 0
@@ -240,27 +225,118 @@ extension ManHinhChinh {
         nganHaiCotTienDoTongQuan.spacing = 16
         nganHaiCotTienDoTongQuan.alignment = .fill
         nganHaiCotTienDoTongQuan.distribution = .fill
+        nganHaiCotTienDoTongQuan.translatesAutoresizingMaskIntoConstraints = false
         nganHaiCotTienDoTongQuan.addArrangedSubview(cotNganhHang)
         nganHaiCotTienDoTongQuan.addArrangedSubview(cotNhanVien)
+        khungBangNoiBatTQ.addSubview(nganHaiCotTienDoTongQuan)
 
-        nganTrongTienDo.addArrangedSubview(hangTieuDeTienDo)
         nganTrongTienDo.addArrangedSubview(segCheDoTienDoTongQuan)
-        nganTrongTienDo.addArrangedSubview(nganHaiCotTienDoTongQuan)
+        nganTrongTienDo.addArrangedSubview(cumDoanhThuTongQuan)
+        nganTrongTienDo.addArrangedSubview(khungBangNoiBatTQ)
+
+        // Tab 3: Trợ lý AI — Thư ký Điều hành tự động phân tích & đề xuất kế hoạch hành động
+        theTroLyAITongQuan.backgroundColor = BangMauBCTD.nenThe
+        theTroLyAITongQuan.layer.cornerRadius = 14
+        theTroLyAITongQuan.layer.borderWidth = 1
+        theTroLyAITongQuan.layer.borderColor = BangMauBCTD.vienThe.cgColor
+        theTroLyAITongQuan.clipsToBounds = true
+        theTroLyAITongQuan.isHidden = (tabTongQuanDangChon != .troLyAI)
+
+        let nganTrongAI = UIStackView()
+        nganTrongAI.axis = .vertical
+        nganTrongAI.spacing = 10
+        nganTrongAI.translatesAutoresizingMaskIntoConstraints = false
+        theTroLyAITongQuan.addSubview(nganTrongAI)
+
+        let lbTieuDeAI = UILabel()
+        lbTieuDeAI.text = "🤖 Trợ lý AI · Báo cáo Thư ký Điều hành"
+        lbTieuDeAI.font = .systemFont(ofSize: 15.5, weight: .heavy)
+        lbTieuDeAI.textColor = BangMauBCTD.chuTieuDe
+        lbTieuDeAI.numberOfLines = 0
+
+        vongQuayTroLyAI.hidesWhenStopped = true
+        vongQuayTroLyAI.color = BangMauBCTD.xanhChuDao
+
+        let hangTieuDeAI = UIStackView(arrangedSubviews: [lbTieuDeAI, vongQuayTroLyAI])
+        hangTieuDeAI.axis = .horizontal
+        hangTieuDeAI.spacing = 8
+        hangTieuDeAI.alignment = .center
+
+        lbTrangThaiTroLyAI.text = "Tự động phân tích toàn diện Doanh thu, Thi đua, Nhân sự & Kế hoạch phát triển ngay khi có số liệu siêu thị."
+        lbTrangThaiTroLyAI.font = .systemFont(ofSize: 12.0, weight: .semibold)
+        lbTrangThaiTroLyAI.textColor = BangMauBCTD.chuMo
+        lbTrangThaiTroLyAI.numberOfLines = 0
+
+        nutPhanTichLaiAI.setTitle("🔄 Phân tích lại", for: .normal)
+        nutPhanTichLaiAI.titleLabel?.font = .systemFont(ofSize: 13.0, weight: .bold)
+        nutPhanTichLaiAI.backgroundColor = BangMauBCTD.xanhChuDao
+        nutPhanTichLaiAI.setTitleColor(.white, for: .normal)
+        nutPhanTichLaiAI.layer.cornerRadius = 9
+        nutPhanTichLaiAI.contentEdgeInsets = UIEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
+        nutPhanTichLaiAI.addTarget(self, action: #selector(bamPhanTichLaiThuKyAI), for: .touchUpInside)
+
+        nutCopyTroLyAI.setTitle("📋 Copy báo cáo", for: .normal)
+        nutCopyTroLyAI.titleLabel?.font = .systemFont(ofSize: 13.0, weight: .bold)
+        nutCopyTroLyAI.backgroundColor = BangMauBCTD.nenThePhu
+        nutCopyTroLyAI.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutCopyTroLyAI.layer.cornerRadius = 9
+        nutCopyTroLyAI.layer.borderWidth = 1
+        nutCopyTroLyAI.layer.borderColor = BangMauBCTD.vienDam.cgColor
+        nutCopyTroLyAI.contentEdgeInsets = UIEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
+        nutCopyTroLyAI.addTarget(self, action: #selector(saoChepTongQuan), for: .touchUpInside)
+
+        let hangNutAI = UIStackView(arrangedSubviews: [nutPhanTichLaiAI, nutCopyTroLyAI])
+        hangNutAI.axis = .horizontal
+        hangNutAI.spacing = 8
+        hangNutAI.distribution = .fillEqually
+
+        tvNoiDungTroLyAI.font = .systemFont(ofSize: 14.0, weight: .regular)
+        tvNoiDungTroLyAI.textColor = BangMauBCTD.chuChinh
+        tvNoiDungTroLyAI.backgroundColor = BangMauBCTD.nenThePhu
+        tvNoiDungTroLyAI.layer.cornerRadius = 11
+        tvNoiDungTroLyAI.layer.borderWidth = 1
+        tvNoiDungTroLyAI.layer.borderColor = BangMauBCTD.vienThe.cgColor
+        tvNoiDungTroLyAI.isEditable = false
+        tvNoiDungTroLyAI.isScrollEnabled = false
+        tvNoiDungTroLyAI.textContainerInset = UIEdgeInsets(top: 12, left: 10, bottom: 14, right: 10)
+        tvNoiDungTroLyAI.text = "Chưa có báo cáo phân tích AI cho ngày này. Hãy quét hoặc đồng bộ số liệu siêu thị — Trợ lý AI sẽ tự động tổng hợp báo cáo chi tiết và thông báo ngay cho bạn."
+
+        nganTrongAI.addArrangedSubview(hangTieuDeAI)
+        nganTrongAI.addArrangedSubview(lbTrangThaiTroLyAI)
+        nganTrongAI.addArrangedSubview(hangNutAI)
+        nganTrongAI.addArrangedSubview(tvNoiDungTroLyAI)
+
+        theChao.isHidden = (tabTongQuanDangChon != .baoCaoVanBan)
 
         ngan.addArrangedSubview(segTabTongQuan)
-        ngan.addArrangedSubview(theChao)
         ngan.addArrangedSubview(theTienDoTongQuan)
+        ngan.addArrangedSubview(theChao)
+        ngan.addArrangedSubview(theTroLyAITongQuan)
 
         let caoTomTatConstraint = nhanTomTatTongQuan.heightAnchor.constraint(equalToConstant: max(420, UIScreen.main.bounds.height * 0.75))
         caoTomTatConstraint.priority = UILayoutPriority(999)
-        let dayTienDoConstraint = nganTrongTienDo.bottomAnchor.constraint(equalTo: theTienDoTongQuan.bottomAnchor, constant: -14)
+        let dayTienDoConstraint = nganTrongTienDo.bottomAnchor.constraint(equalTo: theTienDoTongQuan.bottomAnchor)
         dayTienDoConstraint.priority = UILayoutPriority(999)
+        let dayBangNoiBatConstraint = nganHaiCotTienDoTongQuan.bottomAnchor.constraint(equalTo: khungBangNoiBatTQ.bottomAnchor, constant: -14)
+        dayBangNoiBatConstraint.priority = UILayoutPriority(999)
+        let dayTroLyAIConstraint = nganTrongAI.bottomAnchor.constraint(equalTo: theTroLyAITongQuan.bottomAnchor, constant: -14)
+        dayTroLyAIConstraint.priority = UILayoutPriority(999)
 
         NSLayoutConstraint.activate([
-            nganTrongTienDo.topAnchor.constraint(equalTo: theTienDoTongQuan.topAnchor, constant: 14),
-            nganTrongTienDo.leadingAnchor.constraint(equalTo: theTienDoTongQuan.leadingAnchor, constant: 12),
-            nganTrongTienDo.trailingAnchor.constraint(equalTo: theTienDoTongQuan.trailingAnchor, constant: -12),
+            nganTrongTienDo.topAnchor.constraint(equalTo: theTienDoTongQuan.topAnchor),
+            nganTrongTienDo.leadingAnchor.constraint(equalTo: theTienDoTongQuan.leadingAnchor),
+            nganTrongTienDo.trailingAnchor.constraint(equalTo: theTienDoTongQuan.trailingAnchor),
             dayTienDoConstraint,
+
+            nganHaiCotTienDoTongQuan.topAnchor.constraint(equalTo: khungBangNoiBatTQ.topAnchor, constant: 14),
+            nganHaiCotTienDoTongQuan.leadingAnchor.constraint(equalTo: khungBangNoiBatTQ.leadingAnchor, constant: 12),
+            nganHaiCotTienDoTongQuan.trailingAnchor.constraint(equalTo: khungBangNoiBatTQ.trailingAnchor, constant: -12),
+            dayBangNoiBatConstraint,
+
+            nganTrongAI.topAnchor.constraint(equalTo: theTroLyAITongQuan.topAnchor, constant: 14),
+            nganTrongAI.leadingAnchor.constraint(equalTo: theTroLyAITongQuan.leadingAnchor, constant: 12),
+            nganTrongAI.trailingAnchor.constraint(equalTo: theTroLyAITongQuan.trailingAnchor, constant: -12),
+            dayTroLyAIConstraint,
 
             khungTongQuan.topAnchor.constraint(equalTo: khungThanhDieuHuong.bottomAnchor),
             khungTongQuan.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -666,7 +742,7 @@ extension ManHinhChinh {
     }
 
     @objc func doiTabTongQuan(_ sender: UISegmentedControl) {
-        tabTongQuanDangChon = TabTongQuan(rawValue: sender.selectedSegmentIndex) ?? .baoCaoVanBan
+        tabTongQuanDangChon = TabTongQuan(rawValue: sender.selectedSegmentIndex) ?? .tienDoNoiBat
         capNhatHienThiTabTongQuan()
         napDuLieu()
     }
@@ -686,11 +762,16 @@ extension ManHinhChinh {
         napDuLieu()
     }
 
+    @objc func bamPhanTichLaiThuKyAI() {
+        let dl = KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
+        chayPhanTichThuKyAI(dl: dl, epChayLai: true)
+    }
+
     func capNhatHienThiTabTongQuan() {
-        let laTienDo = (tabTongQuanDangChon == .tienDoNoiBat)
         segTabTongQuan.selectedSegmentIndex = tabTongQuanDangChon.rawValue
-        theChaoTongQuan.isHidden = laTienDo
-        theTienDoTongQuan.isHidden = !laTienDo
+        theTienDoTongQuan.isHidden = (tabTongQuanDangChon != .tienDoNoiBat)
+        theChaoTongQuan.isHidden = (tabTongQuanDangChon != .baoCaoVanBan)
+        theTroLyAITongQuan.isHidden = (tabTongQuanDangChon != .troLyAI)
         capNhatBoCucHaiCotTienDoTongQuan()
     }
 
@@ -934,6 +1015,18 @@ extension ManHinhChinh {
         let soMonDat = dsCoTarget.filter { laRT ? $0.daDat : $0.daHoanThanhDuBao }.count
         lbTieuDeNganhHangTQ.text = "NGÀNH HÀNG TRỌNG TÂM (\(soMonDat)/\(dsCoTarget.count) ĐẠT)"
 
+        // Cập nhật cụm Doanh thu tương ứng (Lũy kế / Realtime) thay cho tiêu đề cũ
+        let dtGoc = laRT ? duLieu.doanhThuRealtime : duLieu.doanhThu
+        let dtHienThiTQ = doanhThuHienThi(dtGoc, cheDo: cheDo)
+        cumDoanhThuTongQuan.capNhat(
+            doanhThu: dtHienThiTQ,
+            soNganhDat: soMonDat,
+            tongSoNganh: dsCoTarget.count,
+            ngay: ngayHienTai,
+            cheDo: cheDo,
+            dangXemBieuDo: false
+        )
+
         let khoaMon: (DongThiDua) -> String = { dong in
             KhoDuLieu.chuanHoaKhoaLienMachThiDua(dong.tenNganhHangGoc.isEmpty ? dong.tenNganhHang : dong.tenNganhHangGoc)
         }
@@ -980,10 +1073,9 @@ extension ManHinhChinh {
             }
         }
 
-        // 2. Dẫn đầu Doanh thu Nhân viên
+        // 2. Nhân viên Top đầu & Top cuối (VD: 1, 2, 3 và 15, 16, 17)
         let dsNV = kho.tongHopNhanVien(den: ngayHienTai, sapXep: .doanhThuQD, cheDo: cheDo)
         let (soTop, soBottom) = KhoDuLieu.soLuongTopBottom(tongNV: dsNV.count)
-        lbQuyTacNVTongQuan.text = "\(dsNV.count) NV (Quy tắc \(soTop) Top / \(soBottom) Bottom)"
         let tgInfo = kho.targetDoanhThuMoiNhanVien(
             cho: ngayHienTai,
             cheDo: cheDo,
@@ -1003,10 +1095,8 @@ extension ManHinhChinh {
             lbTrongNV.numberOfLines = 0
             nganDanhSachNhanVienTQ.addArrangedSubview(lbTrongNV)
             nutMoRongNhanVienTQ.isHidden = true
-        } else {
-            let gioiHanNV = 6
-            let dsNVHien = moRongNhanVienTongQuan ? dsNV : Array(dsNV.prefix(gioiHanNV))
-            for (idx, nv) in dsNVHien.enumerated() {
+        } else if moRongNhanVienTongQuan || dsNV.count <= (soTop + soBottom) {
+            for (idx, nv) in dsNV.enumerated() {
                 nganDanhSachNhanVienTQ.addArrangedSubview(
                     taoDongNhanVienNoiBatTQ(
                         item: nv,
@@ -1018,21 +1108,255 @@ extension ManHinhChinh {
                     )
                 )
             }
-            if dsNV.count > gioiHanNV {
+            if dsNV.count > (soTop + soBottom) {
                 nutMoRongNhanVienTQ.isHidden = false
-                nutMoRongNhanVienTQ.setTitle(
-                    moRongNhanVienTongQuan ? "Thu gọn ▴" : "Xem tất cả (\(dsNV.count) NV) ▾",
-                    for: .normal
-                )
+                nutMoRongNhanVienTQ.setTitle("Thu gọn ▴", for: .normal)
             } else {
                 nutMoRongNhanVienTQ.isHidden = true
             }
+        } else {
+            // Hiện Top đầu (1, 2, 3) + vạch phân tách + Top cuối (VD: 15, 16, 17)
+            for idx in 0..<min(soTop, dsNV.count) {
+                nganDanhSachNhanVienTQ.addArrangedSubview(
+                    taoDongNhanVienNoiBatTQ(
+                        item: dsNV[idx],
+                        hangThu: idx + 1,
+                        soTop: soTop,
+                        soBottom: soBottom,
+                        tongNV: dsNV.count,
+                        targetMoiNV: tgInfo.targetMoiNV
+                    )
+                )
+            }
+
+            if soBottom > 0 && dsNV.count > soTop {
+                let lbPhanCach = UILabel()
+                lbPhanCach.text = "··· Nhóm cuối cần thúc đẩy ···"
+                lbPhanCach.font = .systemFont(ofSize: 11.5, weight: .bold)
+                lbPhanCach.textColor = BangMauBCTD.chuMo
+                lbPhanCach.textAlignment = .center
+                nganDanhSachNhanVienTQ.addArrangedSubview(lbPhanCach)
+
+                let batDauCuoi = max(soTop, dsNV.count - soBottom)
+                for idx in batDauCuoi..<dsNV.count {
+                    nganDanhSachNhanVienTQ.addArrangedSubview(
+                        taoDongNhanVienNoiBatTQ(
+                            item: dsNV[idx],
+                            hangThu: idx + 1,
+                            soTop: soTop,
+                            soBottom: soBottom,
+                            tongNV: dsNV.count,
+                            targetMoiNV: tgInfo.targetMoiNV
+                        )
+                    )
+                }
+            }
+
+            nutMoRongNhanVienTQ.isHidden = false
+            nutMoRongNhanVienTQ.setTitle("Xem tất cả (\(dsNV.count) NV) ▾", for: .normal)
         }
         capNhatBoCucHaiCotTienDoTongQuan()
     }
 
+    // MARK: - Thư ký AI Điều hành (Tự động tổng hợp khi có dữ liệu & Hiện popup thông báo báo cáo mới)
+
+    private func khoaCacheThuKyAI(ngayStr: String) -> String {
+        let sid = BoNhoSieuThiDMX.idDangChon.isEmpty ? "default" : BoNhoSieuThiDMX.idDangChon
+        return "dmx.thuKyAI.baoCao.v1.\(sid).\(ngayStr)"
+    }
+
+    func duLieuCoSoDePhanTichAI(_ dl: DuLieuNgayDMX) -> Bool {
+        if dl.doanhThu.coDuLieu || dl.doanhThuRealtime.coDuLieu { return true }
+        if !dl.danhSachThiDua.isEmpty || !dl.danhSachThiDuaRealtime.isEmpty { return true }
+        if !dl.doanhThuNhanVien.isEmpty || !dl.doanhThuNhanVienRealtime.isEmpty { return true }
+        return false
+    }
+
+    func taoDauVanTayDuLieuThuKyAI(dl: DuLieuNgayDMX) -> String {
+        let sid = BoNhoSieuThiDMX.idDangChon.isEmpty ? "default" : BoNhoSieuThiDMX.idDangChon
+        let dtLK = dl.doanhThu
+        let dtRT = dl.doanhThuRealtime
+        let tongThucHienTD = dl.danhSachThiDua.reduce(0.0) { $0 + $1.thucHien }
+        let tongDTNV = dl.doanhThuNhanVien.reduce(0.0) { $0 + $1.doanhThuQD }
+        return [
+            sid,
+            dl.khoaNgay,
+            String(format: "%.2f", dtLK.doanhThuQuyDoi),
+            String(format: "%.2f", dtLK.targetQuyDoi),
+            String(format: "%.2f", dtRT.doanhThuQuyDoi),
+            "\(dl.danhSachThiDua.count)",
+            String(format: "%.2f", tongThucHienTD),
+            "\(dl.doanhThuNhanVien.count)",
+            String(format: "%.2f", tongDTNV),
+            dl.capNhatLuc
+        ].joined(separator: "|")
+    }
+
+    func docCacheThuKyAI(ngayStr: String) -> [String: String]? {
+        UserDefaults.standard.dictionary(forKey: khoaCacheThuKyAI(ngayStr: ngayStr)) as? [String: String]
+    }
+
+    func luuCacheThuKyAI(ngayStr: String, fingerprint: String, noiDung: String, nguon: String, capNhatLuc: String, daPopup: Bool) {
+        let obj: [String: String] = [
+            "fingerprint": fingerprint,
+            "noiDung": noiDung,
+            "nguon": nguon,
+            "capNhatLuc": capNhatLuc,
+            "daPopup": daPopup ? "1" : "0"
+        ]
+        UserDefaults.standard.set(obj, forKey: khoaCacheThuKyAI(ngayStr: ngayStr))
+    }
+
+    func dinhDangVanBanThuKyAI(_ raw: String) -> NSAttributedString {
+        let sach = raw.replacingOccurrences(of: "**", with: "")
+        let attr = NSMutableAttributedString()
+        let pStyle = NSMutableParagraphStyle()
+        pStyle.lineSpacing = 4
+        pStyle.paragraphSpacing = 5
+
+        let cacDong = sach.components(separatedBy: "\n")
+        for (idx, dong) in cacDong.enumerated() {
+            let trimmed = dong.trimmingCharacters(in: .whitespaces)
+            let laTieuDe = trimmed.hasPrefix("📊") || trimmed.hasPrefix("🏆") || trimmed.hasPrefix("👥") || trimmed.hasPrefix("🎯") || trimmed.hasPrefix("🚀") || trimmed.hasPrefix("🤖") || trimmed.hasPrefix("#")
+            let hienDong = trimmed.replacingOccurrences(of: "^#+\\s*", with: "", options: .regularExpression)
+            let font: UIFont = laTieuDe
+                ? .systemFont(ofSize: 14.5, weight: .heavy)
+                : .systemFont(ofSize: 13.8, weight: .regular)
+            let color: UIColor = laTieuDe ? BangMauBCTD.xanhChuDaoDam : BangMauBCTD.chuChinh
+            let text = idx < cacDong.count - 1 ? "\(hienDong)\n" : hienDong
+            attr.append(NSAttributedString(string: text, attributes: [
+                .font: font,
+                .foregroundColor: color,
+                .paragraphStyle: pStyle
+            ]))
+        }
+        return attr
+    }
+
+    func capNhatGiaoDienTabTroLyAI(dl: DuLieuNgayDMX) {
+        let ngayStr = dl.khoaNgay.isEmpty ? TienIchNgay.khoa.string(from: ngayHienTai) : dl.khoaNgay
+        if dangChayThuKyAI {
+            vongQuayTroLyAI.startAnimating()
+            nutPhanTichLaiAI.isEnabled = false
+            lbTrangThaiTroLyAI.text = "⏳ Thư ký AI đang tổng hợp Doanh thu, Thi đua & Nhân sự..."
+            return
+        }
+        vongQuayTroLyAI.stopAnimating()
+        nutPhanTichLaiAI.isEnabled = true
+
+        if let cache = docCacheThuKyAI(ngayStr: ngayStr),
+           let noiDung = cache["noiDung"], !noiDung.isEmpty {
+            let luc = cache["capNhatLuc"] ?? ""
+            let nguon = cache["nguon"] ?? "Trợ lý AI"
+            lbTrangThaiTroLyAI.text = "✅ Cập nhật lúc \(luc.isEmpty ? "mới nhất" : luc) · \(nguon)"
+            tvNoiDungTroLyAI.attributedText = dinhDangVanBanThuKyAI(noiDung)
+        } else if duLieuCoSoDePhanTichAI(dl) {
+            lbTrangThaiTroLyAI.text = "✨ Đã có số liệu siêu thị — bấm \"Phân tích lại\" hoặc chờ vài giây để Thư ký AI hoàn tất báo cáo."
+            tvNoiDungTroLyAI.text = "Đang chuẩn bị tổng hợp báo cáo chi tiết cho ngày \(TienIchNgay.hienThiNgay.string(from: ngayHienTai))..."
+            tvNoiDungTroLyAI.textColor = BangMauBCTD.chuMo
+        } else {
+            lbTrangThaiTroLyAI.text = "Chưa có số liệu siêu thị cho ngày \(TienIchNgay.hienThiNgay.string(from: ngayHienTai))."
+            tvNoiDungTroLyAI.text = "Khi bạn quét ảnh hoặc đồng bộ dữ liệu siêu thị, Trợ lý AI sẽ tự động phân tích điểm mạnh, điểm yếu, đánh giá nhân viên và lập kế hoạch hành động rồi thông báo ngay cho bạn."
+            tvNoiDungTroLyAI.textColor = BangMauBCTD.chuMo
+        }
+    }
+
+    func lenLichTuDongPhanTichThuKyAI(dl: DuLieuNgayDMX) {
+        guard duLieuCoSoDePhanTichAI(dl) else { return }
+        let ngayStr = dl.khoaNgay.isEmpty ? TienIchNgay.khoa.string(from: ngayHienTai) : dl.khoaNgay
+        let fp = taoDauVanTayDuLieuThuKyAI(dl: dl)
+        if let cache = docCacheThuKyAI(ngayStr: ngayStr), cache["fingerprint"] == fp, !(cache["noiDung"] ?? "").isEmpty {
+            return
+        }
+        if dangChayThuKyAI && dauVanTayDangChayAI == fp {
+            return
+        }
+        congViecThuKyAI?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let dlMoi = KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai)
+            self.chayPhanTichThuKyAI(dl: dlMoi, epChayLai: false)
+        }
+        congViecThuKyAI = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: work)
+    }
+
+    func chayPhanTichThuKyAI(dl: DuLieuNgayDMX, epChayLai: Bool) {
+        guard duLieuCoSoDePhanTichAI(dl) else {
+            if epChayLai {
+                let tb = UIAlertController(title: "Chưa có dữ liệu", message: "Vui lòng quét ảnh hoặc đồng bộ số liệu siêu thị trước khi tạo báo cáo Trợ lý AI.", preferredStyle: .alert)
+                tb.addAction(UIAlertAction(title: "Đóng", style: .default))
+                present(tb, animated: true)
+            }
+            return
+        }
+        let ngayMucTieu = ngayHienTai
+        let ngayStr = dl.khoaNgay.isEmpty ? TienIchNgay.khoa.string(from: ngayMucTieu) : dl.khoaNgay
+        let fp = taoDauVanTayDuLieuThuKyAI(dl: dl)
+        if !epChayLai, let cache = docCacheThuKyAI(ngayStr: ngayStr), cache["fingerprint"] == fp, !(cache["noiDung"] ?? "").isEmpty {
+            return
+        }
+        if dangChayThuKyAI { return }
+
+        dangChayThuKyAI = true
+        dauVanTayDangChayAI = fp
+        capNhatGiaoDienTabTroLyAI(dl: dl)
+
+        DichVuGeminiAI.dungChung.taoBaoCaoThuKyDieuHanh(ngay: ngayMucTieu) { [weak self] kq in
+            guard let self else { return }
+            self.dangChayThuKyAI = false
+            switch kq {
+            case .success(let (noiDung, nguon)):
+                let dfGio = DateFormatter()
+                dfGio.locale = Locale(identifier: "vi_VN")
+                dfGio.dateFormat = "HH:mm dd/MM"
+                let luc = dfGio.string(from: Date())
+                let dangXemTabAI = (self.mucMenuChinh == .tongQuan && self.tabTongQuanDangChon == .troLyAI)
+                self.luuCacheThuKyAI(
+                    ngayStr: ngayStr,
+                    fingerprint: fp,
+                    noiDung: noiDung,
+                    nguon: nguon,
+                    capNhatLuc: luc,
+                    daPopup: dangXemTabAI || epChayLai
+                )
+                let dlHienTai = KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai)
+                self.capNhatGiaoDienTabTroLyAI(dl: dlHienTai)
+                if !dangXemTabAI && !epChayLai {
+                    self.hienPopupBaoCaoThuKyAIMoi(ngayStrHienThi: TienIchNgay.hienThiNgay.string(from: ngayMucTieu), nguon: nguon)
+                }
+            case .failure(let loi):
+                self.lbTrangThaiTroLyAI.text = "⚠️ Không tạo được báo cáo AI: \(loi.localizedDescription)"
+                self.vongQuayTroLyAI.stopAnimating()
+                self.nutPhanTichLaiAI.isEnabled = true
+            }
+        }
+    }
+
+    func hienPopupBaoCaoThuKyAIMoi(ngayStrHienThi: String, nguon: String) {
+        guard isViewLoaded, view.window != nil, presentedViewController == nil else { return }
+        let tenST = DichVuDongBo.dungChung.sieuThiDangChon?.tenSieuThi ?? "Siêu thị"
+        let alert = UIAlertController(
+            title: "🤖 Trợ lý AI có báo cáo mới",
+            message: "Thư ký AI vừa tổng hợp & đánh giá xong tình hình Doanh thu, Thi đua ngành hàng, Đội ngũ nhân viên và Kế hoạch hành động cho \(tenST) (ngày \(ngayStrHienThi)).\n(\(nguon))",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "Để sau", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Xem chi tiết ngay", style: .default) { [weak self] _ in
+            guard let self else { return }
+            self.mucMenuChinh = .tongQuan
+            self.tabTongQuanDangChon = .troLyAI
+            self.capNhatHienThiTabTongQuan()
+            self.napDuLieu()
+        })
+        present(alert, animated: true)
+    }
+
     @objc func saoChepTongQuan() {
-        if tabTongQuanDangChon == .tienDoNoiBat {
+        if tabTongQuanDangChon == .troLyAI {
+            let textAI = tvNoiDungTroLyAI.text ?? ""
+            UIPasteboard.general.string = textAI
+        } else if tabTongQuanDangChon == .tienDoNoiBat {
             let kho = KhoDuLieu.dungChung
             let caiDat = kho.caiDat
             let cheDo = cheDoTienDoTongQuan
@@ -1058,8 +1382,7 @@ extension ManHinhChinh {
             let (soTop, soBottom) = KhoDuLieu.soLuongTopBottom(tongNV: dsNV.count)
             let tgMoiNV = kho.targetDoanhThuMoiNhanVien(cho: ngayHienTai, cheDo: cheDo, soNhanVien: dsNV.isEmpty ? nil : dsNV.count).targetMoiNV
             var lines: [String] = [
-                "🔥 TIẾN ĐỘ NHÓM HÀNG & NHÂN SỰ NỔI BẬT (\(cheDo.tieuDe.uppercased()))",
-                "• \(dsNV.count) NV (Quy tắc \(soTop) Top / \(soBottom) Bottom)",
+                "📊 TỔNG QUAN TIẾN ĐỘ (\(cheDo.tieuDe.uppercased()))",
                 "",
                 "📌 \(lbTieuDeNganhHangTQ.text ?? "NGÀNH HÀNG TRỌNG TÂM"):"
             ]
@@ -1070,10 +1393,20 @@ extension ManHinhChinh {
                 lines.append("• \(sao)\(KhoDuLieu.apDungLocTuCaiDat(dong.tenNganhHang)): \(dong.thucHien.chuoiSoGonVN)/\(dong.target.chuoiSoGonVN) (\(dinhDangPhanTramGonVN(pt, soLeToiDa: 1)))")
             }
             lines.append("")
-            lines.append("🏆 DẪN ĐẦU DOANH THU NHÂN VIÊN:")
-            for (i, nv) in dsNV.prefix(6).enumerated() {
+            lines.append("🏆 NHÂN VIÊN TOP ĐẦU & CUỐI BẢNG:")
+            for idx in 0..<min(soTop, dsNV.count) {
+                let nv = dsNV[idx]
                 let ptStr = tgMoiNV > 0.0001 ? " (\(dinhDangPhanTramGonVN((nv.doanhThuQD / tgMoiNV) * 100.0, soLeToiDa: 2)))" : ""
-                lines.append("\(KhoDuLieu.huyChuongHang(i + 1, gioiHanTop: soTop)) \(nv.nhanVien.hoTen): \(nv.doanhThuQD.chuoiSoGonVN) tr\(ptStr)")
+                lines.append("\(KhoDuLieu.huyChuongHang(idx + 1, gioiHanTop: soTop)) \(nv.nhanVien.hoTen): \(nv.doanhThuQD.chuoiSoGonVN) tr\(ptStr)")
+            }
+            if soBottom > 0 && dsNV.count > soTop {
+                let batDauCuoi = max(soTop, dsNV.count - soBottom)
+                lines.append("··· Nhóm cuối cần thúc đẩy ···")
+                for idx in batDauCuoi..<dsNV.count {
+                    let nv = dsNV[idx]
+                    let ptStr = tgMoiNV > 0.0001 ? " (\(dinhDangPhanTramGonVN((nv.doanhThuQD / tgMoiNV) * 100.0, soLeToiDa: 2)))" : ""
+                    lines.append("\(idx + 1). \(nv.nhanVien.hoTen): \(nv.doanhThuQD.chuoiSoGonVN) tr\(ptStr)")
+                }
             }
             UIPasteboard.general.string = lines.joined(separator: "\n")
         } else {
@@ -1506,6 +1839,7 @@ extension ManHinhChinh {
 
         capNhatTrangThaiMuc()
         capNhatNoiDungTheoMucDangChon(dl: dl, dsThiDuaDangChon: dsThiDuaDangChon)
+        lenLichTuDongPhanTichThuKyAI(dl: dl)
     }
 
     /// Ảnh báo cáo cho Bot LINE hiện được dựng tự động trực tiếp trên VPS từ dữ liệu đã đồng bộ trên Supabase,
@@ -1851,6 +2185,7 @@ extension ManHinhChinh {
         case .tongQuan:
             capNhatHienThiTabTongQuan()
             capNhatTabTienDoNoiBatTongQuan(duLieu: duLieu)
+            capNhatGiaoDienTabTroLyAI(dl: duLieu)
             capNhatMenuCaTongQuan()
             capNhatMenuNVTongQuan()
             let tapMaNVChon = layTapMaNVChonTongQuan()

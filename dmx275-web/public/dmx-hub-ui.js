@@ -41,6 +41,8 @@
     personalData: null,
     readonlyBoard: null,
     aiBriefingText: '',
+    aiBriefingMeta: { source: '', updatedAt: '', fingerprint: '', loading: false },
+    aiNewReportNotice: null,
     vtbResult: null,
     inventoryRows: [],
     inventoryQuery: '',
@@ -54,6 +56,8 @@
 
   let vpsScanPollTimer = null;
   let vpsScanBusy = false;
+  let aiSecretaryTimer = null;
+  const AI_SECRETARY_CACHE_PREFIX = 'dmx275_ai_secretary_v1:';
 
   const el = (id) => document.getElementById(id);
 
@@ -319,7 +323,228 @@
     } finally {
       hubState.loading = false;
       renderHubWorkspace();
+      scheduleAutoSecretaryAiIfNeeded();
     }
+  }
+
+  function getSecretaryAiCacheKey(storeId, ngay) {
+    return `${AI_SECRETARY_CACHE_PREFIX}${storeId || 'default'}:${ngay || ''}`;
+  }
+
+  function readSecretaryAiCache(storeId, ngay) {
+    try {
+      const raw = localStorage.getItem(getSecretaryAiCacheKey(storeId, ngay));
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeSecretaryAiCache(storeId, ngay, payload) {
+    try {
+      localStorage.setItem(getSecretaryAiCacheKey(storeId, ngay), JSON.stringify(payload));
+    } catch {}
+  }
+
+  function computeStoreAiFingerprint() {
+    const C = window.DMXHubCore;
+    if (!hubState.activeStore || hubState.mode !== 'management_full') return '';
+    const ovLK = C.computeRevenueOverview(hubState.duLieu, hubState.caiDat, hubState.ngay, { realtime: false });
+    const ovRT = C.computeRevenueOverview(hubState.duLieu, hubState.caiDat, hubState.ngay, { realtime: true });
+    const td = C.computeCompetitionBoard(hubState.duLieu, hubState.caiDat, hubState.ngay, { realtime: false });
+    const rk = C.computeEmployeeRanking(hubState.duLieu, hubState.caiDat, { realtime: false });
+    const hasData = ovLK.dtQD > 0 || ovRT.dtQD > 0 || td.rows.length > 0 || rk.rows.length > 0;
+    if (!hasData) return '';
+    const sumTd = td.rows.reduce((s, r) => s + r.thucHien, 0);
+    return [
+      hubState.activeStore.id,
+      hubState.ngay,
+      ovLK.dtQD.toFixed(2),
+      ovLK.targetQD.toFixed(2),
+      ovRT.dtQD.toFixed(2),
+      td.rows.length,
+      sumTd.toFixed(2),
+      rk.rows.length,
+      rk.tongDTQD.toFixed(2),
+      hubState.duLieu?.capNhatLuc || '',
+    ].join('|');
+  }
+
+  function buildSecretarySummaryPayload() {
+    const C = window.DMXHubCore;
+    const ovLK = C.computeRevenueOverview(hubState.duLieu, hubState.caiDat, hubState.ngay, { realtime: false });
+    const ovRT = C.computeRevenueOverview(hubState.duLieu, hubState.caiDat, hubState.ngay, { realtime: true });
+    const td = C.computeCompetitionBoard(hubState.duLieu, hubState.caiDat, hubState.ngay, { realtime: false });
+    const rk = C.computeEmployeeRanking(hubState.duLieu, hubState.caiDat, { realtime: false });
+    const hl = C.computeTeamHealthReport(hubState.monthDays, hubState.ngay, hubState.duLieu, hubState.caiDat);
+
+    const [yStr, mStr, dStr] = String(hubState.ngay || '').split('-');
+    const daysInMonth = yStr && mStr ? new Date(Number(yStr), Number(mStr), 0).getDate() : 30;
+    const dayNum = Number(dStr) || 1;
+    const soNgayConLai = Math.max(1, daysInMonth - dayNum + 1);
+
+    const coTarget = td.rows.filter((x) => x.target > 0.0001);
+    const monManh = coTarget
+      .filter((x) => x.phanTramDuBao >= 100)
+      .sort((a, b) => b.phanTramDuBao - a.phanTramDuBao)
+      .slice(0, 6)
+      .map((x) => `${x.tenNganhHang}: ${C.fmtNum(x.thucHien)}/${C.fmtNum(x.target)} (DK ${C.fmtPct(x.phanTramDuBao)})`);
+    const monSatDich = coTarget
+      .filter((x) => x.phanTramDuBao >= 85 && x.phanTramDuBao < 100)
+      .sort((a, b) => b.phanTramDuBao - a.phanTramDuBao)
+      .slice(0, 6)
+      .map((x) => `${x.tenNganhHang}: ${C.fmtNum(x.thucHien)}/${C.fmtNum(x.target)} (DK ${C.fmtPct(x.phanTramDuBao)}, thiếu ${C.fmtNum(x.conThieu)})`);
+    const monYeu = coTarget
+      .filter((x) => x.phanTramDuBao < 85)
+      .sort((a, b) => a.phanTramDuBao - b.phanTramDuBao)
+      .slice(0, 8)
+      .map((x) => `${x.tenNganhHang}: ${C.fmtNum(x.thucHien)}/${C.fmtNum(x.target)} (DK ${C.fmtPct(x.phanTramDuBao)}, thiếu ${C.fmtNum(x.conThieu)}, cần ${C.fmtNum(x.conThieu / soNgayConLai)}/ngày)`);
+    const monSao = coTarget
+      .filter((x) => x.isStarred)
+      .slice(0, 8)
+      .map((x) => `${x.tenNganhHang} (DK ${C.fmtPct(x.phanTramDuBao)})`);
+
+    const topN = Math.max(1, rk.quota.topCount || 3);
+    const botN = Math.max(1, rk.quota.bottomCount || 3);
+    const nvTop = rk.rows.slice(0, topN).map((x) =>
+      `#${x.hang} ${x.hoTen} (${x.maNV}): ${C.fmtNum(x.dtQD)} tr${x.phanTramHTDT !== null ? ` (${C.fmtPct(x.phanTramHTDT)})` : ''}, ${x.soMonDat}/${x.tongMonGiao} môn`
+    );
+    const nvBottom = rk.rows.length > topN
+      ? rk.rows.slice(-Math.min(botN, rk.rows.length - topN)).map((x) =>
+          `#${x.hang} ${x.hoTen} (${x.maNV}): ${C.fmtNum(x.dtQD)} tr${x.phanTramHTDT !== null ? ` (${C.fmtPct(x.phanTramHTDT)})` : ''}, ${x.soMonDat}/${x.tongMonGiao} môn`
+        )
+      : [];
+
+    return {
+      soNgayConLai,
+      dtQD: ovLK.dtQD,
+      targetQD: ovLK.targetQD,
+      duKienQD: ovLK.duKienQD,
+      ptDuKien: ovLK.ptDuKienQD,
+      dtThuc: ovLK.dtThuc,
+      phanTramQuyDoi: ovLK.phanTramQuyDoi,
+      phanTramTraGop: ovLK.phanTramTraGop,
+      soBill: ovLK.soBill,
+      luotKhach: ovLK.luotKhach,
+      phanTramPVTC: ovLK.phanTramPVTC,
+      tangGiamCungKy: ovLK.tangGiamCungKy,
+      tb3Thang: ovLK.tb3Thang,
+      dtRT: ovRT.dtQD,
+      targetRT: ovRT.targetQD,
+      ptRT: ovRT.ptHTQD,
+      soMonDat: td.soMonDat,
+      tongMon: td.tongMonCoTarget,
+      monSao,
+      monManh,
+      monSatDich,
+      monYeu,
+      tongNV: rk.totalStaff,
+      targetMoiNV: rk.targetMoiNV,
+      nvTop,
+      nvBottom,
+      diemSucKhoeTB: Number(hl.tbDiemDoiNgu.toFixed(1)),
+      nvCanKem: hl.weakAlerts.map((x) => `${x.hoTen} (SK ${C.fmtPct(x.diemSucKhoe)}, yếu ${x.soNgayYeuLienTiep} ngày)`),
+    };
+  }
+
+  function formatSecretaryReportHtml(rawText) {
+    const clean = String(rawText || '').replace(/\*\*/g, '').trim();
+    if (!clean) return '';
+    return clean
+      .split(/\r?\n/)
+      .map((line) => {
+        const t = line.trim();
+        if (!t) return '<div style="height:6px"></div>';
+        const isHead = /^(?:📊|🏆|👥|🎯|🚀|🤖|#)/.test(t);
+        const text = t.replace(/^#+\s*/, '');
+        if (isHead) return `<div class="hub-ai-sec-h">${esc(text)}</div>`;
+        return `<div class="hub-ai-sec-p">${esc(text)}</div>`;
+      })
+      .join('');
+  }
+
+  async function runSecretaryAiBriefing({ force = false, silentAuto = false } = {}) {
+    if (!hubState.activeStore || hubState.mode !== 'management_full') return;
+    const storeId = hubState.activeStore.id;
+    const ngay = hubState.ngay;
+    const fp = computeStoreAiFingerprint();
+    if (!fp) {
+      if (force) toast('Chưa có dữ liệu siêu thị ngày này để Trợ lý AI phân tích.');
+      return;
+    }
+
+    const cached = readSecretaryAiCache(storeId, ngay);
+    if (!force && cached?.analysis && cached.fingerprint === fp) {
+      hubState.aiBriefingText = cached.analysis;
+      hubState.aiBriefingMeta = {
+        source: cached.source || 'Trợ lý AI',
+        updatedAt: cached.updatedAt || '',
+        fingerprint: fp,
+        loading: false,
+      };
+      if (hubState.activeTab === 'overview') renderHubWorkspace();
+      return;
+    }
+
+    if (hubState.aiBriefingMeta.loading) return;
+    hubState.aiBriefingMeta = { ...hubState.aiBriefingMeta, loading: true, fingerprint: fp };
+    if (hubState.activeTab === 'overview') renderHubWorkspace();
+
+    try {
+      const res = await window.apiFetch('/api/hub/ai-briefing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          store_id: storeId,
+          ngay,
+          summary: buildSecretarySummaryPayload(),
+        }),
+      });
+      const nowLabel = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+      const text = String(res?.analysis || '').trim();
+      const source = String(res?.source || 'Trợ lý AI');
+      hubState.aiBriefingText = text;
+      hubState.aiBriefingMeta = { source, updatedAt: nowLabel, fingerprint: fp, loading: false };
+      if (text) {
+        writeSecretaryAiCache(storeId, ngay, { fingerprint: fp, analysis: text, source, updatedAt: nowLabel });
+        if (silentAuto) {
+          hubState.aiNewReportNotice = {
+            storeName: hubState.activeStore?.ten_sieu_thi || 'Siêu thị',
+            ngay,
+            source,
+          };
+        }
+      }
+      renderHubWorkspace();
+    } catch (err) {
+      hubState.aiBriefingMeta = { ...hubState.aiBriefingMeta, loading: false };
+      if (!silentAuto) toast(err.message || 'Không tạo được báo cáo Trợ lý AI.');
+      if (hubState.activeTab === 'overview') renderHubWorkspace();
+    }
+  }
+
+  function scheduleAutoSecretaryAiIfNeeded() {
+    if (hubState.mode !== 'management_full' || !hubState.activeStore) return;
+    const storeId = hubState.activeStore.id;
+    const ngay = hubState.ngay;
+    const fp = computeStoreAiFingerprint();
+    if (!fp) return;
+    const cached = readSecretaryAiCache(storeId, ngay);
+    if (cached?.analysis && cached.fingerprint === fp) {
+      hubState.aiBriefingText = cached.analysis;
+      hubState.aiBriefingMeta = {
+        source: cached.source || 'Trợ lý AI',
+        updatedAt: cached.updatedAt || '',
+        fingerprint: fp,
+        loading: false,
+      };
+      if (hubState.activeTab === 'overview') renderHubWorkspace();
+      return;
+    }
+    if (aiSecretaryTimer) clearTimeout(aiSecretaryTimer);
+    aiSecretaryTimer = setTimeout(() => {
+      runSecretaryAiBriefing({ force: false, silentAuto: true });
+    }, 1200);
   }
 
   async function saveDaySections(sections, { caiDatPatch = null, mergeNestedMaps = false, strictVersion = false, successMsg = 'Đã lưu đồng bộ lên D1!' } = {}) {
@@ -549,9 +774,25 @@
       ? `<div class="hub-shell-badge-strip"><span class="hub-offline-pill">⚡ Bản lưu đệm Offline</span></div>`
       : '';
 
+    const aiPopupHtml = hubState.aiNewReportNotice
+      ? `
+        <div class="hub-ai-popup-toast" id="hub-ai-new-popup">
+          <div class="hub-ai-popup-body">
+            <strong>🤖 Trợ lý AI có báo cáo mới</strong>
+            <span>Đã tổng hợp đánh giá Doanh thu, Thi đua, Nhân sự &amp; Kế hoạch cho ${esc(hubState.aiNewReportNotice.storeName)} (${esc(hubState.aiNewReportNotice.ngay)}).</span>
+          </div>
+          <div class="hub-ai-popup-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-hub-ai-popup-open">Xem chi tiết</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-ai-popup-close">Đóng</button>
+          </div>
+        </div>
+      `
+      : '';
+
     root.innerHTML = `
       ${shellStripHtml}
       ${contextBarHtml}
+      ${aiPopupHtml}
       <div class="hub-tab-panel">${bodyHtml}</div>
     `;
 
@@ -734,16 +975,40 @@
       </div>
     `;
 
-    // Trên PC màn hình lớn: hiển thị Split-View 2 cột (Trái: Top Ngành hàng & Top/Bottom NV; Phải: Báo cáo Ca & Bản tin AI)
-    const topSubjects = td.rows.slice(0, isPC ? 8 : 4);
-    const topStaff = rk.rows.slice(0, isPC ? 6 : 4);
+    // Trên PC màn hình lớn: hiển thị Split-View 2 cột (Trái: Ngành hàng & Top/Bottom NV; Phải: Báo cáo Ca & Trợ lý AI)
+    const topSubjects = td.rows.slice(0, isPC ? 8 : 6);
+    const soTopNV = rk.quota.topCount || 3;
+    const soBotNV = rk.quota.bottomCount || 3;
+    let staffDisplayHtml = '';
+    if (rk.rows.length === 0) {
+      staffDisplayHtml = '<p class="muted">Chưa có dữ liệu doanh thu nhân viên.</p>';
+    } else if (rk.rows.length <= soTopNV + soBotNV) {
+      staffDisplayHtml = rk.rows
+        .map(
+          (nv) => `
+            <div class="hub-mini-row hub-mini-aligned ${nv.isTop ? 'row-top' : nv.isBottom ? 'row-bot' : ''}">
+              <span class="hub-mini-name" title="${esc(nv.hoTen)} (${esc(nv.maNV)})"><b>${esc(nv.medalText)}</b> ${esc(nv.hoTen)} <small class="muted">(${esc(nv.maNV)})</small></span>
+              <b class="hub-mini-val">${C.fmtNum(nv.dtQD)} tr</b>
+              <span class="hub-mini-badge">${nv.phanTramHTDT !== null ? `<span class="hub-pill ${nv.phanTramHTDT >= 100 ? 'ok' : nv.phanTramHTDT >= 70 ? 'warn' : 'bad'}">${C.fmtPct(nv.phanTramHTDT)}</span>` : '<span class="muted">—</span>'}</span>
+            </div>
+          `
+        )
+        .join('');
+    } else {
+      const topRows = rk.rows.slice(0, soTopNV);
+      const botRows = rk.rows.slice(-soBotNV);
+      const renderNvMini = (nv) => `
+        <div class="hub-mini-row hub-mini-aligned ${nv.isTop ? 'row-top' : nv.isBottom ? 'row-bot' : ''}">
+          <span class="hub-mini-name" title="${esc(nv.hoTen)} (${esc(nv.maNV)})"><b>${esc(nv.medalText)}</b> ${esc(nv.hoTen)} <small class="muted">(${esc(nv.maNV)})</small></span>
+          <b class="hub-mini-val">${C.fmtNum(nv.dtQD)} tr</b>
+          <span class="hub-mini-badge">${nv.phanTramHTDT !== null ? `<span class="hub-pill ${nv.phanTramHTDT >= 100 ? 'ok' : nv.phanTramHTDT >= 70 ? 'warn' : 'bad'}">${C.fmtPct(nv.phanTramHTDT)}</span>` : '<span class="muted">—</span>'}</span>
+        </div>
+      `;
+      staffDisplayHtml = `${topRows.map(renderNvMini).join('')}<div class="hub-mini-sep">··· Nhóm cuối cần thúc đẩy ···</div>${botRows.map(renderNvMini).join('')}`;
+    }
 
     const quickBoardsHtml = `
       <div class="hub-card">
-        <div class="hub-card-head">
-          <h3>🔥 Tiến độ Nhóm hàng &amp; Nhân sự nổi bật</h3>
-          <span class="muted">${rk.totalStaff} NV (Quy tắc ${rk.quota.topCount} Top / ${rk.quota.bottomCount} Bottom)</span>
-        </div>
         <div class="${isPC ? 'hub-split-2' : 'hub-stack'}">
           <div>
             <h4 class="hub-mini-title">Ngành hàng trọng tâm (${td.soMonDat}/${td.tongMonCoTarget} đạt)</h4>
@@ -765,47 +1030,48 @@
             }
           </div>
           <div>
-            <h4 class="hub-mini-title">Dẫn đầu Doanh thu Nhân viên</h4>
-            ${
-              topStaff.length
-                ? topStaff
-                    .map(
-                      (nv) => `
-                        <div class="hub-mini-row hub-mini-aligned ${nv.isTop ? 'row-top' : nv.isBottom ? 'row-bot' : ''}">
-                          <span class="hub-mini-name" title="${esc(nv.hoTen)} (${esc(nv.maNV)})"><b>${esc(nv.medalText)}</b> ${esc(nv.hoTen)} <small class="muted">(${esc(nv.maNV)})</small></span>
-                          <b class="hub-mini-val">${C.fmtNum(nv.dtQD)} tr</b>
-                          <span class="hub-mini-badge">${nv.phanTramHTDT !== null ? `<span class="hub-pill ${nv.phanTramHTDT >= 100 ? 'ok' : 'warn'}">${C.fmtPct(nv.phanTramHTDT)}</span>` : '<span class="muted">—</span>'}</span>
-                        </div>
-                      `
-                    )
-                    .join('')
-                : '<p class="muted">Chưa có dữ liệu doanh thu nhân viên.</p>'
-            }
+            <h4 class="hub-mini-title">Nhân viên Top đầu &amp; Cuối bảng</h4>
+            ${staffDisplayHtml}
           </div>
         </div>
       </div>
     `;
 
+    const aiMeta = hubState.aiBriefingMeta || {};
+    const aiStatusText = aiMeta.loading
+      ? '⏳ Thư ký AI đang tổng hợp Doanh thu, Thi đua, Nhân sự & Kế hoạch...'
+      : aiMeta.updatedAt
+      ? `✅ Cập nhật lúc ${aiMeta.updatedAt}${aiMeta.source ? ` · ${aiMeta.source}` : ''}`
+      : 'Tự động tổng hợp điểm mạnh, điểm yếu, đánh giá nhân sự & kế hoạch hành động khi có số liệu.';
+
     const shiftAndAiHtml = `
       <div class="hub-card">
         <div class="hub-card-head">
-          <h3>📋 Mẫu Báo Cáo Ca &amp; Bản Tin Phân Tích AI</h3>
+          <h3>📋 Mẫu Báo Cáo Ca &amp; Trợ lý AI Điều hành</h3>
           <div class="hub-btn-row">
             <button type="button" class="btn btn-ghost btn-sm${hubState.shiftReportType === 'dau_ca' ? ' active-btn' : ''}" data-shift-type="dau_ca">🌅 Đầu ca</button>
             <button type="button" class="btn btn-ghost btn-sm${hubState.shiftReportType === 'cuoi_ca' ? ' active-btn' : ''}" data-shift-type="cuoi_ca">🌙 Cuối ca</button>
             <button type="button" class="btn btn-primary btn-sm" id="btn-hub-copy-shift">📋 Copy báo cáo</button>
           </div>
         </div>
-        <textarea id="hub-shift-report-box" class="hub-report-textarea" rows="${isPC ? 11 : 8}" readonly>${esc(shiftText)}</textarea>
-        <div class="hub-ai-box">
+        <textarea id="hub-shift-report-box" class="hub-report-textarea" rows="${isPC ? 10 : 8}" readonly>${esc(shiftText)}</textarea>
+        <div class="hub-ai-box hub-ai-secretary-card" id="hub-ai-secretary-card">
           <div class="hub-ai-head">
-            <strong>✨ Chuyên gia AI nhận định &amp; gợi ý hành động trong ca</strong>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-run-ai-briefing">🤖 Phân tích AI ngay</button>
+            <div>
+              <strong>🤖 Trợ lý AI — Báo cáo Thư ký Điều hành</strong>
+              <div class="hub-ai-meta">${esc(aiStatusText)}</div>
+            </div>
+            <div class="hub-btn-row">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-hub-run-ai-briefing"${aiMeta.loading ? ' disabled' : ''}>${aiMeta.loading ? '⏳ Đang phân tích...' : '🔄 Phân tích lại'}</button>
+              ${hubState.aiBriefingText ? '<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-copy-ai-briefing">📋 Copy</button>' : ''}
+            </div>
           </div>
           <div id="hub-ai-briefing-out" class="hub-ai-content">${
             hubState.aiBriefingText
-              ? esc(hubState.aiBriefingText).replace(/\n/g, '<br/>')
-              : '<span class="muted">Bấm "Phân tích AI ngay" để Gemini tổng hợp điểm nghẽn ngành hàng và nhân sự cần kèm cặp.</span>'
+              ? formatSecretaryReportHtml(hubState.aiBriefingText)
+              : aiMeta.loading
+              ? '<span class="muted">Đang tổng hợp báo cáo chi tiết 5 phần cho Quản lý siêu thị...</span>'
+              : '<span class="muted">Khi siêu thị có số liệu, Trợ lý AI sẽ tự động lập báo cáo điểm mạnh, điểm yếu, đánh giá nhân viên &amp; kế hoạch phát triển tại đây.</span>'
           }</div>
         </div>
       </div>
@@ -3029,37 +3295,25 @@
       await navigator.clipboard.writeText(txt).catch(() => {});
       toast('📋 Đã copy nội dung Báo cáo Ca!');
     });
-    root.querySelector('#btn-hub-run-ai-briefing')?.addEventListener('click', async () => {
-      const btn = root.querySelector('#btn-hub-run-ai-briefing');
-      if (btn) btn.disabled = true;
-      try {
-        const ov = C.computeRevenueOverview(hubState.duLieu, hubState.caiDat, hubState.ngay, { realtime: false });
-        const td = C.computeCompetitionBoard(hubState.duLieu, hubState.caiDat, hubState.ngay, { realtime: false });
-        const hl = C.computeTeamHealthReport(hubState.monthDays, hubState.ngay, hubState.duLieu, hubState.caiDat);
-        const res = await window.apiFetch('/api/hub/ai-briefing', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            store_id: hubState.activeStore?.id,
-            ngay: hubState.ngay,
-            summary: {
-              dtQD: ov.dtQD,
-              targetQD: ov.targetQD,
-              ptDuKien: ov.ptDuKienQD,
-              soMonDat: td.soMonDat,
-              tongMon: td.tongMonCoTarget,
-              monYeu: td.rows.filter((x) => !x.daDatDuBao && x.target > 0).slice(0, 5).map((x) => `${x.tenNganhHang} (${C.fmtPct(x.phanTramDuBao)})`),
-              nvCanKem: hl.weakAlerts.map((x) => `${x.hoTen} (${C.fmtPct(x.diemSucKhoe)})`),
-            },
-          }),
-        });
-        hubState.aiBriefingText = res.analysis || '';
-        renderHubWorkspace();
-      } catch (err) {
-        toast(err.message);
-      } finally {
-        if (btn) btn.disabled = false;
-      }
+    root.querySelector('#btn-hub-run-ai-briefing')?.addEventListener('click', () => {
+      runSecretaryAiBriefing({ force: true, silentAuto: false });
+    });
+    root.querySelector('#btn-hub-copy-ai-briefing')?.addEventListener('click', async () => {
+      if (!hubState.aiBriefingText) return;
+      await navigator.clipboard.writeText(hubState.aiBriefingText).catch(() => {});
+      toast('📋 Đã copy Báo cáo Trợ lý AI!');
+    });
+    root.querySelector('#btn-hub-ai-popup-open')?.addEventListener('click', () => {
+      hubState.aiNewReportNotice = null;
+      hubState.activeTab = 'overview';
+      renderHubWorkspace();
+      setTimeout(() => {
+        document.getElementById('hub-ai-secretary-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    });
+    root.querySelector('#btn-hub-ai-popup-close')?.addEventListener('click', () => {
+      hubState.aiNewReportNotice = null;
+      renderHubWorkspace();
     });
 
     // OCR & Manual input events

@@ -20,7 +20,7 @@ final class MenuDieuHuongBenTraiView: UIView {
     private let nganDanhSach = UIStackView()
 
     private var dangMoMenuConDoSo: Bool = true
-    private var mucChinhDangChon: MucMenuChinh = .doSoXemSo
+    private var mucChinhDangChon: MucMenuChinh = .tongQuan
     private var mucConDangChon: MucConDoSo = .xemSo
 
     override init(frame: CGRect) {

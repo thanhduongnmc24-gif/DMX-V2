@@ -296,6 +296,257 @@ final class DichVuGeminiAI {
         }
     }
 
+    /// Thư ký AI Điều hành: tự động tổng hợp Doanh thu (Lũy kế + Realtime), Thi đua ngành hàng,
+    /// Đội ngũ nhân sự (Top/Bottom & Sức khỏe) thành bản báo cáo chi tiết 5 phần cho Quản lý siêu thị.
+    func taoBaoCaoThuKyDieuHanh(
+        ngay: Date,
+        hoanTat: @escaping (Result<(noiDung: String, nguon: String), Error>) -> Void
+    ) {
+        let kho = KhoDuLieu.dungChung
+        let caiDat = kho.caiDat
+        let dlGoc = kho.duLieu(cho: ngay)
+        let ngayStr = TienIchNgay.hienThiNgay.string(from: ngay)
+        let tenSieuThiDMX = DichVuDongBo.dungChung.sieuThiDangChon?.tenSieuThi ?? ""
+        let donVi = dlGoc.thongTinDonVi.isEmpty ? tenSieuThiDMX : dlGoc.thongTinDonVi
+        let tenSieuThi = donVi.isEmpty ? "Siêu thị Điện Máy Xanh" : donVi
+
+        let dtLK = dlGoc.doanhThu.apDungPhanTramTarget(caiDat.phanTramTarget(cho: .luyKe), cheDo: .luyKe)
+        let dtRT = dlGoc.doanhThuRealtime.apDungPhanTramTarget(caiDat.phanTramTarget(cho: .realtime), cheDo: .realtime)
+        let s = kho.taoSoLieuBanTin(cho: ngay, khung: KhungBanTin.theoGio())
+
+        // Lấy danh sách thi đua Lũy kế (lọc theo môn theo dõi nếu có)
+        var dsLK = dlGoc.danhSachThiDua
+        if dsLK.isEmpty {
+            let thang = String(dlGoc.khoaNgay.prefix(7))
+            let lichSu = kho.layBanSaoAnToan().cacNgay
+            if let khoaGanNhat = lichSu.keys.filter({ $0.hasPrefix(thang) && $0 <= dlGoc.khoaNgay && lichSu[$0]?.danhSachThiDua.isEmpty == false }).max(),
+               let dGanNhat = TienIchNgay.khoa.date(from: khoaGanNhat) {
+                dsLK = kho.duLieu(cho: dGanNhat).danhSachThiDua
+            }
+        }
+        let tapTheoDoi = Set(caiDat.khoaMonTheoDoi(cho: .luyKe))
+        if !tapTheoDoi.isEmpty {
+            dsLK = dsLK.filter { dong in
+                let k = KhoDuLieu.chuanHoaKhoaLienMachThiDua(dong.tenNganhHangGoc.isEmpty ? dong.tenNganhHang : dong.tenNganhHangGoc)
+                return tapTheoDoi.contains(k)
+            }
+        }
+        let dsCoTarget = dsLK.filter { $0.target > 0.0001 }
+        let soMonDat = dsCoTarget.filter { $0.daHoanThanhDuBao }.count
+        let ngayCon = max(1, s.soNgayConLai)
+
+        let nhomManh = dsCoTarget
+            .filter { $0.phanTramDuBao >= 100 }
+            .sorted { $0.phanTramDuBao > $1.phanTramDuBao }
+        let nhomSatDich = dsCoTarget
+            .filter { $0.phanTramDuBao >= 85 && $0.phanTramDuBao < 100 }
+            .sorted { $0.phanTramDuBao > $1.phanTramDuBao }
+        let nhomYeu = dsCoTarget
+            .filter { $0.phanTramDuBao < 85 }
+            .sorted { $0.phanTramDuBao < $1.phanTramDuBao }
+        let nhomSao = dsCoTarget.filter { dong in
+            let k = KhoDuLieu.chuanHoaKhoaLienMachThiDua(dong.tenNganhHangGoc.isEmpty ? dong.tenNganhHang : dong.tenNganhHangGoc)
+            return caiDat.coDanhDauSao(khoa: k)
+        }
+
+        let dsNV = kho.tongHopNhanVien(den: ngay, sapXep: .doanhThuQD, cheDo: .luyKe)
+        let (soTop, soBottom) = KhoDuLieu.soLuongTopBottom(tongNV: dsNV.count)
+        let tgNV = kho.targetDoanhThuMoiNhanVien(cho: ngay, cheDo: .luyKe, soNhanVien: dsNV.isEmpty ? nil : dsNV.count).targetMoiNV
+        let bcSK = kho.tinhBaoCaoSucKhoeNhanVien(den: ngay, cheDo: .luyKe)
+
+        let topNV = Array(dsNV.prefix(max(1, soTop)))
+        let botNV = dsNV.count > soTop ? Array(dsNV.suffix(min(soBottom, dsNV.count - soTop))) : []
+
+        let banDuPhong = taoBanBaoCaoThuKyNoiBo(
+            tenSieuThi: tenSieuThi,
+            ngayStr: ngayStr,
+            ngayCon: ngayCon,
+            dtLK: dtLK,
+            dtRT: dtRT,
+            soMonDat: soMonDat,
+            tongMon: dsCoTarget.count,
+            nhomManh: nhomManh,
+            nhomSatDich: nhomSatDich,
+            nhomYeu: nhomYeu,
+            nhomSao: nhomSao,
+            dsNV: dsNV,
+            topNV: topNV,
+            botNV: botNV,
+            tgMoiNV: tgNV,
+            bcSK: bcSK
+        )
+
+        let danhSachKey = caiDat.danhSachGeminiApiKeyHieuLuc
+        guard !danhSachKey.isEmpty else {
+            DispatchQueue.main.async {
+                hoanTat(.success((noiDung: banDuPhong, nguon: "Phân tích nội bộ (chưa nhập Gemini Key)")))
+            }
+            return
+        }
+
+        // Xây dựng gói dữ liệu định lượng chính xác gửi Gemini Flash 3.x
+        let dongNhomManh = nhomManh.prefix(6).map {
+            "\(KhoDuLieu.apDungLocTuCaiDat($0.tenNganhHang)): \($0.thucHien.chuoiSoGonVN)/\($0.target.chuoiSoGonVN) (DK \($0.phanTramDuBao.chuoiPhanTram))"
+        }.joined(separator: "; ")
+        let dongNhomSat = nhomSatDich.prefix(6).map {
+            let thieu = max(0, $0.target - $0.thucHien)
+            return "\(KhoDuLieu.apDungLocTuCaiDat($0.tenNganhHang)): \($0.thucHien.chuoiSoGonVN)/\($0.target.chuoiSoGonVN) (DK \($0.phanTramDuBao.chuoiPhanTram), thiếu \(thieu.chuoiSoGonVN))"
+        }.joined(separator: "; ")
+        let dongNhomYeu = nhomYeu.prefix(8).map {
+            let thieu = max(0, $0.target - $0.thucHien)
+            let canNgay = thieu / Double(ngayCon)
+            return "\(KhoDuLieu.apDungLocTuCaiDat($0.tenNganhHang)): \($0.thucHien.chuoiSoGonVN)/\($0.target.chuoiSoGonVN) (DK \($0.phanTramDuBao.chuoiPhanTram), thiếu \(thieu.chuoiSoGonVN), cần \(canNgay.chuoiSoGonVN)/ngày)"
+        }.joined(separator: "; ")
+        let dongNhomSao = nhomSao.prefix(8).map {
+            "\(KhoDuLieu.apDungLocTuCaiDat($0.tenNganhHang)) (DK \($0.phanTramDuBao.chuoiPhanTram))"
+        }.joined(separator: "; ")
+        let dongTopNV = topNV.enumerated().map { idx, nv in
+            let pt = tgNV > 0.0001 ? String(format: "%.1f%%", (nv.doanhThuQD / tgNV) * 100.0) : "--"
+            return "#\(idx + 1) \(nv.nhanVien.hoTen) (\(nv.nhanVien.maNV)): \(nv.doanhThuQD.chuoiSoGonVN) tr (\(pt) target), đạt \(nv.soMonDat)/\(nv.tongMonGiao) môn"
+        }.joined(separator: "; ")
+        let dongBotNV = botNV.enumerated().map { idx, nv in
+            let hang = dsNV.count - botNV.count + idx + 1
+            let pt = tgNV > 0.0001 ? String(format: "%.1f%%", (nv.doanhThuQD / tgNV) * 100.0) : "--"
+            let mon0 = nv.cacMonGiao.filter { $0.thucHien <= 0.0001 }.prefix(4).map(\.tenNganhHang).joined(separator: ", ")
+            return "#\(hang) \(nv.nhanVien.hoTen) (\(nv.nhanVien.maNV)): \(nv.doanhThuQD.chuoiSoGonVN) tr (\(pt) target), đạt \(nv.soMonDat)/\(nv.tongMonGiao) môn\(mon0.isEmpty ? "" : ", đang 0 số ở: \(mon0)")"
+        }.joined(separator: "; ")
+        let dongSKYeu = bcSK.top5CanhBaoYeu.prefix(5).map {
+            "\($0.nhanVien.hoTen) (\($0.chuoiCanhBaoYeu), SK \(String(format: "%.0f%%", $0.diemSucKhoe)))"
+        }.joined(separator: "; ")
+
+        let prompt = """
+        Bạn là **Thư ký Điều hành chuyên nghiệp** báo cáo trực tiếp cho Quản lý siêu thị \(tenSieuThi) (Điện Máy Xanh) vào ngày \(ngayStr).
+        Hãy đọc kỹ toàn bộ dữ liệu thực tế dưới đây, KHÔNG bịa bất kỳ con số hay tên nhân viên nào, và viết một **Báo cáo Tổng hợp & Kế hoạch Hành động chi tiết, thực chiến, súc tích, dễ quét nhanh** theo đúng 5 phần sau:
+
+        📊 1. ĐÁNH GIÁ DOANH THU & CHỈ SỐ VẬN HÀNH
+        - Đánh giá thẳng thắn tiến độ Doanh thu QĐ, Dự kiến cuối tháng vs Target, % Quy đổi, Trả chậm, Lượt khách/Bill/TLPVTC, Tăng/giảm cùng kỳ vs TB3T, và nhịp Realtime trong ngày. Chỉ rõ đang mạnh ở đâu và hụt ở đâu.
+
+        🏆 2. ĐÁNH GIÁ THI ĐUA NGÀNH HÀNG (ĐIỂM MẠNH & ĐIỂM NGHẼN)
+        - Nêu rõ các ngành hàng dẫn đầu cần giữ phong độ.
+        - Chỉ đích danh các ngành hàng trọng điểm ⭐ / sát đích (85–99%) cần chốt ngay để tăng số môn đạt.
+        - Cảnh báo các ngành hàng bán kém (<85%) kèm số còn thiếu & định mức cần bán mỗi ngày trong \(ngayCon) ngày còn lại.
+
+        👥 3. ĐÁNH GIÁ ĐỘI NGŨ NHÂN VIÊN (TOP & NHÓM CẦN KÈM CẶP)
+        - Biểu dương Top dẫn đầu kèm số cụ thể và gợi ý tận dụng làm đầu tàu chia sẻ kinh nghiệm.
+        - Chỉ thẳng từng nhân viên nhóm cuối bảng / sức khỏe yếu cần Quản lý kèm 1-1 ngay (nêu rõ số đang thiếu và môn đang bằng 0).
+
+        🎯 4. VIỆC CẦN LÀM NGAY HÔM NAY (ƯU TIÊN SỐ 1)
+        - Đề xuất 4–5 hành động cụ thể ngay trong ca (ai phụ trách, đẩy nhóm hàng nào, kịch bản tư vấn trả chậm/bán kèm phụ kiện-bảo hiểm để tăng % quy đổi).
+
+        🚀 5. KẾ HOẠCH PHÁT TRIỂN & VỀ ĐÍCH CUỐI THÁNG
+        - Lộ trình hành động \(min(7, ngayCon))–\(ngayCon) ngày tới: mục tiêu doanh thu QĐ/ngày, mục tiêu nâng số môn đạt lên 100%, và cách kéo nhóm Bottom thoát vùng đỏ.
+
+        DỮ LIỆU THỰC TẾ CỦA SIÊU THỊ (\(tenSieuThi) — Ngày \(ngayStr), còn \(ngayCon) ngày cuối tháng):
+        - Lũy kế: DT QĐ = \(dtLK.doanhThuQuyDoi.chuoiSoGonVN) tr / Target = \(dtLK.targetQuyDoi.chuoiSoGonVN) tr | Dự kiến cuối tháng = \(dtLK.duKienQuyDoi.chuoiSoGonVN) tr (\(dtLK.phanTramHTQDDuKienHienThi.chuoiPhanTram) Target) | DT Thực = \(dtLK.doanhThuThuc.chuoiSoGonVN) tr | % Quy đổi = \(dtLK.phanTramQuyDoi.chuoiPhanTramVN) | Trả chậm = \(dtLK.phanTramTraGop.chuoiPhanTram) | Khách = \(dtLK.luotKhach.chuoiSoNguyenVN) / Bill = \(dtLK.soBill.chuoiSoNguyenVN) (TLPVTC \(dtLK.phanTramPVTC.chuoiPhanTram)) | Tăng/giảm cùng kỳ = \(dtLK.tangGiamCungKy.chuoiPhanTram) (TB3T: \(dtLK.tb3Thang.chuoiSoGonVN))
+        - Realtime hôm nay: DT QĐ = \(dtRT.doanhThuQuyDoi.chuoiSoGonVN) tr / Target ngày = \(dtRT.targetQuyDoi.chuoiSoGonVN) tr (\(dtRT.phanTramHTQuyDoiHienThi(cheDo: .realtime).chuoiPhanTram)) | Trả chậm = \(dtRT.phanTramTraGop.chuoiPhanTram) | Bill/Khách = \(dtRT.soBill.chuoiSoNguyenVN)/\(dtRT.luotKhach.chuoiSoNguyenVN)
+        - Thi đua ngành hàng: Đạt \(soMonDat)/\(dsCoTarget.count) môn có target.
+        - Ngành hàng trọng tâm ⭐: \(dongNhomSao.isEmpty ? "Chưa gắn sao" : dongNhomSao)
+        - Ngành hàng dẫn đầu (>=100%): \(dongNhomManh.isEmpty ? "Chưa có" : dongNhomManh)
+        - Ngành hàng sát đích (85–99%): \(dongNhomSat.isEmpty ? "Không có" : dongNhomSat)
+        - Ngành hàng hụt sâu (<85%): \(dongNhomYeu.isEmpty ? "Không có" : dongNhomYeu)
+        - Đội ngũ nhân sự: Tổng \(dsNV.count) NV (Target TB/NV: \(tgNV.chuoiSoGonVN) tr). Sức khỏe: \(bcSK.soNVKhoe) Khỏe · \(bcSK.soNVTrungBinh) TB · \(bcSK.soNVYeu) Yếu (TB \(String(format: "%.1f%%", bcSK.diemTrungBinhDoiNgu))).
+        - Top đầu NV: \(dongTopNV.isEmpty ? "Chưa có dữ liệu" : dongTopNV)
+        - Nhóm cuối bảng NV: \(dongBotNV.isEmpty ? "Chưa có dữ liệu" : dongBotNV)
+        - Cảnh báo sức khỏe NV yếu: \(dongSKYeu.isEmpty ? "Không có" : dongSKYeu)
+
+        Yêu cầu định dạng: Văn phong chuyên nghiệp như thư ký báo cáo sếp, không dùng bảng Markdown phức tạp, dùng tiêu đề rõ ràng và gạch đầu dòng gọn gàng, độ dài khoảng 450–700 từ.
+        """
+
+        let prefModel = CaiDatDMX.chuanHoaModelQuetAnh(caiDat.geminiModel)
+        var danhSachModel: [String] = []
+        if prefModel != "auto" { danhSachModel.append(prefModel) }
+        for m in ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.7-flash", "gemini-flash-latest"] where !danhSachModel.contains(m) {
+            danhSachModel.append(m)
+        }
+
+        func thuKey(chiSoKey: Int) {
+            guard chiSoKey < danhSachKey.count else {
+                DispatchQueue.main.async {
+                    hoanTat(.success((noiDung: banDuPhong, nguon: "Phân tích nội bộ (Gemini đang bận)")))
+                }
+                return
+            }
+            let key = danhSachKey[chiSoKey]
+            self.goiTiepModel(danhSachModel: danhSachModel, chiSo: 0, apiKey: key, prompt: prompt, maxTokens: 3072) { kq in
+                switch kq {
+                case .success(let (modelOK, text)):
+                    DispatchQueue.main.async {
+                        hoanTat(.success((noiDung: text, nguon: "Gemini AI (\(modelOK))")))
+                    }
+                case .failure:
+                    thuKey(chiSoKey: chiSoKey + 1)
+                }
+            }
+        }
+
+        thuKey(chiSoKey: 0)
+    }
+
+    private func taoBanBaoCaoThuKyNoiBo(
+        tenSieuThi: String,
+        ngayStr: String,
+        ngayCon: Int,
+        dtLK: ThongTinDoanhThu,
+        dtRT: ThongTinDoanhThu,
+        soMonDat: Int,
+        tongMon: Int,
+        nhomManh: [DongThiDua],
+        nhomSatDich: [DongThiDua],
+        nhomYeu: [DongThiDua],
+        nhomSao: [DongThiDua],
+        dsNV: [TongHopNhanVien],
+        topNV: [TongHopNhanVien],
+        botNV: [TongHopNhanVien],
+        tgMoiNV: Double,
+        bcSK: BaoCaoSucKhoeDoiNgu
+    ) -> String {
+        let thieuQD = max(0, dtLK.targetQuyDoi - dtLK.doanhThuQuyDoi)
+        let canMoiNgay = thieuQD / Double(max(1, ngayCon))
+        var lines: [String] = [
+            "🤖 BÁO CÁO THƯ KÝ ĐIỀU HÀNH — \(tenSieuThi.uppercased()) (\(ngayStr))",
+            "",
+            "📊 1. ĐÁNH GIÁ DOANH THU & CHỈ SỐ VẬN HÀNH",
+            "• Lũy kế QĐ đạt \(dtLK.doanhThuQuyDoi.chuoiSoGonVN) / \(dtLK.targetQuyDoi.chuoiSoGonVN) tr — Dự kiến cuối tháng \(dtLK.duKienQuyDoi.chuoiSoGonVN) tr (\(dtLK.phanTramHTQDDuKienHienThi.chuoiPhanTram) Target).",
+            "• % Quy đổi đạt \(dtLK.phanTramQuyDoi.chuoiPhanTramVN) | Trả chậm \(dtLK.phanTramTraGop.chuoiPhanTram) | \(dtLK.soBill.chuoiSoNguyenVN) Bill / \(dtLK.luotKhach.chuoiSoNguyenVN) Khách (TLPVTC \(dtLK.phanTramPVTC.chuoiPhanTram)).",
+            dtRT.coDuLieu
+                ? "• Nhịp Realtime hôm nay: \(dtRT.doanhThuQuyDoi.chuoiSoGonVN) / \(dtRT.targetQuyDoi.chuoiSoGonVN) tr (\(dtRT.phanTramHTQuyDoiHienThi(cheDo: .realtime).chuoiPhanTram))."
+                : "• Chưa có số Realtime trong ngày — cần đẩy mở hàng sớm ngay đầu ca.",
+            "",
+            "🏆 2. ĐÁNH GIÁ THI ĐUA NGÀNH HÀNG (\(soMonDat)/\(tongMon) MÔN ĐẠT)",
+            nhomManh.isEmpty
+                ? "• Chưa có nhóm hàng vượt 100% dự kiến."
+                : "• Điểm mạnh dẫn đầu: \(nhomManh.prefix(4).map { "\(KhoDuLieu.apDungLocTuCaiDat($0.tenNganhHang)) (\($0.phanTramDuBao.chuoiPhanTram))" }.joined(separator: ", ")).",
+            nhomSatDich.isEmpty
+                ? "• Không có nhóm sát đích (85–99%)."
+                : "• Sát đích cần chốt ngay: \(nhomSatDich.prefix(4).map { "\(KhoDuLieu.apDungLocTuCaiDat($0.tenNganhHang)) (\($0.phanTramDuBao.chuoiPhanTram), thiếu \(max(0, $0.target - $0.thucHien).chuoiSoGonVN))" }.joined(separator: ", ")).",
+            nhomYeu.isEmpty
+                ? "• Không có ngành hàng báo động đỏ (<85%)."
+                : "• Điểm nghẽn cần cứu (<85%): \(nhomYeu.prefix(5).map { "\(KhoDuLieu.apDungLocTuCaiDat($0.tenNganhHang)) (\($0.phanTramDuBao.chuoiPhanTram), cần \((max(0, $0.target - $0.thucHien) / Double(ngayCon)).chuoiSoGonVN)/ngày)" }.joined(separator: ", ")).",
+            "",
+            "👥 3. ĐÁNH GIÁ ĐỘI NGŨ NHÂN VIÊN (\(dsNV.count) NV · SK TB \(String(format: "%.1f%%", bcSK.diemTrungBinhDoiNgu)))",
+            topNV.isEmpty
+                ? "• Chưa có bảng doanh thu nhân viên."
+                : "• Top dẫn đầu: \(topNV.enumerated().map { "#\($0.offset + 1) \($0.element.nhanVien.hoTen) (\($0.element.doanhThuQD.chuoiSoGonVN) tr)" }.joined(separator: ", ")).",
+            botNV.isEmpty
+                ? "• Đội ngũ đồng đều."
+                : "• Nhóm cuối cần kèm cặp 1-1: \(botNV.map { "\($0.nhanVien.hoTen) (\($0.doanhThuQD.chuoiSoGonVN) tr, \($0.soMonDat)/\($0.tongMonGiao) môn)" }.joined(separator: ", ")).",
+            "",
+            "🎯 4. VIỆC CẦN LÀM NGAY HÔM NAY",
+            "• Giao định mức chạy tối thiểu \(canMoiNgay.chuoiSoGonVN) tr QĐ/ngày trong \(ngayCon) ngày còn lại để cán đích Target tháng.",
+            nhomSao.isEmpty
+                ? "• Ưu tiên kéo các ngành sát đích (85–99%) cán mốc 100% trước để nâng tổng điểm thi đua."
+                : "• Bám sát các môn trọng tâm ⭐: \(nhomSao.prefix(4).map { KhoDuLieu.apDungLocTuCaiDat($0.tenNganhHang) }.joined(separator: ", ")).",
+            "• Kiểm tra kịch bản tư vấn trả chậm & bán kèm Bảo hiểm / Phụ kiện trên 100% đơn hàng để nâng % Quy đổi.",
+            "",
+            "🚀 5. KẾ HOẠCH PHÁT TRIỂN & VỀ ĐÍCH CUỐI THÁNG",
+            "• Ghép cặp Top 1–3 hỗ trợ trực tiếp nhóm cuối bảng gỡ các môn đang 0 số; rà soát tiến độ 2 khung giờ 12:00 và 18:00 mỗi ngày."
+        ]
+        if tgMoiNV > 0.0001 {
+            lines.append("• Target bình quân mỗi nhân viên: \(tgMoiNV.chuoiSoGonVN) tr QĐ — bám sát từng ca để không rơi nhóm Bottom.")
+        }
+        return lines.joined(separator: "\n")
+    }
+
     /// Gọi Google Gemini AI để phân tích dữ liệu thật của siêu thị và sinh báo cáo theo đúng mẫu ảnh chụp + yêu cầu riêng của người dùng
     func phanTichBaoCao(
         soLieu: SoLieuBanTin,

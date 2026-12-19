@@ -26,13 +26,15 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         }
     }
     enum TabTongQuan: Int, CaseIterable {
-        case baoCaoVanBan = 0
-        case tienDoNoiBat = 1
+        case tienDoNoiBat = 0
+        case baoCaoVanBan = 1
+        case troLyAI = 2
 
         var tieuDe: String {
             switch self {
-            case .baoCaoVanBan: return "📋 Báo cáo văn bản"
-            case .tienDoNoiBat: return "🔥 Tiến độ nổi bật"
+            case .tienDoNoiBat: return "🔥 Tiến độ"
+            case .baoCaoVanBan: return "📋 Báo cáo"
+            case .troLyAI: return "🤖 Trợ lý AI"
             }
         }
     }
@@ -47,7 +49,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
     var ngayHienTai = TienIchNgay.lich.startOfDay(for: Date())
     var ngayHomNayKhiMoApp = TienIchNgay.lich.startOfDay(for: Date())
-    var mucMenuChinh: MucMenuChinh = .doSoXemSo
+    var mucMenuChinh: MucMenuChinh = .tongQuan
     var mucConDoSo: MucConDoSo = .xemSo
     var tabXemSo: TabXemSo = .luyKe
     var cheDoDoanhThu: LoaiCheDoDoanhThu = .luyKe
@@ -153,14 +155,14 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
     // 5. Khung nội dung cho các mục khác trong Menu (Tổng quan, Báo cáo AI, Cài đặt, Quản trị, Mở rộng)
     let khungTongQuan = UIView()
-    var tabTongQuanDangChon: TabTongQuan = .baoCaoVanBan
+    var tabTongQuanDangChon: TabTongQuan = .tienDoNoiBat
     var cheDoTienDoTongQuan: LoaiCheDoDoanhThu = .luyKe
     var moRongNganhHangTongQuan: Bool = false
     var moRongNhanVienTongQuan: Bool = false
     let segTabTongQuan = UISegmentedControl(items: TabTongQuan.allCases.map(\.tieuDe))
     let theChaoTongQuan = UIView()
     let theTienDoTongQuan = UIView()
-    let lbQuyTacNVTongQuan = UILabel()
+    let cumDoanhThuTongQuan = CumChiSoChinhView(coLon: false, anHangNutCheDo: true)
     let segCheDoTienDoTongQuan = UISegmentedControl(items: ["📊 Lũy kế", "⚡ Realtime"])
     let nganHaiCotTienDoTongQuan = UIStackView()
     let lbTieuDeNganhHangTQ = UILabel()
@@ -169,6 +171,15 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     let lbTieuDeNhanVienTQ = UILabel()
     let nganDanhSachNhanVienTQ = UIStackView()
     let nutMoRongNhanVienTQ = UIButton(type: .system)
+    let theTroLyAITongQuan = UIView()
+    let lbTrangThaiTroLyAI = UILabel()
+    let vongQuayTroLyAI = UIActivityIndicatorView(style: .medium)
+    let nutPhanTichLaiAI = UIButton(type: .system)
+    let nutCopyTroLyAI = UIButton(type: .system)
+    let tvNoiDungTroLyAI = UITextView()
+    var congViecThuKyAI: DispatchWorkItem?
+    var dangChayThuKyAI: Bool = false
+    var dauVanTayDangChayAI: String = ""
     var caTongQuanDangChon: CaBaoCaoTongQuan = .dauCa
     let nutChonCaTongQuan = UIButton(type: .system)
     let nutChonNVTongQuan = UIButton(type: .system)
@@ -229,8 +240,8 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     let nhanTienTrinh = UILabel()
     let vongQuay = UIActivityIndicatorView(style: .large)
 
-    init(mucMoDau: MucMenuChinh = .doSoXemSo) {
-        self.mucMenuChinh = DichVuDongBo.dungChung.coQuyenMoMuc(mucMoDau) ? mucMoDau : .doSoXemSo
+    init(mucMoDau: MucMenuChinh = .tongQuan) {
+        self.mucMenuChinh = DichVuDongBo.dungChung.coQuyenMoMuc(mucMoDau) ? mucMoDau : .tongQuan
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -287,6 +298,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
     deinit {
         congViecTaoAnhBot?.cancel()
+        congViecThuKyAI?.cancel()
         maLanTaoAnhBot = UUID()
         NotificationCenter.default.removeObserver(self)
     }

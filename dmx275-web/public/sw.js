@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v87-favicon-icons';
+const CACHE_NAME = 'dmx275-pwa-v88-ai-secretary-overview';
 const APP_SHELL = [
   '/',
   '/index.html',
