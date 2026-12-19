@@ -188,6 +188,8 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     var dangTaiBanTinSang: Bool = false
     var boDemChoBaoCaoAIVPS: Timer?
     var soLanThamDoBaoCaoAIVPS: Int = 0
+    var idJobThuKyAIDangCho: String?
+    var idJobBanTinSangDangCho: String?
     var caTongQuanDangChon: CaBaoCaoTongQuan = .dauCa
     let nutChonCaTongQuan = UIButton(type: .system)
     let nutChonNVTongQuan = UIButton(type: .system)

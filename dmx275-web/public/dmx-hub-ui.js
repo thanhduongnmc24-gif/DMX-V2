@@ -759,13 +759,13 @@
           loading: false,
         };
         writeSecretaryAiCache(storeId, ngay, {
-          fingerprint: done.fingerprint || fp || '',
+          fingerprint: fp || done.fingerprint || '',
           analysis: done.noi_dung,
           source: done.nguon || 'VPS AI',
           updatedAt: tsLabel,
         });
         if (hubState.activeTab === 'overview') renderHubWorkspace();
-        if (!latestRes?.active_job && (!fp || !done.fingerprint || done.fingerprint === fp)) {
+        if (!latestRes?.active_job) {
           return;
         }
       }

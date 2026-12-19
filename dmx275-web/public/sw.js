@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v90-vps-ai-reports';
+const CACHE_NAME = 'dmx275-pwa-v91-no-push-spam';
 const APP_SHELL = [
   '/',
   '/index.html',

@@ -2575,6 +2575,8 @@ test("VPS AI Reports Queue: 07:30 Morning Briefing + Executive Secretary enqueue
     assert.equal(pushCalls[0].auth, `Bearer ${SYNC_SECRET}`);
     assert.equal(pushCalls[0].body.scope, "all");
     assert.equal(pushCalls[0].body.url, "/#hub-morning");
+    assert.equal(Array.isArray(pushCalls[0].body.exclude_usernames), true);
+    assert.equal(pushCalls[0].body.exclude_usernames.includes("duongnt"), true);
 
     // 4. App iOS GET /api/dmx/morning-briefing & Web Hub bridge morning_briefing_get return saved briefing
     const appRes = await worker.fetch(
@@ -2603,7 +2605,7 @@ test("VPS AI Reports Queue: 07:30 Morning Briefing + Executive Secretary enqueue
     assert.equal(bridgeData.ok, true);
     assert.equal(bridgeData.briefing.ngay, appData.briefing.ngay);
 
-    // 5. App iOS enqueues Executive Secretary AI report onto VPS (<100ms, non-blocking)
+    // 5. App iOS enqueues Executive Secretary AI report onto VPS (<100ms, non-blocking, NO Web Push spam!)
     const enqSecRes = await worker.fetch(
       new Request("https://dmx-line-bot.example/api/dmx/ai-reports/enqueue", {
         method: "POST",
@@ -2626,7 +2628,7 @@ test("VPS AI Reports Queue: 07:30 Morning Briefing + Executive Secretary enqueue
     assert.equal(enqSecData.queued, true);
     assert.ok(enqSecData.job?.id);
 
-    // 6. VPS claims & completes Executive Secretary job -> triggers tenant Web Push + App iOS unread popup
+    // 6. VPS claims & completes Executive Secretary job from iOS App -> does NOT spam Web Push (pushCalls stays 1!)
     const claimSecRes = await worker.fetch(
       new Request("https://dmx-line-bot.example/api/vps/ai-jobs/claim", {
         method: "POST",
@@ -2657,12 +2659,44 @@ test("VPS AI Reports Queue: 07:30 Morning Briefing + Executive Secretary enqueue
       {}
     );
     assert.equal(compSecRes.status, 200);
-    assert.equal(pushCalls.length, 2);
-    assert.equal(pushCalls[1].body.scope, "tenant");
-    assert.equal(pushCalls[1].body.tenant_username, "duongnt");
-    assert.equal(pushCalls[1].body.url, "/#hub-overview");
+    // Job gửi từ App iOS tuyệt đối KHÔNG bắn Web Push trùng sang Web 275!
+    assert.equal(pushCalls.length, 1);
 
-    // 7. App iOS latest-unread returns the finished report & ack clears it
+    // 7. App iOS GET /api/dmx/ai-reports/status?job_id=... returns completed report immediately
+    const stRes = await worker.fetch(
+      new Request(`https://dmx-line-bot.example/api/dmx/ai-reports/status?job_id=${encodeURIComponent(secJob.id)}`, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${admin.access_token}` },
+      }),
+      env,
+      {}
+    );
+    assert.equal(stRes.status, 200);
+    const stData = await stRes.json();
+    assert.equal(stData.job?.status, "done");
+    assert.match(stData.job?.noi_dung, /ĐÁNH GIÁ DOANH THU/);
+
+    // 8. Auto-enqueue (!force) with a different fingerprint format does NOT re-create spam job (returns cached: true)
+    const dupEnqRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/ai-reports/enqueue", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          loai: "secretary",
+          sieu_thi_id: storeId,
+          ngay: "2026-12-19",
+          fingerprint: "different-format-fp",
+          force: false,
+        }),
+      }),
+      env,
+      {}
+    );
+    const dupEnqData = await dupEnqRes.json();
+    assert.equal(dupEnqData.cached, true);
+    assert.equal(dupEnqData.queued, false);
+
+    // 9. App iOS latest-unread returns the finished report & ack clears it
     const unreadRes = await worker.fetch(
       new Request("https://dmx-line-bot.example/api/dmx/ai-reports/latest-unread", {
         method: "GET",

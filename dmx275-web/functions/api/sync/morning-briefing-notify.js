@@ -38,6 +38,12 @@ export async function onRequestPost(context) {
   const targetUrl = String(body?.url || (scope === 'tenant' ? '/#hub-overview' : '/#hub-morning')).trim();
   const tag = String(body?.tag || (scope === 'tenant' ? `dmx-ai-sec-${ngay}` : `dmx-morning-${ngay}`)).trim();
 
+  const excludeSet = new Set(
+    (Array.isArray(body?.exclude_usernames) ? body.exclude_usernames : [])
+      .map((u) => String(u || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+
   await ensurePushTable(env);
   let subs = [];
   if (scope === 'tenant') {
@@ -47,7 +53,7 @@ export async function onRequestPost(context) {
       return jsonResponse({ ok: true, sent: 0, total: 0, skipped: 'missing_tenant' });
     }
     const { results } = await env.DB.prepare(
-      `SELECT ps.endpoint, ps.p256dh, ps.auth, ps.user_id
+      `SELECT ps.endpoint, ps.p256dh, ps.auth, ps.user_id, u.username
        FROM push_subscriptions ps
        INNER JOIN users u ON u.id = ps.user_id
        WHERE u.is_active = 1
@@ -59,7 +65,7 @@ export async function onRequestPost(context) {
     subs = results || [];
   } else {
     const { results } = await env.DB.prepare(
-      `SELECT ps.endpoint, ps.p256dh, ps.auth, ps.user_id
+      `SELECT ps.endpoint, ps.p256dh, ps.auth, ps.user_id, u.username
        FROM push_subscriptions ps
        INNER JOIN users u ON u.id = ps.user_id
        WHERE u.is_active = 1
@@ -67,6 +73,11 @@ export async function onRequestPost(context) {
          AND COALESCE(u.account_type, '') NOT IN ('guest', 'pg_manager')`
     ).all();
     subs = results || [];
+  }
+
+  // Nếu người dùng vừa dùng App iOS vừa dùng Web -> chỉ nhận thông báo trên App iOS, bỏ qua Web Push!
+  if (excludeSet.size > 0) {
+    subs = subs.filter((s) => !excludeSet.has(String(s.username || '').trim().toLowerCase()));
   }
 
   if (!subs.length) {

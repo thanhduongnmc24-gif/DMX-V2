@@ -1241,8 +1241,7 @@ extension ManHinhChinh {
             "\(dl.danhSachThiDua.count)",
             String(format: "%.2f", tongThucHienTD),
             "\(dl.doanhThuNhanVien.count)",
-            String(format: "%.2f", tongDTNV),
-            dl.capNhatLuc
+            String(format: "%.2f", tongDTNV)
         ].joined(separator: "|")
     }
 
@@ -1393,9 +1392,11 @@ extension ManHinhChinh {
                     }
                 }
                 if let activeJob, activeJob.status == "pending" || activeJob.status == "processing" {
+                    self.idJobBanTinSangDangCho = activeJob.id
                     self.dangTaiBanTinSang = true
                     self.batDauThamDoBaoCaoAIVPS()
                 } else {
+                    self.idJobBanTinSangDangCho = nil
                     self.dangTaiBanTinSang = false
                 }
             case .failure:
@@ -1416,7 +1417,8 @@ extension ManHinhChinh {
             guard let self else { return }
             switch kq {
             case .success(let (job, queued, _)):
-                if queued {
+                if queued, let jobId = job?.id, !jobId.isEmpty {
+                    self.idJobBanTinSangDangCho = jobId
                     self.lbTrangThaiTroLyAI.text = "🖥️ VPS đang tổng hợp Bản tin Sáng — bạn cứ dùng bình thường, khi xong sẽ thông báo ngay!"
                     self.batDauThamDoBaoCaoAIVPS()
                 } else if let job, let noiDung = job.noiDung, !noiDung.isEmpty {
@@ -1466,12 +1468,14 @@ extension ManHinhChinh {
     func batDauThamDoBaoCaoAIVPS() {
         dungThamDoBaoCaoAIVPS()
         soLanThamDoBaoCaoAIVPS = 0
-        boDemChoBaoCaoAIVPS = Timer.scheduledTimer(withTimeInterval: 4.0, repeats: true) { [weak self] _ in
+        boDemChoBaoCaoAIVPS = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
             guard let self else { return }
             self.soLanThamDoBaoCaoAIVPS += 1
-            if self.soLanThamDoBaoCaoAIVPS > 30 {
-                // Tối đa 2 phút thăm dò trực tiếp — tuyệt đối KHÔNG bao giờ quay vòng vòng mãi!
+            if self.soLanThamDoBaoCaoAIVPS > 35 {
+                // Tối đa ~105 giây thăm dò trực tiếp — tuyệt đối KHÔNG bao giờ quay vòng vòng mãi!
                 self.dungThamDoBaoCaoAIVPS()
+                self.idJobThuKyAIDangCho = nil
+                self.idJobBanTinSangDangCho = nil
                 self.dangChayThuKyAI = false
                 self.dangTaiBanTinSang = false
                 let dl = KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai)
@@ -1479,17 +1483,46 @@ extension ManHinhChinh {
                 self.lbTrangThaiTroLyAI.text = "🖥️ VPS vẫn đang chạy ngầm — bạn cứ thao tác bình thường, khi xong sẽ có thông báo."
                 return
             }
+
             if self.dangChayThuKyAI {
-                self.kiemTraKetQuaBaoCaoAIVPSChuaXem(tuThamDo: true)
+                if let jobId = self.idJobThuKyAIDangCho, !jobId.isEmpty {
+                    DichVuDongBo.dungChung.kiemTraTrangThaiBaoCaoAIVPS(jobId: jobId) { [weak self] job in
+                        guard let self, let job else { return }
+                        if job.status == "done", let noiDung = job.noiDung, !noiDung.isEmpty {
+                            self.apDungKetQuaThuKyAITuVPS(job, noiDung: noiDung)
+                        } else if job.status == "error" {
+                            self.idJobThuKyAIDangCho = nil
+                            self.dangChayThuKyAI = false
+                            if !self.dangTaiBanTinSang { self.dungThamDoBaoCaoAIVPS() }
+                            DichVuDongBo.dungChung.xacNhanDaXemBaoCaoAIVPS(jobId: job.id)
+                            self.vongQuayTroLyAI.stopAnimating()
+                            self.nutPhanTichLaiAI.isEnabled = true
+                            self.lbTrangThaiTroLyAI.text = "⚠️ VPS phân tích lỗi: \(job.loi ?? "Vui lòng thử lại")"
+                        }
+                    }
+                } else {
+                    self.kiemTraKetQuaBaoCaoAIVPSChuaXem(tuThamDo: true)
+                }
             }
+
             if self.dangTaiBanTinSang {
-                DichVuDongBo.dungChung.taiBanTinSang(tuTaoNeuThieu: false) { [weak self] kq in
-                    guard let self else { return }
-                    if case .success(let (bt, laHomNay, activeJob)) = kq {
-                        let conChay = (activeJob?.status == "pending" || activeJob?.status == "processing")
-                        if let bt, !bt.noiDung.isEmpty, !conChay {
+                if let jobId = self.idJobBanTinSangDangCho, !jobId.isEmpty {
+                    DichVuDongBo.dungChung.kiemTraTrangThaiBaoCaoAIVPS(jobId: jobId) { [weak self] job in
+                        guard let self, let job else { return }
+                        if job.status == "done", let noiDung = job.noiDung, !noiDung.isEmpty {
+                            let bt = BanTinSangDMX(
+                                ngay: job.ngay,
+                                tieuDe: job.tieuDe ?? "☀️ Bản tin Sáng 07:30",
+                                noiDung: noiDung,
+                                tomTat: job.tomTat,
+                                nguon: job.nguon,
+                                soTin: job.soTin,
+                                taoLuc: job.ngayTao,
+                                ngayCapNhat: job.ngayCapNhat
+                            )
+                            self.idJobBanTinSangDangCho = nil
                             self.banTinSangHienTai = bt
-                            self.banTinSangLaHomNay = laHomNay
+                            self.banTinSangLaHomNay = true
                             self.dangTaiBanTinSang = false
                             if !self.dangChayThuKyAI { self.dungThamDoBaoCaoAIVPS() }
                             let dangXemSan = (self.mucMenuChinh == .tongQuan && self.tabTongQuanDangChon == .troLyAI && self.dangXemBanTinSangAI)
@@ -1503,10 +1536,67 @@ extension ManHinhChinh {
                                 )
                                 self.hienPopupBanTinSangMoi(bt)
                             }
+                        } else if job.status == "error" {
+                            self.idJobBanTinSangDangCho = nil
+                            self.dangTaiBanTinSang = false
+                            if !self.dangChayThuKyAI { self.dungThamDoBaoCaoAIVPS() }
+                            self.vongQuayTroLyAI.stopAnimating()
+                            self.nutPhanTichLaiAI.isEnabled = true
+                            self.lbTrangThaiTroLyAI.text = "⚠️ VPS tổng hợp Bản tin Sáng lỗi: \(job.loi ?? "Vui lòng thử lại")"
+                        }
+                    }
+                } else {
+                    DichVuDongBo.dungChung.taiBanTinSang(tuTaoNeuThieu: false) { [weak self] kq in
+                        guard let self else { return }
+                        if case .success(let (bt, laHomNay, activeJob)) = kq {
+                            let conChay = (activeJob?.status == "pending" || activeJob?.status == "processing")
+                            if let bt, !bt.noiDung.isEmpty, !conChay {
+                                self.banTinSangHienTai = bt
+                                self.banTinSangLaHomNay = laHomNay
+                                self.dangTaiBanTinSang = false
+                                if !self.dangChayThuKyAI { self.dungThamDoBaoCaoAIVPS() }
+                                self.capNhatGiaoDienTabTroLyAI(dl: KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai))
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+
+    func apDungKetQuaThuKyAITuVPS(_ job: BaoCaoAIVPSDMX, noiDung: String) {
+        let dlHienTai = KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
+        let ngayStr = job.ngay.isEmpty ? TienIchNgay.khoa.string(from: ngayHienTai) : job.ngay
+        let fpHienTai = taoDauVanTayDuLieuThuKyAI(dl: dlHienTai)
+        idJobThuKyAIDangCho = nil
+        dangChayThuKyAI = false
+        if !dangTaiBanTinSang { dungThamDoBaoCaoAIVPS() }
+
+        let dfGio = DateFormatter()
+        dfGio.locale = Locale(identifier: "vi_VN")
+        dfGio.dateFormat = "HH:mm dd/MM"
+        let luc = dfGio.string(from: Date())
+        let nguon = (job.nguon?.isEmpty == false) ? job.nguon! : "VPS AI"
+        let dangXemTabAI = (mucMenuChinh == .tongQuan && tabTongQuanDangChon == .troLyAI && !dangXemBanTinSangAI)
+
+        luuCacheThuKyAI(
+            ngayStr: ngayStr,
+            fingerprint: fpHienTai,
+            noiDung: noiDung,
+            nguon: nguon,
+            capNhatLuc: luc,
+            daPopup: true
+        )
+        DichVuDongBo.dungChung.xacNhanDaXemBaoCaoAIVPS(jobId: job.id)
+        capNhatGiaoDienTabTroLyAI(dl: dlHienTai)
+        if !dangXemTabAI {
+            let tenST = (job.tenSieuThi?.isEmpty == false) ? job.tenSieuThi! : (DichVuDongBo.dungChung.sieuThiDangChon?.tenSieuThi ?? "Siêu thị")
+            guiThongBaoCucBoBaoCaoAI(
+                id: "dmx.baoCaoAI.\(job.id)",
+                tieuDe: "🤖 Trợ lý AI đã phân tích xong",
+                noiDung: "VPS vừa hoàn tất báo cáo điều hành cho \(tenST). Chạm để xem chi tiết!"
+            )
+            hienPopupBaoCaoThuKyAIMoi(ngayStrHienThi: ngayStr, nguon: nguon)
         }
     }
 
@@ -1515,39 +1605,12 @@ extension ManHinhChinh {
         DichVuDongBo.dungChung.kiemTraBaoCaoAIVPSChuaXem { [weak self] job, pendingCount in
             guard let self else { return }
             if let job {
-                let ngayStr = job.ngay.isEmpty ? TienIchNgay.khoa.string(from: self.ngayHienTai) : job.ngay
                 if job.status == "done", let noiDung = job.noiDung, !noiDung.isEmpty {
-                    self.dangChayThuKyAI = false
-                    if !self.dangTaiBanTinSang { self.dungThamDoBaoCaoAIVPS() }
-                    let dfGio = DateFormatter()
-                    dfGio.locale = Locale(identifier: "vi_VN")
-                    dfGio.dateFormat = "HH:mm dd/MM"
-                    let luc = dfGio.string(from: Date())
-                    let nguon = (job.nguon?.isEmpty == false) ? job.nguon! : "VPS AI"
-                    let dangXemTabAI = (self.mucMenuChinh == .tongQuan && self.tabTongQuanDangChon == .troLyAI && !self.dangXemBanTinSangAI)
-                    self.luuCacheThuKyAI(
-                        ngayStr: ngayStr,
-                        fingerprint: job.fingerprint ?? "",
-                        noiDung: noiDung,
-                        nguon: nguon,
-                        capNhatLuc: luc,
-                        daPopup: true
-                    )
-                    DichVuDongBo.dungChung.xacNhanDaXemBaoCaoAIVPS(jobId: job.id)
-                    let dlHienTai = KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai)
-                    self.capNhatGiaoDienTabTroLyAI(dl: dlHienTai)
-                    if !dangXemTabAI {
-                        let tenST = (job.tenSieuThi?.isEmpty == false) ? job.tenSieuThi! : (DichVuDongBo.dungChung.sieuThiDangChon?.tenSieuThi ?? "Siêu thị")
-                        self.guiThongBaoCucBoBaoCaoAI(
-                            id: "dmx.baoCaoAI.\(job.id)",
-                            tieuDe: "🤖 Trợ lý AI đã phân tích xong",
-                            noiDung: "VPS vừa hoàn tất báo cáo điều hành cho \(tenST). Chạm để xem chi tiết!"
-                        )
-                        self.hienPopupBaoCaoThuKyAIMoi(ngayStrHienThi: ngayStr, nguon: nguon)
-                    }
+                    self.apDungKetQuaThuKyAITuVPS(job, noiDung: noiDung)
                     return
                 }
                 if job.status == "error" {
+                    self.idJobThuKyAIDangCho = nil
                     self.dangChayThuKyAI = false
                     if !self.dangTaiBanTinSang { self.dungThamDoBaoCaoAIVPS() }
                     DichVuDongBo.dungChung.xacNhanDaXemBaoCaoAIVPS(jobId: job.id)
@@ -1681,19 +1744,21 @@ extension ManHinhChinh {
                     dfGio.dateFormat = "HH:mm dd/MM"
                     self.luuCacheThuKyAI(
                         ngayStr: ngayStr,
-                        fingerprint: done.fingerprint?.isEmpty == false ? done.fingerprint! : fp,
+                        fingerprint: fp,
                         noiDung: noiDung,
                         nguon: done.nguon ?? "VPS AI",
                         capNhatLuc: dfGio.string(from: Date()),
                         daPopup: true
                     )
+                    self.idJobThuKyAIDangCho = nil
                     self.dangChayThuKyAI = false
                     self.capNhatGiaoDienTabTroLyAI(dl: KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai))
-                    if active == nil && (done.fingerprint == fp || (done.fingerprint ?? "").isEmpty) {
+                    if active == nil {
                         return
                     }
                 }
-                if active != nil {
+                if let active {
+                    self.idJobThuKyAIDangCho = active.id
                     self.dangChayThuKyAI = true
                     self.dauVanTayDangChayAI = fp
                     self.batDauThamDoBaoCaoAIVPS()
@@ -1748,7 +1813,8 @@ extension ManHinhChinh {
             guard let self else { return }
             switch kq {
             case .success(let (job, queued, _)):
-                if queued {
+                if queued, let jobId = job?.id, !jobId.isEmpty {
+                    self.idJobThuKyAIDangCho = jobId
                     self.lbTrangThaiTroLyAI.text = "🖥️ VPS đang phân tích báo cáo — bạn cứ dùng bình thường, khi xong app sẽ báo ngay!"
                     self.batDauThamDoBaoCaoAIVPS()
                 } else if let job, let noiDung = job.noiDung, !noiDung.isEmpty {

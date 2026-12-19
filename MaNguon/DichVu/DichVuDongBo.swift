@@ -2581,6 +2581,24 @@ final class DichVuDongBo {
         guiWorkerDMXKhongCanDuLieu(path: "/api/dmx/ai-reports/ack", method: "POST", bodyDict: ["job_id": jobId]) { _ in }
     }
 
+    func kiemTraTrangThaiBaoCaoAIVPS(jobId: String, hoanTat: @escaping (BaoCaoAIVPSDMX?) -> Void) {
+        guard daDangNhap, !jobId.isEmpty else {
+            DispatchQueue.main.async { hoanTat(nil) }
+            return
+        }
+        let items = [URLQueryItem(name: "job_id", value: jobId)]
+        guiWorkerDMX(path: "/api/dmx/ai-reports/status", queryItems: items, method: "GET", timeout: 16) { (kq: Result<PhanHoiBaoCaoAIChuaXemVPS, Error>) in
+            DispatchQueue.main.async {
+                switch kq {
+                case .success(let res):
+                    hoanTat(res.job)
+                case .failure:
+                    hoanTat(nil)
+                }
+            }
+        }
+    }
+
     private func luuKeychain(_ phien: PhienDangNhapDMX) {
         guard let data = try? JSONEncoder().encode(phien) else { return }
         xoaKeychain()
