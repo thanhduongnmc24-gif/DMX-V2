@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v85-menu-scroll-fix';
+const CACHE_NAME = 'dmx275-pwa-v86-ctxbar-nowrap';
 const APP_SHELL = [
   '/',
   '/index.html',

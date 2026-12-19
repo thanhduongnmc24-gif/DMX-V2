@@ -7688,29 +7688,31 @@ html[data-theme='dark-neon'] .hub-vps-scan-summary {
   display: none !important;
 }
 
-/* --- Bản PC gọn gàng: gom thanh chọn Siêu thị · Ngày · Lũy kế/Realtime · Xuất ảnh trên 1 hàng --- */
+/* --- Bản PC gọn gàng: tự động dàn hàng chuẩn, không vỡ nút ngày / Lũy kế / Realtime --- */
 html[data-shell='pc'] .hub-context-bar {
   padding: 8px 12px;
   margin-bottom: 10px;
-  gap: 8px;
-  flex-wrap: nowrap;
+  row-gap: 8px;
+  column-gap: 8px;
+  flex-wrap: wrap;
   align-items: center;
 }
 
 html[data-shell='pc'] .hub-ctx-left {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   gap: 6px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 
 html[data-shell='pc'] .hub-ctx-left .hub-select {
-  max-width: 240px;
-  min-width: 150px;
+  max-width: 220px;
+  min-width: 140px;
 }
 
 html[data-shell='pc'] .hub-ctx-right {
   flex-shrink: 0;
+  flex-wrap: nowrap;
   gap: 6px;
 }
 
@@ -7811,12 +7813,24 @@ html[data-shell='pwa'] #app-shell:not(.hidden) main.container {
 
 .hub-ctx-left,
 .hub-ctx-right,
-.hub-btn-row,
-.hub-date-group {
+.hub-btn-row {
   display: flex;
   align-items: center;
   gap: 7px;
   flex-wrap: wrap;
+}
+
+.hub-date-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+.hub-context-bar .btn {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .hub-select,
@@ -7831,8 +7845,18 @@ html[data-shell='pwa'] #app-shell:not(.hidden) main.container {
   font-weight: 700;
 }
 
+.hub-date-input {
+  width: 136px;
+  min-width: 126px;
+  flex-shrink: 0;
+}
+
 .hub-mode-seg {
   display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  white-space: nowrap;
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 9px;
@@ -7847,6 +7871,8 @@ html[data-shell='pwa'] #app-shell:not(.hidden) main.container {
   padding: 5px 10px;
   border-radius: 7px;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .hub-seg-btn.active {
   background: var(--primary);
