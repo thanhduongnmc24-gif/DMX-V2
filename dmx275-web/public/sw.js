@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v84-vps-scan-menu-ui';
+const CACHE_NAME = 'dmx275-pwa-v85-menu-scroll-fix';
 const APP_SHELL = [
   '/',
   '/index.html',
