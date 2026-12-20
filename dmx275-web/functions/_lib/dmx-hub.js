@@ -987,13 +987,12 @@ export function sanitizeCaiDatForClient(caiDat, user) {
     delete src.geminiApiKey;
     delete src.geminiApiKey2;
     delete src.geminiApiKey3;
-    if (user?.role === 'user') {
-      if (Array.isArray(src.danhSachNhanVien)) {
-        src.danhSachNhanVien = src.danhSachNhanVien.map((nv) => ({
-          maNV: nv?.maNV || '',
-          hoTen: nv?.hoTen || '',
-        }));
-      }
+    delete src.lenhBotNhanVienDuocDung;
+    if (Array.isArray(src.danhSachNhanVien)) {
+      src.danhSachNhanVien = src.danhSachNhanVien.map((nv) => ({
+        maNV: nv?.maNV || '',
+        hoTen: nv?.hoTen || '',
+      }));
     }
   } else {
     // Chỉ hiển thị trạng thái đã cấu hình & 4 ký tự cuối để không rò rỉ khóa thô
@@ -1187,6 +1186,94 @@ export async function patchStoreDayAndSettings(env, user, payload) {
           };
         }
         if ((k === 'geminiApiKey' || k === 'geminiApiKey2' || k === 'geminiApiKey3') && val === '__KEEP__') {
+          continue;
+        }
+        if (k === 'danhSachNhanVien') {
+          const rawList = Array.isArray(val) ? val : [];
+          const normLine = (raw) =>
+            String(raw || '')
+              .split(/[,;|\n]+/)
+              .map((p) => p.trim().replace(/^@+|@+$/g, '').trim())
+              .filter(Boolean)
+              .join(', ');
+          const normMa = (raw) =>
+            String(raw || '')
+              .trim()
+              .toUpperCase()
+              .replace(/^ID\s*:\s*/i, '')
+              .replace(/[^A-Z0-9._-]/g, '');
+
+          const byMa = new Map();
+          for (const item of rawList) {
+            if (!item || typeof item !== 'object') continue;
+            const maNV = normMa(item.maNV);
+            const hoTen = String(item.hoTen || '').trim();
+            if (!maNV || !hoTen) continue;
+            const taiKhoanLine = normLine(item.taiKhoanLine);
+            const prev = byMa.get(maNV);
+            if (prev) {
+              byMa.set(maNV, {
+                maNV,
+                hoTen: hoTen.length >= prev.hoTen.length ? hoTen : prev.hoTen,
+                taiKhoanLine: taiKhoanLine || prev.taiKhoanLine,
+              });
+            } else {
+              byMa.set(maNV, { maNV, hoTen, taiKhoanLine });
+            }
+          }
+
+          // Kiểm tra chống trùng ID/Tên LINE giữa 2 nhân viên khác nhau (giống hệt App iOS)
+          const usedLineOwner = new Map();
+          for (const nv of byMa.values()) {
+            if (!nv.taiKhoanLine) continue;
+            const tokens = nv.taiKhoanLine
+              .split(',')
+              .map((t) => t.trim().toLowerCase())
+              .filter(Boolean);
+            for (const tk of tokens) {
+              const owner = usedLineOwner.get(tk);
+              if (owner && owner.maNV !== nv.maNV) {
+                return {
+                  error: jsonResponse(
+                    {
+                      error: `ID/Tên LINE "${tk}" đang được gắn cho ${owner.hoTen} (${owner.maNV}). Mỗi nhân viên cần 1 ID LINE riêng để Bot không nhầm số liệu.`,
+                    },
+                    400
+                  ),
+                };
+              }
+              usedLineOwner.set(tk, nv);
+            }
+          }
+
+          const sortedRoster = [...byMa.values()].sort((a, b) => {
+            const cmp = a.hoTen.localeCompare(b.hoTen, 'vi', { sensitivity: 'base' });
+            if (cmp !== 0) return cmp;
+            return a.maNV.localeCompare(b.maNV, undefined, { numeric: true });
+          });
+          currentCaiDat.danhSachNhanVien = sortedRoster.map((nv) =>
+            nv.taiKhoanLine ? { maNV: nv.maNV, hoTen: nv.hoTen, taiKhoanLine: nv.taiKhoanLine } : { maNV: nv.maNV, hoTen: nv.hoTen }
+          );
+
+          // Tự dọn các mã NV đã xóa khỏi chiaTargetNganhHang (giống ManHinhQuanLyNhanVien.luu trên App iOS)
+          if (currentCaiDat.chiaTargetNganhHang && typeof currentCaiDat.chiaTargetNganhHang === 'object') {
+            const activeMaSet = new Set(sortedRoster.map((nv) => nv.maNV));
+            const cleanedTargets = {};
+            for (const [monKey, dsMa] of Object.entries(currentCaiDat.chiaTargetNganhHang)) {
+              if (Array.isArray(dsMa)) {
+                cleanedTargets[monKey] = dsMa.filter((m) => activeMaSet.has(normMa(m)));
+              }
+            }
+            currentCaiDat.chiaTargetNganhHang = cleanedTargets;
+          }
+          continue;
+        }
+        if (k === 'lenhBotNhanVienDuocDung') {
+          const VALID_BOT_CMDS = ['sk', 'dt', 'rt', 'myid', 'tongquan', 'thidua', 'bieudo', 'nhanvien', 'nvrealtime'];
+          const wanted = new Set(
+            (Array.isArray(val) ? val : []).map((x) => String(x || '').trim().toLowerCase()).filter(Boolean)
+          );
+          currentCaiDat.lenhBotNhanVienDuocDung = VALID_BOT_CMDS.filter((cmd) => wanted.has(cmd));
           continue;
         }
         currentCaiDat[k] = val;

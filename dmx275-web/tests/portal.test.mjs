@@ -2437,3 +2437,125 @@ test('Zero-Console Auto-Schema Bootstrap: brand-new EMPTY D1 (without running sc
     assert.ok(createdTables.has(expectedTbl), `Expected auto-created table: ${expectedTbl}`);
   }
 });
+
+test('Admin-only Staff Roster, LINE ID (/layid quick-paste & duplicate guard), and 9 Bot Command Permissions parity with iOS App', async () => {
+  await import('../public/dmx-hub-core.js');
+  const C = globalThis.DMXHubCore;
+  assert.ok(C, 'DMXHubCore loaded');
+  assert.equal(C.STAFF_BOT_COMMANDS.length, 9);
+  assert.deepEqual(C.DEFAULT_STAFF_BOT_COMMANDS, ['sk', 'dt', 'rt', 'myid']);
+
+  // 1. normalizeLineAccount & duplicate LINE ID detection
+  assert.equal(C.normalizeLineAccount('  @uddf2b0ff4552969a1453f5209f264a0f ; @SonDMX  '), 'uddf2b0ff4552969a1453f5209f264a0f, SonDMX');
+  const baseRoster = C.normalizeAndSortStaffRoster([
+    { maNV: '24939', hoTen: 'Phan Hoàng Sơn', taiKhoanLine: 'uddf2b0ff4552969a1453f5209f264a0f' },
+    { maNV: '65255', hoTen: 'Nguyễn Thị Thu Thảo', taiKhoanLine: '' },
+  ]);
+  assert.equal(baseRoster[0].maNV, '65255'); // Sorted A-Z Vietnamese (Nguyễn before Phan)
+  assert.ok(C.findDuplicateLineAccount(baseRoster, 'UDDF2B0FF4552969A1453F5209F264A0F', '65255'));
+  assert.equal(C.findDuplicateLineAccount(baseRoster, 'UDDF2B0FF4552969A1453F5209F264A0F', '24939'), null);
+
+  // 2. Quick-paste (/layid MSNV | LINE_ID, numbered lines, 3-column, and MSNV - Họ tên)
+  const pasted = C.parseQuickPasteStaffAndLineIds(
+    [
+      '1. 65255 | u11223344556677889900aabbccddeeff',
+      '293044 | Võ Ngọc Vĩ | u99887766554433221100ffeeddccbbaa',
+      '99999 | uabcdef1234567890abcdef1234567890',
+    ].join('\n'),
+    baseRoster
+  );
+  assert.equal(pasted.soDaDienId, 1);
+  assert.equal(pasted.soThemHoacCapNhat, 1);
+  assert.deepEqual(pasted.maKhongKhop, ['99999']);
+  assert.equal(
+    pasted.roster.find((x) => x.maNV === '65255')?.taiKhoanLine,
+    'u11223344556677889900aabbccddeeff'
+  );
+  assert.equal(
+    pasted.roster.find((x) => x.maNV === '293044')?.taiKhoanLine,
+    'u99887766554433221100ffeeddccbbaa'
+  );
+
+  // 3. Server-side RBAC: Only Admin can modify danhSachNhanVien & lenhBotNhanVienDuocDung; Manager gets 403 & sanitized LINE IDs
+  const { patchStoreDayAndSettings, sanitizeCaiDatForClient } = await import('../functions/_lib/dmx-hub.js');
+  const storeRows = new Map([
+    [
+      'st-1',
+      {
+        id: 'st-1',
+        nguoi_dung_id: 'owner-1',
+        ma_sieu_thi: 'DMX275',
+        ten_sieu_thi: 'ĐMX 275',
+        cai_dat: JSON.stringify({
+          chiaTargetNganhHang: { TIVI: ['24939', '00001'] },
+        }),
+      },
+    ],
+  ]);
+  const mockEnv = {
+    DISABLE_REMOTE_HUB_BRIDGE: '1',
+    DB: {
+      prepare(sql) {
+        return {
+          _args: [],
+          bind(...args) {
+            this._args = args;
+            return this;
+          },
+          async first() {
+            if (sql.includes('FROM dmx_users')) return { id: 'owner-1', ten_dang_nhap: 'dung', cho_dung_bot: 1, la_admin: 1 };
+            if (sql.includes('FROM dmx_ho_so')) return { sieu_thi_dang_chon: 'st-1' };
+            if (sql.includes('SELECT cai_dat FROM dmx_sieu_thi')) return { cai_dat: storeRows.get('st-1').cai_dat };
+            return null;
+          },
+          async all() {
+            if (sql.includes('FROM dmx_sieu_thi')) return { results: [storeRows.get('st-1')] };
+            return { results: [] };
+          },
+          async run() {
+            if (sql.startsWith('UPDATE dmx_sieu_thi SET cai_dat')) {
+              storeRows.get('st-1').cai_dat = this._args[0];
+            }
+            return { success: true };
+          },
+        };
+      },
+    },
+  };
+
+  // Manager blocked (403)
+  const mgrRes = await patchStoreDayAndSettings(mockEnv, { username: 'ql1', role: 'manager', tenant_id: 'dung' }, {
+    store_id: 'st-1',
+    cai_dat_patch: { danhSachNhanVien: pasted.roster },
+  });
+  assert.equal(mgrRes.error.status, 403);
+
+  // Admin succeeds, cleans orphan chiaTargetNganhHang ('00001' removed), and filters bot commands
+  const admRes = await patchStoreDayAndSettings(mockEnv, { username: 'dung', role: 'admin', tenant_id: 'dung' }, {
+    store_id: 'st-1',
+    cai_dat_patch: {
+      danhSachNhanVien: pasted.roster,
+      lenhBotNhanVienDuocDung: ['sk', 'dt', 'rt', 'myid', 'nhanvien', 'nvrealtime', 'invalid_cmd'],
+    },
+  });
+  assert.ok(!admRes.error);
+  assert.deepEqual(admRes.data.cai_dat.lenhBotNhanVienDuocDung, ['sk', 'dt', 'rt', 'myid', 'nhanvien', 'nvrealtime']);
+  assert.deepEqual(admRes.data.cai_dat.chiaTargetNganhHang.TIVI, ['24939']);
+
+  // Duplicate LINE ID across 2 staff rejected with 400
+  const dupRes = await patchStoreDayAndSettings(mockEnv, { username: 'dung', role: 'admin', tenant_id: 'dung' }, {
+    store_id: 'st-1',
+    cai_dat_patch: {
+      danhSachNhanVien: [
+        { maNV: '24939', hoTen: 'Phan Hoàng Sơn', taiKhoanLine: 'uddf2b0ff4552969a1453f5209f264a0f' },
+        { maNV: '65255', hoTen: 'Nguyễn Thị Thu Thảo', taiKhoanLine: 'uddf2b0ff4552969a1453f5209f264a0f' },
+      ],
+    },
+  });
+  assert.equal(dupRes.error.status, 400);
+
+  // Manager & User do not see raw LINE IDs or lenhBotNhanVienDuocDung
+  const sanitizedMgr = sanitizeCaiDatForClient(JSON.parse(storeRows.get('st-1').cai_dat), { role: 'manager' });
+  assert.equal(sanitizedMgr.lenhBotNhanVienDuocDung, undefined);
+  assert.equal(sanitizedMgr.danhSachNhanVien[0].taiKhoanLine, undefined);
+});

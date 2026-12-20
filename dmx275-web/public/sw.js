@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v104-mobile-names-lock';
+const CACHE_NAME = 'dmx275-pwa-v105-roster-line-thua-thieu';
 const APP_SHELL = [
   '/',
   '/index.html',

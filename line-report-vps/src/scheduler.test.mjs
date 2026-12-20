@@ -1135,10 +1135,14 @@ test("renderThiDuaReport follows caiDat.kieuHienThi (bangChiTiet / theGon / bang
     monthDays: [],
   });
 
-  // 1. Mode bangTienDoNhom: yellow DMX header (#FFD914), group headers, horizontal progress bars, SVG stars & checkmarks, 7 KPI cards
+  // 1. Mode bangTienDoNhom: yellow DMX header (#FFD914), Thừa / Thiếu column (+5, -2, -40), group headers, horizontal progress bars, SVG stars & checkmarks, 7 KPI cards
   const tdNhom = renderReportSvg("luyke_du_kien", makeDataset({ kieuHienThi: "bangTienDoNhom" }));
   assert.match(tdNhom.svg, /#FFD914/);
+  assert.match(tdNhom.svg, /Thừa \/ Thiếu/);
   assert.match(tdNhom.svg, /DK cuối tháng/);
+  assert.match(tdNhom.svg, />\+5</);
+  assert.match(tdNhom.svg, />-2</);
+  assert.match(tdNhom.svg, />-40</);
   assert.match(tdNhom.svg, /NHÓM ICT \(1 môn\)/);
   assert.match(tdNhom.svg, /NHÓM CE \(1 môn\)/);
   assert.match(tdNhom.svg, /NHÓM DỊCH VỤ \(1 môn\)/);
@@ -1152,18 +1156,54 @@ test("renderThiDuaReport follows caiDat.kieuHienThi (bangChiTiet / theGon / bang
   assert.match(tdNhom.svg, /<polygon points=/); // SVG star for monThiDuaDanhDauSao
   assert.doesNotMatch(tdNhom.svg, /DOANH THU THỰC|DT THỰC/i);
 
-  // 2. Mode bangChiTiet (Bảng 8 cột): navy header, 8 columns (ĐVT, DT/SL DỰ KIẾN, % DỰ KIẾN)
+  // 2. Mode bangChiTiet (Bảng chi tiết 9 cột ở luyke_du_kien): navy header, có đủ THỪA/THIẾU (+5, -2, -40), ĐVT, DT/SL DỰ KIẾN, % DỰ KIẾN
   const bang8 = renderReportSvg("luyke_du_kien", makeDataset({ kieuHienThi: "bangChiTiet" }));
   assert.match(bang8.svg, /ĐVT/);
+  assert.match(bang8.svg, /THỪA\/THIẾU/);
+  assert.match(bang8.svg, />\+5</);
+  assert.match(bang8.svg, />-2</);
+  assert.match(bang8.svg, />-40</);
   assert.match(bang8.svg, /DT\/SL DỰ KIẾN/);
   assert.match(bang8.svg, /% DỰ KIẾN/);
   assert.match(bang8.svg, /NHÓM ICT \(1 môn\)/);
   assert.doesNotMatch(bang8.svg, /DK cuối tháng/);
 
-  // 3. Mode theGon (Thẻ tiến độ): 4-stat Dự kiến card layout & compact actual card layout
+  // 2b. Realtime mode computes Thừa/Thiếu ngày & Thừa/Thiếu LK (lkChenhLech + rt.thucHien) identically to App & Web
+  const rtDataset = {
+    ...makeDataset({ kieuHienThi: "bangChiTiet" }),
+    duLieu: {
+      ...baseDuLieu,
+      doanhThuRealtime: { doanhThuQuyDoi: 95, targetQuyDoi: 100 },
+      danhSachThiDuaRealtime: [
+        // Vivo: LK đang -2 (18/20), Realtime bán 3 (target ngày 2 -> +1 ngày) => Thừa/Thiếu LK = -2 + 3 = +1
+        { tenNganhHang: "Điện thoại Vivo", tenNganhHangGoc: "T12 - Điện thoại Vivo", loaiChiTieu: "SL", thucHien: 3, target: 2 },
+        // Tivi TCL: LK đang -40 (220/260), Realtime bán 15 (target ngày 20 -> -5 ngày) => Thừa/Thiếu LK = -40 + 15 = -25
+        { tenNganhHang: "Tivi TCL", tenNganhHangGoc: "T12 - Tivi TCL", loaiChiTieu: "DT", thucHien: 15, target: 20 },
+      ],
+    },
+  };
+  const rtBang = renderReportSvg("doanhthu_thidua_realtime", rtDataset);
+  assert.match(rtBang.svg, /THỪA\/THIẾU/);
+  assert.match(rtBang.svg, /THỪA\/THIẾU LK/);
+  assert.match(rtBang.svg, />\+1</);
+  assert.match(rtBang.svg, />-5</);
+  assert.match(rtBang.svg, />-25</);
+
+  const rtNhom = renderReportSvg("doanhthu_thidua_realtime", {
+    ...rtDataset,
+    caiDat: { ...rtDataset.caiDat, kieuHienThi: "bangTienDoNhom" },
+  });
+  assert.match(rtNhom.svg, /Thừa \/ Thiếu/);
+  assert.match(rtNhom.svg, /Thừa\/Thiếu LK/);
+  assert.match(rtNhom.svg, />-25</);
+
+  // 3. Mode theGon (Thẻ tiến độ): Dự kiến card layout with THỪA/THIẾU & compact actual card layout
   const theDK = renderReportSvg("luyke_du_kien", makeDataset({ kieuHienThi: "theGon", soCotXuatAnh: 2 }));
   assert.match(theDK.svg, /DỰ KIẾN/);
   assert.match(theDK.svg, /HOÀN THÀNH/);
+  assert.match(theDK.svg, /THỪA\/THIẾU/);
+  assert.match(theDK.svg, />\+5</);
+  assert.match(theDK.svg, />-2</);
   assert.match(theDK.svg, /SL DỰ KIẾN/);
   assert.match(theDK.svg, /DT DỰ KIẾN/);
   assert.match(theDK.svg, /width="908"/); // 2 columns = 18*2 + 2*430 + 12

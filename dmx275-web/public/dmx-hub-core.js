@@ -2087,12 +2087,12 @@
         }
       }
 
-      const W = 940;
+      const W = 980;
       const PAD = 18;
-      const CW = W - PAD * 2; // 904
-      // 5 cột chuẩn App iOS `BangThiDuaView.taoAnhMauBangTienDoNhom`:
-      // STT (46) | Môn thi đua (330) | Thực hiện / Target (228) | Hoàn thành (136) | DK cuối tháng / Thừa-Thiếu LK (164)
-      const colW = [46, 330, 228, 136, 164];
+      const CW = W - PAD * 2; // 944
+      // 6 cột đồng bộ với VPS renderer.mjs (có thêm cột Thừa / Thiếu):
+      // STT (44) | Môn thi đua (290) | Thực hiện / Target (206) | Thừa / Thiếu (128) | Hoàn thành (126) | DK cuối tháng / Thừa-Thiếu LK (150)
+      const colW = [44, 290, 206, 128, 126, 150];
       const colX = [];
       let cxPos = PAD;
       for (const cw of colW) {
@@ -2192,10 +2192,12 @@
       ctx.fillText('Môn thi đua', colX[1] + 10, y + 27);
       ctx.textAlign = 'right';
       ctx.fillText('Thực hiện / Target', colX[2] + colW[2] - 10, y + 27);
-      ctx.textAlign = 'center';
-      ctx.fillText('Hoàn thành', colX[3] + colW[3] / 2, y + 27);
       ctx.textAlign = 'right';
-      ctx.fillText(isRT ? 'Thừa/Thiếu LK' : 'DK cuối tháng', colX[4] + colW[4] - 12, y + 27);
+      ctx.fillText('Thừa / Thiếu', colX[3] + colW[3] - 12, y + 27);
+      ctx.textAlign = 'center';
+      ctx.fillText('Hoàn thành', colX[4] + colW[4] / 2, y + 27);
+      ctx.textAlign = 'right';
+      ctx.fillText(isRT ? 'Thừa/Thiếu LK' : 'DK cuối tháng', colX[5] + colW[5] - 12, y + 27);
       ctx.textAlign = 'left';
 
       let ry = y + tblHeadH;
@@ -2274,17 +2276,33 @@
           ctx.font = '700 11.5px system-ui, -apple-system, sans-serif';
           ctx.fillText(conThieu <= 0.005 ? 'Đã đạt chỉ tiêu' : `Còn thiếu ${fmtNum(conThieu)}`, col2Right, topY + 17);
 
-          // Cột 3: Hoàn thành (%)
+          // Cột 3: Thừa / Thiếu (Thực hiện - Target: +X xanh / -X đỏ)
+          const diffVal = r.thucHien - r.target;
+          const diffOk = diffVal >= -0.005;
+          const diffTxt = diffOk ? `+${fmtNum(Math.max(0, diffVal))}` : `-${fmtNum(Math.abs(diffVal))}`;
+          const diffW = colW[3] - 16;
+          const diffH = 29;
+          const diffX = colX[3] + 6;
+          const diffY = ry + (h - diffH) / 2;
+          roundRect(ctx, diffX, diffY, diffW, diffH, 7);
+          ctx.fillStyle = diffOk ? 'rgba(22,163,74,0.18)' : 'rgba(220,38,38,0.15)';
+          ctx.fill();
+          ctx.textAlign = 'right';
+          ctx.fillStyle = diffOk ? '#127D3B' : '#B82E2E';
+          ctx.font = '800 14px system-ui, -apple-system, "Segoe UI", sans-serif';
+          ctx.fillText(diffTxt, diffX + diffW - 10, diffY + 20);
+
+          // Cột 4: Hoàn thành (%)
           const htClr = r.phanTramHT >= 100 ? '#15803D' : r.phanTramHT >= 85 ? '#B45309' : '#DC2626';
           ctx.textAlign = 'center';
           ctx.fillStyle = htClr;
           ctx.font = '800 14.5px system-ui, -apple-system, "Segoe UI", sans-serif';
-          ctx.fillText(fmtPct(r.phanTramHT), colX[3] + colW[3] / 2, ry + h / 2 + 5);
+          ctx.fillText(fmtPct(r.phanTramHT), colX[4] + colW[4] / 2, ry + h / 2 + 5);
 
-          // Cột 4: Pill DK cuối tháng hoặc Thừa/Thiếu LK (Realtime)
-          const pillW = colW[4] - 18;
+          // Cột 5: Pill DK cuối tháng hoặc Thừa/Thiếu LK (Realtime)
+          const pillW = colW[5] - 18;
           const pillH = 29;
-          const pillX = colX[4] + 8;
+          const pillX = colX[5] + 8;
           const pillY = ry + (h - pillH) / 2;
           ctx.textAlign = 'right';
 
@@ -3055,6 +3073,231 @@
     window.XLSX.writeFile(wb, `BaoCao_${safeStore}_${ngay}.xlsx`);
   }
 
+
+  /* ==================== QUẢN LÝ NHÂN VIÊN, LINE ID & QUYỀN LỆNH BOT (PORT 100% TỪ APP iOS) ==================== */
+
+  const STAFF_BOT_COMMANDS = [
+    { maLenh: 'sk', tenHienThi: 'sk — Hồ sơ sức khỏe cá nhân', moTa: 'Lệnh: sk, suckhoe • Chỉ xem ảnh sức khỏe của chính mình' },
+    { maLenh: 'dt', tenHienThi: 'dt — Doanh thu Lũy kế & Realtime', moTa: 'Lệnh: dt, doanhthu, luyke, msnv • Chỉ xem số của chính mình' },
+    { maLenh: 'rt', tenHienThi: 'rt — Doanh thu Realtime hôm nay', moTa: 'Lệnh: rt, realtime • Chỉ xem số Realtime của chính mình' },
+    { maLenh: 'myid', tenHienThi: 'myid — Xem mã LINE ID cá nhân', moTa: 'Lệnh: myid, id • Xem mã LINE ID & trạng thái gắn NV' },
+    { maLenh: 'tongquan', tenHienThi: 'tongquan — Tổng quan siêu thị', moTa: 'Lệnh: tongquan • Báo cáo tổng quan Lũy kế dự kiến toàn ST' },
+    { maLenh: 'thidua', tenHienThi: 'thidua — Bảng Thi đua siêu thị', moTa: 'Lệnh: thidua • Báo cáo Thi đua Lũy kế toàn ST' },
+    { maLenh: 'bieudo', tenHienThi: 'bieudo — Biểu đồ Realtime tháng', moTa: 'Lệnh: bieudo • Biểu đồ Realtime theo ngày trong tháng' },
+    { maLenh: 'nhanvien', tenHienThi: 'nhanvien — Xếp hạng NV Lũy kế', moTa: 'Lệnh: nhanvien, xephang • Bảng xếp hạng toàn bộ nhân viên' },
+    { maLenh: 'nvrealtime', tenHienThi: 'nvrealtime — Xếp hạng NV Realtime', moTa: 'Lệnh: nvrealtime • Bảng xếp hạng Realtime toàn bộ nhân viên' },
+  ];
+
+  const DEFAULT_STAFF_BOT_COMMANDS = ['sk', 'dt', 'rt', 'myid'];
+
+  const SAMPLE_STAFF_ROSTER = [
+    { maNV: '116719', hoTen: 'Đinh Thị Quỳnh Nga', taiKhoanLine: '' },
+    { maNV: '34922', hoTen: 'Đỗ Thị Chanh', taiKhoanLine: '' },
+    { maNV: '186532', hoTen: 'Đỗ Thị Mỹ Linh', taiKhoanLine: '' },
+    { maNV: '285681', hoTen: 'Hồ Ngọc Châu Ánh', taiKhoanLine: '' },
+    { maNV: '207241', hoTen: 'Huỳnh Tấn Thành', taiKhoanLine: '' },
+    { maNV: '280417', hoTen: 'Huỳnh Thành Đạt', taiKhoanLine: '' },
+    { maNV: '23997', hoTen: 'Lê Thị Kim Phượng', taiKhoanLine: '' },
+    { maNV: '285688', hoTen: 'Lê Tuấn', taiKhoanLine: '' },
+    { maNV: '194649', hoTen: 'Nguyễn Hoàn Điện', taiKhoanLine: '' },
+    { maNV: '39665', hoTen: 'Nguyễn Hữu Kha', taiKhoanLine: '' },
+    { maNV: '23986', hoTen: 'Nguyễn Ngọc Đẩu', taiKhoanLine: '' },
+    { maNV: '201962', hoTen: 'Nguyễn Thị Kim Loan', taiKhoanLine: '' },
+    { maNV: '65255', hoTen: 'Nguyễn Thị Thu Thảo', taiKhoanLine: '' },
+    { maNV: '24939', hoTen: 'Phan Hoàng Sơn', taiKhoanLine: '' },
+    { maNV: '65257', hoTen: 'Phan Thương Vĩnh', taiKhoanLine: '' },
+    { maNV: '261423', hoTen: 'Trần Nam Tùng', taiKhoanLine: '' },
+    { maNV: '293044', hoTen: 'Võ Ngọc Vĩ', taiKhoanLine: '' },
+  ];
+
+  function normalizeLineAccount(raw) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return '';
+    return trimmed
+      .split(/[,;|\n]+/)
+      .map((p) => p.trim().replace(/^@+|@+$/g, '').trim())
+      .filter(Boolean)
+      .join(', ');
+  }
+
+  function isLineUserIdToken(strVal) {
+    return /^[uU][0-9a-fA-F]{16,64}$/.test(String(strVal || '').trim());
+  }
+
+  function resolveEnabledStaffBotCommands(caiDat) {
+    const validSet = new Set(STAFF_BOT_COMMANDS.map((c) => c.maLenh));
+    if (Array.isArray(caiDat?.lenhBotNhanVienDuocDung)) {
+      const picked = new Set(
+        caiDat.lenhBotNhanVienDuocDung.map((x) => String(x || '').trim().toLowerCase()).filter((x) => validSet.has(x))
+      );
+      return STAFF_BOT_COMMANDS.map((c) => c.maLenh).filter((m) => picked.has(m));
+    }
+    return [...DEFAULT_STAFF_BOT_COMMANDS];
+  }
+
+  function normalizeAndSortStaffRoster(list) {
+    const byKey = new Map();
+    for (const item of Array.isArray(list) ? list : []) {
+      if (!item || typeof item !== 'object') continue;
+      const maNV = normalizeMaNV(item.maNV);
+      const hoTen = String(item.hoTen || '').trim();
+      const taiKhoanLine = normalizeLineAccount(item.taiKhoanLine);
+      const key = maNV || hoTen.toUpperCase();
+      if (!key) continue;
+      const prev = byKey.get(key);
+      if (prev) {
+        byKey.set(key, {
+          maNV: maNV || prev.maNV,
+          hoTen: hoTen.length > prev.hoTen.length ? hoTen : prev.hoTen || hoTen,
+          taiKhoanLine: taiKhoanLine || prev.taiKhoanLine,
+        });
+      } else {
+        byKey.set(key, {
+          maNV: maNV || String(item.maNV || '').trim(),
+          hoTen: hoTen || maNV,
+          taiKhoanLine,
+        });
+      }
+    }
+    return [...byKey.values()].sort((a, b) => {
+      const cmp = String(a.hoTen || '').localeCompare(String(b.hoTen || ''), 'vi', { sensitivity: 'base' });
+      if (cmp !== 0) return cmp;
+      return String(a.maNV || '').localeCompare(String(b.maNV || ''), undefined, { numeric: true });
+    });
+  }
+
+  function findDuplicateLineAccount(roster, candidateLine, excludeMaNV = '') {
+    const cleaned = normalizeLineAccount(candidateLine);
+    if (!cleaned) return null;
+    const excl = normalizeMaNV(excludeMaNV);
+    const candTokens = cleaned
+      .split(',')
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean);
+    if (!candTokens.length) return null;
+
+    for (const item of Array.isArray(roster) ? roster : []) {
+      const ma = normalizeMaNV(item?.maNV);
+      if (excl && ma === excl) continue;
+      const itemLine = normalizeLineAccount(item?.taiKhoanLine);
+      if (!itemLine) continue;
+      const existingTokens = itemLine
+        .split(',')
+        .map((t) => t.trim().toLowerCase())
+        .filter(Boolean);
+      const hit = candTokens.find((tk) => existingTokens.includes(tk));
+      if (hit) {
+        return { conflictToken: hit, staff: item };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Port 100% logic `xuLyChuoiDanNhanh` từ `ManHinhQuanLyNhanVien.swift`:
+   * Hỗ trợ dán nguyên tin nhắn `/layid` của Bot (`MSNV | LINE_ID`, `LINE_ID | MSNV`),
+   * dán 3 cột `MSNV | Họ tên | LINE_ID`, hoặc 2 cột `MSNV - Họ tên` / `Họ tên - MSNV`.
+   */
+  function parseQuickPasteStaffAndLineIds(rawText, currentRoster, { autoCreateUnmatchedIds = false } = {}) {
+    const lines = String(rawText || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    let danhSach = normalizeAndSortStaffRoster(currentRoster);
+    if (!lines.length) {
+      return { roster: danhSach, changed: false, soDaDienId: 0, soThemHoacCapNhat: 0, maKhongKhop: [] };
+    }
+
+    const capNhatIdTheoMa = [];
+    const nvMoi = [];
+
+    const regMaVaId = /^(\d{3,10})\s*(?:[-–:\t|/,]\s*|\s+)([uU][0-9a-fA-F]{16,64})$/;
+    const regIdVaMa = /^([uU][0-9a-fA-F]{16,64})\s*(?:[-–:\t|/,]\s*|\s+)(\d{3,10})$/;
+    const regBaCotPipe = /^(\d{3,10})\s*\|\s*(.+?)\s*\|\s*(.+)$/;
+    const regBaCot = /^(\d{3,10})\s*[-–:\t|,]\s*(.+?)\s*[-–:\t|,]\s*(.+)$/;
+    const regDau = /^(\d{3,10})\s*[-–:\t|/,]\s*(.+)$/;
+    const regCuoi = /^(.+?)\s*[-–:\t|/,]\s*(\d{3,10})$/;
+
+    for (const rawLine of lines) {
+      // Cho phép dòng có đánh số thứ tự đầu dòng từ tin nhắn Bot (VD: "1. 24939 | u123..." hoặc "• 24939 | u123...")
+      const dong = rawLine.replace(/^(?:\d{1,2}[.)]\s+(?=\d{3,10}\b|[uU][0-9a-fA-F]{16,64}\b)|[•*+]\s+)/, '').trim();
+      let m = null;
+
+      if ((m = regMaVaId.exec(dong))) {
+        capNhatIdTheoMa.push({ ma: normalizeMaNV(m[1]), lineId: normalizeLineAccount(m[2]) });
+      } else if ((m = regIdVaMa.exec(dong))) {
+        capNhatIdTheoMa.push({ ma: normalizeMaNV(m[2]), lineId: normalizeLineAccount(m[1]) });
+      } else if ((m = regBaCotPipe.exec(dong))) {
+        nvMoi.push({ maNV: normalizeMaNV(m[1]), hoTen: m[2].trim(), taiKhoanLine: normalizeLineAccount(m[3]) });
+      } else if ((m = regBaCot.exec(dong))) {
+        nvMoi.push({ maNV: normalizeMaNV(m[1]), hoTen: m[2].trim(), taiKhoanLine: normalizeLineAccount(m[3]) });
+      } else if ((m = regDau.exec(dong))) {
+        const ma = normalizeMaNV(m[1]);
+        const phanHai = m[2].trim();
+        if (isLineUserIdToken(phanHai)) {
+          capNhatIdTheoMa.push({ ma, lineId: normalizeLineAccount(phanHai) });
+        } else {
+          nvMoi.push({ maNV: ma, hoTen: phanHai, taiKhoanLine: '' });
+        }
+      } else if ((m = regCuoi.exec(dong))) {
+        const phanMot = m[1].trim();
+        const ma = normalizeMaNV(m[2]);
+        if (isLineUserIdToken(phanMot)) {
+          capNhatIdTheoMa.push({ ma, lineId: normalizeLineAccount(phanMot) });
+        } else {
+          nvMoi.push({ maNV: ma, hoTen: phanMot, taiKhoanLine: '' });
+        }
+      }
+    }
+
+    if (!capNhatIdTheoMa.length && !nvMoi.length) {
+      return { roster: danhSach, changed: false, soDaDienId: 0, soThemHoacCapNhat: 0, maKhongKhop: [] };
+    }
+
+    let soDaDienId = 0;
+    let soThemHoacCapNhat = 0;
+    const maKhongKhop = [];
+
+    for (const item of capNhatIdTheoMa) {
+      const idx = danhSach.findIndex((x) => normalizeMaNV(x.maNV) === item.ma);
+      if (idx >= 0) {
+        danhSach[idx] = { ...danhSach[idx], taiKhoanLine: item.lineId };
+        soDaDienId += 1;
+      } else if (autoCreateUnmatchedIds) {
+        danhSach.push({ maNV: item.ma, hoTen: `NV ${item.ma}`, taiKhoanLine: item.lineId });
+        soDaDienId += 1;
+        soThemHoacCapNhat += 1;
+      } else if (!maKhongKhop.includes(item.ma)) {
+        maKhongKhop.push(item.ma);
+      }
+    }
+
+    for (const nv of nvMoi) {
+      if (!nv.maNV) continue;
+      const idx = danhSach.findIndex((x) => normalizeMaNV(x.maNV) === nv.maNV);
+      if (idx >= 0) {
+        danhSach[idx] = {
+          maNV: nv.maNV,
+          hoTen: nv.hoTen || danhSach[idx].hoTen,
+          taiKhoanLine: nv.taiKhoanLine || danhSach[idx].taiKhoanLine,
+        };
+      } else {
+        danhSach.push(nv);
+      }
+      soThemHoacCapNhat += 1;
+    }
+
+    danhSach = normalizeAndSortStaffRoster(danhSach);
+    return {
+      roster: danhSach,
+      changed: soDaDienId > 0 || soThemHoacCapNhat > 0,
+      soDaDienId,
+      soThemHoacCapNhat,
+      maKhongKhop,
+    };
+  }
+
   const _root = typeof globalThis !== 'undefined' ? globalThis : window;
   _root.DMXHubCore = {
     num,
@@ -3082,5 +3325,14 @@
     renderEmployeeHealthCanvasBlob,
     renderSubjectStaffCanvasBlob,
     exportHubWorkbookXlsx,
+    STAFF_BOT_COMMANDS,
+    DEFAULT_STAFF_BOT_COMMANDS,
+    SAMPLE_STAFF_ROSTER,
+    normalizeLineAccount,
+    isLineUserIdToken,
+    resolveEnabledStaffBotCommands,
+    normalizeAndSortStaffRoster,
+    findDuplicateLineAccount,
+    parseQuickPasteStaffAndLineIds,
   };
 })();
