@@ -2041,8 +2041,8 @@
       ? vtbState.hydrating
         ? `<div class="empty-state">⏳ Đang tải lại file Excel Thi đua Tỉnh đã lưu trước đó...</div>`
         : `<div class="empty-state">
-             Chưa nạp dữ liệu <strong>${vtbState.cheDo === 'luyKe' ? 'Lũy kế' : 'Realtime'}</strong>.<br/>
-             Bấm <strong>Nguồn dữ liệu</strong> ở trên để chọn file Excel (.xlsx) hoặc dán Link Google Sheet — hệ thống sẽ <strong>tự động lưu lại</strong> cho những lần mở sau.
+             <div style="margin-bottom:8px">Chưa nạp dữ liệu <strong>${vtbState.cheDo === 'luyKe' ? 'Lũy kế' : 'Realtime'}</strong>.</div>
+             <button type="button" class="btn btn-primary btn-sm" id="btn-vtb-open-source-empty">📂 Mở Nguồn dữ liệu (Excel / Google Sheet)</button>
            </div>`
       : vtbState.tabCon === 'vtb'
       ? renderTabVTB(data)
@@ -2062,7 +2062,7 @@
               ${!allProvinces.length ? `<option value="Quảng Ngãi" selected>Quảng Ngãi</option>` : ''}
             </select>
             <div class="vtb-topbar-actions">
-              <button type="button" class="btn btn-ghost btn-sm hub-toggle-btn${vtbState.showSourcePanel ? ' is-active' : ''}" id="btn-vtb-toggle-source">Nguồn dữ liệu</button>
+              <button type="button" class="btn btn-ghost btn-sm hub-toggle-btn${vtbState.showSourcePanel ? ' is-active' : ''}" id="btn-vtb-toggle-source" aria-expanded="${vtbState.showSourcePanel ? 'true' : 'false'}">Nguồn dữ liệu ${vtbState.showSourcePanel ? '▴' : '▾'}</button>
               <button type="button" class="btn btn-ghost btn-sm" id="btn-vtb-export-png"${!data ? ' disabled' : ''}>Xuất ảnh</button>
             </div>
           </div>
@@ -2076,7 +2076,7 @@
           </div>
         </div>
 
-        <div class="vtb-source-panel${vtbState.showSourcePanel || (!vtbState.hydrating && !vtbState.duLieuLK && !vtbState.duLieuRT) ? '' : ' hidden'}" id="vtb-source-panel">
+        <div class="vtb-source-panel${vtbState.showSourcePanel ? '' : ' hidden'}" id="vtb-source-panel">
           <div class="vtb-source-grid">
             <div class="vtb-source-box">
               <div class="vtb-source-title">
@@ -2280,6 +2280,11 @@
 
     root.querySelector('#btn-vtb-toggle-source')?.addEventListener('click', () => {
       vtbState.showSourcePanel = !vtbState.showSourcePanel;
+      onRender?.();
+    });
+
+    root.querySelector('#btn-vtb-open-source-empty')?.addEventListener('click', () => {
+      vtbState.showSourcePanel = true;
       onRender?.();
     });
 
