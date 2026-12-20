@@ -3433,3 +3433,212 @@ test("Multi-store account (lambello-like): group name matching + cross-store sk 
     globalThis.fetch = oldFetch;
   }
 });
+
+test("Airtight staff privacy Auto-Lock (U... <-> MSNV): blocks unnamed snooping, rename spoofing, impersonation, and supports Admin /dskhoanv & /mokhoanv", async () => {
+  const DB = createTestD1();
+  const LINE_SECRET = "line-secret-autolock-2026";
+  const env = {
+    DB,
+    JWT_SECRET,
+    DMX_ADMIN_INIT_PASS: "Admin#2026",
+    LINE_CHANNEL_SECRET: LINE_SECRET,
+    LINE_CHANNEL_ACCESS_TOKEN: "line-token-autolock-2026",
+  };
+  const admin = (await loginAs(env, "duongnt", "Admin#2026")).data;
+  const storesRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/stores", {
+      method: "GET",
+      headers: { Authorization: `Bearer ${admin.access_token}` },
+    }),
+    env,
+    {}
+  );
+  const storeId = (await storesRes.json()).sieuThi[0].id;
+  const todayVN = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+  const nowIso = new Date().toISOString();
+
+  await DB.batch([
+    DB.prepare("UPDATE dmx_sieu_thi SET cai_dat = ?, ngay_cap_nhat = ? WHERE id = ?").bind(
+      JSON.stringify({
+        // Lưu ý: KHÔNG gán sẵn taiKhoanLine cho ai cả để kiểm chứng khóa tự động 100%!
+        danhSachNhanVien: [
+          { maNV: "285688", hoTen: "Lê Tuấn" },
+          { maNV: "54453", hoTen: "Nguyễn An" },
+        ],
+      }),
+      nowIso,
+      storeId
+    ),
+    DB.prepare("INSERT INTO dmx_line_lien_ket VALUES ('U_ADMIN_LOCK', ?, ?, ?)").bind(admin.user_id, nowIso, nowIso),
+    DB.prepare("INSERT INTO dmx_line_nhom (line_group_id, nguoi_dung_id, ten_nhom, dang_hoat_dong, ngay_tao, ngay_cap_nhat) VALUES ('C99999999999999999999999999999999', ?, 'Nhóm Bảo Mật', 1, ?, ?)").bind(
+      admin.user_id,
+      nowIso,
+      nowIso
+    ),
+    DB.prepare("INSERT INTO dmx_du_lieu_ngay (nguoi_dung_id, sieu_thi_id, ngay, du_lieu, ngay_tao, ngay_cap_nhat) VALUES (?, ?, ?, ?, ?, ?)").bind(
+      admin.user_id,
+      storeId,
+      todayVN,
+      JSON.stringify({
+        capNhatLuc: "10:15 20/12",
+        doanhThu: { doanhThuQuyDoi: 500, targetQuyDoi: 1000 },
+        doanhThuNhanVien: [
+          { maNV: "285688", hoTen: "Lê Tuấn", doanhThuQD: 82, soLuong: 7, phanTramQuyDoi: 12 },
+          { maNV: "54453", hoTen: "Nguyễn An", doanhThuQD: 65, soLuong: 5, phanTramQuyDoi: 10 },
+        ],
+      }),
+      nowIso,
+      nowIso
+    ),
+  ]);
+
+  // Biến tên hiển thị động để mô phỏng nhân viên đổi tên LINE giả mạo
+  const profiles = {
+    U_NONAME: "Hằng",
+    U_TUAN: "QNG_ĐT_Tuấn_285688",
+    U_SPOOF: "QNG_ĐT_Tuấn_285688",
+    U_NEW_TUAN: "QNG_ĐT_Tuấn_285688",
+  };
+  const replies = [];
+  const pushes = [];
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (input, options = {}) => {
+    const u = new URL(typeof input === "string" ? input : input.url);
+    if (u.hostname === "api.line.me" && u.pathname.endsWith("/reply")) {
+      replies.push(JSON.parse(options.body));
+      return Response.json({});
+    }
+    if (u.hostname === "api.line.me" && u.pathname.endsWith("/push")) {
+      pushes.push(JSON.parse(options.body));
+      return Response.json({});
+    }
+    const mProf = /^\/v2\/bot\/profile\/([^/]+)$/.exec(u.pathname);
+    if (u.hostname === "api.line.me" && mProf && profiles[mProf[1]]) {
+      return Response.json({ userId: mProf[1], displayName: profiles[mProf[1]] });
+    }
+    throw new Error(`Unexpected external fetch: ${u.toString()}`);
+  };
+
+  const sendWebhook = async (events) => {
+    const body = JSON.stringify({ events });
+    const tasks = [];
+    const res = await worker.fetch(
+      new Request("https://dmx-line-bot.example/webhook", {
+        method: "POST",
+        headers: { "x-line-signature": await signLineBody(body, LINE_SECRET) },
+        body,
+      }),
+      env,
+      { waitUntil: (p) => tasks.push(p) }
+    );
+    assert.equal(res.status, 200);
+    await Promise.all(tasks);
+  };
+
+  try {
+    // 1. Khe hở 1 bị đóng: U_NONAME (tên "Hằng" không có MSNV) gõ sk 285688 trong nhóm -> CHẶN, 0 push!
+    await sendWebhook([
+      {
+        type: "message",
+        replyToken: "rt-noname",
+        source: { type: "group", groupId: "C99999999999999999999999999999999", userId: "U_NONAME" },
+        message: { type: "text", text: "sk 285688" },
+      },
+    ]);
+    assert.equal(pushes.length, 0);
+    assert.match(replies.find((r) => r.replyToken === "rt-noname").messages[0].text, /xác minh chính chủ/);
+
+    // 2. Chính chủ U_TUAN gõ sk 285688 lần đầu -> thành công & tự động khóa U_TUAN <-> 285688!
+    await sendWebhook([
+      {
+        type: "message",
+        replyToken: "rt-tuan-ok",
+        source: { type: "group", groupId: "C99999999999999999999999999999999", userId: "U_TUAN" },
+        message: { type: "text", text: "sk 285688" },
+      },
+    ]);
+    assert.equal(pushes.length, 1);
+    assert.equal(pushes[0].to, "U_TUAN");
+
+    // 3. Khe hở 2a bị đóng: U_TUAN đổi tên LINE sang "QNG_ĐT_An_54453" rồi thử xem số của An (54453) ở cả nhóm lẫn 1:1 DM!
+    profiles.U_TUAN = "QNG_ĐT_An_54453";
+    pushes.length = 0;
+    await sendWebhook([
+      {
+        type: "message",
+        replyToken: "rt-tuan-rename-grp",
+        source: { type: "group", groupId: "C99999999999999999999999999999999", userId: "U_TUAN" },
+        message: { type: "text", text: "sk 54453" },
+      },
+      {
+        type: "message",
+        replyToken: "rt-tuan-rename-dm",
+        source: { type: "user", userId: "U_TUAN" },
+        message: { type: "text", text: "sk" },
+      },
+    ]);
+    assert.equal(pushes.length, 0);
+    assert.match(replies.find((r) => r.replyToken === "rt-tuan-rename-grp").messages[0].text, /khóa chính chủ với MSNV 285688/);
+    // Trong 1:1 DM, dù đã đổi tên sang 54453 vẫn chỉ trả về dữ liệu của 285688 (Lê Tuấn), tuyệt đối KHÔNG trả 54453!
+    const rTuanDm = replies.find((r) => r.replyToken === "rt-tuan-rename-dm").messages[0].text;
+    assert.match(rTuanDm, /Lê Tuấn \(285688\)/);
+    assert.doesNotMatch(rTuanDm, /Nguyễn An|54453/);
+
+    // 4. Khe hở 2b bị đóng: Kẻ giả mạo U_SPOOF đặt tên giống hệt "QNG_ĐT_Tuấn_285688" -> bị CHẶN ở cả nhóm lẫn 1:1 DM!
+    await sendWebhook([
+      {
+        type: "message",
+        replyToken: "rt-spoof-grp",
+        source: { type: "group", groupId: "C99999999999999999999999999999999", userId: "U_SPOOF" },
+        message: { type: "text", text: "sk 285688" },
+      },
+      {
+        type: "message",
+        replyToken: "rt-spoof-dm",
+        source: { type: "user", userId: "U_SPOOF" },
+        message: { type: "text", text: "sk" },
+      },
+      {
+        type: "message",
+        replyToken: "rt-spoof-unlock-dm",
+        source: { type: "user", userId: "U_SPOOF" },
+        message: { type: "text", text: "/mokhoanv 285688" },
+      },
+    ]);
+    assert.equal(pushes.length, 0);
+    assert.match(replies.find((r) => r.replyToken === "rt-spoof-grp").messages[0].text, /khóa chính chủ cho một tài khoản LINE khác/);
+    assert.match(replies.find((r) => r.replyToken === "rt-spoof-dm").messages[0].text, /khóa chính chủ cho một tài khoản LINE khác/);
+    assert.match(replies.find((r) => r.replyToken === "rt-spoof-unlock-dm").messages[0].text, /không có quyền/i);
+
+    // 5. Admin xem /dskhoanv & mở khóa /mokhoanv 285688 -> U_NEW_TUAN tra được & tự khóa mới
+    await sendWebhook([
+      {
+        type: "message",
+        replyToken: "rt-adm-list",
+        source: { type: "group", groupId: "C99999999999999999999999999999999", userId: "U_ADMIN_LOCK" },
+        message: { type: "text", text: "/dskhoanv" },
+      },
+      {
+        type: "message",
+        replyToken: "rt-adm-unlock",
+        source: { type: "group", groupId: "C99999999999999999999999999999999", userId: "U_ADMIN_LOCK" },
+        message: { type: "text", text: "/mokhoanv 285688" },
+      },
+    ]);
+    assert.match(replies.find((r) => r.replyToken === "rt-adm-list").messages[0].text, /285688/);
+    assert.match(replies.find((r) => r.replyToken === "rt-adm-unlock").messages[0].text, /Đã mở khóa chính chủ cho MSNV 285688/);
+
+    await sendWebhook([
+      {
+        type: "message",
+        replyToken: "rt-new-tuan",
+        source: { type: "group", groupId: "C99999999999999999999999999999999", userId: "U_NEW_TUAN" },
+        message: { type: "text", text: "sk 285688" },
+      },
+    ]);
+    assert.equal(pushes.length, 1);
+    assert.equal(pushes[0].to, "U_NEW_TUAN");
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});

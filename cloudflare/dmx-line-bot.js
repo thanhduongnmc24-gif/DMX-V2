@@ -497,6 +497,174 @@ async function loadVpsSyncCandidates(db) {
 
 const lineBindPairColsReadyDbs = new WeakSet();
 const lineBroadcastTableReadyDbs = new WeakSet();
+const lineStaffLockTableReadyDbs = new WeakSet();
+
+async function ensureLineStaffLockTable(db) {
+  if (!db || lineStaffLockTableReadyDbs.has(db)) return;
+  await db.batch([
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS dmx_line_staff_lock (
+        nguoi_dung_id TEXT NOT NULL,
+        ma_nv TEXT NOT NULL,
+        line_user_id TEXT NOT NULL,
+        display_name TEXT NOT NULL DEFAULT '',
+        ngay_khoa TEXT NOT NULL,
+        ngay_cap_nhat TEXT NOT NULL,
+        PRIMARY KEY (nguoi_dung_id, ma_nv)
+      )`
+    ),
+    db.prepare(
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_dmx_line_staff_lock_owner_uid
+       ON dmx_line_staff_lock (nguoi_dung_id, line_user_id)`
+    ),
+  ]);
+  lineStaffLockTableReadyDbs.add(db);
+}
+
+async function getStaffLockByUserOA(db, lineUserId, ownerUserId = "") {
+  const cleanUid = String(lineUserId || "").trim();
+  if (!cleanUid) return ownerUserId ? null : [];
+  await ensureLineStaffLockTable(db);
+  if (ownerUserId) {
+    const row = await db
+      .prepare(
+        `SELECT nguoi_dung_id, ma_nv, line_user_id, display_name, ngay_khoa
+         FROM dmx_line_staff_lock
+         WHERE nguoi_dung_id = ? AND lower(line_user_id) = lower(?) LIMIT 1`
+      )
+      .bind(String(ownerUserId), cleanUid)
+      .first();
+    return row
+      ? {
+          nguoiDungId: String(row.nguoi_dung_id),
+          maNV: String(row.ma_nv),
+          lineUserId: String(row.line_user_id),
+          displayName: String(row.display_name || ""),
+          ngayKhoa: String(row.ngay_khoa || ""),
+        }
+      : null;
+  }
+  const { results } = await db
+    .prepare(
+      `SELECT nguoi_dung_id, ma_nv, line_user_id, display_name, ngay_khoa
+       FROM dmx_line_staff_lock
+       WHERE lower(line_user_id) = lower(?)`
+    )
+    .bind(cleanUid)
+    .all();
+  return (results || []).map(row => ({
+    nguoiDungId: String(row.nguoi_dung_id),
+    maNV: String(row.ma_nv),
+    lineUserId: String(row.line_user_id),
+    displayName: String(row.display_name || ""),
+    ngayKhoa: String(row.ngay_khoa || ""),
+  }));
+}
+
+async function getStaffLockByMaNVOA(db, ownerUserId, maNV) {
+  const cleanMa = normalizeMaNVOA(maNV);
+  if (!ownerUserId || !cleanMa) return null;
+  await ensureLineStaffLockTable(db);
+  const row = await db
+    .prepare(
+      `SELECT nguoi_dung_id, ma_nv, line_user_id, display_name, ngay_khoa
+       FROM dmx_line_staff_lock
+       WHERE nguoi_dung_id = ? AND ma_nv = ? LIMIT 1`
+    )
+    .bind(String(ownerUserId), cleanMa)
+    .first();
+  return row
+    ? {
+        nguoiDungId: String(row.nguoi_dung_id),
+        maNV: String(row.ma_nv),
+        lineUserId: String(row.line_user_id),
+        displayName: String(row.display_name || ""),
+        ngayKhoa: String(row.ngay_khoa || ""),
+      }
+    : null;
+}
+
+async function verifyAndAutoLockStaffOA(db, { ownerUserId, lineUserId, candidateMaNV, displayName = "" } = {}) {
+  const cleanOwner = String(ownerUserId || "").trim();
+  const cleanUid = String(lineUserId || "").trim();
+  const cleanMa = normalizeMaNVOA(candidateMaNV);
+  if (!cleanOwner || !cleanUid || !cleanMa) {
+    return { ok: false, reason: "missing_identity" };
+  }
+  await ensureLineStaffLockTable(db);
+
+  // 1. Kiểm tra tài khoản LINE U... này đã khóa với MSNV nào thuộc chủ sở hữu này chưa
+  const uidLock = await getStaffLockByUserOA(db, cleanUid, cleanOwner);
+  if (uidLock) {
+    if (normalizeMaNVOA(uidLock.maNV) !== cleanMa) {
+      return { ok: false, reason: "uid_locked_other", lockedMaNV: uidLock.maNV };
+    }
+    return { ok: true, maNV: cleanMa, alreadyLocked: true };
+  }
+
+  // 2. Kiểm tra MSNV này đã bị khóa cho tài khoản LINE U... khác chưa
+  const maLock = await getStaffLockByMaNVOA(db, cleanOwner, cleanMa);
+  if (maLock && maLock.lineUserId.toLowerCase() !== cleanUid.toLowerCase()) {
+    return { ok: false, reason: "manv_locked_other", lockedMaNV: cleanMa };
+  }
+
+  // 3. Tự động khóa cứng lần đầu (Auto-Lock)
+  const isoNow = new Date().toISOString();
+  try {
+    await db
+      .prepare(
+        `INSERT INTO dmx_line_staff_lock (nguoi_dung_id, ma_nv, line_user_id, display_name, ngay_khoa, ngay_cap_nhat)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .bind(cleanOwner, cleanMa, cleanUid, String(displayName || "").slice(0, 120), isoNow, isoNow)
+      .run();
+    return { ok: true, maNV: cleanMa, newlyLocked: true };
+  } catch {
+    // Race condition: kiểm tra lại sau conflict
+    const recheckUid = await getStaffLockByUserOA(db, cleanUid, cleanOwner);
+    if (recheckUid && normalizeMaNVOA(recheckUid.maNV) === cleanMa) {
+      return { ok: true, maNV: cleanMa, alreadyLocked: true };
+    }
+    if (recheckUid) {
+      return { ok: false, reason: "uid_locked_other", lockedMaNV: recheckUid.maNV };
+    }
+    return { ok: false, reason: "manv_locked_other", lockedMaNV: cleanMa };
+  }
+}
+
+async function unlockStaffLockOA(db, { ownerUserId, maNV }) {
+  const cleanOwner = String(ownerUserId || "").trim();
+  const cleanMa = normalizeMaNVOA(maNV);
+  if (!cleanOwner || !cleanMa) return { deleted: 0 };
+  await ensureLineStaffLockTable(db);
+  const res = await db
+    .prepare("DELETE FROM dmx_line_staff_lock WHERE nguoi_dung_id = ? AND ma_nv = ?")
+    .bind(cleanOwner, cleanMa)
+    .run();
+  return { deleted: Number(res?.meta?.changes || 0), maNV: cleanMa };
+}
+
+async function listStaffLocksOA(db, ownerUserId) {
+  const cleanOwner = String(ownerUserId || "").trim();
+  if (!cleanOwner) return [];
+  await ensureLineStaffLockTable(db);
+  const { results } = await db
+    .prepare(
+      `SELECT ma_nv, line_user_id, display_name, ngay_khoa
+       FROM dmx_line_staff_lock
+       WHERE nguoi_dung_id = ?
+       ORDER BY ma_nv ASC
+       LIMIT 100`
+    )
+    .bind(cleanOwner)
+    .all();
+  return (results || []).map(r => ({
+    maNV: String(r.ma_nv),
+    lineUserId: String(r.line_user_id),
+    displayName: String(r.display_name || ""),
+    ngayKhoa: String(r.ngay_khoa || ""),
+  }));
+}
 
 async function ensureLineBroadcastQueueTable(db) {
   if (!db || lineBroadcastTableReadyDbs.has(db)) return;
@@ -2125,32 +2293,54 @@ function normalizeMaNVOA(value) {
  */
 async function findStaffForDirectMessageOA(env, lineUserId, displayName = "") {
   const db = getDb(env);
-  const { results } = await db
-    .prepare(
-      `SELECT s.id AS sieu_thi_id, s.nguoi_dung_id, s.ma_sieu_thi, s.ten_sieu_thi, s.cai_dat
-       FROM dmx_sieu_thi s
-       INNER JOIN dmx_users u ON u.id = s.nguoi_dung_id
-       WHERE u.is_active = 1 AND (u.cho_dung_bot = 1 OR u.username = ?)
-       ORDER BY s.ngay_cap_nhat DESC
-       LIMIT 100`
-    )
-    .bind(DMX_ROOT_ADMIN)
-    .all();
+  await ensureLineStaffLockTable(db);
+  const [{ results }, { results: allLockRows }] = await Promise.all([
+    db
+      .prepare(
+        `SELECT s.id AS sieu_thi_id, s.nguoi_dung_id, s.ma_sieu_thi, s.ten_sieu_thi, s.cai_dat
+         FROM dmx_sieu_thi s
+         INNER JOIN dmx_users u ON u.id = s.nguoi_dung_id
+         WHERE u.is_active = 1 AND (u.cho_dung_bot = 1 OR u.username = ?)
+         ORDER BY s.ngay_cap_nhat DESC
+         LIMIT 100`
+      )
+      .bind(DMX_ROOT_ADMIN)
+      .all(),
+    db
+      .prepare("SELECT nguoi_dung_id, ma_nv, line_user_id FROM dmx_line_staff_lock")
+      .all()
+      .catch(() => ({ results: [] })),
+  ]);
 
   const cleanUid = String(lineUserId || "").trim().toLowerCase();
   const normDisp = normalizeLineKeyOA(displayName);
   const parsedMsnv = normalizeMaNVOA(parseMemberNameAndMsnvOA(displayName)?.maNV || "");
 
+  const locksByOwnerForUid = new Map(); // ownerId -> lockedMaNV
+  const locksByOwnerMa = new Map(); // `${ownerId}|${maNV}` -> lockedLineUserIdLower
+  for (const lk of allLockRows || []) {
+    const oId = String(lk.nguoi_dung_id || "").trim();
+    const ma = normalizeMaNVOA(lk.ma_nv || "");
+    const uid = String(lk.line_user_id || "").trim().toLowerCase();
+    if (!oId || !ma || !uid) continue;
+    locksByOwnerMa.set(`${oId}|${ma}`, uid);
+    if (cleanUid && uid === cleanUid) {
+      locksByOwnerForUid.set(oId, ma);
+    }
+  }
+
   const allStoreRows = [];
   const idMatches = [];
   const nameMatches = [];
   const msnvMatches = [];
+  let impersonationBlockedMa = "";
 
   for (const row of results || []) {
     const caiDat = safeJsonParse(row.cai_dat, {});
     const dsNV = Array.isArray(caiDat?.danhSachNhanVien) ? caiDat.danhSachNhanVien : [];
+    const ownerId = String(row.nguoi_dung_id);
     const storeBase = {
-      nguoiDungId: String(row.nguoi_dung_id),
+      nguoiDungId: ownerId,
       sieuThiId: String(row.sieu_thi_id),
       maSieuThi: String(row.ma_sieu_thi || ""),
       tenSieuThi: String(row.ten_sieu_thi || ""),
@@ -2159,6 +2349,16 @@ async function findStaffForDirectMessageOA(env, lineUserId, displayName = "") {
     };
     allStoreRows.push(storeBase);
 
+    // Ưu tiên cao nhất (#0): Khóa chính chủ Auto-Lock (U... ↔ MSNV) — không cho đổi tên LINE để nhảy sang mã khác!
+    const lockedMaForThisUid = locksByOwnerForUid.get(ownerId) || "";
+    if (lockedMaForThisUid) {
+      const lockedNV = dsNV.find(nv => normalizeMaNVOA(nv?.maNV) === lockedMaForThisUid);
+      if (lockedNV) {
+        idMatches.push({ ...storeBase, employee: lockedNV, matchedBy: "lock" });
+      }
+      continue;
+    }
+
     const storeIdHits = [];
     const storeNameHits = [];
     const storeMsnvHits = [];
@@ -2166,6 +2366,9 @@ async function findStaffForDirectMessageOA(env, lineUserId, displayName = "") {
     for (const nv of dsNV) {
       const rawLine = nv?.taiKhoanLine ?? nv?.tai_khoan_line ?? nv?.lineUserId ?? nv?.line_user_id ?? nv?.lineId ?? nv?.line_id ?? "";
       const tokens = extractLineTokensOA(rawLine);
+      const normNvMa = normalizeMaNVOA(nv?.maNV);
+      const lockedOwnerUid = normNvMa ? locksByOwnerMa.get(`${ownerId}|${normNvMa}`) || "" : "";
+      const lockedToDifferentUser = Boolean(lockedOwnerUid && cleanUid && lockedOwnerUid !== cleanUid);
 
       if (tokens.length) {
         if (cleanUid && tokens.some(t => /^[uU][0-9a-f]{16,64}$/.test(t) && t.toLowerCase() === cleanUid)) {
@@ -2175,12 +2378,20 @@ async function findStaffForDirectMessageOA(env, lineUserId, displayName = "") {
         if (normDisp) {
           const nonIdTokens = tokens.filter(t => !/^[uU][0-9a-f]{16,64}$/.test(t));
           if (nonIdTokens.some(t => normalizeLineKeyOA(t) === normDisp)) {
+            if (lockedToDifferentUser) {
+              impersonationBlockedMa = impersonationBlockedMa || normNvMa;
+              continue;
+            }
             storeNameHits.push(nv);
             continue;
           }
         }
       }
-      if (parsedMsnv && normalizeMaNVOA(nv?.maNV) === parsedMsnv) {
+      if (parsedMsnv && normNvMa === parsedMsnv) {
+        if (lockedToDifferentUser) {
+          impersonationBlockedMa = impersonationBlockedMa || normNvMa;
+          continue;
+        }
         storeMsnvHits.push(nv);
       }
     }
@@ -2219,6 +2430,8 @@ async function findStaffForDirectMessageOA(env, lineUserId, displayName = "") {
     const distinctMa = new Set(msnvMatches.map(m => normalizeMaNVOA(m.employee?.maNV)).filter(Boolean));
     if (distinctMa.size > 1) return { status: "ambiguous" };
     selected = [...msnvMatches];
+  } else if (impersonationBlockedMa) {
+    return { status: "impersonation_blocked", maNV: impersonationBlockedMa, matches: [] };
   } else {
     return { status: "unlinked", matches: [] };
   }
@@ -2866,6 +3079,7 @@ const DEFAULT_STAFF_COMMANDS_OA = ["sk", "dt", "rt", "myid"];
 const ADMIN_ONLY_COMMANDS_OA = new Set([
   "gannhom", "gannhomvps", "gannhomoa", "chuatraloi", "kenhbaorieng",
   "layid", "idnv", "dsid", "lienket", "taikhoan", "huyketnoi", "ping",
+  "mokhoanv", "mokhoa", "dskhoanv", "dskhoa", "thongbao", "thongbaoadmin",
 ]);
 
 function getAllowedStaffCommandsOA(caiDat) {
@@ -3005,13 +3219,18 @@ async function handleStaffDirectMessageOA(env, rawCommand, lineUserId) {
     return { text: lines.join("\n") };
   }
 
+  if (match.status === "impersonation_blocked") {
+    return {
+      text: `🔒 MSNV ${match.maNV} đã được khóa chính chủ cho một tài khoản LINE khác. Để chống giả mạo, hệ thống đã chặn truy cập (nếu bạn mới đổi tài khoản LINE, báo Quản lý gõ /mokhoanv ${match.maNV}).`,
+    };
+  }
   if (match.status === "unlinked") {
     return {
       text: [
         "🔒 Tài khoản LINE của bạn chưa được gắn với nhân viên nào trong App ĐMX Hub.",
         displayName ? `👤 Tên LINE: ${displayName}` : null,
         `🆔 LINE ID: ${lineUserId}`,
-        "👉 Báo Quản lý gõ /layid trong nhóm hoặc nhập Tên/ID LINE của bạn vào mục Quản lý nhân viên.",
+        "👉 Hãy đổi tên LINE có kèm MSNV của bạn (VD: Tên_281232) hoặc báo Quản lý gõ /layid trong nhóm.",
       ].filter(Boolean).join("\n"),
     };
   }
@@ -3022,6 +3241,32 @@ async function handleStaffDirectMessageOA(env, rawCommand, lineUserId) {
   const emp = match.employee;
   if (matchedCmd.scope === "personal" && isArgForbiddenForStaffOA(arg, emp, allMatches)) {
     return { text: `⛔ Bạn không có quyền xem dữ liệu của nhân viên khác. Bạn chỉ được xem kết quả của chính mình (${emp.maNV} - ${emp.hoTen}).` };
+  }
+
+  // Tự động khóa cứng chính chủ (Auto-Lock U... ↔ MSNV) ngay lần tra cứu hợp lệ đầu tiên qua chat riêng 1:1
+  const dbLock = getDb(env);
+  const seenOwnerLock = new Set();
+  for (const m of allMatches) {
+    const ownerId = String(m.nguoiDungId || "").trim();
+    const maNV = normalizeMaNVOA(m.employee?.maNV || emp?.maNV);
+    if (!ownerId || !maNV || seenOwnerLock.has(ownerId)) continue;
+    seenOwnerLock.add(ownerId);
+    const lkRes = await verifyAndAutoLockStaffOA(dbLock, {
+      ownerUserId: ownerId,
+      lineUserId,
+      candidateMaNV: maNV,
+      displayName,
+    });
+    if (!lkRes.ok) {
+      if (lkRes.reason === "uid_locked_other") {
+        return {
+          text: `🔒 Tài khoản LINE của bạn đã được khóa chính chủ với MSNV ${lkRes.lockedMaNV}. Bạn chỉ tra cứu được số liệu của chính mình (nếu đổi MSNV, báo Quản lý gõ /mokhoanv ${lkRes.lockedMaNV}).`,
+        };
+      }
+      return {
+        text: `🔒 MSNV ${maNV} đã được khóa chính chủ cho một tài khoản LINE khác. Nếu bạn mới đổi tài khoản LINE, báo Quản lý gõ /mokhoanv ${maNV}.`,
+      };
+    }
   }
 
   let targetMatches = allMatches.filter(m => getAllowedStaffCommandsOA(m.caiDat).has(matchedCmd.key));
@@ -3351,6 +3596,39 @@ async function handleLineEvent(event, env) {
       return;
     }
 
+    // Lệnh Admin mở khóa chính chủ nhân viên khi đổi nick LINE mới: `/mokhoanv <MSNV>` & xem danh sách khóa `/dskhoanv`
+    const matchUnlockStaff = /^\/?(?:mokhoanv|mokhoa)\s+(\S+)$/i.exec(rawCommand);
+    if (matchUnlockStaff && lineUserId) {
+      const isAdminInGroup = await isAdminSenderForGroupOA(env, lineUserId, groupId);
+      if (!isAdminInGroup) return;
+      const targetOwnerId = await layNguoiDungTheoLine(env, lineUserId, groupId).catch(() => "");
+      if (!targetOwnerId) return;
+      const res = await unlockStaffLockOA(getDb(env), { ownerUserId: targetOwnerId, maNV: matchUnlockStaff[1] });
+      await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
+        text: res.deleted > 0
+          ? `🔓 Đã mở khóa chính chủ cho MSNV ${res.maNV}. Lần tới nhân viên gõ sk sẽ tự động khóa lại với tài khoản LINE mới.`
+          : `ℹ️ MSNV ${res.maNV} hiện chưa có khóa tài khoản LINE nào trên hệ thống.`,
+      });
+      return;
+    }
+    if (/^\/?(?:dskhoanv|dskhoa)$/i.test(rawCommand) && lineUserId) {
+      const isAdminInGroup = await isAdminSenderForGroupOA(env, lineUserId, groupId);
+      if (!isAdminInGroup) return;
+      const targetOwnerId = await layNguoiDungTheoLine(env, lineUserId, groupId).catch(() => "");
+      if (!targetOwnerId) return;
+      const locks = await listStaffLocksOA(getDb(env), targetOwnerId);
+      const text = locks.length
+        ? [
+            `🔐 DANH SÁCH NV ĐÃ KHÓA CHÍNH CHỦ (${locks.length} NV):`,
+            ...locks.map((l, idx) => `${idx + 1}. ${l.maNV}${l.displayName ? ` — ${l.displayName}` : ""}`),
+            "",
+            "💡 Để mở khóa cho NV đổi nick LINE, gõ: /mokhoanv <MSNV>",
+          ].join("\n").slice(0, 4800)
+        : "ℹ️ Hiện chưa có nhân viên nào khóa chính chủ. Khi nhân viên gõ sk lần đầu, hệ thống sẽ tự khóa tự động.";
+      await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, { text });
+      return;
+    }
+
     // Lệnh /layid, /idnv, /dsid trong nhóm: Admin lấy danh sách ID + MSNV gửi riêng qua Bot OA
     if (["layid", "idnv", "dsid"].includes(command) && groupId && lineUserId) {
       const db = getDb(env);
@@ -3404,6 +3682,31 @@ async function handleLineEvent(event, env) {
       if (staffReport) {
         await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, staffReport);
       }
+      return;
+    }
+
+    // Lệnh Admin mở khóa chính chủ nhân viên trong chat riêng 1:1 với Bot OA: `/mokhoanv <MSNV>` & `/dskhoanv`
+    const matchDmUnlock = /^\/?(?:mokhoanv|mokhoa)\s+(\S+)$/i.exec(rawCommand);
+    if (matchDmUnlock) {
+      const res = await unlockStaffLockOA(db, { ownerUserId: String(adminLink.nguoi_dung_id), maNV: matchDmUnlock[1] });
+      await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
+        text: res.deleted > 0
+          ? `🔓 Đã mở khóa chính chủ cho MSNV ${res.maNV}. Lần tới nhân viên gõ sk sẽ tự động khóa lại với tài khoản LINE mới.`
+          : `ℹ️ MSNV ${res.maNV} hiện chưa có khóa tài khoản LINE nào trên tài khoản của bạn.`,
+      });
+      return;
+    }
+    if (/^\/?(?:dskhoanv|dskhoa)$/i.test(rawCommand)) {
+      const locks = await listStaffLocksOA(db, String(adminLink.nguoi_dung_id));
+      const text = locks.length
+        ? [
+            `🔐 DANH SÁCH NV ĐÃ KHÓA CHÍNH CHỦ (${locks.length} NV):`,
+            ...locks.map((l, idx) => `${idx + 1}. ${l.maNV}${l.displayName ? ` — ${l.displayName}` : ""}`),
+            "",
+            "💡 Để mở khóa cho NV đổi nick LINE, gõ: /mokhoanv <MSNV>",
+          ].join("\n").slice(0, 4800)
+        : "ℹ️ Hiện chưa có nhân viên nào khóa chính chủ trên tài khoản của bạn.";
+      await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, { text });
       return;
     }
 
@@ -3466,6 +3769,8 @@ async function handleLineEvent(event, env) {
       const parts = normalizedRaw.split(/\s+/);
       const cmdKind = /^\/?msnv\b/i.test(rawCommand) ? "msnv" : "sk";
       const argMa = (parts[1] || "").trim();
+      const db = getDb(env);
+      const groupOwnerId = await layNguoiDungTheoLine(env, "", groupId).catch(() => "");
       // Kiểm tra trạng thái kết bạn với Bot OA bằng GET /v2/bot/profile/{userId}:
       // Lưu ý của LINE Messaging API: POST /message/push vẫn trả 200 OK rồi âm thầm hủy tin nếu user CHƯA kết bạn hoặc đã chặn Bot OA!
       // Chỉ GET /v2/bot/profile/{userId} mới trả 200 khi user ĐÃ kết bạn và KHÔNG chặn Bot OA (trả 404 nếu chưa kết bạn / bị chặn).
@@ -3476,49 +3781,78 @@ async function handleLineEvent(event, env) {
         (lineUserId && (await getGroupMemberProfileOA(env.LINE_CHANNEL_ACCESS_TOKEN, groupId, lineUserId))) ||
         null;
       const dispName = memberProf?.displayName || "";
+
+      // Ưu tiên #1: Khóa chính chủ Auto-Lock (U... ↔ MSNV) cho chủ nhóm này -> bất biến kể cả khi nhân viên đổi tên LINE!
+      const uidLock = lineUserId && groupOwnerId ? await getStaffLockByUserOA(db, lineUserId, groupOwnerId) : null;
       const staffMatch = lineUserId ? await findStaffForDirectMessageOA(env, lineUserId, dispName) : { status: "unlinked" };
-      const ownMa = staffMatch?.status === "matched" ? String(staffMatch.employee?.maNV || "").trim() : "";
-      const ownName = staffMatch?.status === "matched" ? String(staffMatch.employee?.hoTen || "").trim() : "";
-      const dispMsnv = normalizeMaNVOA(parseMemberNameAndMsnvOA(dispName)?.maNV || "");
-
-      let targetMa = argMa || ownMa || dispMsnv;
-      if (argMa) {
-        if (staffMatch?.status === "matched" && isArgForbiddenForStaffOA(argMa, staffMatch.employee, staffMatch.matches)) {
-          await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
-            text: "🔒 Để bảo mật số liệu cá nhân, bạn chỉ tra cứu được mã của chính mình (gõ sk hoặc sk <mã của bạn>).",
-          });
-          return;
-        }
-        const normArg = normalizeMaNVOA(argMa);
-        if (ownMa && normalizeMaNVOA(ownMa) !== normArg) {
-          await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
-            text: "🔒 Để bảo mật số liệu cá nhân, bạn chỉ tra cứu được mã của chính mình (gõ sk hoặc sk <mã của bạn>).",
-          });
-          return;
-        }
-        if (!ownMa && dispMsnv && dispMsnv !== normArg) {
-          await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
-            text: "🔒 Để bảo mật số liệu cá nhân, bạn chỉ tra cứu được đúng mã nhân viên của mình.",
-          });
-          return;
-        }
-      }
-
-      if (!targetMa) {
+      if (!uidLock && staffMatch?.status === "impersonation_blocked") {
         await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
-          text: "📩 Chưa nhận diện được MSNV của bạn. Hãy gõ sk <Mã NV> hoặc kết bạn & mở chat riêng với Bot OA nhé!",
+          text: `🔒 MSNV ${staffMatch.maNV} đã được khóa chính chủ cho một tài khoản LINE khác. Để chống giả mạo, hệ thống đã chặn truy cập (nếu bạn mới đổi tài khoản LINE, báo Quản lý gõ /mokhoanv ${staffMatch.maNV}).`,
         });
         return;
       }
 
-      const personalReport = await loadDmxReport(env, cmdKind, lineUserId, "", targetMa, "", groupId);
+      const ownMa = uidLock?.maNV || (staffMatch?.status === "matched" ? String(staffMatch.employee?.maNV || "").trim() : "");
+      const ownName = staffMatch?.status === "matched" ? String(staffMatch.employee?.hoTen || "").trim() : "";
+      const dispMsnv = normalizeMaNVOA(parseMemberNameAndMsnvOA(dispName)?.maNV || "");
+      const verifiedMa = normalizeMaNVOA(ownMa || dispMsnv);
+
+      // Chặn tuyệt đối Khe hở 1: Nhân viên chưa khóa chính chủ, chưa gán LINE ID và tên LINE không có MSNV -> KHÔNG cho gõ bừa sk <MSNV người khác>!
+      if (!verifiedMa) {
+        await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
+          text: [
+            "🔒 Để bảo mật số liệu cá nhân, hệ thống cần xác minh chính chủ trước khi gửi kết quả.",
+            "👉 Hãy đổi tên hiển thị LINE có kèm MSNV của bạn (VD: Tên_281232) hoặc báo Quản lý gán LINE ID rồi gõ lại lệnh sk nhé!",
+          ].join("\n"),
+        });
+        return;
+      }
+
+      if (argMa) {
+        const normArg = normalizeMaNVOA(argMa);
+        if (verifiedMa !== normArg) {
+          await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
+            text: uidLock
+              ? `🔒 Tài khoản LINE của bạn đã được khóa chính chủ với MSNV ${uidLock.maNV}. Bạn chỉ tra cứu được số liệu của chính mình (nếu đổi MSNV, báo Quản lý gõ /mokhoanv ${uidLock.maNV}).`
+              : `🔒 Để bảo mật số liệu cá nhân, bạn chỉ tra cứu được mã của chính mình (${verifiedMa}).`,
+          });
+          return;
+        }
+        if (staffMatch?.status === "matched" && isArgForbiddenForStaffOA(argMa, staffMatch.employee, staffMatch.matches)) {
+          await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
+            text: `🔒 Để bảo mật số liệu cá nhân, bạn chỉ tra cứu được mã của chính mình (${verifiedMa}).`,
+          });
+          return;
+        }
+      }
+
+      const personalReport = await loadDmxReport(env, cmdKind, lineUserId, "", verifiedMa, "", groupId);
       if (!personalReport?.reportType) {
         await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, personalReport);
         return;
       }
       const resolvedName = ownName || String(personalReport.hoTen || "").trim();
-      const resolvedMa = String(personalReport.maNV || targetMa).trim();
+      const resolvedMa = String(personalReport.maNV || verifiedMa).trim();
       const labelNV = resolvedName ? `${resolvedName} (${resolvedMa})` : `MSNV ${resolvedMa}`;
+
+      // Chặn tuyệt đối Khe hở 2 (Auto-Lock): khóa cứng cặp (ownerId, lineUserId ↔ resolvedMa) sau khi xác nhận MSNV tồn tại thật trong siêu thị!
+      if (lineUserId && personalReport.userId) {
+        const lockRes = await verifyAndAutoLockStaffOA(db, {
+          ownerUserId: personalReport.userId,
+          lineUserId,
+          candidateMaNV: resolvedMa,
+          displayName: dispName,
+        });
+        if (!lockRes.ok) {
+          await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
+            text:
+              lockRes.reason === "uid_locked_other"
+                ? `🔒 Tài khoản LINE của bạn đã được khóa chính chủ với MSNV ${lockRes.lockedMaNV}. Bạn chỉ tra cứu được số liệu của chính mình (nếu đổi MSNV, báo Quản lý gõ /mokhoanv ${lockRes.lockedMaNV}).`
+                : `🔒 MSNV ${resolvedMa} đã được khóa chính chủ cho một tài khoản LINE khác. Để chống giả mạo, hệ thống đã chặn truy cập (nếu bạn mới đổi tài khoản LINE, báo Quản lý gõ /mokhoanv ${resolvedMa}).`,
+          });
+          return;
+        }
+      }
 
       if (!lineUserId || !isFriendWithOA) {
         console.log("GROUP_SK_NOT_FRIEND", { groupId, maNV: resolvedMa, hasUserId: Boolean(lineUserId) });
