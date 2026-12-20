@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v103-mobile-health-event-fix';
+const CACHE_NAME = 'dmx275-pwa-v104-mobile-names-lock';
 const APP_SHELL = [
   '/',
   '/index.html',

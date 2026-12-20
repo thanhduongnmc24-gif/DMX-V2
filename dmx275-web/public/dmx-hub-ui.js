@@ -2337,7 +2337,7 @@
           ${headHtml}
           <div class="app-nv-board">
             <div class="app-nv-thead">
-              <div class="app-nv-c-rank">Hạng</div>
+              <div class="app-nv-c-rank">#</div>
               <div class="app-nv-c-name">Nhân viên</div>
               <div class="app-nv-c-dt">DT QĐ</div>
               <div class="app-nv-c-td">${hubState.realtime ? 'SL / %HT' : 'Thi đua TB'}</div>
@@ -3496,14 +3496,14 @@
               <table class="data-table hub-dense-table hub-subj-staff-table">
                 <thead>
                   <tr>
-                    <th style="width:42px;text-align:center">#</th>
+                    <th style="width:34px;text-align:center">#</th>
                     <th>Nhân viên</th>
                     <th style="text-align:right">Thực hiện</th>
                     <th class="hub-col-desktop-only" style="text-align:right">Target NV</th>
                     <th class="hub-col-desktop-only" style="text-align:right">Vượt / Thiếu</th>
                     <th class="hub-col-desktop-only" style="text-align:right">% Đóng góp</th>
                     <th style="text-align:center">% HT</th>
-                    <th style="text-align:center">SK</th>
+                    <th class="hub-col-desktop-only" style="text-align:center">SK</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -3536,7 +3536,7 @@
                                 <td class="hub-col-desktop-only" style="text-align:right;font-weight:700;color:${r.chenhLech >= -0.005 ? '#15803d' : '#dc2626'}">${r.chenhLech >= -0.005 ? `+${C.fmtNum(Math.max(0, r.chenhLech))}` : `-${C.fmtNum(r.conThieu)}`}</td>
                                 <td class="hub-col-desktop-only" style="text-align:right">${C.fmtPct(r.tyTrongDongGop, 1)}</td>
                                 <td style="text-align:center"><span class="hub-pill ${r.daDat ? 'ok' : r.phanTramHT >= 70 ? 'warn' : 'bad'}">${C.fmtPct(r.phanTramHT, 1)}${r.daDat ? ' ✓' : ''}</span></td>
-                                <td style="text-align:center"><button type="button" class="hub-nv-sk-btn" data-subj-dl-nv="${esc(r.maNV)}" title="Tải ảnh SK của ${esc(r.hoTen)}">${ico('download')}</button></td>
+                                <td class="hub-col-desktop-only" style="text-align:center"><button type="button" class="hub-nv-sk-btn" data-subj-dl-nv="${esc(r.maNV)}" title="Tải ảnh SK của ${esc(r.hoTen)}">${ico('download')}</button></td>
                               </tr>
                             `;
                           })
