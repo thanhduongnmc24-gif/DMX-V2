@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v94-vtb-render-fix';
+const CACHE_NAME = 'dmx275-pwa-v95-soft-theme-vtb-ui';
 const APP_SHELL = [
   '/',
   '/index.html',

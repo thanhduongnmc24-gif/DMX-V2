@@ -1131,19 +1131,21 @@
       byKenh.get(k).push(st);
     }
 
+    const pctTone = (pct) => (pct >= 1 ? 'is-ok' : pct >= 0.8 ? 'is-warn' : 'is-bad');
+
     return `
       <div class="vtb-kpi-grid">
-        <div class="vtb-kpi-card">
+        <div class="vtb-kpi-card vtb-kpi-thuc">
           <div class="vtb-kpi-lbl">${esc(lbl.targetThuc)}</div>
           <div class="vtb-kpi-val">${fmtInt(sumTGThuc)}</div>
           <div class="vtb-kpi-sub">${sumShop} siêu thị</div>
         </div>
-        <div class="vtb-kpi-card">
+        <div class="vtb-kpi-card vtb-kpi-thuc">
           <div class="vtb-kpi-lbl">${esc(lbl.dtThuc)}</div>
           <div class="vtb-kpi-val">${fmtInt(sumDTThuc)}</div>
           <div class="vtb-kpi-sub">${esc(vtbState.tinhDangChon)}</div>
         </div>
-        <div class="vtb-kpi-card">
+        <div class="vtb-kpi-card vtb-kpi-pct ${pctTone(dkThuc)}">
           <div class="vtb-kpi-lbl">${esc(lbl.dkHTThuc)}</div>
           <div class="vtb-kpi-val ${pctColorClass(dkThuc)}">${fmtPct1(dkThuc)}</div>
           ${renderProgressBar(dkThuc)}
@@ -1151,15 +1153,17 @@
         ${
           data.coCotQD
             ? `
-          <div class="vtb-kpi-card">
+          <div class="vtb-kpi-card vtb-kpi-qd">
             <div class="vtb-kpi-lbl">${esc(lbl.targetQD)}</div>
             <div class="vtb-kpi-val">${fmtInt(sumTGQD)}</div>
+            <div class="vtb-kpi-sub">Quy đổi</div>
           </div>
-          <div class="vtb-kpi-card">
+          <div class="vtb-kpi-card vtb-kpi-qd">
             <div class="vtb-kpi-lbl">${esc(lbl.dtQD)}</div>
             <div class="vtb-kpi-val">${fmtInt(sumDTQD)}</div>
+            <div class="vtb-kpi-sub">${esc(vtbState.tinhDangChon)}</div>
           </div>
-          <div class="vtb-kpi-card">
+          <div class="vtb-kpi-card vtb-kpi-pct ${pctTone(dkQD)}">
             <div class="vtb-kpi-lbl">${esc(lbl.dkHTQD)}</div>
             <div class="vtb-kpi-val ${pctColorClass(dkQD)}">${fmtPct1(dkQD)}</div>
             ${renderProgressBar(dkQD)}
@@ -1172,7 +1176,9 @@
         kenhRows.length
           ? `
         <div class="vtb-block">
-          <div class="vtb-block-title">🏪 Chi tiết VTB theo Kênh (${esc(vtbState.tinhDangChon)})</div>
+          <div class="vtb-block-head">
+            <div class="vtb-block-title">🏪 Chi tiết VTB theo Kênh (${esc(vtbState.tinhDangChon)})</div>
+          </div>
           <div class="table-wrap">
             <table class="data-table">
               <thead>
@@ -1856,8 +1862,8 @@
           </div>
 
           <div class="vtb-topbar-right">
-            <input type="search" id="vtb-search-input" class="vtb-search" placeholder="Tìm siêu thị / Boss / mã..." value="${esc(vtbState.searchQuery)}" />
-            <button type="button" class="btn btn-primary btn-sm" id="btn-vtb-toggle-source">📂 Nguồn dữ liệu</button>
+            <input type="search" id="vtb-search-input" class="vtb-search" placeholder="🔍 Tìm siêu thị / Boss / mã..." value="${esc(vtbState.searchQuery)}" />
+            <button type="button" class="btn btn-primary btn-sm" id="btn-vtb-toggle-source">📂 Nguồn</button>
             <button type="button" class="btn btn-outline btn-sm" id="btn-vtb-export-png"${!data ? ' disabled' : ''}>📸 Xuất ảnh</button>
           </div>
         </div>
@@ -1894,9 +1900,9 @@
         ${
           data
             ? `<div class="vtb-meta-bar">
-                 <span>📄 <strong>${esc(data.tenFile)}</strong></span>
-                 ${data.thoiGianBaoCao ? `<span>🕒 ${esc(data.thoiGianBaoCao)}</span>` : ''}
-                 <span>🏛 ${data.vtbTinh.length} tỉnh • 🏬 ${data.sieuThi.length} siêu thị • 🎯 ${data.nhomThiDua.length} nhóm thi đua</span>
+                 <span class="vtb-meta-chip">📄 <strong>${esc(data.tenFile)}</strong></span>
+                 ${data.thoiGianBaoCao ? `<span class="vtb-meta-chip">🕒 ${esc(data.thoiGianBaoCao)}</span>` : ''}
+                 <span class="vtb-meta-chip">🏛 ${data.vtbTinh.length} tỉnh • 🏬 ${data.sieuThi.length} siêu thị • 🎯 ${data.nhomThiDua.length} nhóm thi đua</span>
                </div>`
             : ''
         }
