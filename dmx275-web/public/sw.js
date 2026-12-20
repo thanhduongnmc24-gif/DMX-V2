@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v92-store-footer';
+const CACHE_NAME = 'dmx275-pwa-v93-competitor-briefing';
 const APP_SHELL = [
   '/',
   '/index.html',

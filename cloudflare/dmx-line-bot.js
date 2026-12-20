@@ -1757,34 +1757,66 @@ async function fetchSingleRss(url, sourceLabel, maxItems) {
 }
 
 async function fetchMorningNewsDigest() {
+  const gnews = (q) => `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=vi&gl=VN&ceid=VN:vi`;
   const feedDefs = [
-    // Nhóm 1: Công nghệ, Gia dụng, Điện máy & Điện Máy Xanh
-    { group: "tech", label: "VnExpress Số Hóa", max: 7, url: "https://vnexpress.net/rss/so-hoa.rss" },
-    { group: "tech", label: "Thanh Niên Công nghệ", max: 6, url: "https://thanhnien.vn/rss/cong-nghe.rss" },
-    { group: "tech", label: "Tuổi Trẻ Nhịp sống số", max: 6, url: "https://tuoitre.vn/rss/nhip-song-so.rss" },
+    // Nhóm 1 (Trọng tâm số 1): Đối thủ cạnh tranh FPT Shop, Điện Máy Chợ Lớn, MediaMart, Nguyễn Kim, CellphoneS, Viettel Store...
+    {
+      group: "competitors",
+      label: "FPT Shop / FPT Retail",
+      max: 8,
+      url: gnews('("FPT Shop" OR "FPT Retail" OR "FRT" OR "F.Studio") when:7d'),
+    },
+    {
+      group: "competitors",
+      label: "Điện Máy Chợ Lớn",
+      max: 8,
+      url: gnews('(site:dienmaycholon.com OR "Điện Máy Chợ Lớn") (khuyến mãi OR ưu đãi OR giảm giá OR rinh quà OR giải thưởng OR tặng OR trả góp) when:7d'),
+    },
+    {
+      group: "competitors",
+      label: "MediaMart / Nguyễn Kim / HC / Pico",
+      max: 8,
+      url: gnews('("MediaMart" OR "Điện máy Nguyễn Kim" OR "Siêu thị Nguyễn Kim" OR "Điện máy HC" OR "Siêu thị điện máy Pico") when:7d'),
+    },
+    {
+      group: "competitors",
+      label: "CellphoneS / Viettel Store / Hoàng Hà / Di Động Việt / Phong Vũ",
+      max: 9,
+      url: gnews('("CellphoneS" OR "Viettel Store" OR "Hoàng Hà Mobile" OR "Di Động Việt" OR "Phong Vũ") (khuyến mãi OR giảm giá OR xả kho OR ưu đãi OR mở bán OR khai trương) when:7d'),
+    },
+    {
+      group: "competitors",
+      label: "ĐMX / TGDĐ / MWG & Sàn TMĐT",
+      max: 7,
+      url: gnews('("Điện Máy Xanh" OR "Thế Giới Di Động" OR "MWG" OR (("Shopee" OR "TikTok Shop" OR "Lazada") ("điện máy" OR "gia dụng" OR "iPhone" OR "tivi"))) when:7d'),
+    },
+    // Nhóm 2: Công nghệ, Gia dụng, Điện máy
+    { group: "tech", label: "VnExpress Số Hóa", max: 6, url: "https://vnexpress.net/rss/so-hoa.rss" },
+    { group: "tech", label: "Thanh Niên Công nghệ", max: 5, url: "https://thanhnien.vn/rss/cong-nghe.rss" },
+    { group: "tech", label: "Tuổi Trẻ Nhịp sống số", max: 5, url: "https://tuoitre.vn/rss/nhip-song-so.rss" },
     {
       group: "tech",
       label: "Tin Điện máy & Gia dụng",
-      max: 10,
+      max: 8,
       url: "https://news.google.com/rss/search?q=%C4%91i%E1%BB%87n+m%C3%A1y+xanh+OR+tivi+OR+t%E1%BB%A7+l%E1%BA%A1nh+OR+%C4%91i%E1%BB%81u+h%C3%B2a+OR+gia+d%E1%BB%A5ng+OR+%C4%91i%E1%BB%87n+tho%E1%BA%A1i+when:2d&hl=vi&gl=VN&ceid=VN:vi",
     },
-    // Nhóm 2: Thời sự hôm qua — Thế giới, Chính trị, Kinh tế, Xã hội
-    { group: "world", label: "VnExpress Nổi bật", max: 7, url: "https://vnexpress.net/rss/tin-noi-bat.rss" },
-    { group: "world", label: "VnExpress Thế giới", max: 7, url: "https://vnexpress.net/rss/the-gioi.rss" },
+    // Nhóm 3: Thời sự hôm qua — Thế giới, Chính trị, Kinh tế, Xã hội
+    { group: "world", label: "VnExpress Nổi bật", max: 6, url: "https://vnexpress.net/rss/tin-noi-bat.rss" },
+    { group: "world", label: "VnExpress Thế giới", max: 5, url: "https://vnexpress.net/rss/the-gioi.rss" },
     { group: "world", label: "VnExpress Kinh doanh", max: 6, url: "https://vnexpress.net/rss/kinh-doanh.rss" },
-    { group: "world", label: "Google News VN", max: 6, url: "https://news.google.com/rss?hl=vi&gl=VN&ceid=VN:vi" },
-    // Nhóm 3: Top Trending & Hot Search VN
-    { group: "trends", label: "Google Hot Search VN", max: 10, url: "https://trends.google.com/trending/rss?geo=VN" },
+    { group: "world", label: "Google News VN", max: 5, url: "https://news.google.com/rss?hl=vi&gl=VN&ceid=VN:vi" },
+    // Nhóm 4: Top Trending & Hot Search VN
+    { group: "trends", label: "Google Hot Search VN", max: 8, url: "https://trends.google.com/trending/rss?geo=VN" },
     {
       group: "trends",
       label: "Xu hướng Mạng Xã Hội",
-      max: 8,
+      max: 6,
       url: "https://news.google.com/rss/search?q=(%22hot+trend%22+OR+%22xu+h%C6%B0%E1%BB%9Bng%22+OR+TikTok+OR+viral+OR+%22g%C3%A2y+s%E1%BB%91t%22)+when:2d&hl=vi&gl=VN&ceid=VN:vi",
     },
   ];
 
   const settled = await Promise.allSettled(feedDefs.map((f) => fetchSingleRss(f.url, f.label, f.max)));
-  const buckets = { tech: [], world: [], trends: [] };
+  const buckets = { competitors: [], tech: [], world: [], trends: [] };
   const seen = new Set();
   settled.forEach((res, idx) => {
     if (res.status !== "fulfilled" || !Array.isArray(res.value)) return;
@@ -1797,10 +1829,11 @@ async function fetchMorningNewsDigest() {
     }
   });
   return {
-    tech: buckets.tech.slice(0, 22),
-    world: buckets.world.slice(0, 20),
-    trends: buckets.trends.slice(0, 16),
-    total: buckets.tech.length + buckets.world.length + buckets.trends.length,
+    competitors: buckets.competitors.slice(0, 28),
+    tech: buckets.tech.slice(0, 16),
+    world: buckets.world.slice(0, 16),
+    trends: buckets.trends.slice(0, 12),
+    total: buckets.competitors.length + buckets.tech.length + buckets.world.length + buckets.trends.length,
   };
 }
 
@@ -1837,7 +1870,7 @@ async function collectSystemGeminiKeys(db, env) {
 
 function buildMorningBriefingPrompt(ngayVN, digest) {
   const formatList = (arr) =>
-    arr
+    (Array.isArray(arr) ? arr : [])
       .map((it, i) => {
         const extra = [
           it.traffic ? `lượt tìm: ${it.traffic}` : "",
@@ -1851,25 +1884,29 @@ function buildMorningBriefingPrompt(ngayVN, digest) {
       .join("\n");
 
   return [
-    `Bạn là **Trợ lý Tin tức & Thị trường buổi sáng** phục vụ Quản lý và Nhân viên siêu thị Điện Máy Xanh (ĐMX). Hôm nay là ngày ${ngayVN} (bản tin 07:30 sáng).`,
-    "Dựa HOÀN TOÀN vào danh sách tin tức & xu hướng thực tế mới cào bên dưới (TUYỆT ĐỐI KHÔNG bịa sự kiện, không bịa giá bán hay tên sản phẩm không có trong nguồn), hãy biên tập thành một **Bản tin Sáng 07:30** súc tích, hấp dẫn, dễ đọc trong 2 phút theo đúng 4 phần sau:",
+    `Bạn là **Chuyên gia Tình báo Thị trường & Đối thủ Cạnh tranh** phục vụ Quản lý và Nhân viên siêu thị Điện Máy Xanh (ĐMX). Hôm nay là ngày ${ngayVN} (bản tin 07:30 sáng).`,
+    "Dựa HOÀN TOÀN vào danh sách tin tức & xu hướng thực tế mới cào bên dưới (TUYỆT ĐỐI KHÔNG bịa sự kiện, không bịa giá bán hay tên sản phẩm không có trong nguồn), hãy biên tập thành **Bản tin Sáng 07:30 — Trọng tâm Đối thủ Cạnh tranh & Thị trường** theo đúng 5 phần sau:",
     "",
-    "📱 1. CÔNG NGHỆ, GIA DỤNG & THỊ TRƯỜNG ĐIỆN MÁY (LIÊN QUAN ĐMX)",
-    "- Chọn lọc 4–6 tin đắt giá nhất về smartphone, TV, tủ lạnh, máy giặt, điều hòa, đồ gia dụng thông minh, AI tiêu dùng, xu hướng mua sắm hoặc động thái của ĐMX / MWG / đối thủ bán lẻ.",
-    "- Mỗi ý ngắn gọn 1–2 câu, nêu rõ sản phẩm/hãng và tác động tới khách mua hàng.",
+    "⚔️ 1. ĐIỂM NÓNG ĐỐI THỦ CẠNH TRANH (FPT SHOP, ĐIỆN MÁY CHỢ LỚN, CELLPHONES, MEDIAMART, VIETTEL STORE, NGUYỄN KIM...)",
+    "- TRỌNG TÂM SỐ 1: Chọn lọc 6–8 động thái đáng gờm nhất từ FPT Shop / FPT Retail, Điện Máy Chợ Lớn, MediaMart, Nguyễn Kim, Điện Máy HC, CellphoneS, Viettel Store, Hoàng Hà Mobile, Di Động Việt, Phong Vũ và sàn Shopee / TikTok Shop.",
+    "- Nêu rõ đối thủ nào đang giảm sâu/xả kho/tặng quà/trả góp ngành hàng gì, kèm đối chiếu ngắn động thái mới nhất của ĐMX / MWG (nếu có).",
     "",
-    "🌍 2. TIN NỔI BẬT HÔM QUA — THẾ GIỚI, CHÍNH TRỊ, KINH TẾ & XÃ HỘI",
-    "- Chọn lọc 4–6 sự kiện đáng chú ý nhất từ hôm qua đến sáng nay (Việt Nam & Thế giới: chính trị, kinh tế, thị trường, đời sống xã hội nổi bật).",
-    "- Trình bày khách quan, rõ ràng, giúp anh em nắm nhanh thời sự trước ca làm.",
+    "📱 2. CÔNG NGHỆ, GIA DỤNG & SẢN PHẨM MỚI NỔI BẬT",
+    "- Chọn lọc 3–4 tin mới nhất về smartphone, TV, tủ lạnh, máy giặt, điều hòa, gia dụng ảnh hưởng sức mua.",
     "",
-    "🔥 3. TOP TRENDING CÁC NỀN TẢNG & HOT SEARCH VIỆT NAM",
-    "- Tổng hợp 5–7 từ khóa Hot Search trên Google VN (ghi rõ lượng tìm kiếm nếu có) và các chủ đề đang viral trên TikTok / Facebook / YouTube / MXH tại Việt Nam.",
-    "- Giải thích ngắn 1 câu lý do đang gây sốt để mọi người bắt kịp câu chuyện.",
+    "🌍 3. THỜI SỰ NỔI BẬT HÔM QUA — KINH TẾ, XÃ HỘI & THẾ GIỚI",
+    "- Chọn lọc 3–4 sự kiện vĩ mô, kinh tế, tiêu dùng, xã hội nổi bật nhất.",
     "",
-    "💡 4. GỢI Ý GÓC TƯ VẤN & ĐĂNG BÀI BẮT TREND HÔM NAY CHO ĐỘI NGŨ ĐMX",
-    "- Đưa 3 gợi ý thực tế ngay trong ngày (1 câu mở chuyện với khách hàng tại siêu thị, 1 ý tưởng video ngắn / bài đăng Facebook-TikTok bắt trend liên quan sản phẩm ĐMX, 1 lưu ý thời tiết/sự kiện kích cầu mua sắm).",
+    "🔥 4. TOP TRENDING & HOT SEARCH VIỆT NAM",
+    "- Tóm tắt 4–5 từ khóa Hot Search Google VN (ghi rõ lượng tìm kiếm nếu có) và chủ đề đang viral MXH.",
     "",
-    "=== NGUỒN TIN CÔNG NGHỆ & ĐIỆN MÁY ===",
+    "🛡️ 5. CHIẾN THUẬT PHẢN ĐÒN & TƯ VẤN TẠI QUẦY CHO ĐỘI NGŨ ĐMX HÔM NAY",
+    "- Đưa 3–4 gợi ý thực chiến đối ứng trực tiếp CTKM đối thủ ở Mục 1 (kịch bản giữ khách so giá, ý tưởng bài đăng Facebook/Zalo/TikTok, trọng tâm họp đầu ca).",
+    "",
+    "=== NGUỒN TIN ĐỐI THỦ CẠNH TRANH & BÁN LẺ ĐIỆN MÁY (ƯU TIÊN SỐ 1) ===",
+    formatList(digest.competitors) || "(Không có dữ liệu)",
+    "",
+    "=== NGUỒN TIN CÔNG NGHỆ & GIA DỤNG ===",
     formatList(digest.tech) || "(Không có dữ liệu)",
     "",
     "=== NGUỒN TIN THỜI SỰ, THẾ GIỚI, KINH TẾ, XÃ HỘI ===",
@@ -1878,13 +1915,13 @@ function buildMorningBriefingPrompt(ngayVN, digest) {
     "=== NGUỒN HOT SEARCH GOOGLE VN & XU HƯỚNG MXH ===",
     formatList(digest.trends) || "(Không có dữ liệu)",
     "",
-    "Yêu cầu định dạng: Tiếng Việt tự nhiên, gọn gàng, dùng gạch đầu dòng (•), KHÔNG dùng bảng Markdown, KHÔNG tự nhận là AI, độ dài khoảng 500–750 từ.",
+    "Yêu cầu định dạng: Tiếng Việt sắc bén, thực chiến, dùng gạch đầu dòng (•), KHÔNG dùng bảng Markdown, KHÔNG tự nhận là AI, độ dài khoảng 600–850 từ.",
   ].join("\n");
 }
 
 function buildMorningBriefingFallback(ngayVN, digest) {
   const sec = (arr, limit, isTrend = false) =>
-    arr.slice(0, limit).map((it) => {
+    (Array.isArray(arr) ? arr : []).slice(0, limit).map((it) => {
       if (isTrend && it.traffic) {
         return `• ${it.title} (${it.traffic})${it.newsTitle ? ` — ${it.newsTitle}` : ""}`;
       }
@@ -1893,18 +1930,21 @@ function buildMorningBriefingFallback(ngayVN, digest) {
   return [
     `☀️ BẢN TIN SÁNG 07:30 — NGÀY ${ngayVN}`,
     "",
-    "📱 1. CÔNG NGHỆ, GIA DỤNG & THỊ TRƯỜNG ĐIỆN MÁY",
-    ...(sec(digest.tech, 6).length ? sec(digest.tech, 6) : ["• Đang cập nhật tin công nghệ & điện máy mới nhất."]),
+    "⚔️ 1. ĐIỂM NÓNG ĐỐI THỦ CẠNH TRANH (FPT SHOP, ĐM CHỢ LỚN, CELLPHONES, MEDIAMART...)",
+    ...(sec(digest.competitors, 8).length ? sec(digest.competitors, 8) : ["• Đang cập nhật chương trình khuyến mãi & động thái đối thủ bán lẻ."]),
     "",
-    "🌍 2. TIN NỔI BẬT HÔM QUA — THẾ GIỚI, CHÍNH TRỊ, KINH TẾ & XÃ HỘI",
-    ...(sec(digest.world, 6).length ? sec(digest.world, 6) : ["• Đang cập nhật điểm tin thời sự nổi bật."]),
+    "📱 2. CÔNG NGHỆ, GIA DỤNG & SẢN PHẨM MỚI",
+    ...(sec(digest.tech, 4).length ? sec(digest.tech, 4) : ["• Đang cập nhật tin công nghệ & điện máy mới nhất."]),
     "",
-    "🔥 3. TOP TRENDING CÁC NỀN TẢNG & HOT SEARCH VIỆT NAM",
-    ...(sec(digest.trends, 7, true).length ? sec(digest.trends, 7, true) : ["• Đang cập nhật từ khóa tìm kiếm nổi bật tại Việt Nam."]),
+    "🌍 3. THỜI SỰ NỔI BẬT HÔM QUA — KINH TẾ, XÃ HỘI & THẾ GIỚI",
+    ...(sec(digest.world, 4).length ? sec(digest.world, 4) : ["• Đang cập nhật điểm tin thời sự nổi bật."]),
     "",
-    "💡 4. GỢI Ý CHO ĐỘI NGŨ ĐMX HÔM NAY",
-    "• Dùng các tin công nghệ & gia dụng nổi bật phía trên làm chủ đề mở lời tự nhiên khi tiếp khách tại quầy.",
-    "• Bắt nhịp các từ khóa Hot Search / sự kiện trong ngày để đăng bài Facebook, Zalo & TikTok tăng tương tác cho siêu thị.",
+    "🔥 4. TOP TRENDING & HOT SEARCH VIỆT NAM",
+    ...(sec(digest.trends, 5, true).length ? sec(digest.trends, 5, true) : ["• Đang cập nhật từ khóa tìm kiếm nổi bật tại Việt Nam."]),
+    "",
+    "🛡️ 5. CHIẾN THUẬT PHẢN ĐÒN CHO ĐỘI NGŨ ĐMX HÔM NAY",
+    "• Phổ biến ngay đầu ca các đợt giảm giá/xả kho của FPT Shop, Điện Máy Chợ Lớn, CellphoneS, MediaMart để nhân viên chủ động tư vấn lợi thế giao lắp nhanh, bảo hành tận nhà và trả chậm 0% tại ĐMX.",
+    "• Đẩy bài đăng Facebook/Zalo/TikTok đánh trực diện nhóm hàng đối thủ đang chạy khuyến mãi mạnh trong tuần này.",
   ].join("\n");
 }
 
@@ -1919,7 +1959,7 @@ function extractMorningBriefingSummary(noiDung, ngayVN) {
     const joined = lines.slice(0, 2).join(" • ");
     return joined.length > 175 ? `${joined.slice(0, 172)}...` : joined;
   }
-  return `Tổng hợp Công nghệ ĐMX, Thời sự Thế giới - Xã hội & Top Hot Search Việt Nam ngày ${ngayVN}.`;
+  return `Theo dõi đối thủ FPT Shop, Điện Máy Chợ Lớn, CellphoneS, MediaMart, Công nghệ ĐMX & Hot Trend ngày ${ngayVN}.`;
 }
 
 async function guiThongBaoPushBanTinSang(env, row) {

@@ -1326,10 +1326,10 @@
 
     const aiStatusText = isMorningTab
       ? hubState.morningBriefingLoading
-        ? '⏳ Đang tổng hợp Công nghệ ĐMX, Thời sự hôm qua & Top Hot Search VN...'
+        ? '⏳ Đang tổng hợp tin Đối thủ (FPT Shop, ĐM Chợ Lớn, CellphoneS, MediaMart...), Công nghệ ĐMX & Hot Trend...'
         : mb?.noi_dung
         ? `✅ ${mb.tieu_de || 'Bản tin Sáng 07:30'}${mb.so_tin ? ` · ${mb.so_tin} tin nguồn thực` : ''}${hubState.morningBriefingIsToday ? ' · Hôm nay' : ' · Bản mới nhất'}`
-        : 'Tự động tổng hợp lúc 07:30 mỗi sáng: Công nghệ ĐMX, Thời sự hôm qua & Top Trending.'
+        : 'Tự động tổng hợp lúc 07:30 mỗi sáng: Đối thủ (FPT Shop, ĐM Chợ Lớn, CellphoneS, MediaMart...), Công nghệ ĐMX & Hot Trend.'
       : aiMeta.loading
       ? '⏳ Thư ký AI đang tổng hợp Doanh thu, Thi đua, Nhân sự & Kế hoạch...'
       : aiMeta.updatedAt
@@ -1340,7 +1340,7 @@
       ? mb?.noi_dung
         ? formatSecretaryReportHtml(mb.noi_dung)
         : hubState.morningBriefingLoading
-        ? '<span class="muted">Đang cào tin Công nghệ - Gia dụng ĐMX, Thời sự Thế giới - Xã hội &amp; Google Hot Search VN...</span>'
+        ? '<span class="muted">Đang cào tin Đối thủ (FPT Shop, Điện Máy Chợ Lớn, CellphoneS, MediaMart...), Công nghệ ĐMX &amp; Google Hot Search VN...</span>'
         : '<span class="muted">Chưa có Bản tin Sáng hôm nay. Hệ thống tự động tạo lúc 07:30 mỗi sáng hoặc bấm "Cập nhật bản tin" để tạo ngay.</span>'
       : hubState.aiBriefingText
       ? formatSecretaryReportHtml(hubState.aiBriefingText)
@@ -1376,7 +1376,7 @@
           </div>
           <div class="hub-ai-head">
             <div>
-              <strong>${isMorningTab ? '☀️ Bản tin Sáng 07:30 — Công nghệ ĐMX, Thời sự &amp; Hot Trend' : '🤖 Trợ lý AI — Báo cáo Thư ký Điều hành'}</strong>
+              <strong>${isMorningTab ? '☀️ Bản tin Sáng 07:30 — Đối thủ (FPT, ĐM Chợ Lớn...) &amp; Thị trường' : '🤖 Trợ lý AI — Báo cáo Thư ký Điều hành'}</strong>
               <div class="hub-ai-meta">${esc(aiStatusText)}</div>
             </div>
             <div class="hub-btn-row">${aiActionBtnsHtml}</div>

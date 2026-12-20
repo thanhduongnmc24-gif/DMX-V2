@@ -1290,13 +1290,13 @@ extension ManHinhChinh {
         segCheDoTroLyAI.selectedSegmentIndex = dangXemBanTinSangAI ? 1 : 0
 
         if dangXemBanTinSangAI {
-            lbTieuDeTroLyAI.text = "☀️ Bản tin Sáng 07:30 · ĐMX & Hot Trend"
+            lbTieuDeTroLyAI.text = "☀️ Bản tin Sáng 07:30 · Đối thủ & Thị trường"
             nutPhanTichLaiAI.setTitle("🔄 Cập nhật bản tin", for: .normal)
             nutCopyTroLyAI.setTitle("📋 Copy bản tin", for: .normal)
             if dangTaiBanTinSang {
                 vongQuayTroLyAI.startAnimating()
                 nutPhanTichLaiAI.isEnabled = false
-                lbTrangThaiTroLyAI.text = "⏳ Đang tổng hợp Công nghệ ĐMX, Thời sự hôm qua & Top Hot Search VN..."
+                lbTrangThaiTroLyAI.text = "⏳ Đang tổng hợp tin Đối thủ (FPT Shop, ĐM Chợ Lớn, CellphoneS, MediaMart...), Công nghệ & Hot Trend..."
                 if banTinSangHienTai == nil {
                     tvNoiDungTroLyAI.text = "Đang tải Bản tin Sáng 07:30 từ máy chủ..."
                     tvNoiDungTroLyAI.textColor = BangMauBCTD.chuMo
@@ -1311,7 +1311,7 @@ extension ManHinhChinh {
                 lbTrangThaiTroLyAI.text = "✅ \(bt.tieuDe)\(soTinTxt) · \(nhanNgay)"
                 tvNoiDungTroLyAI.attributedText = dinhDangVanBanThuKyAI(bt.noiDung)
             } else {
-                lbTrangThaiTroLyAI.text = "Tự động tổng hợp mỗi sáng lúc 07:30: Công nghệ Gia dụng ĐMX, Thời sự Thế giới - Xã hội & Hot Search VN."
+                lbTrangThaiTroLyAI.text = "Tự động tổng hợp lúc 07:30 mỗi sáng: Đối thủ (FPT Shop, ĐM Chợ Lớn, CellphoneS, MediaMart...), Công nghệ ĐMX, Thời sự & Hot Trend."
                 tvNoiDungTroLyAI.text = "Chưa có Bản tin Sáng hôm nay. Bấm \"Cập nhật bản tin\" để tổng hợp ngay."
                 tvNoiDungTroLyAI.textColor = BangMauBCTD.chuMo
             }

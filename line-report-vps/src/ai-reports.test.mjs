@@ -99,8 +99,26 @@ test("fetchLiveMorningDigestOnVps syncs real date from HTTP Date header, drops s
   assert.equal(Number.isFinite(parseRssPubDateMs("12/19/2026 5:34:00 PM")), true);
 
   const oldFetch = globalThis.fetch;
-  globalThis.fetch = async () =>
-    new Response(
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (/FPT|fptshop|dienmaycholon|MediaMart|CellphoneS|MWG/i.test(u)) {
+      return new Response(
+        `<?xml version="1.0"?><rss version="2.0"><channel>
+          <item><title>Đăng nhập - MediaMart</title><pubDate>Sat, 19 Dec 2026 08:00:00 +0700</pubDate></item>
+          <item><title>CTKM cũ tháng 8 bị loại</title><pubDate>Mon, 15 Aug 2026 08:00:00 +0700</pubDate></item>
+          <item><title>FPT Shop giảm đến 45% tivi tủ lạnh đón Tết</title><pubDate>Thu, 17 Dec 2026 10:00:00 +0700</pubDate></item>
+          <item><title>Điện Máy Chợ Lớn ưu đãi quà tặng Philips</title><pubDate>Sat, 19 Dec 2026 09:00:00 +0700</pubDate></item>
+        </channel></rss>`,
+        {
+          status: 200,
+          headers: {
+            "Content-Type": "application/rss+xml",
+            Date: "Sat, 19 Dec 2026 13:00:00 GMT",
+          },
+        }
+      );
+    }
+    return new Response(
       `<?xml version="1.0"?><rss version="2.0"><channel>
         <item><title>Tin cũ 3 tháng trước phải bị loại</title><pubDate>Mon, 15 Sep 2026 08:00:00 +0700</pubDate></item>
         <item><title>Tin hôm qua hợp lệ</title><pubDate>Fri, 18 Dec 2026 20:00:00 +0700</pubDate></item>
@@ -114,11 +132,17 @@ test("fetchLiveMorningDigestOnVps syncs real date from HTTP Date header, drops s
         },
       }
     );
+  };
 
   try {
     const digest = await fetchLiveMorningDigestOnVps();
     assert.equal(digest.dateMeta.todayVN, "19/12/2026");
     assert.equal(digest.dateMeta.yesterdayVN, "18/12/2026");
+    const compTitles = digest.competitors.map((x) => x.title);
+    assert.equal(compTitles.includes("Điện Máy Chợ Lớn ưu đãi quà tặng Philips"), true);
+    assert.equal(compTitles.includes("FPT Shop giảm đến 45% tivi tủ lạnh đón Tết"), true);
+    assert.equal(compTitles.includes("CTKM cũ tháng 8 bị loại"), false);
+    assert.equal(compTitles.includes("Đăng nhập - MediaMart"), false);
     const allTitles = [...digest.tech, ...digest.world, ...digest.trends].map((x) => x.title);
     assert.equal(allTitles.includes("Tin cũ 3 tháng trước phải bị loại"), false);
     assert.equal(digest.tech[0]?.title, "Tin nóng mới đăng hôm nay");
