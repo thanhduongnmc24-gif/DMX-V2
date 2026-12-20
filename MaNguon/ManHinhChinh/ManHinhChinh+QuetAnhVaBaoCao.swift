@@ -1563,6 +1563,7 @@ extension ManHinhChinh {
 
     func moMenuChiaSeAnhNhanVien() {
         let dl = KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
+        let tenDonVi = KhoDuLieu.dungChung.tenDonViHienThi(cho: dl)
         let cheDoNV = cheDoDoanhThu
         let dsNV = KhoDuLieu.dungChung.tongHopNhanVien(den: ngayHienTai, sapXep: .tenAZ, cheDo: cheDoNV)
 
@@ -1572,7 +1573,7 @@ extension ManHinhChinh {
                       let anh = self.bangNhanVien.taoAnhBaoCaoNhanVien(
                           ngay: self.ngayHienTai,
                           cheDo: .luyKe,
-                          thongTinDonVi: dl.thongTinDonVi,
+                          thongTinDonVi: tenDonVi,
                           capNhatLuc: dl.capNhatLuc
                       ) else { return }
                 self.chiaSe([anh])
@@ -1582,7 +1583,7 @@ extension ManHinhChinh {
                       let anh = self.bangNhanVien.taoAnhBaoCaoNhanVien(
                           ngay: self.ngayHienTai,
                           cheDo: .realtime,
-                          thongTinDonVi: dl.thongTinDonVi,
+                          thongTinDonVi: tenDonVi,
                           capNhatLuc: dl.capNhatLuc
                       ) else { return }
                 self.chiaSe([anh])
@@ -1606,7 +1607,7 @@ extension ManHinhChinh {
                 }
                 guard let anh = self.bangEventNhanVien.taoAnhBaoCaoEvent(
                     event: ev,
-                    thongTinDonVi: dl.thongTinDonVi,
+                    thongTinDonVi: tenDonVi,
                     capNhatLuc: dl.capNhatLuc
                 ) else { return }
                 self.chiaSe([anh])
@@ -1615,7 +1616,7 @@ extension ManHinhChinh {
                 guard let self = self,
                       let anh = self.bangRealtimeThang.taoAnhBaoCaoSucKhoeNhanVien(
                           ngay: self.ngayHienTai,
-                          thongTinDonVi: dl.thongTinDonVi,
+                          thongTinDonVi: tenDonVi,
                           capNhatLuc: dl.capNhatLuc
                       ) else { return }
                 self.chiaSe([anh])
@@ -1645,6 +1646,7 @@ extension ManHinhChinh {
 
     func moMenuXuatBaoCaoCu() {
         let dl = KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
+        let tenDonVi = KhoDuLieu.dungChung.tenDonViHienThi(cho: dl)
         let kieu = KhoDuLieu.dungChung.caiDat.kieuHienThi
         let moTaKieu = (kieu == .bangChiTiet) ? "Bảng 8 cột" : ((kieu == .bangTienDoNhom) ? "Bảng tiến độ" : "Thẻ \(KhoDuLieu.dungChung.caiDat.soCotXuatAnh) cột")
         let cheDoNV = cheDoDoanhThu
@@ -1669,7 +1671,7 @@ extension ManHinhChinh {
                           danhSach: dl.danhSachThiDua,
                           cheDoDoanhThu: .luyKe,
                           xemDuKien: false,
-                          thongTinDonVi: dl.thongTinDonVi,
+                          thongTinDonVi: tenDonVi,
                           capNhatLuc: dl.capNhatLuc
                       ) else { return }
                 self.chiaSe([anh])
@@ -1682,7 +1684,7 @@ extension ManHinhChinh {
                           danhSach: dl.danhSachThiDua,
                           cheDoDoanhThu: .luyKe,
                           xemDuKien: true,
-                          thongTinDonVi: dl.thongTinDonVi,
+                          thongTinDonVi: tenDonVi,
                           capNhatLuc: dl.capNhatLuc
                       ) else { return }
                 self.chiaSe([anh])
@@ -1695,7 +1697,7 @@ extension ManHinhChinh {
                           danhSach: dl.danhSachThiDuaRealtime,
                           cheDoDoanhThu: .realtime,
                           xemDuKien: false,
-                          thongTinDonVi: dl.thongTinDonVi,
+                          thongTinDonVi: tenDonVi,
                           capNhatLuc: dl.capNhatLuc
                       ) else { return }
                 self.chiaSe([anh])
@@ -1706,7 +1708,7 @@ extension ManHinhChinh {
                 guard let anh = self.bangNhanVien.taoAnhBaoCaoNhanVien(
                     ngay: self.ngayHienTai,
                     cheDo: cheDoNV,
-                    thongTinDonVi: dl.thongTinDonVi,
+                    thongTinDonVi: tenDonVi,
                     capNhatLuc: dl.capNhatLuc
                 ) else { return }
                 self.chiaSe([anh])
@@ -1715,7 +1717,7 @@ extension ManHinhChinh {
                 guard let self = self,
                       let anh = self.bangRealtimeThang.taoAnhBaoCaoSucKhoeNhanVien(
                           ngay: self.ngayHienTai,
-                          thongTinDonVi: dl.thongTinDonVi,
+                          thongTinDonVi: tenDonVi,
                           capNhatLuc: dl.capNhatLuc
                       ) else { return }
                 self.chiaSe([anh])
@@ -1727,7 +1729,7 @@ extension ManHinhChinh {
                 guard let self = self,
                       let anh = self.bangRealtimeThang.taoAnhBaoCaoRealtimeThang(
                           ngay: self.ngayHienTai,
-                          thongTinDonVi: dl.thongTinDonVi,
+                          thongTinDonVi: tenDonVi,
                           capNhatLuc: dl.capNhatLuc
                       ) else { return }
                 self.chiaSe([anh])
@@ -1736,7 +1738,7 @@ extension ManHinhChinh {
                 guard let self = self else { return }
                 let csv = self.bangRealtimeThang.taoChuoiExcelCSVBieuDoThang(
                     ngay: self.ngayHienTai,
-                    thongTinDonVi: dl.thongTinDonVi,
+                    thongTinDonVi: tenDonVi,
                     capNhatLuc: dl.capNhatLuc
                 )
                 let tenTep = "BieuDo-RealtimeThang-\(dl.khoaNgay.prefix(7)).csv"
@@ -1749,7 +1751,7 @@ extension ManHinhChinh {
                 let csvThiDua = self.bangThiDua.taoChuoiExcelCSV(doanhThu: dtDangChon, danhSach: dsDangChon, cheDo: cheDoCSV, ngay: self.ngayHienTai)
                 let csvBieuDo = self.bangRealtimeThang.taoChuoiExcelCSVBieuDoThang(
                     ngay: self.ngayHienTai,
-                    thongTinDonVi: dl.thongTinDonVi,
+                    thongTinDonVi: tenDonVi,
                     capNhatLuc: dl.capNhatLuc
                 ).replacingOccurrences(of: "\u{FEFF}", with: "")
                 let csvGop = csvThiDua + "\n\n" + csvBieuDo
@@ -1805,7 +1807,7 @@ extension ManHinhChinh {
                 let dl = KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai)
                 guard let anh = BangThiDuaKhoangNgayRenderer.taoAnhBaoCao(
                     dot: dot,
-                    thongTinDonVi: dl.thongTinDonVi,
+                    thongTinDonVi: KhoDuLieu.dungChung.tenDonViHienThi(cho: dl),
                     capNhatLuc: dl.capNhatLuc
                 ) else {
                     let ac = UIAlertController(

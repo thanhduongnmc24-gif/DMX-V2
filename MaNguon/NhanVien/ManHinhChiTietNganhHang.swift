@@ -315,7 +315,7 @@ final class ManHinhChiTietNganhHang: UIViewController, UITableViewDataSource, UI
         danhSachXepHang = KhoDuLieu.dungChung.danhSachXepHangNhanVien(cho: dong, den: ngay, cheDo: cheDo)
         let soNV = danhSachXepHang.count
         let targetMoiNV = soNV > 0 ? dong.target / Double(soNV) : 0
-        let donVi = dl.thongTinDonVi.isEmpty ? "ĐIỆN MÁY XANH" : dl.thongTinDonVi
+        let donVi = KhoDuLieu.dungChung.tenDonViHienThi(cho: dl)
 
         nhanPhuDe.text = "\(donVi) • \(cheDo.tieuDe) • Ngày \(TienIchNgay.hienThiNgay.string(from: ngay))"
         nhanThongTinTarget.text = "Target ST: \(dong.target.chuoiSoGonVN) (\(dong.loaiChiTieu.maBang))  •  Chia đều \(soNV) NV: \(soNV > 0 ? targetMoiNV.chuoiSoGonVN : "--")/NV"

@@ -381,7 +381,7 @@ final class BangThiDuaKhoangNgayView: UIView, UITableViewDataSource, UITableView
         let dl = KhoDuLieu.dungChung.duLieu(cho: ngayThamChieu)
         guard let anh = BangThiDuaKhoangNgayRenderer.taoAnhBaoCao(
             dot: dot,
-            thongTinDonVi: dl.thongTinDonVi,
+            thongTinDonVi: KhoDuLieu.dungChung.tenDonViHienThi(cho: dl),
             capNhatLuc: dl.capNhatLuc
         ) else { return }
 

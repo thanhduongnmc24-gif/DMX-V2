@@ -1697,7 +1697,11 @@
     const isHealth = type === 'suc_khoe_doi_ngu';
     const isTracked = type === 'theo_doi_mon';
     const ngayVN = fmtDateVNExport(ngay);
-    const storeUpper = String(storeName || 'ĐIỆN MÁY XANH').trim().toUpperCase();
+    const rawStoreName = String(storeName || '').trim();
+    const normStore = rawStoreName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/\s+/g, ' ');
+    const isGenericStore = !normStore || normStore === 'sieu thi mac dinh' || normStore === 'default' || normStore === 'dmx hub';
+    const resolvedStoreName = (!isGenericStore ? rawStoreName : '') || String(duLieu?.thongTinDonVi || '').trim() || rawStoreName || 'ĐIỆN MÁY XANH';
+    const storeUpper = resolvedStoreName.toUpperCase();
 
     /* ---------- 1. XUẤT ẢNH ĐỢT THEO DÕI MÔN KHOẢNG NGÀY (GIỐNG BangThiDuaKhoangNgay.taoAnhBaoCao) ---------- */
     if (isTracked && activeDot) {

@@ -1601,5 +1601,41 @@ final class KhoDuLieu {
         return (targetST, moiNV, tongNV, ptDieuChinh)
     }
 
+    /// Tên đơn vị hiển thị ở chân ảnh xuất báo cáo và trong nội dung báo cáo.
+    /// Ưu tiên lấy tên siêu thị đang chọn chứa dữ liệu (nếu đã đặt tên khác "Siêu thị mặc định");
+    /// chỉ dùng `thongTinDonVi` quét từ ảnh làm dự phòng.
+    func tenDonViHienThi(cho dl: DuLieuNgayDMX? = nil) -> String {
+        let chuanHoa: (String) -> String = { raw in
+            raw.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                .lowercased()
+                .replacingOccurrences(of: "đ", with: "d")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .components(separatedBy: .whitespacesAndNewlines)
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+        }
+        let laMacDinh: (String) -> Bool = { raw in
+            let s = chuanHoa(raw)
+            return s.isEmpty || s == "sieu thi mac dinh" || s == "default" || s == "dmx hub"
+        }
+
+        if let st = DichVuDongBo.dungChung.sieuThiDangChon {
+            let tenST = st.tenSieuThi.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !laMacDinh(tenST) {
+                return tenST
+            }
+        }
+        if let tuDuLieu = dl?.thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines), !tuDuLieu.isEmpty {
+            return tuDuLieu
+        }
+        if let st = DichVuDongBo.dungChung.sieuThiDangChon {
+            let maST = st.maSieuThi.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !laMacDinh(maST) {
+                return maST
+            }
+        }
+        return "ĐIỆN MÁY XANH"
+    }
+
     // MARK: - Event Doanh thu Nhân viên (Tổng hợp Realtime theo từng ngày diễn ra Event)
 }

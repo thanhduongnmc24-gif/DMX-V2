@@ -1447,7 +1447,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
 
         if caoFooter > 0 {
             let lbFooter = UILabel(frame: CGRect(x: le, y: khungBang.frame.maxY + 8, width: rongNoiDung, height: 20))
-            lbFooter.text = thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines)
+            lbFooter.text = thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
             lbFooter.font = .systemFont(ofSize: 13, weight: .heavy)
             lbFooter.textColor = UIColor(red: 0.06, green: 0.19, blue: 0.45, alpha: 1.0)
             lbFooter.textAlignment = .center

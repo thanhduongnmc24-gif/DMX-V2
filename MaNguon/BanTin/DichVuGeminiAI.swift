@@ -36,7 +36,7 @@ struct HoSoBaoCaoOfficeAI: Codable {
     ) -> HoSoBaoCaoOfficeAI {
         let dl = KhoDuLieu.dungChung.duLieu(cho: ngay)
         let ngayStr = TienIchNgay.hienThiNgay.string(from: ngay)
-        let donVi = dl.thongTinDonVi.isEmpty ? "Siêu thị Điện Máy Xanh" : dl.thongTinDonVi
+        let donVi = KhoDuLieu.dungChung.tenDonViHienThi(cho: dl)
         let s = KhoDuLieu.dungChung.taoSoLieuBanTin(cho: ngay, khung: KhungBanTin.theoGio())
         let duBao = KhoDuLieu.dungChung.tinhDuBaoQuyDoiTuRealtime(cho: ngay, cheDoDangXem: .luyKe)
         let bcSucKhoe = KhoDuLieu.dungChung.tinhBaoCaoSucKhoeNhanVien(den: ngay, cheDo: .luyKe)
@@ -306,9 +306,7 @@ final class DichVuGeminiAI {
         let caiDat = kho.caiDat
         let dlGoc = kho.duLieu(cho: ngay)
         let ngayStr = TienIchNgay.hienThiNgay.string(from: ngay)
-        let tenSieuThiDMX = DichVuDongBo.dungChung.sieuThiDangChon?.tenSieuThi ?? ""
-        let donVi = dlGoc.thongTinDonVi.isEmpty ? tenSieuThiDMX : dlGoc.thongTinDonVi
-        let tenSieuThi = donVi.isEmpty ? "Siêu thị Điện Máy Xanh" : donVi
+        let tenSieuThi = kho.tenDonViHienThi(cho: dlGoc)
 
         let dtLK = dlGoc.doanhThu.apDungPhanTramTarget(caiDat.phanTramTarget(cho: .luyKe), cheDo: .luyKe)
         let dtRT = dlGoc.doanhThuRealtime.apDungPhanTramTarget(caiDat.phanTramTarget(cho: .realtime), cheDo: .realtime)
@@ -649,7 +647,7 @@ final class DichVuGeminiAI {
     ) -> String {
         let dl = KhoDuLieu.dungChung.duLieu(cho: ngay)
         let ngayStr = TienIchNgay.hienThiNgay.string(from: ngay)
-        let donVi = dl.thongTinDonVi.isEmpty ? "Siêu thị ĐMX" : dl.thongTinDonVi
+        let donVi = KhoDuLieu.dungChung.tenDonViHienThi(cho: dl)
         let dsNV = KhoDuLieu.dungChung.tongHopNhanVien(den: ngay, sapXep: .soMonHoanThanh, cheDo: .luyKe)
         let bcSK = KhoDuLieu.dungChung.tinhBaoCaoSucKhoeNhanVien(den: ngay, cheDo: .luyKe)
 

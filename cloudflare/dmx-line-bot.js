@@ -4590,10 +4590,31 @@ function thongKeSucKhoe(duLieu, caiDat) {
   }).sort((a, b) => b.diem - a.diem);
 }
 
+function laTenSieuThiMacDinh(ten) {
+  const s = String(ten || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+  return !s || s === "sieu thi mac dinh" || s === "default" || s === "dmx hub";
+}
+
+function chonTenDonViSieuThi(sieuThiRow, fallbackDonVi = "") {
+  const tenST = chuoi(sieuThiRow?.ten_sieu_thi).trim();
+  if (tenST && !laTenSieuThiMacDinh(tenST)) return tenST;
+  const scraped = chuoi(fallbackDonVi).trim();
+  if (scraped) return scraped;
+  const maST = chuoi(sieuThiRow?.ma_sieu_thi).trim();
+  if (maST && !laTenSieuThiMacDinh(maST)) return maST;
+  return "ĐIỆN MÁY XANH";
+}
+
 async function taoBaoCaoBot(env, loai, userId, sieuThiId, maNV = "") {
   const { ngay, duLieu, ngayCapNhat } = await docDuLieuNgay(env, userId, sieuThiId);
   const sieuThi = await getDb(env)
-    .prepare("SELECT cai_dat, ngay_cap_nhat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1")
+    .prepare("SELECT ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_cap_nhat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1")
     .bind(sieuThiId, userId)
     .first();
   const caiDat = doiTuong(safeJsonParse(sieuThi?.cai_dat, {}));
@@ -4602,7 +4623,7 @@ async function taoBaoCaoBot(env, loai, userId, sieuThiId, maNV = "") {
   const dataUpdatedAt = storeMs > dayMs ? String(sieuThi?.ngay_cap_nhat || "") : String(ngayCapNhat || "");
   const ngayHienThi = hienThiNgay(ngay);
   const capNhatLuc = chuoi(duLieu.capNhatLuc, new Date().toISOString());
-  const donVi = chuoi(duLieu.thongTinDonVi).trim() || "ĐIỆN MÁY XANH";
+  const donVi = chonTenDonViSieuThi(sieuThi, duLieu.thongTinDonVi);
 
   if (["tongquan", "doanhthu", "realtime", "luyke", "luyke_du_kien", "bieu_do_realtime_thang"].includes(loai)) {
     const luyKe = doiTuong(duLieu.doanhThu);
@@ -4634,7 +4655,7 @@ async function taoBaoCaoBot(env, loai, userId, sieuThiId, maNV = "") {
           ? "DOANH THU LŨY KẾ"
           : "TỔNG QUAN DOANH THU";
 
-    return { loai, ngay, ngayHienThi, capNhatLuc, dataUpdatedAt, tieuDe, noiDung };
+    return { loai, ngay, ngayHienThi, capNhatLuc, dataUpdatedAt, donVi, tieuDe, noiDung };
   }
 
   if (["suckhoe", "sk", "msnv", "bieu_do_suc_khoe_nv", "chi_tiet_nhan_vien"].includes(loai)) {
@@ -4662,11 +4683,13 @@ async function taoBaoCaoBot(env, loai, userId, sieuThiId, maNV = "") {
         ngayHienThi,
         capNhatLuc,
         dataUpdatedAt,
+        donVi,
         maNV: item.maNV,
         hoTen: item.hoTen,
         tieuDe: `SỨC KHỎE ${item.hoTen.toUpperCase()} (${item.maNV})`,
         noiDung: [
           `SỨC KHỎE NHÂN VIÊN ${item.hoTen} (${item.maNV})`,
+          donVi,
           `• Điểm: ${dinhDangPhanTram(item.diem)} • ${item.muc}`,
           `• Thi đua: ${item.soMonDat}/${item.tongMon} môn đạt`,
           `• DT QĐ: ${dinhDangSo(item.dt)} • Tỉ trọng ${dinhDangPhanTram(item.tiTrong)}`,
@@ -4684,9 +4707,11 @@ async function taoBaoCaoBot(env, loai, userId, sieuThiId, maNV = "") {
       ngayHienThi,
       capNhatLuc,
       dataUpdatedAt,
+      donVi,
       tieuDe: "SỨC KHỎE ĐỘI NGŨ",
       noiDung: [
         `SỨC KHỎE ĐỘI NGŨ ${ngayHienThi}`,
+        donVi,
         `• Khỏe ${khoe} • Trung bình ${tb} • Yếu ${yeu}`,
         ...ds.map((x, i) => `${i + 1}. ${x.maNV} - ${x.hoTen}: ${dinhDangPhanTram(x.diem)} • ${x.muc} • ${x.soMonDat}/${x.tongMon} môn • DT QĐ ${dinhDangSo(x.dt)}`),
         `Cập nhật: ${capNhatLuc}`,
@@ -4709,9 +4734,11 @@ async function taoBaoCaoBot(env, loai, userId, sieuThiId, maNV = "") {
       ngayHienThi,
       capNhatLuc,
       dataUpdatedAt,
+      donVi,
       tieuDe: `XẾP HẠNG NHÂN VIÊN ${laRealtime ? "REALTIME" : "LŨY KẾ"}`,
       noiDung: [
         `XẾP HẠNG NHÂN VIÊN ${laRealtime ? "REALTIME" : "LŨY KẾ"} ${ngayHienThi}`,
+        donVi,
         ...(targetMoiNV > 0 ? [`Target doanh thu/NV: ${dinhDangSo(targetMoiNV, 1)} tr`] : []),
         `Tổng doanh thu quy đổi: ${dinhDangSo(tong)}`,
         ...cacDong.slice(0, 10).map((item, index) => `${index + 1}. ${item.ten}: ${item.giaTri} • ${item.chiTiet}`),
@@ -4736,9 +4763,11 @@ async function taoBaoCaoBot(env, loai, userId, sieuThiId, maNV = "") {
     ngayHienThi,
     capNhatLuc,
     dataUpdatedAt,
+    donVi,
     tieuDe: chiLuyKe ? "DOANH THU & THI ĐUA LŨY KẾ" : chiRealtime ? "DOANH THU & THI ĐUA REALTIME" : "BẢNG THI ĐUA NGÀNH HÀNG",
     noiDung: [
       `THI ĐUA NGÀNH HÀNG ${ngayHienThi}`,
+      donVi,
       `Lũy kế đạt: ${daDatLuyKe}/${luyKe.length} • Realtime đạt: ${daDatRealtime}/${realtime.length}`,
       ...cacDong.map((item, index) => `${index + 1}. ${item.ten}: ${item.giaTri} • ${item.chiTiet}`),
       `Cập nhật: ${capNhatLuc}`,

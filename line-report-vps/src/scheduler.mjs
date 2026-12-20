@@ -391,7 +391,7 @@ async function loadStoreDataset(userId, sieuThiId) {
   return dataset;
 }
 
-const RENDERER_VERSION = "v7";
+const RENDERER_VERSION = "v8";
 const R2_UPLOAD_CONCURRENCY = 4;
 
 function buildDatasetFingerprint(dataset) {
@@ -401,6 +401,7 @@ function buildDatasetFingerprint(dataset) {
       JSON.stringify({
         rv: RENDERER_VERSION,
         ngay: dataset.ngay,
+        donVi: dataset.donVi || "",
         updatedAt: dataset.updatedAt,
         storeUpdatedAt: dataset.storeUpdatedAt || "",
         kieuHienThi: dataset.caiDat?.kieuHienThi ?? "bangChiTiet",

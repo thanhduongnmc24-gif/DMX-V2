@@ -118,7 +118,7 @@ final class ManHinhTrinhDuyet: UIViewController, WKNavigationDelegate, UITextFie
         let ngayStr = TienIchNgay.hienThiNgay.string(from: ngay)
         var dong: [String] = [
             "DU LIEU BAO CAO DMX - \(ngayStr)",
-            "Don vi\t\(dl.thongTinDonVi)",
+            "Don vi\t\(KhoDuLieu.dungChung.tenDonViHienThi(cho: dl))",
             "Chi so\tThuc hien\tTarget\tTy le",
             "Doanh thu thuc\t\(dl.doanhThu.doanhThuThuc)\t\(dl.doanhThu.targetThuc)\t\(dl.doanhThu.phanTramHTThuc)",
             "Doanh thu quy doi\t\(dl.doanhThu.doanhThuQuyDoi)\t\(dl.doanhThu.targetQuyDoi)\t\(dl.doanhThu.phanTramHTQuyDoi)",

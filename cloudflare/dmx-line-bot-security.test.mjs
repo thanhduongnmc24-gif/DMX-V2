@@ -3642,3 +3642,101 @@ test("Airtight staff privacy Auto-Lock (U... <-> MSNV): blocks unnamed snooping,
     globalThis.fetch = oldFetch;
   }
 });
+
+test("Bot OA text reports prioritize dmx_sieu_thi.ten_sieu_thi over scraped thongTinDonVi breadcrumb", async () => {
+  const DB = createTestD1();
+  const LINE_SECRET = "line-secret-store-name-2026";
+  const env = {
+    DB,
+    JWT_SECRET,
+    DMX_ADMIN_INIT_PASS: "Admin#2026",
+    LINE_CHANNEL_SECRET: LINE_SECRET,
+    LINE_CHANNEL_ACCESS_TOKEN: "line-token-store-name-2026",
+  };
+  const admin = (await loginAs(env, "duongnt", "Admin#2026")).data;
+  const storesRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/stores", {
+      method: "GET",
+      headers: { Authorization: `Bearer ${admin.access_token}` },
+    }),
+    env,
+    {}
+  );
+  const storeId = (await storesRes.json()).sieuThi[0].id;
+  const todayVN = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+  const nowIso = new Date().toISOString();
+
+  await DB.batch([
+    DB.prepare("UPDATE dmx_sieu_thi SET ten_sieu_thi = ?, ngay_cap_nhat = ? WHERE id = ?").bind(
+      "ĐỨC THẠNH",
+      nowIso,
+      storeId
+    ),
+    DB.prepare("INSERT INTO dmx_line_lien_ket VALUES ('U_ADMIN_STORE', ?, ?, ?)").bind(admin.user_id, nowIso, nowIso),
+    DB.prepare("INSERT INTO dmx_du_lieu_ngay (nguoi_dung_id, sieu_thi_id, ngay, du_lieu, ngay_tao, ngay_cap_nhat) VALUES (?, ?, ?, ?, ?, ?)").bind(
+      admin.user_id,
+      storeId,
+      todayVN,
+      JSON.stringify({
+        capNhatLuc: "09:23 20/12/2026",
+        thongTinDonVi: "VÙNG TRUNG BỘ > CỤM 2390 > 2390 - DMM_QNG_MCA - ĐỨC THẠNH",
+        doanhThu: { doanhThuQuyDoi: 3532, targetQuyDoi: 3816 },
+        doanhThuRealtime: { doanhThuQuyDoi: 120, targetQuyDoi: 200 },
+        danhSachThiDua: [{ tenNganhHang: "T12 - Đèn NLMT", thucHien: 17, target: 5 }],
+      }),
+      nowIso,
+      nowIso
+    ),
+  ]);
+
+  const replies = [];
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (input, options = {}) => {
+    const u = new URL(typeof input === "string" ? input : input.url);
+    if (u.hostname === "api.line.me" && u.pathname.endsWith("/reply")) {
+      replies.push(JSON.parse(options.body));
+      return Response.json({});
+    }
+    throw new Error(`Unexpected external fetch: ${u.toString()}`);
+  };
+
+  try {
+    const body = JSON.stringify({
+      events: [
+        {
+          type: "message",
+          replyToken: "rt-dt-store-name",
+          source: { type: "user", userId: "U_ADMIN_STORE" },
+          message: { type: "text", text: "doanhthu" },
+        },
+        {
+          type: "message",
+          replyToken: "rt-td-store-name",
+          source: { type: "user", userId: "U_ADMIN_STORE" },
+          message: { type: "text", text: "thidua" },
+        },
+      ],
+    });
+    const tasks = [];
+    const res = await worker.fetch(
+      new Request("https://dmx-line-bot.example/webhook", {
+        method: "POST",
+        headers: { "x-line-signature": await signLineBody(body, LINE_SECRET) },
+        body,
+      }),
+      env,
+      { waitUntil: (p) => tasks.push(p) }
+    );
+    assert.equal(res.status, 200);
+    await Promise.all(tasks);
+
+    const dtText = replies.find((r) => r.replyToken === "rt-dt-store-name")?.messages?.[0]?.text || "";
+    const tdText = replies.find((r) => r.replyToken === "rt-td-store-name")?.messages?.[0]?.text || "";
+    assert.match(dtText, /\nĐỨC THẠNH\n/);
+    assert.doesNotMatch(dtText, /VÙNG TRUNG BỘ/);
+    assert.match(tdText, /\nĐỨC THẠNH\n/);
+    assert.doesNotMatch(tdText, /VÙNG TRUNG BỘ/);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});

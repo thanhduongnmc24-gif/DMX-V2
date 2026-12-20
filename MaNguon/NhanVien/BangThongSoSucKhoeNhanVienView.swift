@@ -111,9 +111,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             ? dtST.phanTramTienDoThang
             : (Double(soNgayQua) / Double(max(1, tongNgayThang)) * 100.0)
 
-        let donVi = dl.thongTinDonVi.isEmpty
-            ? (DichVuDongBo.dungChung.sieuThiDangChon.map { "ĐMX \($0.tenSieuThi.uppercased())" } ?? "ĐIỆN MÁY XANH")
-            : dl.thongTinDonVi.uppercased()
+        let donVi = KhoDuLieu.dungChung.tenDonViHienThi(cho: dl).uppercased()
         let ngayStr = TienIchNgay.hienThiNgay.string(from: ngay)
 
         // ==================== 1. HEADER GỌN GÀNG & THANH TIẾN ĐỘ THÁNG ====================
@@ -1126,9 +1124,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             ? dtST.phanTramTienDoThang
             : (Double(soNgayQua) / Double(max(1, tongNgayThang)) * 100.0)
 
-        let donVi = dl.thongTinDonVi.isEmpty
-            ? (DichVuDongBo.dungChung.sieuThiDangChon.map { "ĐMX \($0.tenSieuThi.uppercased())" } ?? "ĐIỆN MÁY XANH")
-            : dl.thongTinDonVi.uppercased()
+        let donVi = KhoDuLieu.dungChung.tenDonViHienThi(cho: dl).uppercased()
         let ngayStr = TienIchNgay.hienThiNgay.string(from: ngay)
 
         let skRaw = dl.sucKhoeBoSungNhanVien[tongHop.nhanVien.maNV]

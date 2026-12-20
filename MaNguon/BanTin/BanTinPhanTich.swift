@@ -262,7 +262,7 @@ extension KhoDuLieu {
         return SoLieuBanTin(
             ngay: ngay,
             khung: khung,
-            tenDonVi: dl.thongTinDonVi,
+            tenDonVi: KhoDuLieu.dungChung.tenDonViHienThi(cho: dl),
             capNhatLuc: dl.capNhatLuc,
             luyKe: luyKe,
             dsLuyKe: dsLuyKe,
@@ -529,7 +529,7 @@ final class BoVietBanTin {
         let dl = KhoDuLieu.dungChung.duLieu(cho: ngay)
         let s = KhoDuLieu.dungChung.taoSoLieuBanTin(cho: ngay, khung: KhungBanTin.theoGio())
         let ngayStr = TienIchNgay.hienThiNgay.string(from: ngay)
-        let donVi = dl.thongTinDonVi.isEmpty ? "Siêu thị ĐMX" : dl.thongTinDonVi
+        let donVi = KhoDuLieu.dungChung.tenDonViHienThi(cho: dl)
 
         switch loai {
         case .doanhThuThiDuaLuyKe:

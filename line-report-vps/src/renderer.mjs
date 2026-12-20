@@ -442,15 +442,36 @@ export function normalizeReportType(rawType) {
  * Gộp dữ liệu các ngày trong đúng 1 tháng (`targetMonth`, mặc định là tháng của bản ghi mới nhất).
  * Qua ngày 01 tháng mới, toàn bộ dữ liệu lũy kế tự động reset về 0, không gộp hay kéo số từ tháng trước.
  */
+function isGenericStoreName(name) {
+  const s = String(name || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+  return !s || s === "sieu thi mac dinh" || s === "default" || s === "dmx hub";
+}
+
+export function resolveStoreDisplayName(storeRow = {}, fallbackDonVi = "") {
+  const rawName = str(storeRow?.ten_sieu_thi).trim();
+  if (rawName && !isGenericStoreName(rawName)) {
+    return rawName;
+  }
+  const scraped = str(fallbackDonVi).trim();
+  if (scraped) return scraped;
+  const code = str(storeRow?.ma_sieu_thi).trim();
+  if (code && !isGenericStoreName(code)) return code;
+  return "ĐIỆN MÁY XANH";
+}
+
 export function mergeMonthDataset(dayRows = [], storeRow = {}, { targetMonth = "", fallbackDate = "" } = {}) {
   const rows = [...(Array.isArray(dayRows) ? dayRows : [])]
     .filter((r) => r && r.ngay && r.du_lieu && typeof r.du_lieu === "object")
     .sort((a, b) => String(b.ngay).localeCompare(String(a.ngay)));
 
   const caiDat = obj(storeRow?.cai_dat);
-  const storeDonViFallback =
-    [str(storeRow?.ma_sieu_thi).trim(), str(storeRow?.ten_sieu_thi).trim()].filter(Boolean).join(" — ") ||
-    "ĐIỆN MÁY XANH";
+  const storeDonViFallback = resolveStoreDisplayName(storeRow, "");
 
   if (!rows.length) {
     return {
@@ -458,6 +479,7 @@ export function mergeMonthDataset(dayRows = [], storeRow = {}, { targetMonth = "
       ngay: "",
       updatedAt: "",
       donVi: storeDonViFallback.toUpperCase(),
+      tenSieuThi: storeDonViFallback,
       caiDat,
       duLieu: {},
       monthDays: [],
@@ -479,6 +501,7 @@ export function mergeMonthDataset(dayRows = [], storeRow = {}, { targetMonth = "
       updatedAt: "",
       capNhatLuc: "",
       donVi: storeDonViFallback.toUpperCase(),
+      tenSieuThi: storeDonViFallback,
       caiDat,
       duLieu: {},
       monthDays: [],
@@ -524,7 +547,9 @@ export function mergeMonthDataset(dayRows = [], storeRow = {}, { targetMonth = "
     sucKhoeBoSungNhanVien: pickLatestObj("sucKhoeBoSungNhanVien"),
   };
 
-  const donViRaw = str(mergedDl.thongTinDonVi).trim() || storeDonViFallback;
+  // Ưu tiên tên siêu thị chứa dữ liệu (ten_sieu_thi) làm tên hiển thị / footer ảnh báo cáo;
+  // chỉ dùng thongTinDonVi quét từ ảnh nếu siêu thị chưa được đặt tên (trống / "Siêu thị mặc định").
+  const donViRaw = resolveStoreDisplayName(storeRow, mergedDl.thongTinDonVi);
 
   const monthDays = [...sameMonth]
     .sort((a, b) => String(a.ngay).localeCompare(String(b.ngay)))
@@ -548,6 +573,7 @@ export function mergeMonthDataset(dayRows = [], storeRow = {}, { targetMonth = "
     updatedAt: String(latest.ngay_cap_nhat || latestDl.capNhatLuc || ""),
     capNhatLuc: fmtUpdatedVN(latestDl.capNhatLuc || latest.ngay_cap_nhat || ""),
     donVi: donViRaw.toUpperCase(),
+    tenSieuThi: donViRaw,
     caiDat,
     duLieu: mergedDl,
     monthDays,

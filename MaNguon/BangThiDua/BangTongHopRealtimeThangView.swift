@@ -873,7 +873,7 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         let dl = KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
         guard let anh = taoAnhBaoCaoSucKhoeNhanVien(
             ngay: ngayHienTai,
-            thongTinDonVi: dl.thongTinDonVi,
+            thongTinDonVi: KhoDuLieu.dungChung.tenDonViHienThi(cho: dl),
             capNhatLuc: dl.capNhatLuc
         ) else { return }
         if let khiChiaSeAnhSucKhoe {
@@ -1800,7 +1800,7 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
     func taoChuoiExcelCSVBieuDoThang(ngay: Date, thongTinDonVi: String = "", capNhatLuc: String = "") -> String {
         damBaoDuLieuRealtimeThang(cho: ngay)
         let dl = KhoDuLieu.dungChung.duLieu(cho: ngay)
-        let donVi = !thongTinDonVi.isEmpty ? thongTinDonVi : (dl.thongTinDonVi.isEmpty ? "ĐIỆN MÁY XANH" : dl.thongTinDonVi)
+        let donVi = !thongTinDonVi.isEmpty ? thongTinDonVi : KhoDuLieu.dungChung.tenDonViHienThi(cho: dl)
         let thang = TienIchNgay.lich.component(.month, from: ngay)
         let nam = TienIchNgay.lich.component(.year, from: ngay)
         let dsCoSo = tatCaNgayTrongThang.filter { $0.coDuLieu }

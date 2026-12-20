@@ -136,7 +136,7 @@ enum BoXuatOfficeDMX {
     ) -> URL? {
         let dl = KhoDuLieu.dungChung.duLieu(cho: ngay)
         let ngayStr = TienIchNgay.hienThiNgay.string(from: ngay)
-        let donVi = dl.thongTinDonVi.isEmpty ? "Siêu thị Điện Máy Xanh" : dl.thongTinDonVi
+        let donVi = KhoDuLieu.dungChung.tenDonViHienThi(cho: dl)
         let s = KhoDuLieu.dungChung.taoSoLieuBanTin(cho: ngay, khung: KhungBanTin.theoGio())
         let duBao = KhoDuLieu.dungChung.tinhDuBaoQuyDoiTuRealtime(cho: ngay, cheDoDangXem: .luyKe)
         let bcSucKhoe = KhoDuLieu.dungChung.tinhBaoCaoSucKhoeNhanVien(den: ngay, cheDo: .luyKe)
@@ -947,7 +947,7 @@ enum BoXuatOfficeDMX {
     ) -> URL? {
         let dl = KhoDuLieu.dungChung.duLieu(cho: ngay)
         let ngayStr = TienIchNgay.hienThiNgay.string(from: ngay)
-        let donVi = dl.thongTinDonVi.isEmpty ? "Siêu thị Điện Máy Xanh" : dl.thongTinDonVi
+        let donVi = KhoDuLieu.dungChung.tenDonViHienThi(cho: dl)
         let s = KhoDuLieu.dungChung.taoSoLieuBanTin(cho: ngay, khung: KhungBanTin.theoGio())
         let duBao = KhoDuLieu.dungChung.tinhDuBaoQuyDoiTuRealtime(cho: ngay, cheDoDangXem: .luyKe)
         let bcSK = KhoDuLieu.dungChung.tinhBaoCaoSucKhoeNhanVien(den: ngay, cheDo: .luyKe)

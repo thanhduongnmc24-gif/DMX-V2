@@ -15,6 +15,7 @@ import {
   computeEmployeeHealth,
   mergeMonthDataset,
   renderReportSvg,
+  resolveStoreDisplayName,
 } from "./renderer.mjs";
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
@@ -1327,4 +1328,41 @@ test("VPS scheduler supports unified /gannhom confirmation, auto-pairs existing 
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+});
+
+test("mergeMonthDataset & renderReportSvg prioritize store ten_sieu_thi over scraped thongTinDonVi for bottom footer", () => {
+  const scrapedBreadcrumb = "VÙNG TRUNG BỘ > CỤM 2390 > 2390 - DMM_QNG_MCA - ĐỨC THẠNH";
+  const dayRows = [
+    {
+      ngay: "2026-12-20",
+      ngay_cap_nhat: "2026-12-20T09:23:00Z",
+      du_lieu: {
+        capNhatLuc: "09:23 20/12/2026",
+        thongTinDonVi: scrapedBreadcrumb,
+        doanhThu: { doanhThuQuyDoi: 3532, targetQuyDoi: 3816, phanTramHTQuyDoi: 92.5, phanTramQuyDoi: 75.1 },
+        danhSachThiDua: [{ tenNganhHang: "T12 - Đèn NLMT", loaiChiTieu: "SL", thucHien: 17, target: 5 }],
+      },
+    },
+  ];
+
+  // 1. Siêu thị đã đặt tên "ĐỨC THẠNH" -> chân ảnh phải hiện "ĐỨC THẠNH", KHÔNG hiện chuỗi breadcrumb dài
+  const dsNamed = mergeMonthDataset(
+    dayRows,
+    { id: "st-dt", ma_sieu_thi: "2390", ten_sieu_thi: "ĐỨC THẠNH", cai_dat: { kieuHienThi: "bangTienDoNhom" } },
+    { targetMonth: "2026-12", fallbackDate: "2026-12-20" }
+  );
+  assert.equal(dsNamed.donVi, "ĐỨC THẠNH");
+  assert.equal(dsNamed.tenSieuThi, "ĐỨC THẠNH");
+  const { svg } = renderReportSvg("doanhthu_thidua_luyke", dsNamed);
+  assert.match(svg, />ĐỨC THẠNH<\/text>/);
+  assert.doesNotMatch(svg, /VÙNG TRUNG BỘ/);
+
+  // 2. Siêu thị vẫn là "Siêu thị mặc định" -> mới fallback sang thongTinDonVi quét từ ảnh
+  const dsGeneric = mergeMonthDataset(
+    dayRows,
+    { id: "st-def", ma_sieu_thi: "default", ten_sieu_thi: "Siêu thị mặc định", cai_dat: {} },
+    { targetMonth: "2026-12", fallbackDate: "2026-12-20" }
+  );
+  assert.equal(dsGeneric.donVi, scrapedBreadcrumb);
+  assert.equal(resolveStoreDisplayName({ ten_sieu_thi: "Siêu thị mặc định", ma_sieu_thi: "default" }, ""), "ĐIỆN MÁY XANH");
 });

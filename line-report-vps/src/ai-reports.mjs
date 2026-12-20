@@ -814,7 +814,10 @@ export async function processNextVpsAiReportJob({ claimFn = vpsClaimAiReportJob,
         });
         console.log(`VPS_AI_REPORT_DONE id=${job.id} loai=morning_briefing nguon="${nguon}" soTin=${digest.total}`);
       } else {
-        const storeName = String(job.ten_sieu_thi || job.day_du_lieu?.thongTinDonVi || "Siêu thị ĐMX").trim();
+        const rawTenST = String(job.ten_sieu_thi || "").trim();
+        const normTenST = rawTenST.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/\s+/g, " ");
+        const isGenericTenST = !normTenST || normTenST === "sieu thi mac dinh" || normTenST === "default";
+        const storeName = (!isGenericTenST ? rawTenST : "") || String(job.day_du_lieu?.thongTinDonVi || rawTenST || "Siêu thị ĐMX").trim();
         const summary = buildSecretarySummaryFromJob(job);
         let noiDung = "";
         let nguon = "VPS Phân tích định lượng";

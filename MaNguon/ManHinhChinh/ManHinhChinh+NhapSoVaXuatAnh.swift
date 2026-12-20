@@ -786,6 +786,7 @@ extension ManHinhChinh {
 
     func taoAnhTheoLoaiBaoCao(_ loai: LoaiBaoCaoXuatAnh) -> UIImage? {
         let dl = KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
+        let tenDonVi = KhoDuLieu.dungChung.tenDonViHienThi(cho: dl)
         switch loai {
         case .doanhThuThiDuaLuyKe:
             return bangThiDua.taoAnhBaoCao(
@@ -794,7 +795,7 @@ extension ManHinhChinh {
                 danhSach: dl.danhSachThiDua,
                 cheDoDoanhThu: .luyKe,
                 xemDuKien: false,
-                thongTinDonVi: dl.thongTinDonVi,
+                thongTinDonVi: tenDonVi,
                 capNhatLuc: dl.capNhatLuc
             )
         case .luyKeDuKien:
@@ -804,7 +805,7 @@ extension ManHinhChinh {
                 danhSach: dl.danhSachThiDua,
                 cheDoDoanhThu: .luyKe,
                 xemDuKien: true,
-                thongTinDonVi: dl.thongTinDonVi,
+                thongTinDonVi: tenDonVi,
                 capNhatLuc: dl.capNhatLuc
             )
         case .doanhThuThiDuaRealtime:
@@ -814,33 +815,33 @@ extension ManHinhChinh {
                 danhSach: dl.danhSachThiDuaRealtime,
                 cheDoDoanhThu: .realtime,
                 xemDuKien: false,
-                thongTinDonVi: dl.thongTinDonVi,
+                thongTinDonVi: tenDonVi,
                 capNhatLuc: dl.capNhatLuc
             )
         case .xepHangNVLuyKe:
             return bangNhanVien.taoAnhBaoCaoNhanVien(
                 ngay: ngayHienTai,
                 cheDo: .luyKe,
-                thongTinDonVi: dl.thongTinDonVi,
+                thongTinDonVi: tenDonVi,
                 capNhatLuc: dl.capNhatLuc
             )
         case .xepHangNVRealtime:
             return bangNhanVien.taoAnhBaoCaoNhanVien(
                 ngay: ngayHienTai,
                 cheDo: .realtime,
-                thongTinDonVi: dl.thongTinDonVi,
+                thongTinDonVi: tenDonVi,
                 capNhatLuc: dl.capNhatLuc
             )
         case .bieuDoSucKhoeNV:
             return bangRealtimeThang.taoAnhBaoCaoSucKhoeNhanVien(
                 ngay: ngayHienTai,
-                thongTinDonVi: dl.thongTinDonVi,
+                thongTinDonVi: tenDonVi,
                 capNhatLuc: dl.capNhatLuc
             )
         case .bieuDoRealtimeThang:
             return bangRealtimeThang.taoAnhBaoCaoRealtimeThang(
                 ngay: ngayHienTai,
-                thongTinDonVi: dl.thongTinDonVi,
+                thongTinDonVi: tenDonVi,
                 capNhatLuc: dl.capNhatLuc
             )
         case .chiTiet16NV:
