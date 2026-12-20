@@ -8939,6 +8939,7 @@ html[data-theme='dark-neon'] .hub-ai-subtab.active {
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .hub-subj-row:last-child {
@@ -9899,6 +9900,7 @@ html[data-theme='dark-neon'] .hub-group-toggle-row {
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface-2);
+  flex-shrink: 0;
 }
 
 .hub-group-def-top {
@@ -9954,6 +9956,7 @@ html[data-theme='dark-neon'] .hub-group-toggle-row {
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface);
+  flex-shrink: 0;
 }
 
 .hub-group-subj-lbl {

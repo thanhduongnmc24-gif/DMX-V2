@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v101-bot-group-fix';
+const CACHE_NAME = 'dmx275-pwa-v102-subj-row-shrink-fix';
 const APP_SHELL = [
   '/',
   '/index.html',

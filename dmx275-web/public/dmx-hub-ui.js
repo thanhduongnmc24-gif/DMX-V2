@@ -3635,8 +3635,8 @@
             </div>
           </div>
 
-          ${!isReadonly ? '<p class="muted" style="margin:0 0 8px;font-size:0.8rem">Bấm vào dòng môn thi đua bất kỳ để nhập % đóng góp hoặc số thực hiện của nhân viên này (giống hệt trên App iOS).</p>' : ''}
-          <div class="hub-subj-list" style="max-height:48vh;overflow-y:auto">
+          ${!isReadonly ? '<p class="muted hub-modal-hint" style="margin:0 0 8px">Bấm vào dòng môn thi đua bất kỳ để nhập % đóng góp hoặc số thực hiện của nhân viên này (giống hệt trên App iOS).</p>' : ''}
+          <div class="hub-subj-list">
             ${
               sortedSubjects.length
                 ? sortedSubjects
