@@ -498,6 +498,148 @@ async function loadVpsSyncCandidates(db) {
 }
 
 const lineBindPairColsReadyDbs = new WeakSet();
+const lineBroadcastTableReadyDbs = new WeakSet();
+
+async function ensureLineBroadcastQueueTable(db) {
+  if (!db || lineBroadcastTableReadyDbs.has(db)) return;
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS dmx_line_broadcast_queue (
+        id TEXT PRIMARY KEY,
+        noi_dung TEXT NOT NULL,
+        pham_vi TEXT NOT NULL DEFAULT 'all_linked',
+        target_usernames TEXT NOT NULL DEFAULT '',
+        nguoi_gui TEXT NOT NULL DEFAULT '',
+        trang_thai TEXT NOT NULL DEFAULT 'pending',
+        so_da_gui INTEGER NOT NULL DEFAULT 0,
+        so_that_bai INTEGER NOT NULL DEFAULT 0,
+        ket_qua_json TEXT NOT NULL DEFAULT '',
+        ngay_tao TEXT NOT NULL,
+        ngay_gui TEXT
+      )`
+    )
+    .run();
+  lineBroadcastTableReadyDbs.add(db);
+}
+
+async function resolveAdminBroadcastRecipients(db, phamVi = "all_linked", targetUsernames = []) {
+  const { results } = await db
+    .prepare(
+      `SELECT l.line_user_id, u.id AS user_id, u.username, u.la_admin, u.cho_dung_bot, u.is_active
+       FROM dmx_line_lien_ket l
+       INNER JOIN dmx_users u ON u.id = l.nguoi_dung_id
+       WHERE u.is_active = 1
+       ORDER BY u.username ASC`
+    )
+    .all();
+
+  const scope = String(phamVi || "all_linked").trim().toLowerCase();
+  const wantedSet = new Set(
+    (Array.isArray(targetUsernames) ? targetUsernames : String(targetUsernames || "").split(","))
+      .map(s => String(s || "").trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  const seenLineIds = new Set();
+  const recipients = [];
+  for (const r of results || []) {
+    const lineId = String(r?.line_user_id || "").trim();
+    const uname = String(r?.username || "").trim().toLowerCase();
+    if (!lineId || seenLineIds.has(lineId)) continue;
+    if (scope === "admins_only") {
+      if (Number(r?.la_admin) !== 1 && !isRootSuperAdmin(uname)) continue;
+    } else if (scope === "usernames") {
+      if (!wantedSet.has(uname)) continue;
+    }
+    seenLineIds.add(lineId);
+    recipients.push({
+      lineUserId: lineId,
+      username: String(r?.username || "").trim() || lineId,
+      laAdmin: Number(r?.la_admin) === 1,
+    });
+  }
+  return recipients;
+}
+
+async function dispatchAdminLineBroadcast(env, { id = "", noiDung = "", phamVi = "all_linked", targetUsernames = [], nguoiGui = DMX_ROOT_ADMIN, updateExistingRow = false } = {}) {
+  const text = String(noiDung || "").trim().slice(0, 4900);
+  if (!text) throw new Error("Nội dung thông báo không được để trống.");
+  if (!env.LINE_CHANNEL_ACCESS_TOKEN) {
+    throw new Error("Worker chưa cấu hình LINE_CHANNEL_ACCESS_TOKEN.");
+  }
+  const db = getDb(env);
+  await ensureLineBroadcastQueueTable(db);
+  const recipients = await resolveAdminBroadcastRecipients(db, phamVi, targetUsernames);
+  const results = await Promise.all(
+    recipients.map(async rec => {
+      const ok = await pushReport(env.LINE_CHANNEL_ACCESS_TOKEN, rec.lineUserId, { text }).catch(() => false);
+      return { username: rec.username, lineUserId: rec.lineUserId, ok: Boolean(ok) };
+    })
+  );
+  const sent = results.filter(r => r.ok).map(r => r.username);
+  const failed = results.filter(r => !r.ok).map(r => r.username);
+  const isoNow = new Date().toISOString();
+  const broadcastId = String(id || crypto.randomUUID());
+  const ketQuaJson = JSON.stringify({ total: recipients.length, sent, failed });
+  const targetStr = Array.isArray(targetUsernames)
+    ? targetUsernames.map(s => String(s || "").trim()).filter(Boolean).join(",")
+    : String(targetUsernames || "").trim();
+
+  if (updateExistingRow && id) {
+    await db
+      .prepare(
+        `UPDATE dmx_line_broadcast_queue
+         SET trang_thai = 'sent', so_da_gui = ?, so_that_bai = ?, ket_qua_json = ?, ngay_gui = ?
+         WHERE id = ?`
+      )
+      .bind(sent.length, failed.length, ketQuaJson, isoNow, broadcastId)
+      .run();
+  } else {
+    await db
+      .prepare(
+        `INSERT INTO dmx_line_broadcast_queue
+           (id, noi_dung, pham_vi, target_usernames, nguoi_gui, trang_thai, so_da_gui, so_that_bai, ket_qua_json, ngay_tao, ngay_gui)
+         VALUES (?, ?, ?, ?, ?, 'sent', ?, ?, ?, ?, ?)`
+      )
+      .bind(broadcastId, text, String(phamVi || "all_linked"), targetStr, String(nguoiGui || DMX_ROOT_ADMIN), sent.length, failed.length, ketQuaJson, isoNow, isoNow)
+      .run();
+  }
+  return { id: broadcastId, total: recipients.length, sent, failed, ngayGui: isoNow };
+}
+
+async function processPendingLineBroadcasts(env) {
+  if (!env?.LINE_CHANNEL_ACCESS_TOKEN) return null;
+  const db = getDb(env);
+  await ensureLineBroadcastQueueTable(db);
+  const pending = await db
+    .prepare("SELECT id, noi_dung, pham_vi, target_usernames, nguoi_gui FROM dmx_line_broadcast_queue WHERE trang_thai = 'pending' ORDER BY ngay_tao ASC LIMIT 1")
+    .first();
+  if (!pending?.id) return null;
+
+  const claim = await db
+    .prepare("UPDATE dmx_line_broadcast_queue SET trang_thai = 'processing' WHERE id = ? AND trang_thai = 'pending'")
+    .bind(String(pending.id))
+    .run();
+  if (!claim?.meta?.changes) return null;
+
+  try {
+    return await dispatchAdminLineBroadcast(env, {
+      id: String(pending.id),
+      noiDung: String(pending.noi_dung || ""),
+      phamVi: String(pending.pham_vi || "all_linked"),
+      targetUsernames: String(pending.target_usernames || ""),
+      nguoiGui: String(pending.nguoi_gui || DMX_ROOT_ADMIN),
+      updateExistingRow: true,
+    });
+  } catch (err) {
+    await db
+      .prepare("UPDATE dmx_line_broadcast_queue SET trang_thai = 'failed', ket_qua_json = ?, ngay_gui = ? WHERE id = ?")
+      .bind(JSON.stringify({ error: String(err?.message || err) }), new Date().toISOString(), String(pending.id))
+      .run()
+      .catch(() => {});
+    return null;
+  }
+}
 
 async function ensureLineBindPairColumns(db) {
   if (!db || lineBindPairColsReadyDbs.has(db)) return;
@@ -3198,13 +3340,49 @@ async function handleLineEvent(event, env) {
   if (sourceType === "user" && lineUserId && !["lienket", "taikhoan", "huyketnoi", "ping"].includes(command)) {
     const db = getDb(env);
     const adminLink = await db
-      .prepare("SELECT nguoi_dung_id FROM dmx_line_lien_ket WHERE line_user_id = ? LIMIT 1")
+      .prepare(
+        `SELECT l.nguoi_dung_id, u.username
+         FROM dmx_line_lien_ket l
+         LEFT JOIN dmx_users u ON u.id = l.nguoi_dung_id
+         WHERE l.line_user_id = ? LIMIT 1`
+      )
       .bind(lineUserId)
       .first();
     if (!adminLink?.nguoi_dung_id) {
       const staffReport = await handleStaffDirectMessageOA(env, rawCommand, lineUserId);
       if (staffReport) {
         await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, staffReport);
+      }
+      return;
+    }
+
+    // Lệnh gửi thông báo hàng loạt tới các tài khoản quản lý/Admin đã liên kết Bot OA (chỉ dành riêng cho duongnt)
+    const matchBroadcast = /^\/?(thongbaoadmin|thongbao)\s+([\s\S]+)$/i.exec(rawCommand);
+    if (matchBroadcast) {
+      if (!isRootSuperAdmin(adminLink.username)) {
+        await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
+          text: "⛔ Chỉ tài khoản quản trị hệ thống mới được gửi thông báo hàng loạt.",
+        });
+        return;
+      }
+      const phamVi = matchBroadcast[1].toLowerCase() === "thongbaoadmin" ? "admins_only" : "all_linked";
+      const noiDung = matchBroadcast[2].trim();
+      try {
+        const res = await dispatchAdminLineBroadcast(env, {
+          noiDung,
+          phamVi,
+          nguoiGui: String(adminLink.username || DMX_ROOT_ADMIN),
+        });
+        const lines = [
+          `✅ Đã gửi thông báo Bot OA (${phamVi === "admins_only" ? "chỉ Admin hệ thống" : "tất cả tài khoản quản lý đã liên kết"}): ${res.sent.length}/${res.total} thành công.`,
+        ];
+        if (res.sent.length) lines.push(`• Thành công: ${res.sent.join(", ")}`);
+        if (res.failed.length) lines.push(`• Chưa gửi được: ${res.failed.join(", ")}`);
+        await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, { text: lines.join("\n") });
+      } catch (err) {
+        await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
+          text: `❌ Không gửi được thông báo: ${err instanceof Error ? err.message : String(err)}`,
+        });
       }
       return;
     }
@@ -5515,6 +5693,7 @@ function mergeVpsScanResultIntoDay(curDuLieu, parsed, fallbackCheDo = "luy_ke", 
     // 9. Hàng đợi Tổng hợp Báo cáo AI trên VPS (Thư ký Điều hành + Bản tin Sáng 07:30)
     if (method === "POST" && path === "/api/vps/ai-jobs/claim") {
       await ensureAiReportJobsTable(db);
+      await processPendingLineBroadcasts(env).catch(() => null);
       const nowIso = new Date().toISOString();
       const staleIso = new Date(Date.now() - 3 * 60 * 1000).toISOString();
       await db
@@ -7564,6 +7743,44 @@ async function handleDmxApi(request, env, url, ctx = null) {
           soDaXoa++;
         }
         return jsonResponse({ ok: true, soDaXoa });
+      }
+
+      if (method === "POST" && path === "/api/dmx/admin/notify-line") {
+        if (!isRootSuperAdmin(user)) {
+          return jsonResponse({ loi: "Chỉ Quản trị hệ thống mới được gửi thông báo hàng loạt." }, 403);
+        }
+        const body = await request.json().catch(() => ({}));
+        const noiDung = String(body?.noi_dung || body?.message || "").trim();
+        const phamVi = ["all_linked", "admins_only", "usernames"].includes(String(body?.pham_vi || ""))
+          ? String(body.pham_vi)
+          : "all_linked";
+        const targetUsernames = Array.isArray(body?.target_usernames) ? body.target_usernames : [];
+        if (!noiDung) {
+          return jsonResponse({ loi: "Vui lòng nhập nội dung thông báo." }, 400);
+        }
+        const result = await dispatchAdminLineBroadcast(env, {
+          noiDung,
+          phamVi,
+          targetUsernames,
+          nguoiGui: String(user.username || DMX_ROOT_ADMIN),
+        });
+        return jsonResponse({ ok: true, ...result });
+      }
+
+      if (method === "GET" && path === "/api/dmx/admin/notify-line") {
+        if (!isRootSuperAdmin(user)) {
+          return jsonResponse({ loi: "Chỉ Quản trị hệ thống mới được xem lịch sử thông báo." }, 403);
+        }
+        await ensureLineBroadcastQueueTable(db);
+        const { results } = await db
+          .prepare(
+            `SELECT id, noi_dung, pham_vi, target_usernames, nguoi_gui, trang_thai, so_da_gui, so_that_bai, ket_qua_json, ngay_tao, ngay_gui
+             FROM dmx_line_broadcast_queue
+             ORDER BY ngay_tao DESC
+             LIMIT 20`
+          )
+          .all();
+        return jsonResponse({ items: results || [] });
       }
     }
 

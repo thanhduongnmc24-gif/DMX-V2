@@ -3027,3 +3027,174 @@ test("Unified 1-command /gannhom binds both Bot OA & Bot VPS, auto-pairs existin
     globalThis.fetch = oldFetch;
   }
 });
+
+test("Bot OA Admin broadcast (/thongbao, /thongbaoadmin, /api/dmx/admin/notify-line, and D1 pending queue) enforces duongnt-only access and sends exactly once", async () => {
+  const DB = createTestD1();
+  const LINE_SECRET = "line-secret-admin-broadcast-2026";
+  const VPS_SECRET = "vps-secret-admin-broadcast-2026";
+  const env = {
+    DB,
+    JWT_SECRET,
+    DMX_ADMIN_INIT_PASS: "Admin#2026",
+    LINE_CHANNEL_SECRET: LINE_SECRET,
+    LINE_CHANNEL_ACCESS_TOKEN: "line-token-broadcast-2026",
+    VPS_R2_UPLOAD_SECRET: VPS_SECRET,
+  };
+  const root = (await loginAs(env, "duongnt", "Admin#2026")).data;
+  const nowIso = new Date().toISOString();
+
+  // Tạo thêm 1 admin phụ (dung, la_admin=1) và 1 chủ ST thường (lambello, la_admin=0)
+  const createUser = async (username, laAdmin) => {
+    const res = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${root.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ ten_dang_nhap: username, mat_khau: "Pass#2026", la_admin: laAdmin, cho_dung_bot: true }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(res.status, 201);
+    return (await res.json()).user;
+  };
+  const dungUser = await createUser("dung", true);
+  const lamUser = await createUser("lambello", false);
+  const dungLogin = (await loginAs(env, "dung", "Pass#2026")).data;
+
+  await DB.batch([
+    DB.prepare("INSERT INTO dmx_line_lien_ket VALUES ('U_DUONGNT', ?, ?, ?)").bind(root.user_id, nowIso, nowIso),
+    DB.prepare("INSERT INTO dmx_line_lien_ket VALUES ('U_DUNG', ?, ?, ?)").bind(dungUser.id, nowIso, nowIso),
+    DB.prepare("INSERT INTO dmx_line_lien_ket VALUES ('U_LAM', ?, ?, ?)").bind(lamUser.id, nowIso, nowIso),
+  ]);
+
+  const replies = [];
+  const pushes = [];
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (input, options = {}) => {
+    const u = new URL(typeof input === "string" ? input : input.url);
+    if (u.hostname === "api.line.me" && u.pathname.endsWith("/reply")) {
+      replies.push(JSON.parse(options.body));
+      return Response.json({});
+    }
+    if (u.hostname === "api.line.me" && u.pathname.endsWith("/push")) {
+      pushes.push(JSON.parse(options.body));
+      return Response.json({});
+    }
+    throw new Error(`Unexpected external fetch: ${u.toString()}`);
+  };
+
+  try {
+    // 1. Admin phụ (dung) bị chặn 403 trên API /api/dmx/admin/notify-line
+    const forbiddenRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/admin/notify-line", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${dungLogin.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ noi_dung: "Thử gửi trái phép" }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(forbiddenRes.status, 403);
+
+    // 2. Admin phụ gõ /thongbao qua LINE DM -> bị chặn
+    const whBlockBody = JSON.stringify({
+      events: [
+        { type: "message", replyToken: "rt-block", source: { type: "user", userId: "U_DUNG" }, message: { type: "text", text: "/thongbao Xin chào" } },
+      ],
+    });
+    const tasksBlock = [];
+    await worker.fetch(
+      new Request("https://dmx-line-bot.example/webhook", {
+        method: "POST",
+        headers: { "x-line-signature": await signLineBody(whBlockBody, LINE_SECRET) },
+        body: whBlockBody,
+      }),
+      env,
+      { waitUntil: (p) => tasksBlock.push(p) }
+    );
+    await Promise.all(tasksBlock);
+    assert.equal(pushes.length, 0);
+    assert.match(replies.find((r) => r.replyToken === "rt-block").messages[0].text, /Chỉ tài khoản quản trị hệ thống/);
+
+    // 3. duongnt gõ /thongbao <msg> qua LINE DM -> gửi tới cả 3 người đã liên kết
+    const whAllBody = JSON.stringify({
+      events: [
+        { type: "message", replyToken: "rt-all", source: { type: "user", userId: "U_DUONGNT" }, message: { type: "text", text: "/thongbao Đã gộp Bot OA & Bot 275" } },
+      ],
+    });
+    const tasksAll = [];
+    await worker.fetch(
+      new Request("https://dmx-line-bot.example/webhook", {
+        method: "POST",
+        headers: { "x-line-signature": await signLineBody(whAllBody, LINE_SECRET) },
+        body: whAllBody,
+      }),
+      env,
+      { waitUntil: (p) => tasksAll.push(p) }
+    );
+    await Promise.all(tasksAll);
+    assert.deepEqual(pushes.map((p) => p.to).sort(), ["U_DUNG", "U_DUONGNT", "U_LAM"]);
+    assert.match(replies.find((r) => r.replyToken === "rt-all").messages[0].text, /3\/3 thành công/);
+
+    // 4. duongnt gõ /thongbaoadmin <msg> -> chỉ gửi tới 2 tài khoản la_admin=1 (dung, duongnt)
+    pushes.length = 0;
+    const whAdmBody = JSON.stringify({
+      events: [
+        { type: "message", replyToken: "rt-adm", source: { type: "user", userId: "U_DUONGNT" }, message: { type: "text", text: "/thongbaoadmin Tin nội bộ admin" } },
+      ],
+    });
+    const tasksAdm = [];
+    await worker.fetch(
+      new Request("https://dmx-line-bot.example/webhook", {
+        method: "POST",
+        headers: { "x-line-signature": await signLineBody(whAdmBody, LINE_SECRET) },
+        body: whAdmBody,
+      }),
+      env,
+      { waitUntil: (p) => tasksAdm.push(p) }
+    );
+    await Promise.all(tasksAdm);
+    assert.deepEqual(pushes.map((p) => p.to).sort(), ["U_DUNG", "U_DUONGNT"]);
+
+    // 5. Bản ghi pending trong dmx_line_broadcast_queue được xử lý đúng 1 lần duy nhất khi /api/vps/ai-jobs/claim chạy
+    pushes.length = 0;
+    await DB.prepare(
+      `INSERT INTO dmx_line_broadcast_queue (id, noi_dung, pham_vi, target_usernames, nguoi_gui, trang_thai, so_da_gui, so_that_bai, ket_qua_json, ngay_tao)
+       VALUES ('bc-test-1', 'Thông báo hàng đợi', 'all_linked', '', 'duongnt', 'pending', 0, 0, '', ?)`
+    )
+      .bind(nowIso)
+      .run();
+
+    const claim1 = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/vps/ai-jobs/claim", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${VPS_SECRET}`, "Content-Type": "application/json" },
+        body: "{}",
+      }),
+      env,
+      {}
+    );
+    assert.equal(claim1.status, 200);
+    assert.equal(pushes.length, 3);
+
+    // Gọi lần 2 -> không gửi trùng!
+    const claim2 = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/vps/ai-jobs/claim", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${VPS_SECRET}`, "Content-Type": "application/json" },
+        body: "{}",
+      }),
+      env,
+      {}
+    );
+    assert.equal(claim2.status, 200);
+    assert.equal(pushes.length, 3);
+
+    const rowAfter = await DB.prepare("SELECT trang_thai, so_da_gui, so_that_bai FROM dmx_line_broadcast_queue WHERE id = 'bc-test-1'").first();
+    assert.equal(rowAfter.trang_thai, "sent");
+    assert.equal(rowAfter.so_da_gui, 3);
+    assert.equal(rowAfter.so_that_bai, 0);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
