@@ -2053,7 +2053,7 @@
     return `
       <div class="hub-card vtb-root">
         <div class="vtb-topbar">
-          <div class="vtb-topbar-left">
+          <div class="vtb-topbar-row vtb-topbar-row1">
             <select class="vtb-select vtb-select-province" id="vtb-province-select">
               <option value="${ALL_PROVINCES}"${vtbState.tinhDangChon === ALL_PROVINCES ? ' selected' : ''}>${ALL_PROVINCES}</option>
               ${allProvinces
@@ -2061,17 +2061,18 @@
                 .join('')}
               ${!allProvinces.length ? `<option value="Quảng Ngãi" selected>Quảng Ngãi</option>` : ''}
             </select>
+            <div class="vtb-topbar-actions">
+              <button type="button" class="btn btn-ghost btn-sm hub-toggle-btn${vtbState.showSourcePanel ? ' is-active' : ''}" id="btn-vtb-toggle-source">Nguồn dữ liệu</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-vtb-export-png"${!data ? ' disabled' : ''}>Xuất ảnh</button>
+            </div>
+          </div>
 
+          <div class="vtb-topbar-row vtb-topbar-row2">
             <div class="vtb-seg">
               <button type="button" class="vtb-seg-btn${vtbState.cheDo === 'luyKe' ? ' active' : ''}" data-vtb-chedo="luyKe">📊 Lũy kế${vtbState.duLieuLK ? ' ✓' : ''}</button>
               <button type="button" class="vtb-seg-btn${vtbState.cheDo === 'realtime' ? ' active' : ''}" data-vtb-chedo="realtime">⚡ Realtime${vtbState.duLieuRT ? ' ✓' : ''}</button>
             </div>
-          </div>
-
-          <div class="vtb-topbar-right">
             <input type="search" id="vtb-search-input" class="vtb-search" placeholder="Tìm siêu thị / Boss / mã..." value="${esc(vtbState.searchQuery)}" />
-            <button type="button" class="btn btn-ghost btn-sm hub-toggle-btn${vtbState.showSourcePanel ? ' is-active' : ''}" id="btn-vtb-toggle-source">Nguồn dữ liệu</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-vtb-export-png"${!data ? ' disabled' : ''}>Xuất ảnh</button>
           </div>
         </div>
 

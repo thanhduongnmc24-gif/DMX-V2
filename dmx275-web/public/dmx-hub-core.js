@@ -1975,15 +1975,14 @@
           ctx.fillStyle = idx % 2 === 0 ? '#FFFFFF' : '#FBFDFF';
           ctx.fillRect(PAD, ry, CW, rowH);
 
-          // Thanh tiến độ độ tương phản cao từ mép trái tới hết cột Thực hiện / Target
+          // Thanh tiến độ mềm mại, có khe hở trên/dưới giữa các dòng và không có sọc dọc che chữ
           const progMaxW = CW - 135;
           const ratio = Math.max(0, Math.min(1, pct / 100));
           if (ratio > 0.002) {
             const bw = Math.max(14, Math.round(progMaxW * ratio));
             ctx.fillStyle = ok ? '#BBF7D0' : pct >= 70 ? '#FDE68A' : pct >= 40 ? '#BFDBFE' : '#FECACA';
-            ctx.fillRect(PAD, ry + 2, bw, rowH - 4);
-            ctx.fillStyle = ok ? '#16A34A' : pct >= 70 ? '#D97706' : pct >= 40 ? '#2563EB' : '#DC2626';
-            ctx.fillRect(PAD + bw - 3, ry + 2, 3, rowH - 4);
+            roundRect(ctx, PAD, ry + 4, bw, rowH - 8, 7);
+            ctx.fill();
           }
 
           ctx.fillStyle = '#334155';
@@ -2778,9 +2777,8 @@
         if (ratio > 0.002) {
           const bw = Math.max(14, Math.round(progMaxW * ratio));
           ctx.fillStyle = ok ? '#BBF7D0' : pct >= 70 ? '#FDE68A' : pct >= 40 ? '#BFDBFE' : '#FECACA';
-          ctx.fillRect(PAD, ry + 2, bw, rowH - 4);
-          ctx.fillStyle = ok ? '#16A34A' : pct >= 70 ? '#D97706' : pct >= 40 ? '#2563EB' : '#DC2626';
-          ctx.fillRect(PAD + bw - 3, ry + 2, 3, rowH - 4);
+          roundRect(ctx, PAD, ry + 4, bw, rowH - 8, 7);
+          ctx.fill();
         }
 
         ctx.fillStyle = '#475569';
@@ -2942,9 +2940,8 @@
         if (ratio > 0.002) {
           const bw = Math.max(14, Math.round(progMaxW * ratio));
           ctx.fillStyle = ok ? '#BBF7D0' : pct >= 70 ? '#FDE68A' : '#BFDBFE';
-          ctx.fillRect(PAD, ry + 2, bw, rowH - 4);
-          ctx.fillStyle = ok ? '#16A34A' : pct >= 70 ? '#D97706' : '#2563EB';
-          ctx.fillRect(PAD + bw - 3, ry + 2, 3, rowH - 4);
+          roundRect(ctx, PAD, ry + 4, bw, rowH - 8, 7);
+          ctx.fill();
         }
 
         ctx.fillStyle = '#0F172A';

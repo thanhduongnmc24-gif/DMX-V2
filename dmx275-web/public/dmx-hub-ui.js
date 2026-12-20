@@ -2020,7 +2020,7 @@
       <div class="hub-card">
         ${toolbar}
         <div class="table-wrap">
-          <table class="data-table hub-dense-table">
+          <table class="data-table hub-dense-table hub-comp-table">
             <thead>
               <tr>
                 <th style="width:44px">⭐</th>
@@ -2059,25 +2059,18 @@
                           .map((r) => {
                             const pct = hubState.realtime ? r.phanTramHT : r.phanTramDuBao;
                             const fillW = Math.min(100, Math.max(0, r.phanTramHT));
-                            const fillColor =
-                              pct >= 100
-                                ? 'rgba(34, 197, 94, 0.28)'
-                                : pct >= 80
-                                ? 'rgba(245, 158, 11, 0.26)'
-                                : 'rgba(59, 130, 246, 0.20)';
-                            const edgeColor =
-                              pct >= 100 ? '#16a34a' : pct >= 80 ? '#d97706' : '#2563eb';
-                            const nameCellStyle = hubState.compShowProgress && fillW > 0.2
-                              ? `style="background:linear-gradient(to right, ${fillColor} ${Math.max(0, fillW - 0.6)}%, ${edgeColor} ${fillW}%, transparent ${fillW}%)"`
-                              : '';
+                            const barCls = pct >= 100 ? 'is-ok' : pct >= 80 ? 'is-warn' : 'is-bad';
                             return `
                               <tr class="${pct >= 100 && !hubState.compShowProgress ? 'hub-tr-ok' : ''}">
                                 <td>
                                   <button type="button" class="hub-star-btn" data-toggle-star="${esc(r.tenNganhHangGoc)}" ${isReadonly ? 'disabled' : ''}>${r.isStarred ? '⭐' : '☆'}</button>
                                 </td>
-                                <td class="hub-td-name-cell is-clickable${r.isStarred ? ' is-star' : ''}" data-inspect-subject-idx="${r.idx}" title="Bấm để xem thi đua toàn bộ nhân viên của môn này" ${nameCellStyle}>
-                                  <strong>${r.isStarred ? '★ ' : ''}${esc(r.tenNganhHang)}</strong>
-                                  <span class="hub-td-sub-hint">NV &rarr;</span>
+                                <td class="hub-td-name-cell is-clickable${r.isStarred ? ' is-star' : ''}" data-inspect-subject-idx="${r.idx}" title="Bấm để xem thi đua toàn bộ nhân viên của môn này">
+                                  ${hubState.compShowProgress && fillW > 0.2 ? `<span class="hub-td-pc-bar ${barCls}" style="width:${fillW}%"></span>` : ''}
+                                  <span class="hub-td-pc-name-inner">
+                                    <strong>${r.isStarred ? '★ ' : ''}${esc(r.tenNganhHang)}</strong>
+                                    <span class="hub-td-sub-hint">NV &rarr;</span>
+                                  </span>
                                 </td>
                                 <td style="text-align:center"><span class="tag">${r.loaiChiTieu}</span></td>
                                 <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-td-idx="${r.idx}" data-edit-td-field="thucHien">${C.fmtNum(r.thucHien)}</td>
@@ -3403,54 +3396,54 @@
           <div class="modal-head">
             <div>
               <h3 style="margin:0">${bd.isStarred ? '★ ' : ''}${esc(bd.tenMon)}</h3>
-              <span class="muted">Thi đua toàn bộ nhân viên (${hubState.realtime ? 'Realtime' : 'Lũy kế'}) • Loại: ${bd.loaiChiTieu === 'SL' ? 'Số lượng' : 'Doanh thu'} • Ngày ${esc(hubState.ngay)}</span>
+              <span class="muted">Thi đua NV (${hubState.realtime ? 'Realtime' : 'Lũy kế'}) • ${bd.loaiChiTieu === 'SL' ? 'SL' : 'DT'} • ${esc(hubState.ngay)}</span>
             </div>
-            <div class="hub-btn-row">
-              <button type="button" class="btn btn-primary btn-sm" id="hub-subj-export-png">${ico('download')} Tải ảnh môn</button>
-              <button type="button" class="icon-btn" id="hub-subj-modal-close">&times;</button>
+            <div class="hub-btn-row" style="flex-wrap:nowrap;flex-shrink:0">
+              <button type="button" class="btn btn-primary btn-sm hub-modal-head-dl" id="hub-subj-export-png">${ico('download')} Tải ảnh môn</button>
+              <button type="button" class="icon-btn" id="hub-subj-modal-close" aria-label="Đóng">&times;</button>
             </div>
           </div>
           <div class="modal-body">
             <div class="hub-detail-kpi-strip">
               <div class="hub-detail-kpi-box">
-                <span>Thực hiện / Target ST</span>
+                <span>ST: TH / Target</span>
                 <strong>${C.fmtNum(bd.thucHienST)} / ${C.fmtNum(bd.targetST)}</strong>
                 <small>HT: ${C.fmtPct(bd.phanTramST)}</small>
               </div>
               <div class="hub-detail-kpi-box">
-                <span>${hubState.realtime ? '% HT Ngày' : '% Dự kiến Tháng'}</span>
+                <span>${hubState.realtime ? '% HT Ngày' : '% DK Tháng'}</span>
                 <strong class="${pctCls}">${C.fmtPct(pctMain)}</strong>
-                <small>${bd.thucHienST >= bd.targetST ? 'Đã đạt chỉ tiêu ST' : `Còn thiếu ${C.fmtNum(Math.max(0, bd.targetST - bd.thucHienST))}`}</small>
+                <small>${bd.thucHienST >= bd.targetST ? 'Đạt ST ✓' : `Thiếu ${C.fmtNum(Math.max(0, bd.targetST - bd.thucHienST))}`}</small>
               </div>
               <div class="hub-detail-kpi-box">
-                <span>Nhân viên đạt</span>
+                <span>NV đạt</span>
                 <strong class="hub-good">${bd.soNVDat}/${bd.totalStaff} NV</strong>
-                <small>Chia cho ${bd.soNguoiChia} NV</small>
+                <small>Chia ${bd.soNguoiChia} NV</small>
               </div>
               <div class="hub-detail-kpi-box">
-                <span>Target chia / NV</span>
+                <span>Target / NV</span>
                 <strong>${C.fmtNum(bd.targetMoiNV)}</strong>
-                <small>Tổng NV ghi nhận: ${C.fmtNum(bd.tongThucHienNV)}</small>
+                <small>Tổng NV: ${C.fmtNum(bd.tongThucHienNV)}</small>
               </div>
             </div>
 
             <div class="hub-modal-toolbar">
               <input type="search" id="hub-subj-nv-search" class="hub-modal-search" placeholder="Tìm nhanh nhân viên hoặc mã NV..." value="${esc(searchQuery)}" />
-              ${!isReadonly ? '<span class="muted" style="font-size:0.78rem">Bấm vào tên NV để xem SK · Bấm số Thực hiện để sửa</span>' : '<span class="muted" style="font-size:0.78rem">Bấm vào tên NV để xem Hồ sơ Sức khỏe</span>'}
+              ${!isReadonly ? '<span class="muted hub-modal-hint">Bấm tên NV xem SK · Bấm số TH để sửa</span>' : '<span class="muted hub-modal-hint">Bấm tên NV xem Hồ sơ SK</span>'}
             </div>
 
-            <div class="table-wrap no-top-scroll" style="max-height:52vh">
+            <div class="table-wrap no-top-scroll hub-subj-staff-wrap">
               <table class="data-table hub-dense-table hub-subj-staff-table">
                 <thead>
                   <tr>
-                    <th style="width:48px;text-align:center">Hạng</th>
+                    <th style="width:42px;text-align:center">#</th>
                     <th>Nhân viên</th>
                     <th style="text-align:right">Thực hiện</th>
-                    <th style="text-align:right">Target NV</th>
-                    <th style="text-align:right">Vượt / Thiếu</th>
-                    <th style="text-align:right">% Đóng góp</th>
+                    <th class="hub-col-desktop-only" style="text-align:right">Target NV</th>
+                    <th class="hub-col-desktop-only" style="text-align:right">Vượt / Thiếu</th>
+                    <th class="hub-col-desktop-only" style="text-align:right">% Đóng góp</th>
                     <th style="text-align:center">% HT</th>
-                    <th style="text-align:center">Ảnh SK</th>
+                    <th style="text-align:center">SK</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -3472,14 +3465,17 @@
                                   ${fillW > 0.2 ? `<div class="hub-prog-bar ${barCls}" style="width:${fillW}%"></div>` : ''}
                                   <div class="hub-prog-inner">
                                     <strong class="hub-link-nv" data-subj-open-nv="${esc(r.maNV)}">${esc(r.hoTen)}</strong>
-                                    <div class="muted" style="font-size:0.74rem">id: ${esc(r.maNV)}${!r.duocGiao ? ' · Không giao target' : ''}</div>
+                                    <div class="muted" style="font-size:0.72rem">id: ${esc(r.maNV)}${!r.duocGiao ? ' · Ko giao' : ''}</div>
                                   </div>
                                 </td>
-                                <td style="text-align:right;font-weight:800" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-subj-edit-nv="${esc(r.maNV)}" data-subj-cur="${r.thucHien}">${C.fmtNum(r.thucHien)}</td>
-                                <td style="text-align:right">${C.fmtNum(r.targetCaNhan)}</td>
-                                <td style="text-align:right;font-weight:700;color:${r.chenhLech >= -0.005 ? '#15803d' : '#dc2626'}">${r.chenhLech >= -0.005 ? `+${C.fmtNum(Math.max(0, r.chenhLech))}` : `-${C.fmtNum(r.conThieu)}`}</td>
-                                <td style="text-align:right">${C.fmtPct(r.tyTrongDongGop, 1)}</td>
-                                <td style="text-align:center"><span class="hub-pill ${r.daDat ? 'ok' : r.phanTramHT >= 70 ? 'warn' : 'bad'}">${C.fmtPct(r.phanTramHT)}${r.daDat ? ' ✓' : ''}</span></td>
+                                <td style="text-align:right;font-weight:800" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-subj-edit-nv="${esc(r.maNV)}" data-subj-cur="${r.thucHien}">
+                                  <div>${C.fmtNum(r.thucHien)}</div>
+                                  <div class="hub-mobile-sub">/ ${C.fmtNum(r.targetCaNhan)}</div>
+                                </td>
+                                <td class="hub-col-desktop-only" style="text-align:right">${C.fmtNum(r.targetCaNhan)}</td>
+                                <td class="hub-col-desktop-only" style="text-align:right;font-weight:700;color:${r.chenhLech >= -0.005 ? '#15803d' : '#dc2626'}">${r.chenhLech >= -0.005 ? `+${C.fmtNum(Math.max(0, r.chenhLech))}` : `-${C.fmtNum(r.conThieu)}`}</td>
+                                <td class="hub-col-desktop-only" style="text-align:right">${C.fmtPct(r.tyTrongDongGop, 1)}</td>
+                                <td style="text-align:center"><span class="hub-pill ${r.daDat ? 'ok' : r.phanTramHT >= 70 ? 'warn' : 'bad'}">${C.fmtPct(r.phanTramHT, 1)}${r.daDat ? ' ✓' : ''}</span></td>
                                 <td style="text-align:center"><button type="button" class="hub-nv-sk-btn" data-subj-dl-nv="${esc(r.maNV)}" title="Tải ảnh SK của ${esc(r.hoTen)}">${ico('download')}</button></td>
                               </tr>
                             `;
@@ -3592,9 +3588,9 @@
             <h3 style="margin:0">${esc(nv.medalText)} ${esc(nv.hoTen)} (id: ${esc(nv.maNV)})</h3>
             <span class="muted">Hạng #${nv.hang}/${rk.totalStaff}  •  Chế độ: ${hubState.realtime ? 'Realtime' : 'Lũy kế'}  •  Ngày ${esc(hubState.ngay)}</span>
           </div>
-          <div class="hub-btn-row">
-            <button type="button" class="btn btn-primary btn-sm" id="hub-nv-export-sk">${ico('download')} Tải ảnh SK</button>
-            <button type="button" class="icon-btn" id="hub-nv-modal-close">&times;</button>
+          <div class="hub-btn-row" style="flex-wrap:nowrap;flex-shrink:0">
+            <button type="button" class="btn btn-primary btn-sm hub-modal-head-dl" id="hub-nv-export-sk">${ico('download')} Tải ảnh SK</button>
+            <button type="button" class="icon-btn" id="hub-nv-modal-close" aria-label="Đóng">&times;</button>
           </div>
         </div>
         <div class="modal-body">
