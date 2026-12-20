@@ -4,6 +4,8 @@ import {
   processNextVpsAiReportJob,
   buildSecretarySummaryFromJob,
   fetchLiveMorningDigestOnVps,
+  fetchWeather7DaysOnVps,
+  formatWeather7DaysSection,
   parseRssPubDateMs,
 } from "./ai-reports.mjs";
 
@@ -60,6 +62,22 @@ test("VPS ai-reports processes both Executive Secretary and Morning Briefing job
         headers: { "Content-Type": "application/json" },
       });
     }
+    if (u.includes("api.open-meteo.com")) {
+      return new Response(
+        JSON.stringify({
+          daily: {
+            time: ["2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"],
+            weather_code: [81, 80, 51, 2, 1, 80, 81],
+            temperature_2m_min: [20.1, 19.8, 20.5, 21.2, 22.0, 21.5, 20.0],
+            temperature_2m_max: [23.8, 22.9, 26.0, 28.4, 29.1, 27.0, 23.5],
+            precipitation_probability_max: [100, 95, 80, 20, 15, 85, 95],
+            precipitation_sum: [18.5, 12.2, 1.4, 0, 0, 6.8, 22.1],
+            wind_speed_10m_max: [20, 18, 14, 12, 11, 16, 22],
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
     return new Response(
       `<?xml version="1.0"?><rss version="2.0"><channel><item><title>Samsung ra mắt TV AI mới</title><ht:approx_traffic>20K+</ht:approx_traffic></item></channel></rss>`,
       { status: 200, headers: { "Content-Type": "application/rss+xml" } }
@@ -89,6 +107,8 @@ test("VPS ai-reports processes both Executive Secretary and Morning Briefing job
     assert.ok(completed[1].soTin >= 1);
     assert.match(completed[1].tieuDe, /Bản tin Sáng 07:30/);
     assert.match(completed[1].noiDung, /Tổng hợp theo giờ thực tế:/);
+    assert.match(completed[1].noiDung, /DỰ BÁO THỜI TIẾT 7 NGÀY TỚI — PHƯỜNG CẨM THÀNH, TỈNH QUẢNG NGÃI/);
+    assert.match(completed[1].noiDung, /Máy sấy quần áo/);
   } finally {
     globalThis.fetch = oldFetch;
   }
@@ -101,6 +121,35 @@ test("fetchLiveMorningDigestOnVps syncs real date from HTTP Date header, drops s
   const oldFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
     const u = String(url);
+    if (u.includes("api.open-meteo.com")) {
+      return new Response(
+        JSON.stringify({
+          daily: {
+            time: ["2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"],
+            weather_code: [81, 80, 51, 2, 1, 80, 81],
+            temperature_2m_min: [20.1, 19.8, 20.5, 21.2, 22.0, 21.5, 20.0],
+            temperature_2m_max: [23.8, 22.9, 26.0, 28.4, 29.1, 27.0, 23.5],
+            precipitation_probability_max: [100, 95, 80, 20, 15, 85, 95],
+            precipitation_sum: [18.5, 12.2, 1.4, 0, 0, 6.8, 22.1],
+            wind_speed_10m_max: [20, 18, 14, 12, 11, 16, 22],
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.includes("Qu%E1%BA%A3ng%20Ng%C3%A3i") || u.includes("mi%E1%BB%81n%20Trung")) {
+      return new Response(
+        `<?xml version="1.0"?><rss version="2.0"><channel>
+          <item><title>BIDV trao tặng trường Tiểu học Nguyễn Kim Vang 1.36 tỷ đồng</title><pubDate>Thu, 17 Dec 2026 08:00:00 +0700</pubDate></item>
+          <item><title>Khai trương cũ tháng 5 Quảng Ngãi bị loại</title><pubDate>Thu, 28 May 2026 07:00:00 +0700</pubDate></item>
+          <item><title>FPT Shop Quảng Ngãi xả kho đón Tết giảm 40% tivi tủ lạnh</title><pubDate>Thu, 17 Dec 2026 09:00:00 +0700</pubDate></item>
+        </channel></rss>`,
+        {
+          status: 200,
+          headers: { "Content-Type": "application/rss+xml", Date: "Sat, 19 Dec 2026 13:00:00 GMT" },
+        }
+      );
+    }
     if (/FPT|fptshop|dienmaycholon|MediaMart|CellphoneS|MWG/i.test(u)) {
       return new Response(
         `<?xml version="1.0"?><rss version="2.0"><channel>
@@ -138,6 +187,16 @@ test("fetchLiveMorningDigestOnVps syncs real date from HTTP Date header, drops s
     const digest = await fetchLiveMorningDigestOnVps();
     assert.equal(digest.dateMeta.todayVN, "19/12/2026");
     assert.equal(digest.dateMeta.yesterdayVN, "18/12/2026");
+    assert.equal(digest.weather.ok, true);
+    assert.equal(digest.weather.days.length, 7);
+    assert.equal(digest.weather.label, "Phường Cẩm Thành, Tỉnh Quảng Ngãi");
+    const weatherText = formatWeather7DaysSection(digest.weather);
+    assert.match(weatherText, /PHƯỜNG CẨM THÀNH, TỈNH QUẢNG NGÃI/);
+    assert.match(weatherText, /T7 19\/12 \(Hôm nay\)/);
+    const localTitles = digest.localCompetitors.map((x) => x.title);
+    assert.equal(localTitles.includes("FPT Shop Quảng Ngãi xả kho đón Tết giảm 40% tivi tủ lạnh"), true);
+    assert.equal(localTitles.includes("BIDV trao tặng trường Tiểu học Nguyễn Kim Vang 1.36 tỷ đồng"), false);
+    assert.equal(localTitles.includes("Khai trương cũ tháng 5 Quảng Ngãi bị loại"), false);
     const compTitles = digest.competitors.map((x) => x.title);
     assert.equal(compTitles.includes("Điện Máy Chợ Lớn ưu đãi quà tặng Philips"), true);
     assert.equal(compTitles.includes("FPT Shop giảm đến 45% tivi tủ lạnh đón Tết"), true);
@@ -147,6 +206,12 @@ test("fetchLiveMorningDigestOnVps syncs real date from HTTP Date header, drops s
     assert.equal(allTitles.includes("Tin cũ 3 tháng trước phải bị loại"), false);
     assert.equal(digest.tech[0]?.title, "Tin nóng mới đăng hôm nay");
     assert.equal(digest.tech[1]?.title, "Tin hôm qua hợp lệ");
+
+    // Kiểm tra vị trí siêu thị tùy chỉnh (VD: ĐMX Di Lăng, Sơn Hà)
+    const customWeather = await fetchWeather7DaysOnVps({ lat: 15.0457, lng: 108.471, label: "ĐMX Di Lăng, Sơn Hà, Quảng Ngãi" });
+    assert.equal(customWeather.ok, true);
+    assert.equal(customWeather.label, "ĐMX Di Lăng, Sơn Hà, Quảng Ngãi");
+    assert.equal(customWeather.days.length, 7);
   } finally {
     globalThis.fetch = oldFetch;
   }

@@ -1474,14 +1474,18 @@ async function enqueueAiReportJob(env, params = {}) {
   }
 
   // 2. Chống spam chạy lại khi tự động (!force): nếu đã có báo cáo mới hơn dữ liệu ngày hoặc vừa tạo trong 30 phút -> trả ngay bản đã xong!
+  const mapLocationForMorning =
+    loai === "morning_briefing" ? await resolveAreaMapLocationForWeather(db, params.tenantId) : null;
+
   if (!force) {
     if (loai === "morning_briefing") {
       await ensureMorningBriefingTable(db);
-      const existingBT = await db
+      const existingRaw = await db
         .prepare("SELECT ngay, tieu_de, noi_dung, tom_tat, nguon, so_tin, tao_luc, ngay_cap_nhat FROM dmx_ban_tin_sang WHERE ngay = ? LIMIT 1")
         .bind(ngay)
         .first();
-      if (existingBT?.noi_dung) {
+      if (existingRaw?.noi_dung) {
+        const existingBT = await applyAreaMapWeatherToBriefingRow(existingRaw, mapLocationForMorning);
         return {
           job: {
             id: `morning-${ngay}`,
@@ -1556,9 +1560,12 @@ async function enqueueAiReportJob(env, params = {}) {
     }
   }
 
-  const payloadObj = params.summary && typeof params.summary === "object"
-    ? { summary: params.summary }
-    : {};
+  const payloadObj =
+    loai === "morning_briefing"
+      ? { map_location: mapLocationForMorning || { ...DEFAULT_WEATHER_LOCATION } }
+      : params.summary && typeof params.summary === "object"
+        ? { summary: params.summary }
+        : {};
   const jobId = crypto.randomUUID();
 
   await db
@@ -1756,9 +1763,399 @@ async function fetchSingleRss(url, sourceLabel, maxItems) {
   }
 }
 
-async function fetchMorningNewsDigest() {
+const DEFAULT_WEATHER_LOCATION = {
+  lat: 15.126256,
+  lng: 108.80275,
+  label: "Phường Cẩm Thành, Tỉnh Quảng Ngãi",
+  province: "Quảng Ngãi",
+  isDefault: true,
+  nearbyCompetitors: [],
+};
+
+const WORKER_WEATHER_CACHE_TTL_MS = 2 * 3600 * 1000;
+const workerGeoLabelCache = new Map();
+const workerWeather7DayCache = new Map();
+
+function haversineKmWorker(lat1, lng1, lat2, lng2) {
+  const R = 6371;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function isGenericMapLabelWorker(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return true;
+  if (/^điểm\s*quét\b/i.test(s)) return true;
+  if (/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(s)) return true;
+  return false;
+}
+
+function normalizeWeatherHeaderLabelWorker(raw) {
+  return String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "d")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function describeWmoWeatherCodeWorker(code) {
+  const c = Number(code);
+  if (c === 0) return { icon: "☀️", text: "Trời quang, nắng đẹp" };
+  if (c === 1) return { icon: "🌤️", text: "Ít mây, hửng nắng" };
+  if (c === 2) return { icon: "⛅", text: "Có mây, nắng gián đoạn" };
+  if (c === 3) return { icon: "☁️", text: "Nhiều mây, âm u" };
+  if (c === 45 || c === 48) return { icon: "🌫️", text: "Sương mù nhẹ" };
+  if (c === 51 || c === 53 || c === 55) return { icon: "🌦️", text: "Mưa phùn nhẹ" };
+  if (c === 56 || c === 57) return { icon: "🌦️", text: "Mưa phùn lạnh" };
+  if (c === 61) return { icon: "🌧️", text: "Mưa nhỏ" };
+  if (c === 63) return { icon: "🌧️", text: "Mưa vừa" };
+  if (c === 65) return { icon: "🌧️", text: "Mưa to" };
+  if (c === 66 || c === 67) return { icon: "🌧️", text: "Mưa lạnh" };
+  if (c === 80) return { icon: "🌦️", text: "Mưa rào nhẹ" };
+  if (c === 81) return { icon: "🌧️", text: "Mưa rào vừa" };
+  if (c === 82) return { icon: "⛈️", text: "Mưa rào lớn" };
+  if (c === 95) return { icon: "⛈️", text: "Mưa dông" };
+  if (c === 96 || c === 99) return { icon: "⛈️", text: "Mưa dông mạnh, gió giật" };
+  return { icon: "🌤️", text: "Thời tiết biến đổi" };
+}
+
+function formatDayOfWeekVNWorker(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ""));
+  if (!m) return String(ymd || "");
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 5, 0, 0));
+  const dow = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"][dt.getUTCDay()] || "";
+  return `${dow} ${m[3]}/${m[2]}`;
+}
+
+function extractValidCoord(obj) {
+  if (!obj || typeof obj !== "object") return null;
+  const lat = Number(obj.lat);
+  const lng = Number(obj.lng);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180 ||
+    (Math.abs(lat) <= 0.01 && Math.abs(lng) <= 0.01)
+  ) {
+    return null;
+  }
+  return {
+    lat,
+    lng,
+    label: String(obj.ten || obj.label || obj.dia_chi || "").trim().slice(0, 140),
+  };
+}
+
+async function resolveAreaMapLocationForWeather(db, tenantId = "") {
+  const cleanTenant = normalizeDmxUsername(tenantId || "");
+  if (!db || !cleanTenant) {
+    return { ...DEFAULT_WEATHER_LOCATION };
+  }
+  try {
+    const row = await db
+      .prepare("SELECT payload_json FROM map_workspace_state WHERE lower(tenant_id) = ? LIMIT 1")
+      .bind(cleanTenant)
+      .first();
+    if (!row?.payload_json) {
+      return { ...DEFAULT_WEATHER_LOCATION };
+    }
+    const ws = safeJsonParse(row.payload_json, null);
+    if (!ws || typeof ws !== "object") {
+      return { ...DEFAULT_WEATHER_LOCATION };
+    }
+
+    const savedStores = Array.isArray(ws.saved_stores) ? ws.saved_stores : [];
+    const selectedIds = Array.isArray(ws.selected_store_ids) ? ws.selected_store_ids.map((x) => String(x || "").trim()) : [];
+    let picked = null;
+    if (selectedIds.length > 0) {
+      const match = savedStores.find((s) => selectedIds.includes(String(s?.id || "").trim()));
+      picked = extractValidCoord(match);
+    }
+    if (!picked && savedStores.length > 0) {
+      for (const s of savedStores) {
+        picked = extractValidCoord(s);
+        if (picked) break;
+      }
+    }
+    if (!picked) {
+      picked = extractValidCoord(ws.center);
+    }
+    if (!picked) {
+      return { ...DEFAULT_WEATHER_LOCATION };
+    }
+
+    const nearbyCompetitors = [];
+    if (Array.isArray(ws.places)) {
+      const seenComp = new Set();
+      for (const p of ws.places) {
+        if (String(p?.category || "").toLowerCase() !== "doi_thu") continue;
+        const nm = String(p?.ten || "").trim();
+        if (!nm) continue;
+        const k = nm.toLowerCase();
+        if (seenComp.has(k)) continue;
+        seenComp.add(k);
+        nearbyCompetitors.push(nm.slice(0, 80));
+        if (nearbyCompetitors.length >= 8) break;
+      }
+    }
+
+    const nearDefault = haversineKmWorker(picked.lat, picked.lng, DEFAULT_WEATHER_LOCATION.lat, DEFAULT_WEATHER_LOCATION.lng) <= 3.5;
+    const isGeneric = isGenericMapLabelWorker(picked.label);
+    const finalLabel = isGeneric && nearDefault ? DEFAULT_WEATHER_LOCATION.label : picked.label;
+
+    return {
+      lat: picked.lat,
+      lng: picked.lng,
+      label: finalLabel,
+      province: "Quảng Ngãi",
+      isDefault: isGeneric && nearDefault,
+      tenantId: cleanTenant,
+      nearbyCompetitors,
+    };
+  } catch {
+    return { ...DEFAULT_WEATHER_LOCATION };
+  }
+}
+
+async function resolveCleanLocationLabelWorker(lat, lng, rawLabel = "") {
+  const cleanRaw = String(rawLabel || "").trim();
+  if (cleanRaw && !isGenericMapLabelWorker(cleanRaw)) {
+    return cleanRaw;
+  }
+  if (haversineKmWorker(lat, lng, DEFAULT_WEATHER_LOCATION.lat, DEFAULT_WEATHER_LOCATION.lng) <= 3.5) {
+    return DEFAULT_WEATHER_LOCATION.label;
+  }
+  const cacheKey = `${Number(lat).toFixed(3)},${Number(lng).toFixed(3)}`;
+  const cached = workerGeoLabelCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 24 * 3600 * 1000) {
+    return cached.label;
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 3500);
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&accept-language=vi&zoom=14`,
+      {
+        headers: { "User-Agent": "DMXMorningBriefingWorker/1.0" },
+        signal: ctrl.signal,
+      }
+    );
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      const addr = data?.address || {};
+      const parts = [
+        addr.suburb || addr.quarter || addr.village || addr.town || addr.city_district || "",
+        addr.county || addr.city || addr.town || "",
+        addr.state || "",
+      ]
+        .map((x) => String(x || "").trim())
+        .filter(Boolean);
+      const uniq = [];
+      for (const p of parts) {
+        if (!uniq.some((u) => u.toLowerCase() === p.toLowerCase())) uniq.push(p);
+      }
+      if (uniq.length > 0) {
+        const label = uniq.join(", ");
+        workerGeoLabelCache.set(cacheKey, { label, ts: Date.now() });
+        return label;
+      }
+    }
+  } catch {
+    // giữ dự phòng bên dưới
+  } finally {
+    clearTimeout(timer);
+  }
+  return cleanRaw || `${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}`;
+}
+
+async function fetchWeather7DaysWorker(mapLocation = null) {
+  const coord = extractValidCoord(mapLocation);
+  const lat = coord ? coord.lat : DEFAULT_WEATHER_LOCATION.lat;
+  const lng = coord ? coord.lng : DEFAULT_WEATHER_LOCATION.lng;
+  const isDefault = !coord || Boolean(mapLocation?.isDefault);
+  const label = isDefault
+    ? DEFAULT_WEATHER_LOCATION.label
+    : await resolveCleanLocationLabelWorker(lat, lng, mapLocation?.label || mapLocation?.ten || "");
+
+  const todayYmd = layGioVietNam().ngay;
+  const cacheKey = `${lat.toFixed(3)},${lng.toFixed(3)}|${todayYmd}`;
+  const cached = workerWeather7DayCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < WORKER_WEATHER_CACHE_TTL_MS) {
+    return { ...cached.data, label };
+  }
+
+  const url =
+    `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat.toFixed(5))}` +
+    `&longitude=${encodeURIComponent(lng.toFixed(5))}` +
+    `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max` +
+    `&timezone=Asia%2FHo_Chi_Minh&forecast_days=7`;
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 5000);
+  try {
+    const res = await fetch(url, {
+      headers: { "User-Agent": "DMXMorningBriefingWorker/1.0" },
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return { ok: false, lat, lng, label, isDefault, days: [], retailHint: "" };
+    const data = await res.json().catch(() => null);
+    const d = data?.daily || {};
+    const times = Array.isArray(d.time) ? d.time : [];
+    const days = times.slice(0, 7).map((ymd, i) => {
+      const w = describeWmoWeatherCodeWorker(d.weather_code?.[i]);
+      const tMin = Number(d.temperature_2m_min?.[i]);
+      const tMax = Number(d.temperature_2m_max?.[i]);
+      const rainProb = Number(d.precipitation_probability_max?.[i]);
+      const rainMm = Number(d.precipitation_sum?.[i]);
+      const windMax = Number(d.wind_speed_10m_max?.[i]);
+      return {
+        ymd: String(ymd),
+        dayLabel: formatDayOfWeekVNWorker(ymd),
+        icon: w.icon,
+        desc: w.text,
+        tMin: Number.isFinite(tMin) ? Math.round(tMin) : null,
+        tMax: Number.isFinite(tMax) ? Math.round(tMax) : null,
+        rainProb: Number.isFinite(rainProb) ? Math.round(rainProb) : 0,
+        rainMm: Number.isFinite(rainMm) ? Number(rainMm.toFixed(1)) : 0,
+        windMax: Number.isFinite(windMax) ? Math.round(windMax) : 0,
+      };
+    });
+
+    const rainyDays = days.filter((x) => x.rainProb >= 60 || x.rainMm >= 3).length;
+    const coldDays = days.filter((x) => x.tMin !== null && x.tMin <= 22).length;
+    const hotDays = days.filter((x) => x.tMax !== null && x.tMax >= 33).length;
+    let retailHint = "Thời tiết ôn hòa — đẩy đều nhóm hàng trọng tâm, gia dụng nhà bếp & điện thoại/TV.";
+    if (rainyDays >= 3 && coldDays >= 2) {
+      retailHint = `Mưa nhiều (${rainyDays}/7 ngày) & trời se lạnh -> Đẩy mạnh Máy sấy quần áo, Máy nước nóng, Máy hút ẩm, Máy rửa chén, Nồi lẩu điện & Đèn sưởi.`;
+    } else if (rainyDays >= 3) {
+      retailHint = `Mưa rào kéo dài (${rainyDays}/7 ngày) -> Ưu tiên tư vấn Máy sấy quần áo, Máy giặt sấy, Máy hút ẩm & chốt đơn giao lắp tận nhà tránh mưa.`;
+    } else if (hotDays >= 3) {
+      retailHint = `Nắng nóng cao điểm (${hotDays}/7 ngày >=33°C) -> Tập trung đẩy Máy lạnh, Quạt điều hòa, Tủ lạnh, Máy lọc nước & dịch vụ lắp nhanh trong ngày.`;
+    } else if (coldDays >= 3) {
+      retailHint = `Trời mát/se lạnh (${coldDays}/7 ngày <=22°C) -> Đẩy mạnh Máy nước nóng, Ấm siêu tốc, Nồi lẩu điện & Gia dụng nhà bếp.`;
+    }
+
+    const result = { ok: days.length > 0, lat, lng, label, isDefault, days, retailHint };
+    if (result.ok) {
+      workerWeather7DayCache.set(cacheKey, { data: result, ts: Date.now() });
+    }
+    return result;
+  } catch {
+    return { ok: false, lat, lng, label, isDefault, days: [], retailHint: "" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function formatWeather7DaysSectionWorker(weather) {
+  const label = String(weather?.label || DEFAULT_WEATHER_LOCATION.label).trim();
+  const days = Array.isArray(weather?.days) ? weather.days : [];
+  if (!days.length) {
+    return [
+      `🌦️ 1. DỰ BÁO THỜI TIẾT 7 NGÀY TỚI — ${label.toUpperCase()}`,
+      `• Tạm thời chưa lấy được dữ liệu dự báo thời tiết cho ${label}.`,
+    ].join("\n");
+  }
+  const lines = [
+    `🌦️ 1. DỰ BÁO THỜI TIẾT 7 NGÀY TỚI — ${label.toUpperCase()}`,
+    ...days.map((d, idx) => {
+      const tag = idx === 0 ? " (Hôm nay)" : idx === 1 ? " (Ngày mai)" : "";
+      const temp = d.tMin !== null && d.tMax !== null ? `${d.tMin}–${d.tMax}°C` : "--°C";
+      const rainPart =
+        d.rainMm >= 0.2 || d.rainProb >= 30
+          ? ` · Mưa ${d.rainProb}%${d.rainMm >= 0.2 ? ` (${d.rainMm}mm)` : ""}`
+          : " · Ít khả năng mưa";
+      return `• ${d.dayLabel}${tag}: ${d.icon} ${d.desc} · ${temp}${rainPart}`;
+    }),
+  ];
+  if (weather?.retailHint) {
+    lines.push(`• 💡 Gợi ý đẩy hàng theo thời tiết: ${weather.retailHint}`);
+  }
+  return lines.join("\n");
+}
+
+function replaceOrPrependWeatherBlock(noiDung, weatherBlock) {
+  const text = String(noiDung || "").trim();
+  if (!text || !weatherBlock) return text;
+  const existingRe = /(^|\n)(?:\*\*|#{1,3}\s*)?🌦️\s*1\.\s*DỰ BÁO THỜI TIẾT[\s\S]*?(?=\n\s*(?:\*\*|#{1,3}\s*)?(?:⚔️|📱|🌍|🔥|🛡️)\s*\d+\.)/u;
+  if (existingRe.test(text)) {
+    return text.replace(existingRe, (_, prefix) => `${prefix}${weatherBlock}\n`);
+  }
+  const existingTailRe = /(^|\n)(?:\*\*|#{1,3}\s*)?🌦️\s*1\.\s*DỰ BÁO THỜI TIẾT[\s\S]*$/u;
+  if (existingTailRe.test(text)) {
+    return text.replace(existingTailRe, (_, prefix) => `${prefix}${weatherBlock}`);
+  }
+  // Bản tin 5 mục cũ chưa có mục thời tiết -> tăng số mục 1..5 thành 2..6 rồi chèn mục 1 Thời tiết ngay đầu
+  let renumbered = text
+    .replace(/🛡️\s*5\./gu, "🛡️ 6.")
+    .replace(/🔥\s*4\./gu, "🔥 5.")
+    .replace(/🌍\s*3\./gu, "🌍 4.")
+    .replace(/📱\s*2\./gu, "📱 3.")
+    .replace(/⚔️\s*1\./gu, "⚔️ 2.");
+  const leadMatch = /^((?:📅|☀️)[^\n]+\n+)/u.exec(renumbered);
+  if (leadMatch) {
+    return `${leadMatch[1].trimEnd()}\n\n${weatherBlock}\n\n${renumbered.slice(leadMatch[0].length).trimStart()}`;
+  }
+  return `${weatherBlock}\n\n${renumbered}`;
+}
+
+async function applyAreaMapWeatherToBriefingRow(row, mapLoc) {
+  if (!row?.noi_dung) return row;
+  const loc = mapLoc || DEFAULT_WEATHER_LOCATION;
+  const coord = extractValidCoord(loc);
+  const lat = coord ? coord.lat : DEFAULT_WEATHER_LOCATION.lat;
+  const lng = coord ? coord.lng : DEFAULT_WEATHER_LOCATION.lng;
+  const isDefault = !coord || Boolean(loc?.isDefault);
+  const targetLabel = isDefault
+    ? DEFAULT_WEATHER_LOCATION.label
+    : await resolveCleanLocationLabelWorker(lat, lng, loc?.label || loc?.ten || "");
+
+  const hdrMatch = /🌦️\s*1\.\s*DỰ BÁO THỜI TIẾT 7 NGÀY TỚI\s*[—–-]\s*([^\n]+)/iu.exec(String(row.noi_dung));
+  if (hdrMatch) {
+    const existingNorm = normalizeWeatherHeaderLabelWorker(hdrMatch[1].replace(/\*\*/g, ""));
+    const targetNorm = normalizeWeatherHeaderLabelWorker(targetLabel);
+    if (existingNorm && targetNorm && existingNorm === targetNorm) {
+      return { ...row, weather_location: targetLabel };
+    }
+  }
+
+  const weather = await fetchWeather7DaysWorker({ ...loc, lat, lng, label: targetLabel, isDefault });
+  if (!weather.ok) return row;
+  const weatherBlock = formatWeather7DaysSectionWorker(weather);
+  return {
+    ...row,
+    noi_dung: replaceOrPrependWeatherBlock(row.noi_dung, weatherBlock),
+    weather_location: weather.label,
+  };
+}
+
+async function fetchMorningNewsDigest(options = {}) {
+  const mapLocation = options?.mapLocation || null;
   const gnews = (q) => `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=vi&gl=VN&ceid=VN:vi`;
   const feedDefs = [
+    // Nhóm 0: Đối thủ cạnh tranh TẠI QUẢNG NGÃI & khu vực Miền Trung (14 ngày gần nhất)
+    {
+      group: "localCompetitors",
+      label: "Đối thủ tại Quảng Ngãi",
+      max: 8,
+      url: gnews('("Quảng Ngãi") ("FPT Shop" OR "Điện Máy Chợ Lớn" OR "Điện máy Nguyễn Kim" OR "MediaMart" OR "CellphoneS" OR "Viettel Store" OR "Hoàng Hà Mobile" OR "Di Động Việt" OR "Điện Máy Xanh" OR "Siêu thị điện máy") when:14d'),
+    },
+    {
+      group: "localCompetitors",
+      label: "Khuyến mãi Điện máy Quảng Ngãi / Miền Trung",
+      max: 8,
+      url: gnews('("Quảng Ngãi" OR "Miền Trung") (khuyến mãi OR giảm giá OR khai trương OR xả kho OR ưu đãi) ("điện máy" OR "gia dụng" OR "FPT Shop" OR "Điện Máy Chợ Lớn" OR "CellphoneS" OR "Viettel Store" OR "iPhone" OR "tivi" OR "tủ lạnh") when:14d'),
+    },
     // Nhóm 1 (Trọng tâm số 1): Đối thủ cạnh tranh FPT Shop, Điện Máy Chợ Lớn, MediaMart, Nguyễn Kim, CellphoneS, Viettel Store...
     {
       group: "competitors",
@@ -1815,13 +2212,18 @@ async function fetchMorningNewsDigest() {
     },
   ];
 
-  const settled = await Promise.allSettled(feedDefs.map((f) => fetchSingleRss(f.url, f.label, f.max)));
-  const buckets = { competitors: [], tech: [], world: [], trends: [] };
+  const [weather, settled] = await Promise.all([
+    fetchWeather7DaysWorker(mapLocation),
+    Promise.allSettled(feedDefs.map((f) => fetchSingleRss(f.url, f.label, f.max))),
+  ]);
+  const buckets = { localCompetitors: [], competitors: [], tech: [], world: [], trends: [] };
   const seen = new Set();
+  const junkCompetitorRe = /nguyễn kim vang|nguyễn kim quy|nguyễn kim thảo|truy nã|khởi tố|bắt giam/i;
   settled.forEach((res, idx) => {
     if (res.status !== "fulfilled" || !Array.isArray(res.value)) return;
     const grp = feedDefs[idx].group;
     for (const item of res.value) {
+      if ((grp === "competitors" || grp === "localCompetitors") && junkCompetitorRe.test(item.title)) continue;
       const k = item.title.toLowerCase().slice(0, 75);
       if (seen.has(k)) continue;
       seen.add(k);
@@ -1829,11 +2231,18 @@ async function fetchMorningNewsDigest() {
     }
   });
   return {
+    weather,
+    localCompetitors: buckets.localCompetitors.slice(0, 12),
     competitors: buckets.competitors.slice(0, 28),
     tech: buckets.tech.slice(0, 16),
     world: buckets.world.slice(0, 16),
     trends: buckets.trends.slice(0, 12),
-    total: buckets.competitors.length + buckets.tech.length + buckets.world.length + buckets.trends.length,
+    total:
+      buckets.localCompetitors.length +
+      buckets.competitors.length +
+      buckets.tech.length +
+      buckets.world.length +
+      buckets.trends.length,
   };
 }
 
@@ -1869,6 +2278,8 @@ async function collectSystemGeminiKeys(db, env) {
 }
 
 function buildMorningBriefingPrompt(ngayVN, digest) {
+  const weatherLabel = digest?.weather?.label || DEFAULT_WEATHER_LOCATION.label;
+  const weatherBlock = formatWeather7DaysSectionWorker(digest?.weather);
   const formatList = (arr) =>
     (Array.isArray(arr) ? arr : [])
       .map((it, i) => {
@@ -1884,26 +2295,32 @@ function buildMorningBriefingPrompt(ngayVN, digest) {
       .join("\n");
 
   return [
-    `Bạn là **Chuyên gia Tình báo Thị trường & Đối thủ Cạnh tranh** phục vụ Quản lý và Nhân viên siêu thị Điện Máy Xanh (ĐMX). Hôm nay là ngày ${ngayVN} (bản tin 07:30 sáng).`,
-    "Dựa HOÀN TOÀN vào danh sách tin tức & xu hướng thực tế mới cào bên dưới (TUYỆT ĐỐI KHÔNG bịa sự kiện, không bịa giá bán hay tên sản phẩm không có trong nguồn), hãy biên tập thành **Bản tin Sáng 07:30 — Trọng tâm Đối thủ Cạnh tranh & Thị trường** theo đúng 5 phần sau:",
+    `Bạn là **Chuyên gia Tình báo Thị trường & Đối thủ Cạnh tranh** phục vụ Quản lý và Nhân viên siêu thị Điện Máy Xanh (ĐMX) khu vực ${weatherLabel}. Hôm nay là ngày ${ngayVN} (bản tin 07:30 sáng).`,
+    "Dựa HOÀN TOÀN vào dữ liệu thời tiết & danh sách tin tức mới cào bên dưới (TUYỆT ĐỐI KHÔNG bịa sự kiện, không bịa giá bán hay chương trình khuyến mãi không có trong nguồn), hãy biên tập thành **Bản tin Sáng 07:30 — Thời tiết 7 ngày, Đối thủ Quảng Ngãi & Thị trường** theo đúng cấu trúc dưới đây (Mục 1 Thời tiết đã được hệ thống gắn cố định ở trên, bạn CHỈ viết từ Mục 2 đến Mục 6):",
     "",
-    "⚔️ 1. ĐIỂM NÓNG ĐỐI THỦ CẠNH TRANH (FPT SHOP, ĐIỆN MÁY CHỢ LỚN, CELLPHONES, MEDIAMART, VIETTEL STORE, NGUYỄN KIM...)",
-    "- TRỌNG TÂM SỐ 1: Chọn lọc 6–8 động thái đáng gờm nhất từ FPT Shop / FPT Retail, Điện Máy Chợ Lớn, MediaMart, Nguyễn Kim, Điện Máy HC, CellphoneS, Viettel Store, Hoàng Hà Mobile, Di Động Việt, Phong Vũ và sàn Shopee / TikTok Shop.",
-    "- Nêu rõ đối thủ nào đang giảm sâu/xả kho/tặng quà/trả góp ngành hàng gì, kèm đối chiếu ngắn động thái mới nhất của ĐMX / MWG (nếu có).",
+    "⚔️ 2. ĐIỂM NÓNG ĐỐI THỦ CẠNH TRANH (QUẢNG NGÃI & TOÀN QUỐC)",
+    "- TRƯỚC TIÊN (Quảng Ngãi): Nếu nguồn tin địa phương Quảng Ngãi có CTKM / khai trương / xả kho của FPT Shop, Điện Máy Chợ Lớn, MediaMart, Nguyễn Kim, CellphoneS, Viettel Store... tại Quảng Ngãi thì đưa lên đầu với nhãn [Quảng Ngãi]. Nếu không có tin riêng cấp tỉnh trong 14 ngày, ghi thẳng 1 dòng trung thực rằng chưa ghi nhận CTKM báo chí riêng tại Quảng Ngãi trong 14 ngày qua (các chuỗi áp dụng chung CTKM toàn quốc bên dưới).",
+    "- TIẾP THEO (Toàn quốc — áp dụng tại cửa hàng Quảng Ngãi): Chọn lọc 6–8 động thái đáng gờm nhất từ FPT Shop / FPT Retail, Điện Máy Chợ Lớn, MediaMart, Nguyễn Kim, Điện Máy HC, CellphoneS, Viettel Store, Hoàng Hà Mobile, Di Động Việt, Phong Vũ và sàn Shopee / TikTok Shop.",
     "",
-    "📱 2. CÔNG NGHỆ, GIA DỤNG & SẢN PHẨM MỚI NỔI BẬT",
+    "📱 3. CÔNG NGHỆ, GIA DỤNG & SẢN PHẨM MỚI NỔI BẬT",
     "- Chọn lọc 3–4 tin mới nhất về smartphone, TV, tủ lạnh, máy giặt, điều hòa, gia dụng ảnh hưởng sức mua.",
     "",
-    "🌍 3. THỜI SỰ NỔI BẬT HÔM QUA — KINH TẾ, XÃ HỘI & THẾ GIỚI",
+    "🌍 4. THỜI SỰ NỔI BẬT HÔM QUA — KINH TẾ, XÃ HỘI & THẾ GIỚI",
     "- Chọn lọc 3–4 sự kiện vĩ mô, kinh tế, tiêu dùng, xã hội nổi bật nhất.",
     "",
-    "🔥 4. TOP TRENDING & HOT SEARCH VIỆT NAM",
+    "🔥 5. TOP TRENDING & HOT SEARCH VIỆT NAM",
     "- Tóm tắt 4–5 từ khóa Hot Search Google VN (ghi rõ lượng tìm kiếm nếu có) và chủ đề đang viral MXH.",
     "",
-    "🛡️ 5. CHIẾN THUẬT PHẢN ĐÒN & TƯ VẤN TẠI QUẦY CHO ĐỘI NGŨ ĐMX HÔM NAY",
-    "- Đưa 3–4 gợi ý thực chiến đối ứng trực tiếp CTKM đối thủ ở Mục 1 (kịch bản giữ khách so giá, ý tưởng bài đăng Facebook/Zalo/TikTok, trọng tâm họp đầu ca).",
+    "🛡️ 6. CHIẾN THUẬT PHẢN ĐÒN & ĐẨY HÀNG THEO THỜI TIẾT CHO ĐỘI NGŨ ĐMX HÔM NAY",
+    "- Đưa 3–4 gợi ý thực chiến kết hợp trực tiếp THỜI TIẾT 7 NGÀY TỚI tại khu vực siêu thị và CTKM đối thủ ở Mục 2.",
     "",
-    "=== NGUỒN TIN ĐỐI THỦ CẠNH TRANH & BÁN LẺ ĐIỆN MÁY (ƯU TIÊN SỐ 1) ===",
+    "=== THÔNG TIN THỜI TIẾT 7 NGÀY ĐỂ THAM CHIẾU CHO MỤC 6 ===",
+    weatherBlock,
+    "",
+    "=== NGUỒN TIN KHUYẾN MÃI & ĐỐI THỦ TẠI QUẢNG NGÃI / MIỀN TRUNG ===",
+    formatList(digest.localCompetitors) || "(Chưa ghi nhận tin khuyến mãi riêng cấp tỉnh Quảng Ngãi trong 14 ngày gần nhất)",
+    "",
+    "=== NGUỒN TIN ĐỐI THỦ CẠNH TRANH & BÁN LẺ ĐIỆN MÁY TOÀN QUỐC (ƯU TIÊN SỐ 1) ===",
     formatList(digest.competitors) || "(Không có dữ liệu)",
     "",
     "=== NGUỒN TIN CÔNG NGHỆ & GIA DỤNG ===",
@@ -1915,7 +2332,7 @@ function buildMorningBriefingPrompt(ngayVN, digest) {
     "=== NGUỒN HOT SEARCH GOOGLE VN & XU HƯỚNG MXH ===",
     formatList(digest.trends) || "(Không có dữ liệu)",
     "",
-    "Yêu cầu định dạng: Tiếng Việt sắc bén, thực chiến, dùng gạch đầu dòng (•), KHÔNG dùng bảng Markdown, KHÔNG tự nhận là AI, độ dài khoảng 600–850 từ.",
+    "Yêu cầu định dạng: Tiếng Việt sắc bén, thực chiến, dùng gạch đầu dòng (•), KHÔNG dùng bảng Markdown, KHÔNG lặp lại Mục 1 Thời tiết, KHÔNG tự nhận là AI, độ dài khoảng 650–900 từ.",
   ].join("\n");
 }
 
@@ -1927,22 +2344,31 @@ function buildMorningBriefingFallback(ngayVN, digest) {
       }
       return `• ${it.title} (${it.source})`;
     });
+  const localLines = sec(digest.localCompetitors, 4);
+  const compLines = sec(digest.competitors, 8);
+  const weatherBlock = formatWeather7DaysSectionWorker(digest?.weather);
   return [
     `☀️ BẢN TIN SÁNG 07:30 — NGÀY ${ngayVN}`,
     "",
-    "⚔️ 1. ĐIỂM NÓNG ĐỐI THỦ CẠNH TRANH (FPT SHOP, ĐM CHỢ LỚN, CELLPHONES, MEDIAMART...)",
-    ...(sec(digest.competitors, 8).length ? sec(digest.competitors, 8) : ["• Đang cập nhật chương trình khuyến mãi & động thái đối thủ bán lẻ."]),
+    weatherBlock,
     "",
-    "📱 2. CÔNG NGHỆ, GIA DỤNG & SẢN PHẨM MỚI",
+    "⚔️ 2. ĐIỂM NÓNG ĐỐI THỦ CẠNH TRANH (QUẢNG NGÃI & TOÀN QUỐC)",
+    ...(localLines.length
+      ? localLines.map((l) => l.replace(/^•\s*/, "• [Quảng Ngãi] "))
+      : ["• [Quảng Ngãi] Chưa ghi nhận tin khuyến mãi báo chí riêng cấp tỉnh trong 14 ngày qua — theo sát CTKM toàn quốc của các chuỗi dưới đây."]),
+    ...(compLines.length ? compLines : ["• Đang cập nhật chương trình khuyến mãi & động thái đối thủ bán lẻ."]),
+    "",
+    "📱 3. CÔNG NGHỆ, GIA DỤNG & SẢN PHẨM MỚI",
     ...(sec(digest.tech, 4).length ? sec(digest.tech, 4) : ["• Đang cập nhật tin công nghệ & điện máy mới nhất."]),
     "",
-    "🌍 3. THỜI SỰ NỔI BẬT HÔM QUA — KINH TẾ, XÃ HỘI & THẾ GIỚI",
+    "🌍 4. THỜI SỰ NỔI BẬT HÔM QUA — KINH TẾ, XÃ HỘI & THẾ GIỚI",
     ...(sec(digest.world, 4).length ? sec(digest.world, 4) : ["• Đang cập nhật điểm tin thời sự nổi bật."]),
     "",
-    "🔥 4. TOP TRENDING & HOT SEARCH VIỆT NAM",
+    "🔥 5. TOP TRENDING & HOT SEARCH VIỆT NAM",
     ...(sec(digest.trends, 5, true).length ? sec(digest.trends, 5, true) : ["• Đang cập nhật từ khóa tìm kiếm nổi bật tại Việt Nam."]),
     "",
-    "🛡️ 5. CHIẾN THUẬT PHẢN ĐÒN CHO ĐỘI NGŨ ĐMX HÔM NAY",
+    "🛡️ 6. CHIẾN THUẬT PHẢN ĐÒN & ĐẨY HÀNG THEO THỜI TIẾT HÔM NAY",
+    ...(digest?.weather?.retailHint ? [`• ${digest.weather.retailHint}`] : []),
     "• Phổ biến ngay đầu ca các đợt giảm giá/xả kho của FPT Shop, Điện Máy Chợ Lớn, CellphoneS, MediaMart để nhân viên chủ động tư vấn lợi thế giao lắp nhanh, bảo hành tận nhà và trả chậm 0% tại ĐMX.",
     "• Đẩy bài đăng Facebook/Zalo/TikTok đánh trực diện nhóm hàng đối thủ đang chạy khuyến mãi mạnh trong tuần này.",
   ].join("\n");
@@ -2005,7 +2431,9 @@ async function taoVaThongBaoBanTinSang(env, options = {}) {
     if (existing?.noi_dung) return existing;
   }
 
-  const digest = await fetchMorningNewsDigest();
+  const mapLocation = await resolveAreaMapLocationForWeather(db, options?.tenantId || "");
+  const digest = await fetchMorningNewsDigest({ mapLocation });
+  const weatherBlock = formatWeather7DaysSectionWorker(digest.weather);
   const apiKeys = await collectSystemGeminiKeys(db, env);
   let noiDung = "";
   let nguon = "rss_digest";
@@ -2054,7 +2482,7 @@ async function taoVaThongBaoBanTinSang(env, options = {}) {
               .join("\n")
               .trim();
             if (txt.length >= 200) {
-              noiDung = txt;
+              noiDung = /🌦️\s*1\.\s*DỰ BÁO THỜI TIẾT/iu.test(txt) ? txt : `${weatherBlock}\n\n${txt}`;
               nguon = `gemini:${model}`;
               break outer;
             }
@@ -2106,7 +2534,7 @@ async function taoVaThongBaoBanTinSang(env, options = {}) {
 }
 
 async function layBanTinSangHienTai(env, options = {}) {
-  const { ngay = "", autoGenerate = false } = options || {};
+  const { ngay = "", autoGenerate = false, tenantId = "" } = options || {};
   const db = getDb(env);
   await ensureMorningBriefingTable(db);
   await ensureAiReportJobsTable(db);
@@ -2128,6 +2556,7 @@ async function layBanTinSangHienTai(env, options = {}) {
       const enq = await enqueueAiReportJob(env, {
         loai: "morning_briefing",
         ngay: todayYmd,
+        tenantId,
         force: false,
         notifyPush: true,
       });
@@ -2152,6 +2581,11 @@ async function layBanTinSangHienTai(env, options = {}) {
     row = await db
       .prepare("SELECT ngay, tieu_de, noi_dung, tom_tat, nguon, so_tin, tao_luc, ngay_cap_nhat FROM dmx_ban_tin_sang ORDER BY ngay DESC LIMIT 1")
       .first();
+  }
+
+  if (row?.noi_dung) {
+    const mapLoc = await resolveAreaMapLocationForWeather(db, tenantId);
+    row = await applyAreaMapWeatherToBriefingRow(row, mapLoc);
   }
 
   return {
@@ -7839,7 +8273,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
     if (path === "/api/dmx/morning-briefing" && method === "GET") {
       const ngayParam = String(url.searchParams.get("ngay") || "").trim();
       const autoParam = url.searchParams.get("auto") === "1";
-      const data = await layBanTinSangHienTai(env, { ngay: ngayParam, autoGenerate: autoParam });
+      const data = await layBanTinSangHienTai(env, { ngay: ngayParam, autoGenerate: autoParam, tenantId: user.username });
       return jsonResponse({ ok: true, ...data });
     }
 
@@ -7847,6 +8281,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
         const enq = await enqueueAiReportJob(env, {
           loai: "morning_briefing",
           requesterUserId: user.id,
+          tenantId: user.username,
           sourceClient: "ios_app",
           force: true,
           notifyPush: false,
@@ -7882,6 +8317,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
           loai,
           nguoiDungId: ownerUid,
           requesterUserId: user.id,
+          tenantId: user.username,
           sourceClient: "ios_app",
           sieuThiId: sid,
           tenSieuThi: tenST,
@@ -7919,7 +8355,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
         const ngayParam = String(url.searchParams.get("ngay") || layGioVietNam().ngay).trim();
         const activeCutoff = new Date(Date.now() - 3 * 60 * 1000).toISOString();
         if (loai === "morning_briefing") {
-          const data = await layBanTinSangHienTai(env, { ngay: ngayParam, autoGenerate: false });
+          const data = await layBanTinSangHienTai(env, { ngay: ngayParam, autoGenerate: false, tenantId: user.username });
           return jsonResponse({ ok: true, ...data });
         }
         const reqSid = String(url.searchParams.get("sieu_thi_id") || request.headers.get("x-dmx-store-id") || "").trim();
@@ -11211,14 +11647,17 @@ async function handleWebHubBridgeApi(request, env, url) {
       if (action === "morning_briefing_get") {
         const ngayParam = String(body?.ngay || "").trim();
         const autoParam = Boolean(body?.auto);
-        const data = await layBanTinSangHienTai(env, { ngay: ngayParam, autoGenerate: autoParam });
+        const tenantParam = String(body?.tenant_id || "").trim();
+        const data = await layBanTinSangHienTai(env, { ngay: ngayParam, autoGenerate: autoParam, tenantId: tenantParam });
         return jsonResponse({ ok: true, ...data });
       }
 
       if (action === "morning_briefing_generate") {
         const notifyPush = Boolean(body?.notify_push);
+        const tenantParam = String(body?.tenant_id || "").trim();
         const enq = await enqueueAiReportJob(env, {
           loai: "morning_briefing",
+          tenantId: tenantParam,
           force: true,
           notifyPush,
         });

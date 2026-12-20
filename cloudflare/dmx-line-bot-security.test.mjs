@@ -3740,3 +3740,199 @@ test("Bot OA text reports prioritize dmx_sieu_thi.ten_sieu_thi over scraped thon
     globalThis.fetch = oldFetch;
   }
 });
+
+test("Morning briefing resolves Area Map location (with default Phường Cẩm Thành, Tỉnh Quảng Ngãi) and customizes 7-day weather per store", async () => {
+  const DB = createTestD1();
+  const SYNC_SECRET = "sync-secret-morning-weather-2026";
+  const env = {
+    DB,
+    JWT_SECRET,
+    VPS_R2_UPLOAD_SECRET: VPS_SECRET,
+    DMX_SYNC_SECRET: SYNC_SECRET,
+    DMX_ADMIN_INIT_PASS: "Admin#2026",
+  };
+
+  DB.sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS map_workspace_state (
+      tenant_id TEXT PRIMARY KEY,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      updated_by INTEGER,
+      updated_by_name TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT ''
+    );
+  `);
+
+  const admin = (await loginAs(env, "duongnt", "Admin#2026")).data;
+  const createKiet = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${admin.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ ten_dang_nhap: "kiet", mat_khau: "Kiet#2026", la_admin: false }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(createKiet.status, 201);
+  const kiet = (await loginAs(env, "kiet", "Kiet#2026")).data;
+
+  // Lưu tọa độ Bản đồ khu vực cho tài khoản kiet (Di Lăng, Sơn Hà, Quảng Ngãi); duongnt không có bản đồ -> mặc định Phường Cẩm Thành
+  await DB.prepare("INSERT INTO map_workspace_state (tenant_id, payload_json, updated_at) VALUES (?, ?, ?)")
+    .bind(
+      "kiet",
+      JSON.stringify({
+        center: { lat: 15.045677, lng: 108.470959, ten: "Điểm quét (15.0457, 108.4710)" },
+        saved_stores: [{ id: "st-dl", ten: "ĐMX Di Lăng, Sơn Hà, Quảng Ngãi", lat: 15.045677, lng: 108.470959 }],
+        selected_store_ids: ["st-dl"],
+        places: [
+          { ten: "FPT Shop Di Lăng", category: "doi_thu", lat: 15.046, lng: 108.471 },
+          { ten: "Chợ Di Lăng", category: "cho", lat: 15.045, lng: 108.47 },
+        ],
+      }),
+      new Date().toISOString()
+    )
+    .run();
+
+  // 1. duongnt (chưa cấu hình Bản đồ khu vực) tạo bản tin -> payload.map_location mặc định Phường Cẩm Thành, Tỉnh Quảng Ngãi
+  const genAdminRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/morning-briefing/generate", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${admin.access_token}` },
+    }),
+    env,
+    {}
+  );
+  assert.equal(genAdminRes.status, 200);
+
+  const claim1Res = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/vps/ai-jobs/claim", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${VPS_SECRET}` },
+    }),
+    env,
+    {}
+  );
+  const claim1 = await claim1Res.json();
+  assert.equal(claim1.job.loai, "morning_briefing");
+  assert.equal(claim1.job.payload.map_location.label, "Phường Cẩm Thành, Tỉnh Quảng Ngãi");
+  assert.equal(claim1.job.payload.map_location.isDefault, true);
+
+  // VPS hoàn tất bản tin sáng chuẩn (khu vực mặc định Phường Cẩm Thành)
+  const complete1Res = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/vps/ai-jobs/complete", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${VPS_SECRET}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: claim1.job.id,
+        status: "done",
+        tieu_de: "☀️ Bản tin Sáng 07:30 — 20/12/2026",
+        noi_dung: [
+          "📅 Tổng hợp theo giờ thực tế: 07:30 20/12/2026",
+          "",
+          "🌦️ 1. DỰ BÁO THỜI TIẾT 7 NGÀY TỚI — PHƯỜNG CẨM THÀNH, TỈNH QUẢNG NGÃI",
+          "• CN 20/12 (Hôm nay): 🌧️ Mưa to · 20–24°C · Mưa 95% (20.1mm)",
+          "",
+          "⚔️ 2. ĐIỂM NÓNG ĐỐI THỦ CẠNH TRANH (QUẢNG NGÃI & TOÀN QUỐC)",
+          "• [Quảng Ngãi] FPT Shop Quảng Ngãi xả kho gia dụng cuối năm.",
+        ].join("\n"),
+        tom_tat: "Thời tiết Cẩm Thành & Đối thủ Quảng Ngãi",
+        nguon: "VPS Gemini",
+        so_tin: 10,
+      }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(complete1Res.status, 200);
+
+  // 2. kiet yêu cầu tạo bản tin -> payload.map_location lấy đúng tọa độ & đối thủ từ Bản đồ khu vực của kiet
+  const genKietRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/morning-briefing/generate", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${kiet.access_token}` },
+    }),
+    env,
+    {}
+  );
+  assert.equal(genKietRes.status, 200);
+
+  const claim2 = await (
+    await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/vps/ai-jobs/claim", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${VPS_SECRET}` },
+      }),
+      env,
+      {}
+    )
+  ).json();
+  assert.equal(claim2.job.payload.map_location.label, "ĐMX Di Lăng, Sơn Hà, Quảng Ngãi");
+  assert.equal(claim2.job.payload.map_location.isDefault, false);
+  assert.deepEqual(claim2.job.payload.map_location.nearbyCompetitors, ["FPT Shop Di Lăng"]);
+
+  // 3. Khi đọc Bản tin sáng: duongnt khớp sẵn Cẩm Thành (0 gọi Open-Meteo), còn kiet tự động đổi Mục 1 sang thời tiết 7 ngày của Di Lăng!
+  let openMeteoCalls = 0;
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const u = new URL(typeof input === "string" ? input : input.url);
+    if (u.hostname === "api.open-meteo.com") {
+      openMeteoCalls += 1;
+      return Response.json({
+        daily: {
+          time: ["2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26"],
+          weather_code: [65, 61, 3, 2, 1, 80, 63],
+          temperature_2m_min: [18, 17, 18, 19, 19, 18, 17],
+          temperature_2m_max: [22, 23, 25, 26, 27, 24, 22],
+          precipitation_probability_max: [90, 70, 20, 15, 10, 65, 85],
+          precipitation_sum: [24.2, 6.5, 0, 0, 0, 4.1, 16.0],
+          wind_speed_10m_max: [18, 15, 12, 11, 10, 14, 19],
+        },
+      });
+    }
+    throw new Error(`Unexpected external fetch: ${u.toString()}`);
+  };
+
+  try {
+    const getAdmin = await (
+      await worker.fetch(
+        new Request("https://dmx-line-bot.example/api/dmx/morning-briefing", {
+          headers: { Authorization: `Bearer ${admin.access_token}` },
+        }),
+        env,
+        {}
+      )
+    ).json();
+    assert.equal(openMeteoCalls, 0, "Matching default location must not call Open-Meteo");
+    assert.match(getAdmin.briefing.noi_dung, /DỰ BÁO THỜI TIẾT 7 NGÀY TỚI — PHƯỜNG CẨM THÀNH, TỈNH QUẢNG NGÃI/);
+
+    const getKiet = await (
+      await worker.fetch(
+        new Request("https://dmx-line-bot.example/api/dmx/morning-briefing", {
+          headers: { Authorization: `Bearer ${kiet.access_token}` },
+        }),
+        env,
+        {}
+      )
+    ).json();
+    assert.equal(openMeteoCalls, 1, "Custom Area Map location must fetch 7-day weather once");
+    assert.match(getKiet.briefing.noi_dung, /DỰ BÁO THỜI TIẾT 7 NGÀY TỚI — ĐMX DI LĂNG, SƠN HÀ, QUẢNG NGÃI/);
+    assert.match(getKiet.briefing.noi_dung, /18–22°C/);
+    assert.match(getKiet.briefing.noi_dung, /⚔️ 2\. ĐIỂM NÓNG ĐỐI THỦ CẠNH TRANH/);
+
+    // Web Hub bridge cũng truyền tenant_id="kiet" -> dùng cache Open-Meteo (không gọi lại lần 2)
+    const bridgeKiet = await (
+      await worker.fetch(
+        new Request("https://dmx-line-bot.example/api/dmx/web-hub/bridge", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${SYNC_SECRET}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "morning_briefing_get", tenant_id: "kiet" }),
+        }),
+        env,
+        {}
+      )
+    ).json();
+    assert.equal(openMeteoCalls, 1, "Second request for same Area Map location must use 2h cache");
+    assert.match(bridgeKiet.briefing.noi_dung, /DỰ BÁO THỜI TIẾT 7 NGÀY TỚI — ĐMX DI LĂNG, SƠN HÀ, QUẢNG NGÃI/);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});

@@ -1,4 +1,5 @@
 import { DEFAULT_DMX_WORKER_URL, isSuperAdminUser, jsonResponse, requireAuth } from '../../_lib/auth.js';
+import { getUserTenantId, normalizeTenantId } from '../../_lib/tenant.js';
 
 function getWorkerBridgeCfg(env) {
   const workerBase = String(env.DMX_WORKER_URL || env.DMX_SYNC_WORKER_URL || DEFAULT_DMX_WORKER_URL)
@@ -47,6 +48,8 @@ export async function onRequestGet(context) {
 
   const ngay = String(url.searchParams.get('ngay') || '').trim();
   const auto = url.searchParams.get('auto') === '1';
+  const reqTenant = String(url.searchParams.get('tenant') || '').trim();
+  const tenantId = isSuperAdminUser(auth.user) && reqTenant ? normalizeTenantId(reqTenant) : getUserTenantId(auth.user);
 
   const resp = await fetch(`${workerBase}/api/dmx/web-hub/bridge`, {
     method: 'POST',
@@ -58,6 +61,7 @@ export async function onRequestGet(context) {
       action: 'morning_briefing_get',
       ngay,
       auto,
+      tenant_id: tenantId,
     }),
   });
   const data = await resp.json().catch(() => ({}));
@@ -85,6 +89,8 @@ export async function onRequestPost(context) {
 
   const body = await request.json().catch(() => ({}));
   const notifyPush = Boolean(body?.notify_push && isAdmin);
+  const reqTenant = String(body?.tenant_id || '').trim();
+  const tenantId = isSuperAdminUser(user) && reqTenant ? normalizeTenantId(reqTenant) : getUserTenantId(user);
 
   const resp = await fetch(`${workerBase}/api/dmx/web-hub/bridge`, {
     method: 'POST',
@@ -95,6 +101,7 @@ export async function onRequestPost(context) {
     body: JSON.stringify({
       action: 'morning_briefing_generate',
       notify_push: notifyPush,
+      tenant_id: tenantId,
     }),
   });
   const data = await resp.json().catch(() => ({}));
