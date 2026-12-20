@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v102-subj-row-shrink-fix';
+const CACHE_NAME = 'dmx275-pwa-v103-mobile-health-event-fix';
 const APP_SHELL = [
   '/',
   '/index.html',

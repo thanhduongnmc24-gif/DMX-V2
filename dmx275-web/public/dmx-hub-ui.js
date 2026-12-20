@@ -2114,9 +2114,9 @@
     const C = window.DMXHubCore;
     const subNav = `
       <div class="hub-pill-tabs">
-        <button type="button" class="hub-pill-tab${hubState.staffSubTab === 'ranking' ? ' active' : ''}" data-staff-sub="ranking">${ico('trophy')} Bảng Xếp Hạng NV</button>
-        ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.staffSubTab === 'health' ? ' active' : ''}" data-staff-sub="health">${ico('heart')} Sức Khỏe Đội Ngũ</button>` : ''}
-        ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.staffSubTab === 'event' ? ' active' : ''}" data-staff-sub="event">${ico('target')} Event Nhân Viên</button>` : ''}
+        <button type="button" class="hub-pill-tab${hubState.staffSubTab === 'ranking' ? ' active' : ''}" data-staff-sub="ranking">${ico('trophy')} ${isPC ? 'Bảng Xếp Hạng NV' : 'BXH NV'}</button>
+        ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.staffSubTab === 'health' ? ' active' : ''}" data-staff-sub="health">${ico('heart')} ${isPC ? 'Sức Khỏe Đội Ngũ' : 'Sức Khỏe'}</button>` : ''}
+        ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.staffSubTab === 'event' ? ' active' : ''}" data-staff-sub="event">${ico('target')} ${isPC ? 'Event Nhân Viên' : 'Event'}</button>` : ''}
       </div>
     `;
 
@@ -2184,62 +2184,104 @@
 
       return `
         ${subNav}
-        <div class="hub-card">
+        <div class="hub-card hub-event-card">
           <div class="hub-card-head">
-            <div>
-              <h3>🎯 Bảng Xếp Hạng Doanh Thu Event Nhân Viên</h3>
-              <span class="muted">Cộng dồn tự động từ Doanh thu Realtime nhân viên trong khoảng ngày Event</span>
+            <div style="min-width:0;flex:1">
+              <h3>🎯 Event Nhân Viên</h3>
+              <span class="muted">Cộng dồn DT Realtime theo khoảng ngày Event</span>
             </div>
-            <div class="hub-btn-row">
+            <div class="hub-btn-row hub-event-controls">
               ${
                 events.length
-                  ? `<select id="hub-event-select" class="hub-select">
+                  ? `<select id="hub-event-select" class="hub-select hub-event-select">
                       ${events.map((e) => `<option value="${esc(e.id)}"${e.id === activeEv?.id ? ' selected' : ''}>${esc(e.tenEvent)} (${esc(e.ngayBatDau)} → ${esc(e.ngayKetThuc)})</option>`).join('')}
                      </select>`
                   : ''
               }
-              <button type="button" class="btn btn-primary btn-sm" id="btn-hub-create-event">+ Tạo đợt Event</button>
-              ${activeEv ? `<button type="button" class="btn btn-danger-outline btn-sm" id="btn-hub-del-event">Xóa Event</button>` : ''}
+              <button type="button" class="btn btn-primary btn-sm" id="btn-hub-create-event">+ Tạo Event</button>
+              ${activeEv ? `<button type="button" class="btn btn-danger-outline btn-sm" id="btn-hub-del-event">Xóa</button>` : ''}
             </div>
           </div>
           ${
             evReport
               ? `
                 <div class="hub-summary-strip">
-                  Target tổng: <b>${C.fmtNum(evReport.tongTarget)} tr</b>  •  Tổng DT Event: <b>${C.fmtNum(evReport.tongDT)} tr (${C.fmtPct(evReport.phanTramTong)})</b>  •  Đạt: <b>${evReport.soDat}/${evReport.rows.length} NV</b>  •  ${evReport.soNgayConLai > 0 ? `Còn ${evReport.soNgayConLai} ngày` : 'Đã kết thúc'}
+                  Target: <b>${C.fmtNum(evReport.tongTarget)} tr</b> · DT Event: <b>${C.fmtNum(evReport.tongDT)} tr (${C.fmtPct(evReport.phanTramTong)})</b> · Đạt: <b>${evReport.soDat}/${evReport.rows.length} NV</b> · ${evReport.soNgayConLai > 0 ? `Còn ${evReport.soNgayConLai} ngày` : 'Đã kết thúc'}
                 </div>
-                <div class="table-wrap">
-                  <table class="data-table hub-dense-table">
-                    <thead>
-                      <tr>
-                        <th>Hạng</th>
-                        <th>Nhân viên</th>
-                        <th style="text-align:right">DT Event</th>
-                        <th style="text-align:right">Target NV</th>
-                        <th style="text-align:center">% HT</th>
-                        <th style="text-align:right">Cần chạy/ngày</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      ${evReport.rows
-                        .map(
-                          (r) => `
-                            <tr class="${r.isTop ? 'hub-tr-top1' : r.isBottom ? 'hub-tr-bot1' : ''}">
-                              <td><b>${esc(r.medalText)}</b></td>
-                              <td><b>${esc(r.hoTen)}</b> <small class="muted">(${esc(r.maNV)})</small></td>
-                              <td style="text-align:right;font-weight:700;color:#15803d">${C.fmtNum(r.tongDT)} tr</td>
-                              <td style="text-align:right">${C.fmtNum(r.target)} tr</td>
-                              <td style="text-align:center"><span class="hub-pill ${r.phanTramHT >= 100 ? 'ok' : r.phanTramHT >= 80 ? 'warn' : 'bad'}">${C.fmtPct(r.phanTramHT)}</span></td>
-                              <td style="text-align:right">${r.conThieu <= 0.01 ? '✅ Đạt' : evReport.soNgayConLai > 0 ? `${C.fmtNum(r.canMoiNgay)} tr/ng` : `Thiếu ${C.fmtNum(r.conThieu)}`}</td>
+                ${
+                  !isPC
+                    ? `
+                      <div class="app-nv-board hub-event-mobile-board">
+                        <div class="app-nv-thead hub-event-m-head">
+                          <div class="app-nv-c-rank">#</div>
+                          <div class="app-nv-c-name">Nhân viên</div>
+                          <div class="app-nv-c-dt">DT / Target</div>
+                          <div class="app-nv-c-td">% HT</div>
+                        </div>
+                        ${evReport.rows
+                          .map((r) => {
+                            const cls = r.isTop ? 'hub-tr-top1' : r.isBottom ? 'hub-tr-bot1' : '';
+                            const subNeed =
+                              r.conThieu <= 0.01
+                                ? '<span class="app-td-ok">Đã đạt ✓</span>'
+                                : evReport.soNgayConLai > 0
+                                ? `Cần ${C.fmtNum(r.canMoiNgay)} tr/ng`
+                                : `Thiếu ${C.fmtNum(r.conThieu)} tr`;
+                            return `
+                              <div class="app-nv-row hub-event-m-row ${cls}" data-inspect-nv="${esc(r.maNV)}">
+                                <div class="app-nv-c-rank"><b>${esc(r.medalText)}</b></div>
+                                <div class="app-nv-c-name">
+                                  <div class="app-nv-name-txt">${esc(r.hoTen)}</div>
+                                  <div class="app-nv-sub-txt">id: ${esc(r.maNV)} · ${subNeed}</div>
+                                </div>
+                                <div class="app-nv-c-dt">
+                                  <div class="app-nv-dt-top"><b style="color:#15803d">${C.fmtNum(r.tongDT)}</b></div>
+                                  <div class="app-nv-sub-txt">/ ${C.fmtNum(r.target)} tr</div>
+                                </div>
+                                <div class="app-nv-c-td">
+                                  <span class="hub-pill ${r.phanTramHT >= 100 ? 'ok' : r.phanTramHT >= 80 ? 'warn' : 'bad'}">${C.fmtPct(r.phanTramHT, 1)}</span>
+                                </div>
+                              </div>
+                            `;
+                          })
+                          .join('')}
+                      </div>
+                    `
+                    : `
+                      <div class="table-wrap hub-staff-table-wrap no-top-scroll">
+                        <table class="data-table hub-dense-table hub-staff-table">
+                          <thead>
+                            <tr>
+                              <th class="hub-col-sticky-rank" style="text-align:center">Hạng</th>
+                              <th class="hub-col-sticky-nv">Nhân viên</th>
+                              <th style="text-align:right">DT Event</th>
+                              <th style="text-align:right">Target NV</th>
+                              <th style="text-align:center">% HT</th>
+                              <th style="text-align:right">Cần chạy/ngày</th>
                             </tr>
-                          `
-                        )
-                        .join('')}
-                    </tbody>
-                  </table>
-                </div>
+                          </thead>
+                          <tbody>
+                            ${evReport.rows
+                              .map(
+                                (r) => `
+                                  <tr class="${r.isTop ? 'hub-tr-top1' : r.isBottom ? 'hub-tr-bot1' : ''}">
+                                    <td class="hub-col-sticky-rank" style="text-align:center"><b>${esc(r.medalText)}</b></td>
+                                    <td class="hub-col-sticky-nv"><strong class="hub-link-nv" data-inspect-nv="${esc(r.maNV)}">${esc(r.hoTen)}</strong> <small class="muted">(${esc(r.maNV)})</small></td>
+                                    <td style="text-align:right;font-weight:700;color:#15803d">${C.fmtNum(r.tongDT)} tr</td>
+                                    <td style="text-align:right">${C.fmtNum(r.target)} tr</td>
+                                    <td style="text-align:center"><span class="hub-pill ${r.phanTramHT >= 100 ? 'ok' : r.phanTramHT >= 80 ? 'warn' : 'bad'}">${C.fmtPct(r.phanTramHT)}</span></td>
+                                    <td style="text-align:right">${r.conThieu <= 0.01 ? '✅ Đạt' : evReport.soNgayConLai > 0 ? `${C.fmtNum(r.canMoiNgay)} tr/ng` : `Thiếu ${C.fmtNum(r.conThieu)}`}</td>
+                                  </tr>
+                                `
+                              )
+                              .join('')}
+                          </tbody>
+                        </table>
+                      </div>
+                    `
+                }
               `
-              : '<div class="empty-state">Chưa có đợt Event nào. Bấm "+ Tạo đợt Event" để theo dõi thi đua ngắn ngày.</div>'
+              : '<div class="empty-state">Chưa có đợt Event nào. Bấm "+ Tạo Event" để theo dõi thi đua ngắn ngày.</div>'
           }
         </div>
       `;
