@@ -322,6 +322,44 @@ extension ManHinhChinh {
 
         theChao.isHidden = (tabTongQuanDangChon != .baoCaoVanBan)
 
+        // Thanh thông báo 1 dòng gọn gàng ở đầu Tổng quan (thay cho popup Thư ký Điều hành & Bản tin Sáng)
+        thanhThongBao1DongTongQuan.backgroundColor = BangMauBCTD.tagNen
+        thanhThongBao1DongTongQuan.layer.cornerRadius = 9
+        thanhThongBao1DongTongQuan.layer.borderWidth = 1
+        thanhThongBao1DongTongQuan.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+        thanhThongBao1DongTongQuan.clipsToBounds = true
+        thanhThongBao1DongTongQuan.isHidden = true
+        thanhThongBao1DongTongQuan.translatesAutoresizingMaskIntoConstraints = false
+        thanhThongBao1DongTongQuan.heightAnchor.constraint(equalToConstant: 34).isActive = true
+
+        nutMoThongBao1DongTongQuan.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .bold)
+        nutMoThongBao1DongTongQuan.titleLabel?.numberOfLines = 1
+        nutMoThongBao1DongTongQuan.titleLabel?.lineBreakMode = .byTruncatingTail
+        nutMoThongBao1DongTongQuan.contentHorizontalAlignment = .leading
+        nutMoThongBao1DongTongQuan.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutMoThongBao1DongTongQuan.addTarget(self, action: #selector(bamMoThongBao1DongTongQuan), for: .touchUpInside)
+        nutMoThongBao1DongTongQuan.translatesAutoresizingMaskIntoConstraints = false
+
+        nutDongThongBao1DongTongQuan.setTitle("✕", for: .normal)
+        nutDongThongBao1DongTongQuan.titleLabel?.font = .systemFont(ofSize: 13.0, weight: .heavy)
+        nutDongThongBao1DongTongQuan.setTitleColor(BangMauBCTD.chuPhu, for: .normal)
+        nutDongThongBao1DongTongQuan.addTarget(self, action: #selector(bamDongThongBao1DongTongQuan), for: .touchUpInside)
+        nutDongThongBao1DongTongQuan.translatesAutoresizingMaskIntoConstraints = false
+
+        thanhThongBao1DongTongQuan.addSubview(nutMoThongBao1DongTongQuan)
+        thanhThongBao1DongTongQuan.addSubview(nutDongThongBao1DongTongQuan)
+        NSLayoutConstraint.activate([
+            nutMoThongBao1DongTongQuan.leadingAnchor.constraint(equalTo: thanhThongBao1DongTongQuan.leadingAnchor, constant: 10),
+            nutMoThongBao1DongTongQuan.centerYAnchor.constraint(equalTo: thanhThongBao1DongTongQuan.centerYAnchor),
+            nutMoThongBao1DongTongQuan.trailingAnchor.constraint(equalTo: nutDongThongBao1DongTongQuan.leadingAnchor, constant: -4),
+
+            nutDongThongBao1DongTongQuan.trailingAnchor.constraint(equalTo: thanhThongBao1DongTongQuan.trailingAnchor, constant: -4),
+            nutDongThongBao1DongTongQuan.centerYAnchor.constraint(equalTo: thanhThongBao1DongTongQuan.centerYAnchor),
+            nutDongThongBao1DongTongQuan.widthAnchor.constraint(equalToConstant: 28),
+            nutDongThongBao1DongTongQuan.heightAnchor.constraint(equalToConstant: 28)
+        ])
+
+        ngan.addArrangedSubview(thanhThongBao1DongTongQuan)
         ngan.addArrangedSubview(segTabTongQuan)
         ngan.addArrangedSubview(theTienDoTongQuan)
         ngan.addArrangedSubview(theChao)
@@ -780,12 +818,12 @@ extension ManHinhChinh {
         dangXemBanTinSangAI = (segCheDoTroLyAI.selectedSegmentIndex == 1)
         let dl = KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
         if dangXemBanTinSangAI {
-            if let ngayBT = banTinSangHienTai?.ngay, !ngayBT.isEmpty {
-                UserDefaults.standard.set(ngayBT, forKey: "dmx.banTinSang.daPopupNgay.v1")
-            }
+            danhDauDaXemBanTinSangHienTai()
             if banTinSangHienTai == nil && !dangTaiBanTinSang {
                 kiemTraBanTinSangMoi(hienPopupNeuMoi: false, tuTaoNeuThieu: true)
             }
+        } else {
+            danhDauDaXemThuKyAIHienTai()
         }
         capNhatGiaoDienTabTroLyAI(dl: dl)
     }
@@ -804,6 +842,7 @@ extension ManHinhChinh {
         tabTongQuanDangChon = .troLyAI
         dangXemBanTinSangAI = true
         segCheDoTroLyAI.selectedSegmentIndex = 1
+        danhDauDaXemBanTinSangHienTai()
         capNhatTrangThaiMuc()
         capNhatHienThiTabTongQuan()
         napDuLieu()
@@ -815,10 +854,45 @@ extension ManHinhChinh {
         tabTongQuanDangChon = .troLyAI
         dangXemBanTinSangAI = false
         segCheDoTroLyAI.selectedSegmentIndex = 0
+        danhDauDaXemThuKyAIHienTai()
         capNhatTrangThaiMuc()
         capNhatHienThiTabTongQuan()
         napDuLieu()
         kiemTraKetQuaBaoCaoAIVPSChuaXem()
+    }
+
+    @objc func bamMoThongBao1DongTongQuan() {
+        if coBaoCaoThuKyAIMoiChuaXem {
+            mucMenuChinh = .tongQuan
+            tabTongQuanDangChon = .troLyAI
+            dangXemBanTinSangAI = false
+            segCheDoTroLyAI.selectedSegmentIndex = 0
+            danhDauDaXemThuKyAIHienTai()
+            capNhatTrangThaiMuc()
+            capNhatHienThiTabTongQuan()
+            napDuLieu()
+            return
+        }
+        if coBanTinSangMoiChuaXem {
+            mucMenuChinh = .tongQuan
+            tabTongQuanDangChon = .troLyAI
+            dangXemBanTinSangAI = true
+            segCheDoTroLyAI.selectedSegmentIndex = 1
+            danhDauDaXemBanTinSangHienTai()
+            capNhatTrangThaiMuc()
+            capNhatHienThiTabTongQuan()
+            napDuLieu()
+        }
+    }
+
+    @objc func bamDongThongBao1DongTongQuan() {
+        if coBaoCaoThuKyAIMoiChuaXem {
+            danhDauDaXemThuKyAIHienTai()
+        }
+        if coBanTinSangMoiChuaXem {
+            danhDauDaXemBanTinSangHienTai()
+        }
+        capNhatThanhThongBao1DongTongQuan()
     }
 
     func capNhatHienThiTabTongQuan() {
@@ -826,6 +900,14 @@ extension ManHinhChinh {
         theTienDoTongQuan.isHidden = (tabTongQuanDangChon != .tienDoNoiBat)
         theChaoTongQuan.isHidden = (tabTongQuanDangChon != .baoCaoVanBan)
         theTroLyAITongQuan.isHidden = (tabTongQuanDangChon != .troLyAI)
+        if mucMenuChinh == .tongQuan && tabTongQuanDangChon == .troLyAI {
+            if dangXemBanTinSangAI {
+                danhDauDaXemBanTinSangHienTai()
+            } else {
+                danhDauDaXemThuKyAIHienTai()
+            }
+        }
+        capNhatThanhThongBao1DongTongQuan()
         capNhatBoCucHaiCotTienDoTongQuan()
     }
 
@@ -1249,13 +1331,104 @@ extension ManHinhChinh {
         UserDefaults.standard.dictionary(forKey: khoaCacheThuKyAI(ngayStr: ngayStr)) as? [String: String]
     }
 
-    func luuCacheThuKyAI(ngayStr: String, fingerprint: String, noiDung: String, nguon: String, capNhatLuc: String, daPopup: Bool) {
+    private var khoaDaXemBanTinSangV2: String { "dmx.banTinSang.daXemNgay.v2" }
+
+    func daXemBanTinSang(ngay: String) -> Bool {
+        guard !ngay.isEmpty else { return true }
+        let daXem = UserDefaults.standard.string(forKey: khoaDaXemBanTinSangV2)
+            ?? UserDefaults.standard.string(forKey: "dmx.banTinSang.daPopupNgay.v1")
+            ?? ""
+        return daXem == ngay
+    }
+
+    func danhDauDaXemBanTinSangHienTai() {
+        if let ngay = banTinSangHienTai?.ngay, !ngay.isEmpty {
+            UserDefaults.standard.set(ngay, forKey: khoaDaXemBanTinSangV2)
+            UserDefaults.standard.set(ngay, forKey: "dmx.banTinSang.daPopupNgay.v1")
+        }
+        coBanTinSangMoiChuaXem = false
+        capNhatThanhThongBao1DongTongQuan()
+    }
+
+    func danhDauDaXemThuKyAIHienTai() {
+        let dl = KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
+        let ngayStr = dl.khoaNgay.isEmpty ? TienIchNgay.khoa.string(from: ngayHienTai) : dl.khoaNgay
+        if var cache = docCacheThuKyAI(ngayStr: ngayStr) {
+            cache["daXem"] = "1"
+            cache["daPopup"] = "1"
+            UserDefaults.standard.set(cache, forKey: khoaCacheThuKyAI(ngayStr: ngayStr))
+        }
+        coBaoCaoThuKyAIMoiChuaXem = false
+        capNhatThanhThongBao1DongTongQuan()
+    }
+
+    func dongBoTrangThaiChuaXemBaoCaoAI(dl: DuLieuNgayDMX) {
+        let ngayStr = dl.khoaNgay.isEmpty ? TienIchNgay.khoa.string(from: ngayHienTai) : dl.khoaNgay
+        let dangMoTroLyAI = (mucMenuChinh == .tongQuan && tabTongQuanDangChon == .troLyAI)
+
+        if let cache = docCacheThuKyAI(ngayStr: ngayStr), !(cache["noiDung"] ?? "").isEmpty {
+            if dangMoTroLyAI && !dangXemBanTinSangAI {
+                if cache["daXem"] == "0" {
+                    var capNhat = cache
+                    capNhat["daXem"] = "1"
+                    UserDefaults.standard.set(capNhat, forKey: khoaCacheThuKyAI(ngayStr: ngayStr))
+                }
+                coBaoCaoThuKyAIMoiChuaXem = false
+            } else {
+                coBaoCaoThuKyAIMoiChuaXem = (cache["daXem"] == "0")
+            }
+        } else {
+            coBaoCaoThuKyAIMoiChuaXem = false
+        }
+
+        if let bt = banTinSangHienTai, !bt.noiDung.isEmpty, !bt.ngay.isEmpty {
+            if dangMoTroLyAI && dangXemBanTinSangAI {
+                UserDefaults.standard.set(bt.ngay, forKey: khoaDaXemBanTinSangV2)
+                UserDefaults.standard.set(bt.ngay, forKey: "dmx.banTinSang.daPopupNgay.v1")
+                coBanTinSangMoiChuaXem = false
+            } else {
+                coBanTinSangMoiChuaXem = !daXemBanTinSang(ngay: bt.ngay)
+            }
+        } else {
+            coBanTinSangMoiChuaXem = false
+        }
+
+        capNhatThanhThongBao1DongTongQuan()
+    }
+
+    func capNhatThanhThongBao1DongTongQuan() {
+        guard coBaoCaoThuKyAIMoiChuaXem || coBanTinSangMoiChuaXem else {
+            thanhThongBao1DongTongQuan.isHidden = true
+            return
+        }
+        thanhThongBao1DongTongQuan.isHidden = false
+
+        if coBaoCaoThuKyAIMoiChuaXem && coBanTinSangMoiChuaXem {
+            thanhThongBao1DongTongQuan.backgroundColor = BangMauBCTD.tagNen
+            thanhThongBao1DongTongQuan.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+            nutMoThongBao1DongTongQuan.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+            nutMoThongBao1DongTongQuan.setTitle("🔔 Mới: Báo cáo Thư ký Điều hành & Bản tin Sáng 7h30 — Xem ngay", for: .normal)
+        } else if coBaoCaoThuKyAIMoiChuaXem {
+            thanhThongBao1DongTongQuan.backgroundColor = BangMauBCTD.tagNen
+            thanhThongBao1DongTongQuan.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
+            nutMoThongBao1DongTongQuan.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+            nutMoThongBao1DongTongQuan.setTitle("🤖 Đã có Báo cáo Thư ký Điều hành mới — Chạm để xem ngay", for: .normal)
+        } else {
+            thanhThongBao1DongTongQuan.backgroundColor = BangMauBCTD.vangNhatNen
+            thanhThongBao1DongTongQuan.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+            nutMoThongBao1DongTongQuan.setTitleColor(BangMauBCTD.camPhanTich, for: .normal)
+            nutMoThongBao1DongTongQuan.setTitle("☀️ Đã có Bản tin Sáng 07:30 mới — Chạm để xem ngay", for: .normal)
+        }
+    }
+
+    func luuCacheThuKyAI(ngayStr: String, fingerprint: String, noiDung: String, nguon: String, capNhatLuc: String, daPopup: Bool, daXem: Bool = true) {
         let obj: [String: String] = [
             "fingerprint": fingerprint,
             "noiDung": noiDung,
             "nguon": nguon,
             "capNhatLuc": capNhatLuc,
-            "daPopup": daPopup ? "1" : "0"
+            "daPopup": daPopup ? "1" : "0",
+            "daXem": daXem ? "1" : "0"
         ]
         UserDefaults.standard.set(obj, forKey: khoaCacheThuKyAI(ngayStr: ngayStr))
     }
@@ -1369,7 +1542,7 @@ extension ManHinhChinh {
         }
     }
 
-    func kiemTraBanTinSangMoi(hienPopupNeuMoi: Bool, tuTaoNeuThieu: Bool = false) {
+    func kiemTraBanTinSangMoi(hienPopupNeuMoi: Bool = false, tuTaoNeuThieu: Bool = false) {
         guard DichVuDongBo.dungChung.daDangNhap else { return }
         if dangTaiBanTinSang && !tuTaoNeuThieu { return }
         dangTaiBanTinSang = true
@@ -1383,12 +1556,12 @@ extension ManHinhChinh {
                 if let bt, !bt.noiDung.isEmpty {
                     self.banTinSangHienTai = bt
                     self.banTinSangLaHomNay = laHomNay
-                    let khoaDaXem = "dmx.banTinSang.daPopupNgay.v1"
-                    let daXemNgay = UserDefaults.standard.string(forKey: khoaDaXem) ?? ""
                     let dangXemSan = (self.mucMenuChinh == .tongQuan && self.tabTongQuanDangChon == .troLyAI && self.dangXemBanTinSangAI)
-                    if hienPopupNeuMoi && !dangXemSan && daXemNgay != bt.ngay {
-                        UserDefaults.standard.set(bt.ngay, forKey: khoaDaXem)
-                        self.hienPopupBanTinSangMoi(bt)
+                    if dangXemSan {
+                        self.danhDauDaXemBanTinSangHienTai()
+                    } else if !self.daXemBanTinSang(ngay: bt.ngay) {
+                        self.coBanTinSangMoiChuaXem = true
+                        self.capNhatThanhThongBao1DongTongQuan()
                     }
                 }
                 if let activeJob, activeJob.status == "pending" || activeJob.status == "processing" {
@@ -1434,7 +1607,7 @@ extension ManHinhChinh {
                         ngayCapNhat: job.ngayCapNhat
                     )
                     self.banTinSangLaHomNay = true
-                    UserDefaults.standard.set(job.ngay, forKey: "dmx.banTinSang.daPopupNgay.v1")
+                    self.danhDauDaXemBanTinSangHienTai()
                     self.capNhatGiaoDienTabTroLyAI(dl: KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai))
                 } else {
                     self.dangTaiBanTinSang = false
@@ -1450,6 +1623,7 @@ extension ManHinhChinh {
     }
 
     func guiThongBaoCucBoBaoCaoAI(id: String, tieuDe: String, noiDung: String) {
+        guard UIApplication.shared.applicationState != .active else { return }
         let content = UNMutableNotificationContent()
         content.title = tieuDe
         content.body = noiDung
@@ -1526,16 +1700,18 @@ extension ManHinhChinh {
                             self.dangTaiBanTinSang = false
                             if !self.dangChayThuKyAI { self.dungThamDoBaoCaoAIVPS() }
                             let dangXemSan = (self.mucMenuChinh == .tongQuan && self.tabTongQuanDangChon == .troLyAI && self.dangXemBanTinSangAI)
-                            UserDefaults.standard.set(bt.ngay, forKey: "dmx.banTinSang.daPopupNgay.v1")
-                            self.capNhatGiaoDienTabTroLyAI(dl: KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai))
-                            if !dangXemSan {
+                            if dangXemSan {
+                                self.danhDauDaXemBanTinSangHienTai()
+                            } else {
+                                self.coBanTinSangMoiChuaXem = true
+                                self.capNhatThanhThongBao1DongTongQuan()
                                 self.guiThongBaoCucBoBaoCaoAI(
                                     id: "dmx.banTinSang.xong.\(bt.ngay)",
                                     tieuDe: bt.tieuDe.isEmpty ? "☀️ Bản tin Sáng 07:30 mới" : bt.tieuDe,
                                     noiDung: bt.tomTat ?? "VPS vừa tổng hợp xong Bản tin Sáng. Chạm để xem!"
                                 )
-                                self.hienPopupBanTinSangMoi(bt)
                             }
+                            self.capNhatGiaoDienTabTroLyAI(dl: KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai))
                         } else if job.status == "error" {
                             self.idJobBanTinSangDangCho = nil
                             self.dangTaiBanTinSang = false
@@ -1585,9 +1761,12 @@ extension ManHinhChinh {
             noiDung: noiDung,
             nguon: nguon,
             capNhatLuc: luc,
-            daPopup: true
+            daPopup: true,
+            daXem: dangXemTabAI
         )
         DichVuDongBo.dungChung.xacNhanDaXemBaoCaoAIVPS(jobId: job.id)
+        coBaoCaoThuKyAIMoiChuaXem = !dangXemTabAI
+        capNhatThanhThongBao1DongTongQuan()
         capNhatGiaoDienTabTroLyAI(dl: dlHienTai)
         if !dangXemTabAI {
             let tenST = (job.tenSieuThi?.isEmpty == false) ? job.tenSieuThi! : (DichVuDongBo.dungChung.sieuThiDangChon?.tenSieuThi ?? "Siêu thị")
@@ -1596,7 +1775,6 @@ extension ManHinhChinh {
                 tieuDe: "🤖 Trợ lý AI đã phân tích xong",
                 noiDung: "VPS vừa hoàn tất báo cáo điều hành cho \(tenST). Chạm để xem chi tiết!"
             )
-            hienPopupBaoCaoThuKyAIMoi(ngayStrHienThi: ngayStr, nguon: nguon)
         }
     }
 
@@ -1698,27 +1876,11 @@ extension ManHinhChinh {
     }
 
     func hienPopupBanTinSangMoi(_ bt: BanTinSangDMX) {
-        guard isViewLoaded, view.window != nil, presentedViewController == nil else { return }
-        let tomTat = (bt.tomTat?.isEmpty == false)
-            ? bt.tomTat!
-            : "Tổng hợp Công nghệ - Gia dụng ĐMX, Tin nổi bật Thế giới - Chính trị - Xã hội hôm qua & Top Hot Search Việt Nam."
-        let alert = UIAlertController(
-            title: bt.tieuDe.isEmpty ? "☀️ Bản tin Sáng 07:30 mới" : bt.tieuDe,
-            message: tomTat,
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: "Để sau", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Xem ngay", style: .default) { [weak self] _ in
-            guard let self else { return }
-            self.mucMenuChinh = .tongQuan
-            self.tabTongQuanDangChon = .troLyAI
-            self.dangXemBanTinSangAI = true
-            self.segCheDoTroLyAI.selectedSegmentIndex = 1
-            self.capNhatTrangThaiMuc()
-            self.capNhatHienThiTabTongQuan()
-            self.napDuLieu()
-        })
-        present(alert, animated: true)
+        // Đã bỏ popup theo yêu cầu: chỉ hiển thị 1 dòng thông báo gọn trong mục Tổng quan
+        if !daXemBanTinSang(ngay: bt.ngay) {
+            coBanTinSangMoiChuaXem = true
+            capNhatThanhThongBao1DongTongQuan()
+        }
     }
 
     func lenLichTuDongPhanTichThuKyAI(dl: DuLieuNgayDMX) {
@@ -1742,14 +1904,21 @@ extension ManHinhChinh {
                     let dfGio = DateFormatter()
                     dfGio.locale = Locale(identifier: "vi_VN")
                     dfGio.dateFormat = "HH:mm dd/MM"
+                    let cacheCu = self.docCacheThuKyAI(ngayStr: ngayStr)
+                    let daXemTruoc = (cacheCu?["fingerprint"] == fp && cacheCu?["daXem"] != "0")
+                    let dangXemTabAI = (self.mucMenuChinh == .tongQuan && self.tabTongQuanDangChon == .troLyAI && !self.dangXemBanTinSangAI)
+                    let daXem = daXemTruoc || dangXemTabAI
                     self.luuCacheThuKyAI(
                         ngayStr: ngayStr,
                         fingerprint: fp,
                         noiDung: noiDung,
                         nguon: done.nguon ?? "VPS AI",
                         capNhatLuc: dfGio.string(from: Date()),
-                        daPopup: true
+                        daPopup: true,
+                        daXem: daXem
                     )
+                    self.coBaoCaoThuKyAIMoiChuaXem = !daXem
+                    self.capNhatThanhThongBao1DongTongQuan()
                     self.idJobThuKyAIDangCho = nil
                     self.dangChayThuKyAI = false
                     self.capNhatGiaoDienTabTroLyAI(dl: KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai))
@@ -1822,14 +1991,18 @@ extension ManHinhChinh {
                     dfGio.dateFormat = "HH:mm dd/MM"
                     let luc = dfGio.string(from: Date())
                     let nguon = (job.nguon?.isEmpty == false) ? job.nguon! : "VPS AI"
+                    let dangXemTabAI = epChayLai || (self.mucMenuChinh == .tongQuan && self.tabTongQuanDangChon == .troLyAI && !self.dangXemBanTinSangAI)
                     self.luuCacheThuKyAI(
                         ngayStr: ngayStr,
                         fingerprint: fp,
                         noiDung: noiDung,
                         nguon: nguon,
                         capNhatLuc: luc,
-                        daPopup: true
+                        daPopup: true,
+                        daXem: dangXemTabAI
                     )
+                    self.coBaoCaoThuKyAIMoiChuaXem = !dangXemTabAI
+                    self.capNhatThanhThongBao1DongTongQuan()
                     self.capNhatGiaoDienTabTroLyAI(dl: KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai))
                 } else {
                     self.dangChayThuKyAI = false
@@ -1845,24 +2018,9 @@ extension ManHinhChinh {
     }
 
     func hienPopupBaoCaoThuKyAIMoi(ngayStrHienThi: String, nguon: String) {
-        guard isViewLoaded, view.window != nil, presentedViewController == nil else { return }
-        let tenST = DichVuDongBo.dungChung.sieuThiDangChon?.tenSieuThi ?? "Siêu thị"
-        let alert = UIAlertController(
-            title: "🤖 Trợ lý AI có báo cáo mới",
-            message: "Thư ký AI vừa tổng hợp & đánh giá xong tình hình Doanh thu, Thi đua ngành hàng, Đội ngũ nhân viên và Kế hoạch hành động cho \(tenST) (ngày \(ngayStrHienThi)).\n(\(nguon))",
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: "Để sau", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Xem chi tiết ngay", style: .default) { [weak self] _ in
-            guard let self else { return }
-            self.mucMenuChinh = .tongQuan
-            self.tabTongQuanDangChon = .troLyAI
-            self.dangXemBanTinSangAI = false
-            self.segCheDoTroLyAI.selectedSegmentIndex = 0
-            self.capNhatHienThiTabTongQuan()
-            self.napDuLieu()
-        })
-        present(alert, animated: true)
+        // Đã bỏ popup theo yêu cầu: chỉ hiển thị 1 dòng thông báo gọn trong mục Tổng quan
+        coBaoCaoThuKyAIMoiChuaXem = true
+        capNhatThanhThongBao1DongTongQuan()
     }
 
     @objc func saoChepTongQuan() {
@@ -2698,6 +2856,7 @@ extension ManHinhChinh {
 
         switch mucMenuChinh {
         case .tongQuan:
+            dongBoTrangThaiChuaXemBaoCaoAI(dl: duLieu)
             capNhatHienThiTabTongQuan()
             capNhatTabTienDoNoiBatTongQuan(duLieu: duLieu)
             capNhatGiaoDienTabTroLyAI(dl: duLieu)

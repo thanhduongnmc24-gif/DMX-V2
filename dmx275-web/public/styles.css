@@ -8731,72 +8731,149 @@ html[data-theme='dark-neon'] .hub-nv-sk-btn {
   color: var(--text, #1e293b);
 }
 
-.hub-ai-popup-toast {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  border: 1px solid #bfdbfe;
-  background: #eff6ff;
-  box-shadow: none;
-}
-
-.hub-ai-popup-body {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: 0.83rem;
-  min-width: 0;
-  flex: 1 1 260px;
-}
-
-.hub-ai-popup-body strong {
-  color: var(--primary-dark);
-  white-space: nowrap;
-}
-
-.hub-ai-popup-body span {
-  color: var(--text);
-  opacity: 0.85;
-}
-
-.hub-ai-popup-actions {
-  display: flex;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
 html[data-theme='dark-neon'] .hub-ai-sec-h {
   color: #7dd3fc;
 }
 
-html[data-theme='dark-neon'] .hub-ai-popup-toast {
-  background: rgba(56, 189, 248, 0.12);
-  border-color: rgba(56, 189, 248, 0.35);
-}
-html[data-theme='dark-neon'] .hub-ai-popup-body strong {
-  color: #7dd3fc;
+.hub-ov-oneline-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: nowrap;
+  height: 34px;
+  margin-bottom: 10px;
+  padding: 0 6px 0 11px;
+  border-radius: 9px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  font-size: 0.81rem;
+  line-height: 1;
+  overflow: hidden;
 }
 
-.hub-ai-popup-morning {
+.hub-ov-oneline-notice.is-morning {
   border-color: #fde68a;
   background: #fffbeb;
 }
-.hub-ai-popup-morning .hub-ai-popup-body strong {
+
+.hub-ov-notice-main,
+.hub-ov-notice-track {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hub-ov-notice-main {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--primary-dark, #1d4ed8);
+  text-align: left;
+  cursor: pointer;
+}
+
+.hub-ov-oneline-notice.is-morning .hub-ov-notice-main {
   color: #92400e;
 }
 
-html[data-theme='dark-neon'] .hub-ai-popup-morning {
+.hub-ov-notice-main > span {
+  display: block;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hub-ov-notice-lead {
+  font-weight: 800;
+  color: var(--primary-dark, #1d4ed8);
+  flex-shrink: 0;
+}
+
+.hub-ov-notice-sep {
+  color: var(--muted, #64748b);
+  flex-shrink: 0;
+}
+
+.hub-ov-notice-link {
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  margin: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--primary-dark, #1d4ed8);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.hub-ov-notice-link.is-morning {
+  color: #92400e;
+}
+
+.hub-ov-notice-close {
+  border: 0;
+  background: transparent;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--muted, #64748b);
+  cursor: pointer;
+}
+
+.hub-ov-notice-close:hover {
+  background: rgba(15, 23, 42, 0.08);
+  color: var(--text, #0f172a);
+}
+
+html[data-theme='dark-neon'] .hub-ov-oneline-notice {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+html[data-theme='dark-neon'] .hub-ov-oneline-notice.is-morning {
   background: rgba(245, 158, 11, 0.14);
   border-color: rgba(251, 191, 36, 0.4);
 }
-html[data-theme='dark-neon'] .hub-ai-popup-morning .hub-ai-popup-body strong {
+
+html[data-theme='dark-neon'] .hub-ov-notice-main,
+html[data-theme='dark-neon'] .hub-ov-notice-lead,
+html[data-theme='dark-neon'] .hub-ov-notice-link {
+  color: #7dd3fc;
+}
+
+html[data-theme='dark-neon'] .hub-ov-oneline-notice.is-morning .hub-ov-notice-main,
+html[data-theme='dark-neon'] .hub-ov-notice-link.is-morning {
   color: #fde047;
+}
+
+html[data-theme='dark-neon'] .hub-ov-notice-close {
+  color: #cbd5e1;
+}
+
+html[data-theme='dark-neon'] .hub-ov-notice-close:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
 }
 
 .hub-ai-subtabs {

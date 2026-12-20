@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v105-roster-line-thua-thieu';
+const CACHE_NAME = 'dmx275-pwa-v106-oneline-overview-notice';
 const APP_SHELL = [
   '/',
   '/index.html',

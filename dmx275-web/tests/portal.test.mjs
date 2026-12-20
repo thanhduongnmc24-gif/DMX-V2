@@ -2559,3 +2559,23 @@ test('Admin-only Staff Roster, LINE ID (/layid quick-paste & duplicate guard), a
   assert.equal(sanitizedMgr.lenhBotNhanVienDuocDung, undefined);
   assert.equal(sanitizedMgr.danhSachNhanVien[0].taiKhoanLine, undefined);
 });
+
+test('Overview 1-Line Notice: global Thư ký Điều hành & Bản tin Sáng popups removed, replaced by compact 1-line Overview notice strip', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const uiCode = await readFile(new URL('../public/dmx-hub-ui.js', import.meta.url), 'utf8');
+  const cssCode = await readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
+
+  // Old intrusive popups across tabs are completely removed
+  assert.equal(uiCode.includes('id="hub-morning-new-popup"'), false);
+  assert.equal(uiCode.includes('id="hub-ai-new-popup"'), false);
+  assert.equal(uiCode.includes('hub-ai-popup-toast'), false);
+  assert.equal(cssCode.includes('.hub-ai-popup-toast'), false);
+
+  // Replaced by strictly 1-line notice strip inside Overview with open & close (✕) actions
+  assert.equal(uiCode.includes('id="hub-ov-oneline-notice"'), true);
+  assert.equal(uiCode.includes('data-open-ov-notice="secretary"'), true);
+  assert.equal(uiCode.includes('data-open-ov-notice="morning"'), true);
+  assert.equal(uiCode.includes('id="btn-hub-ov-notice-close"'), true);
+  assert.equal(cssCode.includes('.hub-ov-oneline-notice'), true);
+  assert.equal(cssCode.includes('white-space: nowrap;'), true);
+});

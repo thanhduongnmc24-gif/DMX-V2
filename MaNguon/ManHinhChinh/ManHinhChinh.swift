@@ -190,6 +190,11 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     var soLanThamDoBaoCaoAIVPS: Int = 0
     var idJobThuKyAIDangCho: String?
     var idJobBanTinSangDangCho: String?
+    let thanhThongBao1DongTongQuan = UIView()
+    let nutMoThongBao1DongTongQuan = UIButton(type: .system)
+    let nutDongThongBao1DongTongQuan = UIButton(type: .system)
+    var coBaoCaoThuKyAIMoiChuaXem: Bool = false
+    var coBanTinSangMoiChuaXem: Bool = false
     var caTongQuanDangChon: CaBaoCaoTongQuan = .dauCa
     let nutChonCaTongQuan = UIButton(type: .system)
     let nutChonNVTongQuan = UIButton(type: .system)
@@ -289,7 +294,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             self?.kiemTraVaHienPopupKetQuaQuetVPS()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { [weak self] in
-            self?.kiemTraBanTinSangMoi(hienPopupNeuMoi: true)
+            self?.kiemTraBanTinSangMoi(hienPopupNeuMoi: false)
             self?.kiemTraKetQuaBaoCaoAIVPSChuaXem()
         }
     }
@@ -379,7 +384,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         DichVuDongBo.dungChung.thucHienKhoiTaoAdminVaXoaTaiKhoanCuNeuCan(batBuoc: true)
         DichVuDongBo.dungChung.taiDuLieu()
         kiemTraVaHienPopupKetQuaQuetVPS()
-        kiemTraBanTinSangMoi(hienPopupNeuMoi: true)
+        kiemTraBanTinSangMoi(hienPopupNeuMoi: false)
         kiemTraKetQuaBaoCaoAIVPSChuaXem()
     }
 
