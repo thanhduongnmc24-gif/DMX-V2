@@ -4,7 +4,95 @@
   const LS_PROVINCE = 'dmx275.vtb.province';
   const LS_GSHEET_LK = 'dmx275.vtb.gsheet.lk';
   const LS_GSHEET_RT = 'dmx275.vtb.gsheet.rt';
+  const IDB_NAME = 'dmx275_vtb_cache_v1';
+  const IDB_STORE = 'files';
   const ALL_PROVINCES = 'Tất cả tỉnh';
+
+  function getVtbScopeKey() {
+    const u = window.state?.user;
+    const tid = String(u?.tenant_id || u?.username || 'default')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]/g, '');
+    return tid || 'default';
+  }
+
+  function openVtbDb() {
+    return new Promise((resolve, reject) => {
+      if (typeof indexedDB === 'undefined') {
+        reject(new Error('No IndexedDB'));
+        return;
+      }
+      try {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error || new Error('IDB open failed'));
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  async function idbGetVtb(key) {
+    try {
+      const db = await openVtbDb();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  async function idbPutVtb(key, value) {
+    try {
+      const db = await openVtbDb();
+      await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(value, key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      });
+    } catch {
+      // Bỏ qua nếu trình duyệt chặn IndexedDB (ẩn danh / thiếu bộ nhớ)
+    }
+  }
+
+  async function idbDeleteVtb(key) {
+    try {
+      const db = await openVtbDb();
+      await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).delete(key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      });
+    } catch {}
+  }
+
+  function fmtSavedTime(ts) {
+    const n = Number(ts || 0);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    try {
+      const d = new Date(n);
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mi = String(d.getMinutes()).padStart(2, '0');
+      return `${hh}:${mi} ${dd}/${mm}`;
+    } catch {
+      return '';
+    }
+  }
 
   const DEFAULT_LABELS_LK = {
     targetThuc: 'Target 111% T12',
@@ -1042,7 +1130,124 @@
     duLieuLK: null,
     duLieuRT: null,
     loadingMsg: '',
+    hydratedScope: '',
+    hydrating: false,
+    syncingCloud: false,
   };
+
+  let hydratePromise = null;
+
+  async function persistVtbData(cheDo, parsed) {
+    const scope = getVtbScopeKey();
+    const key = `${scope}:${cheDo}`;
+    await idbPutVtb(key, parsed);
+
+    // Đồng bộ ngầm lên Cloudflare R2 để mở trên máy khác / điện thoại vẫn tự có sẵn file
+    try {
+      vtbState.syncingCloud = true;
+      await fetch('/api/hub/vtb-cache', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cheDo, data: parsed }),
+      });
+    } catch {
+      // Đã có bản lưu IndexedDB cục bộ nên không báo lỗi làm phiền người dùng
+    } finally {
+      vtbState.syncingCloud = false;
+    }
+  }
+
+  async function clearSavedVtbData(cheDo, onRender) {
+    const scope = getVtbScopeKey();
+    if (cheDo === 'luyKe') vtbState.duLieuLK = null;
+    else if (cheDo === 'realtime') vtbState.duLieuRT = null;
+    await idbDeleteVtb(`${scope}:${cheDo}`);
+    try {
+      await fetch(`/api/hub/vtb-cache?cheDo=${encodeURIComponent(cheDo)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      });
+    } catch {}
+    window.DMX275Core?.showToast?.(`Đã xóa file ${cheDo === 'luyKe' ? 'Lũy kế' : 'Realtime'} đã lưu.`);
+    onRender?.();
+  }
+
+  function ensureHydratedVtb(onRender) {
+    const scope = getVtbScopeKey();
+    if (vtbState.hydratedScope === scope) return;
+    if (hydratePromise) return;
+    if (vtbState.hydratedScope && vtbState.hydratedScope !== scope) {
+      vtbState.duLieuLK = null;
+      vtbState.duLieuRT = null;
+    }
+
+    vtbState.hydrating = true;
+    hydratePromise = (async () => {
+      let changed = false;
+      try {
+        // 1. Nạp tức thì từ IndexedDB cục bộ trên trình duyệt
+        const [localLK, localRT] = await Promise.all([
+          idbGetVtb(`${scope}:luyKe`),
+          idbGetVtb(`${scope}:realtime`),
+        ]);
+        if (localLK && !vtbState.duLieuLK) {
+          vtbState.duLieuLK = localLK;
+          changed = true;
+        }
+        if (localRT && !vtbState.duLieuRT) {
+          vtbState.duLieuRT = localRT;
+          changed = true;
+        }
+        if (changed) {
+          if (vtbState.cheDo === 'luyKe' && !vtbState.duLieuLK && vtbState.duLieuRT) {
+            vtbState.cheDo = 'realtime';
+          } else if (vtbState.cheDo === 'realtime' && !vtbState.duLieuRT && vtbState.duLieuLK) {
+            vtbState.cheDo = 'luyKe';
+          }
+          onRender?.();
+        }
+
+        // 2. Đối chiếu bản lưu trên Cloudflare R2 (đồng bộ đa thiết bị PC <-> Điện thoại)
+        const resp = await fetch('/api/hub/vtb-cache', { credentials: 'same-origin' }).catch(() => null);
+        if (resp && resp.ok) {
+          const cloud = await resp.json().catch(() => null);
+          let cloudUpdated = false;
+          if (cloud?.luyKe && typeof cloud.luyKe === 'object') {
+            const curTs = Number(vtbState.duLieuLK?.savedAt || 0);
+            const cloudTs = Number(cloud.luyKe.savedAt || 0);
+            if (!vtbState.duLieuLK || cloudTs > curTs) {
+              vtbState.duLieuLK = cloud.luyKe;
+              await idbPutVtb(`${scope}:luyKe`, cloud.luyKe);
+              cloudUpdated = true;
+            }
+          }
+          if (cloud?.realtime && typeof cloud.realtime === 'object') {
+            const curTs = Number(vtbState.duLieuRT?.savedAt || 0);
+            const cloudTs = Number(cloud.realtime.savedAt || 0);
+            if (!vtbState.duLieuRT || cloudTs > curTs) {
+              vtbState.duLieuRT = cloud.realtime;
+              await idbPutVtb(`${scope}:realtime`, cloud.realtime);
+              cloudUpdated = true;
+            }
+          }
+          if (cloudUpdated) {
+            if (vtbState.cheDo === 'luyKe' && !vtbState.duLieuLK && vtbState.duLieuRT) {
+              vtbState.cheDo = 'realtime';
+            } else if (vtbState.cheDo === 'realtime' && !vtbState.duLieuRT && vtbState.duLieuLK) {
+              vtbState.cheDo = 'luyKe';
+            }
+            onRender?.();
+          }
+        }
+      } finally {
+        vtbState.hydratedScope = scope;
+        vtbState.hydrating = false;
+        hydratePromise = null;
+        if (!changed) onRender?.();
+      }
+    })();
+  }
 
   function getActiveData() {
     return vtbState.cheDo === 'luyKe' ? vtbState.duLieuLK : vtbState.duLieuRT;
@@ -1833,10 +2038,12 @@
     }
 
     const tabContent = !data
-      ? `<div class="empty-state">
-           Chưa nạp dữ liệu <strong>${vtbState.cheDo === 'luyKe' ? 'Lũy kế' : 'Realtime'}</strong>.<br/>
-           Bấm <strong>Nguồn dữ liệu</strong> ở trên để chọn file Excel (.xlsx) hoặc dán Link Google Sheet giống như trên App.
-         </div>`
+      ? vtbState.hydrating
+        ? `<div class="empty-state">⏳ Đang tải lại file Excel Thi đua Tỉnh đã lưu trước đó...</div>`
+        : `<div class="empty-state">
+             Chưa nạp dữ liệu <strong>${vtbState.cheDo === 'luyKe' ? 'Lũy kế' : 'Realtime'}</strong>.<br/>
+             Bấm <strong>Nguồn dữ liệu</strong> ở trên để chọn file Excel (.xlsx) hoặc dán Link Google Sheet — hệ thống sẽ <strong>tự động lưu lại</strong> cho những lần mở sau.
+           </div>`
       : vtbState.tabCon === 'vtb'
       ? renderTabVTB(data)
       : vtbState.tabCon === 'xh7tinh'
@@ -1868,10 +2075,14 @@
           </div>
         </div>
 
-        <div class="vtb-source-panel${vtbState.showSourcePanel || (!vtbState.duLieuLK && !vtbState.duLieuRT) ? '' : ' hidden'}" id="vtb-source-panel">
+        <div class="vtb-source-panel${vtbState.showSourcePanel || (!vtbState.hydrating && !vtbState.duLieuLK && !vtbState.duLieuRT) ? '' : ' hidden'}" id="vtb-source-panel">
           <div class="vtb-source-grid">
             <div class="vtb-source-box">
-              <div class="vtb-source-title">📊 Nguồn Lũy kế ${vtbState.duLieuLK ? `<span class="vtb-pill vtb-ok">${esc(vtbState.duLieuLK.tenFile)}</span>` : ''}</div>
+              <div class="vtb-source-title">
+                📊 Nguồn Lũy kế
+                ${vtbState.duLieuLK ? `<span class="vtb-pill vtb-ok">${esc(vtbState.duLieuLK.tenFile)}</span>` : ''}
+                ${vtbState.duLieuLK ? `<button type="button" class="btn btn-danger-outline btn-xs" id="btn-vtb-clear-lk" title="Xóa file Lũy kế đã lưu">Xóa</button>` : ''}
+              </div>
               <div class="vtb-source-row">
                 <input type="file" id="vtb-file-lk" accept=".xlsx,.xls" class="hidden" />
                 <button type="button" class="btn btn-outline btn-sm" id="btn-vtb-pick-lk">📁 Chọn Excel Lũy kế</button>
@@ -1883,7 +2094,11 @@
             </div>
 
             <div class="vtb-source-box">
-              <div class="vtb-source-title">⚡ Nguồn Realtime ${vtbState.duLieuRT ? `<span class="vtb-pill vtb-ok">${esc(vtbState.duLieuRT.tenFile)}</span>` : ''}</div>
+              <div class="vtb-source-title">
+                ⚡ Nguồn Realtime
+                ${vtbState.duLieuRT ? `<span class="vtb-pill vtb-ok">${esc(vtbState.duLieuRT.tenFile)}</span>` : ''}
+                ${vtbState.duLieuRT ? `<button type="button" class="btn btn-danger-outline btn-xs" id="btn-vtb-clear-rt" title="Xóa file Realtime đã lưu">Xóa</button>` : ''}
+              </div>
               <div class="vtb-source-row">
                 <input type="file" id="vtb-file-rt" accept=".xlsx,.xls" class="hidden" />
                 <button type="button" class="btn btn-outline btn-sm" id="btn-vtb-pick-rt">📁 Chọn Excel Realtime</button>
@@ -1902,6 +2117,7 @@
             ? `<div class="vtb-meta-bar">
                  <span class="vtb-meta-chip">📄 <strong>${esc(data.tenFile)}</strong></span>
                  ${data.thoiGianBaoCao ? `<span class="vtb-meta-chip">🕒 ${esc(data.thoiGianBaoCao)}</span>` : ''}
+                 ${data.savedAt ? `<span class="vtb-meta-chip" title="Đã tự động lưu trên trình duyệt và đồng bộ máy chủ">💾 Đã lưu ${esc(fmtSavedTime(data.savedAt))}</span>` : ''}
                  <span class="vtb-meta-chip">🏛 ${data.vtbTinh.length} tỉnh • 🏬 ${data.sieuThi.length} siêu thị • 🎯 ${data.nhomThiDua.length} nhóm thi đua</span>
                </div>`
             : ''
@@ -1926,13 +2142,17 @@
     }
     const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
     const parsed = parseWorkbookVTB(wb, tenFile, cheDo);
+    parsed.savedAt = Date.now();
     if (cheDo === 'luyKe') vtbState.duLieuLK = parsed;
     else vtbState.duLieuRT = parsed;
     vtbState.cheDo = cheDo;
     vtbState.showSourcePanel = false;
     vtbState.loadingMsg = '';
+    vtbState.hydratedScope = getVtbScopeKey();
+    onRender?.();
+    await persistVtbData(cheDo, parsed);
     window.DMX275Core?.showToast?.(
-      `Đã nạp ${cheDo === 'luyKe' ? 'Lũy kế' : 'Realtime'}: ${parsed.vtbTinh.length} tỉnh, ${parsed.sieuThi.length} siêu thị.`
+      `Đã nạp & tự động lưu ${cheDo === 'luyKe' ? 'Lũy kế' : 'Realtime'}: ${parsed.vtbTinh.length} tỉnh, ${parsed.sieuThi.length} siêu thị.`
     );
     onRender?.();
   }
@@ -1974,6 +2194,8 @@
 
   function bindProvinceVtbEvents(root, onRender) {
     if (!root) return;
+    ensureHydratedVtb(onRender);
+
     root.querySelector('#vtb-province-select')?.addEventListener('change', (e) => {
       vtbState.tinhDangChon = e.target.value;
       localStorage.setItem(LS_PROVINCE, vtbState.tinhDangChon);
@@ -2096,11 +2318,28 @@
       const val = root.querySelector('#vtb-gsheet-rt')?.value || '';
       loadGoogleSheet('realtime', val, onRender);
     });
+
+    root.querySelector('#btn-vtb-clear-lk')?.addEventListener('click', () => {
+      if (confirm('Xóa file Excel Lũy kế đã lưu?')) clearSavedVtbData('luyKe', onRender);
+    });
+
+    root.querySelector('#btn-vtb-clear-rt')?.addEventListener('click', () => {
+      if (confirm('Xóa file Excel Realtime đã lưu?')) clearSavedVtbData('realtime', onRender);
+    });
+  }
+
+  function resetProvinceVtbState() {
+    vtbState.duLieuLK = null;
+    vtbState.duLieuRT = null;
+    vtbState.hydratedScope = '';
+    vtbState.hydrating = false;
+    hydratePromise = null;
   }
 
   window.DMXProvinceVTB = {
     render: renderProvinceVtbSection,
     bindEvents: bindProvinceVtbEvents,
     parseWorkbookVTB,
+    reset: resetProvinceVtbState,
   };
 })();

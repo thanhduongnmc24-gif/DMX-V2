@@ -5117,6 +5117,7 @@
       hubState.initialized = false;
       hubState.activeStore = null;
       hubState.personalData = null;
+      window.DMXProvinceVTB?.reset?.();
       applyShellMode();
     },
   };
