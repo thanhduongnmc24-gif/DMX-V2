@@ -333,6 +333,7 @@
       renderHubWorkspace();
       scheduleAutoSecretaryAiIfNeeded();
       loadMorningBriefing({ force: false, silent: true });
+      if (hubState.activeTab === 'automation') loadAutomationConfigs();
     }
   }
 
@@ -2539,30 +2540,266 @@
 
   /* ==================== 9. TAB LINE BOT, FANPAGE AI & CÀI ĐẶT SIÊU THỊ ==================== */
 
+  const LINE_REPORT_OPTIONS = [
+    { key: 'luyke_du_kien', label: 'Lũy kế — % dự kiến cuối tháng' },
+    { key: 'doanhthu_thidua_luyke', label: 'Doanh thu & thi đua lũy kế' },
+    { key: 'doanhthu_thidua_realtime', label: 'Doanh thu & thi đua realtime' },
+    { key: 'xep_hang_nv_realtime', label: 'Bảng xếp hạng nhân viên realtime' },
+    { key: 'xep_hang_nv_luyke', label: 'Bảng xếp hạng nhân viên lũy kế' },
+    { key: 'bieu_do_realtime_thang', label: 'Biểu đồ realtime tháng' },
+    { key: 'bieu_do_suc_khoe_nv', label: 'Biểu đồ sức khỏe nhân viên' },
+    { key: 'cac_event_dang_chay', label: '🏆 Các Event (đang diễn ra hôm nay)' },
+    { key: 'cac_nhom_theo_doi', label: '🎯 Các nhóm theo dõi (đang diễn ra hôm nay)' },
+  ];
+  const LINE_REPORT_LABELS = Object.fromEntries(LINE_REPORT_OPTIONS.map((x) => [x.key, x.label]));
+  const LINE_DOW_LABELS = { 1: 'T2', 2: 'T3', 3: 'T4', 4: 'T5', 5: 'T6', 6: 'T7', 7: 'CN' };
+  const TONG_QUAN_DAU_CA_TOKEN = '__TONG_QUAN_DAU_CA__';
+
   async function loadAutomationConfigs() {
     if (!hubState.activeStore) return;
-    try {
-      const [lineRes, fbRes] = await Promise.all([
-        window.apiFetch(`/api/hub/line?store_id=${encodeURIComponent(hubState.activeStore.id)}`),
-        window.apiFetch('/api/hub/fb-messenger'),
-      ]);
-      hubState.lineConfig = lineRes;
-      hubState.fbPages = fbRes.pages || [];
-      renderHubWorkspace();
-    } catch {
-      // Giữ UI hiện tại nếu một nhánh chưa cấu hình
+    const [lineRes, fbRes] = await Promise.allSettled([
+      window.apiFetch(`/api/hub/line?store_id=${encodeURIComponent(hubState.activeStore.id)}`),
+      window.apiFetch('/api/hub/fb-messenger'),
+    ]);
+    if (lineRes.status === 'fulfilled' && lineRes.value) {
+      hubState.lineConfig = lineRes.value;
     }
+    if (fbRes.status === 'fulfilled' && fbRes.value) {
+      hubState.fbPages = fbRes.value.pages || [];
+    }
+    renderHubWorkspace();
+  }
+
+  function formatLineScheduleSummary(l) {
+    const items = Array.isArray(l.cac_noi_dung) ? l.cac_noi_dung : [];
+    if (l.kieu_gui === 'text') {
+      const txt = String(items[0] || '').trim();
+      if (txt === TONG_QUAN_DAU_CA_TOKEN) return '📊 Tổng quan Đầu ca (Tự động)';
+      return `📝 ${txt.slice(0, 56)}${txt.length > 56 ? '…' : ''}`;
+    }
+    return `🖼️ ${items.map((k) => LINE_REPORT_LABELS[k] || k).join(', ')}`;
+  }
+
+  function formatLineDaysSummary(cacThu) {
+    const arr = Array.isArray(cacThu) ? cacThu.map(Number).filter((n) => n >= 1 && n <= 7).sort((a, b) => a - b) : [];
+    if (arr.length === 7) return 'Cả tuần';
+    return arr.map((d) => LINE_DOW_LABELS[d] || d).join(', ') || 'Cả tuần';
   }
 
   function renderAutomationAndStoreSettingsTab(isPC) {
     const cd = hubState.caiDat || {};
     const dsNV = Array.isArray(cd.danhSachNhanVien) ? cd.danhSachNhanVien : [];
-    const lineGroups = hubState.lineConfig?.groups || [];
-    const lineSchedules = hubState.lineConfig?.schedules || [];
+    const lc = hubState.lineConfig || {};
+    const lineGroups = Array.isArray(lc.groups) ? lc.groups : [];
+    const lineSchedules = Array.isArray(lc.schedules) ? lc.schedules : [];
+    const groupNameById = Object.fromEntries(lineGroups.map((g) => [g.line_group_id, g.ten_nhom]));
+    const choDungBot = lc.cho_dung_bot !== false;
+    const daLienKetLine = Boolean(lc.da_lien_ket_line);
+    const otpInfo = hubState.lineGroupOtp || null;
+    const schedKind = hubState.lineSchedKind || 'anh';
     const fbPages = hubState.fbPages || [];
 
     return `
       <div class="${isPC ? 'hub-split-2' : 'hub-stack'}">
+        <div class="hub-stack">
+          <div class="hub-card">
+            <div class="hub-card-head">
+              <div>
+                <h3>🤖 Liên kết Bot LINE &amp; Lịch gửi tự động</h3>
+                <span class="muted">Đồng bộ 100% với App iOS — gắn nhóm 1 lần cho cả Bot OA &amp; Bot VPS</span>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-hub-line-refresh">🔄 Tải lại</button>
+            </div>
+
+            ${
+              !choDungBot
+                ? `<div class="alert alert-danger" style="margin-bottom:10px">🔒 Tài khoản này chưa được Admin bật quyền dùng Bot LINE (Bot OA &amp; Bot VPS). Hãy bật quyền trong mục Quản trị.</div>`
+                : ''
+            }
+
+            <div class="line-connect-box">
+              <div class="line-connect-head">
+                <strong>1. Liên kết Tài khoản LINE cá nhân (Bot OA)</strong>
+                ${
+                  daLienKetLine
+                    ? `<span class="vtb-pill vtb-ok">🟢 Đã liên kết${lc.line_user_id_mask ? ` (${esc(lc.line_user_id_mask)})` : ''}</span>`
+                    : `<span class="vtb-pill vtb-mid">⚪ Chưa liên kết</span>`
+                }
+              </div>
+              <div class="muted" style="font-size:0.81rem;margin:4px 0 8px">
+                Nhắn <code>/lienket</code> vào khung chat riêng (1:1) với Bot OA trên LINE → nhập mã 6 số Bot trả về vào ô dưới đây.
+              </div>
+              <div class="line-inline-row">
+                <button type="button" class="btn btn-outline btn-sm" id="btn-hub-copy-lienket">📋 Chép /lienket</button>
+                <input type="text" inputmode="numeric" maxlength="6" id="hub-line-link-code" class="hub-input-sm" style="width:130px;letter-spacing:0.12em;text-align:center" placeholder="Mã 6 số..." ${!choDungBot ? 'disabled' : ''} />
+                <button type="button" class="btn btn-primary btn-sm" id="btn-hub-line-link-submit" ${!choDungBot ? 'disabled' : ''}>🔗 Liên kết ngay</button>
+                ${
+                  daLienKetLine
+                    ? `<button type="button" class="btn btn-danger-outline btn-xs" id="btn-hub-line-unlink" ${!choDungBot ? 'disabled' : ''}>Hủy liên kết</button>`
+                    : ''
+                }
+              </div>
+            </div>
+
+            <div class="line-connect-box">
+              <div class="line-connect-head">
+                <strong>2. Gắn Nhóm LINE (1 lần cho cả Bot OA &amp; Bot VPS)</strong>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-hub-line-otp" ${!choDungBot ? 'disabled' : ''}>🔑 Tạo mã 6 số /gannhom</button>
+              </div>
+              <div class="muted" style="font-size:0.81rem;margin:4px 0 8px">
+                Mời Bot OA &amp; Bot VPS vào nhóm LINE siêu thị → bấm tạo mã → dán lệnh <code>/gannhom MÃ</code> vào nhóm (hiệu lực 10 phút).
+              </div>
+              ${
+                otpInfo?.otp
+                  ? `
+                    <div id="hub-line-otp-box" class="line-otp-banner">
+                      <div>
+                        Mã gắn nhóm (10 phút): <strong style="font-size:1.15rem;letter-spacing:0.08em">${esc(otpInfo.otp)}</strong>
+                        <div class="muted" style="font-size:0.79rem">Gõ trong nhóm LINE: <code>/gannhom ${esc(otpInfo.otp)}</code></div>
+                      </div>
+                      <button type="button" class="btn btn-primary btn-sm" id="btn-hub-copy-gannhom" data-cmd="/gannhom ${esc(otpInfo.otp)}">📋 Chép lệnh</button>
+                    </div>
+                  `
+                  : `<div id="hub-line-otp-box" class="alert hidden"></div>`
+              }
+
+              ${
+                lineGroups.length
+                  ? `
+                    <div style="margin-top:8px">
+                      <div class="muted" style="font-size:0.8rem;font-weight:700;margin-bottom:4px">Nhóm LINE đã gắn (${lineGroups.length} nhóm VPS${lc.oa_groups_count ? ` • ${lc.oa_groups_count} nhóm OA` : ''}):</div>
+                      ${lineGroups
+                        .map(
+                          (g) => `
+                            <div class="hub-mini-row" style="flex-wrap:wrap;gap:6px">
+                              <span style="display:inline-flex;align-items:center;gap:6px">
+                                💬 <b>${esc(g.ten_nhom)}</b>
+                                <span class="vtb-pill ${g.da_gan_oa ? 'vtb-ok' : 'vtb-mid'}">${g.da_gan_oa ? 'OA + VPS' : 'VPS'}</span>
+                              </span>
+                              <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">
+                                <label style="font-size:0.79rem;display:inline-flex;align-items:center;gap:4px;cursor:pointer">
+                                  <input type="checkbox" data-line-remind="${esc(g.line_group_id)}" ${g.bat_nhac_phan_hoi ? 'checked' : ''} ${!choDungBot ? 'disabled' : ''} />
+                                  Nhắc @tag
+                                </label>
+                                <select class="hub-select" style="padding:3px 6px;font-size:0.78rem" data-line-remind-mins="${esc(g.line_group_id)}" ${!choDungBot ? 'disabled' : ''}>
+                                  ${[15, 30, 45, 60]
+                                    .map((m) => `<option value="${m}"${Number(g.so_phut_cho || 30) === m ? ' selected' : ''}>${m}p</option>`)
+                                    .join('')}
+                                </select>
+                                <button type="button" class="btn btn-danger-outline btn-xs" data-del-line-group="${esc(g.line_group_id)}" data-group-name="${esc(g.ten_nhom)}" ${!choDungBot ? 'disabled' : ''}>Gỡ nhóm</button>
+                              </span>
+                            </div>
+                          `
+                        )
+                        .join('')}
+                    </div>
+                  `
+                  : `<div class="muted" style="font-size:0.81rem;margin-top:6px">Chưa có nhóm LINE nào được gắn. Bấm "Tạo mã 6 số /gannhom" ở trên để gắn nhóm.</div>`
+              }
+            </div>
+
+            <div class="line-connect-box">
+              <div class="line-connect-head" style="margin-bottom:8px">
+                <strong>3. Đặt lịch gửi Báo cáo tự động (Bot VPS)</strong>
+                <span class="vtb-pill vtb-mid">${lineSchedules.length} lịch</span>
+              </div>
+              ${
+                lineGroups.length
+                  ? `
+                    <div class="line-inline-row" style="margin-bottom:8px">
+                      <select id="line-sched-group" class="hub-select" style="flex:1 1 170px">
+                        ${lineGroups.map((g) => `<option value="${esc(g.line_group_id)}">${esc(g.ten_nhom)}</option>`).join('')}
+                      </select>
+                      <input type="time" id="line-sched-time" class="hub-input-sm" value="${esc(hubState.lineSchedTime || '08:30')}" />
+                      <select id="line-sched-kind" class="hub-select">
+                        <option value="anh"${schedKind === 'anh' ? ' selected' : ''}>🖼️ Ảnh báo cáo</option>
+                        <option value="text_tongquan"${schedKind === 'text_tongquan' ? ' selected' : ''}>📊 Tổng quan Đầu ca</option>
+                        <option value="text_custom"${schedKind === 'text_custom' ? ' selected' : ''}>📝 Văn bản tự nhập</option>
+                      </select>
+                    </div>
+                    <div class="line-dow-row" style="margin-bottom:8px">
+                      ${[1, 2, 3, 4, 5, 6, 7]
+                        .map(
+                          (d) => `
+                            <label class="line-dow-chip">
+                              <input type="checkbox" name="line-sched-dow" value="${d}" checked />
+                              <span>${LINE_DOW_LABELS[d]}</span>
+                            </label>
+                          `
+                        )
+                        .join('')}
+                    </div>
+                    ${
+                      schedKind === 'anh'
+                        ? `
+                          <div class="line-report-grid" style="margin-bottom:8px">
+                            ${LINE_REPORT_OPTIONS.map(
+                              (opt, idx) => `
+                                <label class="line-report-opt">
+                                  <input type="checkbox" name="line-sched-report" value="${esc(opt.key)}" ${idx === 0 ? 'checked' : ''} />
+                                  <span>${esc(opt.label)}</span>
+                                </label>
+                              `
+                            ).join('')}
+                          </div>
+                        `
+                        : schedKind === 'text_tongquan'
+                          ? `<div class="muted" style="font-size:0.81rem;margin-bottom:8px">Tự động tổng hợp Doanh thu lũy kế, Top 5 ngành hàng tốt/kém và Top 5 nhân viên bán tốt gửi vào nhóm theo giờ hẹn.</div>`
+                          : `<textarea id="line-sched-text" class="hub-report-textarea" rows="3" style="margin-bottom:8px" placeholder="Nhập nội dung tin nhắn hẹn giờ (hỗ trợ @all hoặc @TênNV)..."></textarea>`
+                    }
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-hub-add-line-sched" ${!choDungBot ? 'disabled' : ''}>+ Lưu lịch gửi tự động</button>
+                  `
+                  : `<p class="muted" style="margin:0;font-size:0.82rem">Gắn ít nhất 1 nhóm LINE ở Bước 2 để tạo lịch gửi báo cáo tự động.</p>`
+              }
+              ${
+                lineSchedules.length
+                  ? `
+                    <div style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px">
+                      ${lineSchedules
+                        .map(
+                          (l) => `
+                            <div class="hub-mini-row" style="align-items:flex-start;gap:8px">
+                              <div style="min-width:0;flex:1">
+                                <div>⏰ <b>${esc(l.gio)}</b> • <span class="muted">${esc(groupNameById[l.line_group_id] || 'Nhóm LINE')} · ${esc(formatLineDaysSummary(l.cac_thu))}</span></div>
+                                <div style="font-size:0.82rem;margin-top:2px">${esc(formatLineScheduleSummary(l))}</div>
+                              </div>
+                              <button type="button" class="btn btn-danger-outline btn-xs" data-del-line-sched="${esc(l.id)}">Xóa</button>
+                            </div>
+                          `
+                        )
+                        .join('')}
+                    </div>
+                  `
+                  : ''
+              }
+            </div>
+          </div>
+
+          <div class="hub-card">
+            <div class="hub-card-head">
+              <h3>💬 Cấu hình AI Trực Fanpage Messenger</h3>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-hub-add-fb">+ Thêm / Sửa Fanpage</button>
+            </div>
+            ${
+              fbPages.length
+                ? fbPages
+                    .map(
+                      (p) => `
+                        <div class="hub-mini-row">
+                          <div>
+                            <b>${esc(p.ten_fanpage || p.page_id)}</b> <small class="muted">(${esc(p.page_id)})</small>
+                            <div class="muted" style="font-size:0.78rem">${p.bat_ai ? '🟢 Đang bật AI tự trả lời' : '⚪ Đang tắt AI'} • Đã trả lời ${p.tong_tin_da_tra_loi || 0} tin</div>
+                          </div>
+                          <button type="button" class="btn btn-danger-outline btn-xs" data-del-fb="${esc(p.page_id)}">Xóa</button>
+                        </div>
+                      `
+                    )
+                    .join('')
+                : '<p class="muted">Chưa gắn Fanpage nào. Bấm "+ Thêm / Sửa Fanpage" để cấu hình kiến thức AI tư vấn khách hàng.</p>'
+            }
+          </div>
+        </div>
+
         <div class="hub-card">
           <div class="hub-card-head">
             <h3>🏢 Cài đặt Siêu thị, Target, Gemini Key &amp; Quyền Nhân viên</h3>
@@ -2608,90 +2845,6 @@
               <button type="submit" class="btn btn-primary btn-full">💾 Lưu cấu hình Siêu thị &amp; Danh sách Nhân viên</button>
             </div>
           </form>
-        </div>
-
-        <div class="hub-stack">
-          <div class="hub-card">
-            <div class="hub-card-head">
-              <h3>🤖 Đặt lịch gửi Báo cáo LINE Bot VPS</h3>
-              <button type="button" class="btn btn-primary btn-sm" id="btn-hub-line-otp">🔑 Lấy mã 6 số /gannhom</button>
-            </div>
-            <div id="hub-line-otp-box" class="alert hidden"></div>
-            ${
-              lineGroups.length
-                ? `
-                  <div style="margin-bottom:10px">
-                    <strong style="font-size:0.86rem">Nhóm LINE đã gắn (${lineGroups.length}):</strong>
-                    ${lineGroups
-                      .map(
-                        (g) => `
-                          <div class="hub-mini-row">
-                            <span>💬 <b>${esc(g.ten_nhom)}</b></span>
-                            <label style="font-size:0.8rem;display:flex;align-items:center;gap:5px">
-                              <input type="checkbox" data-line-remind="${esc(g.line_group_id)}" ${g.bat_nhac_phan_hoi ? 'checked' : ''} />
-                              Nhắc @tag (${g.so_phut_cho}p)
-                            </label>
-                          </div>
-                        `
-                      )
-                      .join('')}
-                  </div>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
-                    <select id="line-sched-group" class="hub-select">
-                      ${lineGroups.map((g) => `<option value="${esc(g.line_group_id)}">${esc(g.ten_nhom)}</option>`).join('')}
-                    </select>
-                    <input type="time" id="line-sched-time" class="hub-input-sm" value="08:30" />
-                    <select id="line-sched-type" class="hub-select">
-                      <option value="luyke_du_kien">Ảnh Thi đua Lũy kế</option>
-                      <option value="realtime_ngay">Ảnh Thi đua Realtime</option>
-                      <option value="xep_hang_nv_luyke">Ảnh BXH Nhân viên Lũy kế</option>
-                      <option value="xep_hang_nv_realtime">Ảnh BXH Nhân viên Realtime</option>
-                      <option value="bieu_do_suc_khoe_nv">Ảnh Sức khỏe Đội ngũ</option>
-                    </select>
-                    <button type="button" class="btn btn-primary btn-sm" id="btn-hub-add-line-sched">+ Thêm lịch</button>
-                  </div>
-                `
-                : '<p class="muted">Chưa có nhóm LINE VPS. Bấm "Lấy mã 6 số /gannhom" rồi gõ <code>/gannhom MÃ</code> trong nhóm LINE siêu thị.</p>'
-            }
-            ${
-              lineSchedules.length
-                ? lineSchedules
-                    .map(
-                      (l) => `
-                        <div class="hub-mini-row">
-                          <span>⏰ <b>${esc(l.gio)}</b> — ${esc((l.cac_noi_dung || []).join(', '))}</span>
-                          <button type="button" class="btn btn-danger-outline btn-xs" data-del-line-sched="${esc(l.id)}">Xóa</button>
-                        </div>
-                      `
-                    )
-                    .join('')
-                : ''
-            }
-          </div>
-
-          <div class="hub-card">
-            <div class="hub-card-head">
-              <h3>💬 Cấu hình AI Trực Fanpage Messenger</h3>
-              <button type="button" class="btn btn-primary btn-sm" id="btn-hub-add-fb">+ Thêm / Sửa Fanpage</button>
-            </div>
-            ${
-              fbPages.length
-                ? fbPages
-                    .map(
-                      (p) => `
-                        <div class="hub-mini-row">
-                          <div>
-                            <b>${esc(p.ten_fanpage || p.page_id)}</b> <small class="muted">(${esc(p.page_id)})</small>
-                            <div class="muted" style="font-size:0.78rem">${p.bat_ai ? '🟢 Đang bật AI tự trả lời' : '⚪ Đang tắt AI'} • Đã trả lời ${p.tong_tin_da_tra_loi || 0} tin</div>
-                          </div>
-                          <button type="button" class="btn btn-danger-outline btn-xs" data-del-fb="${esc(p.page_id)}">Xóa</button>
-                        </div>
-                      `
-                    )
-                    .join('')
-                : '<p class="muted">Chưa gắn Fanpage nào. Bấm "+ Thêm / Sửa Fanpage" để cấu hình kiến thức AI tư vấn khách hàng.</p>'
-            }
-          </div>
         </div>
       </div>
     `;
@@ -2907,7 +3060,16 @@
     vpsScanBusy = true;
     stopVpsScanPolling();
     const storeId = hubState.activeStore.id;
-    const ngay = hubState.ngay || new Date().toISOString().slice(0, 10);
+    const todayVN = (() => {
+      try {
+        const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+        const g = (t) => parts.find((p) => p.type === t)?.value || '';
+        return `${g('year')}-${g('month')}-${g('day')}`;
+      } catch {
+        return new Date().toISOString().slice(0, 10);
+      }
+    })();
+    const ngay = hubState.ngay || todayVN;
     const cheDo = hubState.realtime ? 'realtime' : 'luy_ke';
     const selectedModel = el('hub-ocr-model-select')?.value || hubState.ocrModel || 'auto';
 
@@ -4131,6 +4293,53 @@
       await loadHubBootstrap({ storeId: res.active_store_id });
     });
 
+    root.querySelector('#btn-hub-line-refresh')?.addEventListener('click', () => {
+      loadAutomationConfigs();
+    });
+
+    root.querySelector('#btn-hub-copy-lienket')?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText('/lienket');
+        toast('Đã sao chép lệnh /lienket — hãy dán vào chat riêng với Bot OA trên LINE!');
+      } catch {
+        toast('Hãy nhắn /lienket vào chat riêng với Bot OA trên LINE.');
+      }
+    });
+
+    root.querySelector('#btn-hub-line-link-submit')?.addEventListener('click', async () => {
+      const code = String(el('hub-line-link-code')?.value || '').replace(/\D/g, '');
+      if (code.length !== 6) {
+        toast('Vui lòng nhập đủ 6 chữ số mã liên kết Bot OA trả về.');
+        return;
+      }
+      try {
+        const res = await window.apiFetch('/api/hub/line', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'link_account', store_id: hubState.activeStore?.id, ma: code }),
+        });
+        toast(res.thong_bao || '✅ Đã liên kết tài khoản LINE thành công!');
+        await loadAutomationConfigs();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    root.querySelector('#btn-hub-line-unlink')?.addEventListener('click', async () => {
+      if (!confirm('Hủy liên kết tài khoản LINE cá nhân của siêu thị này?')) return;
+      try {
+        await window.apiFetch('/api/hub/line', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'unlink_account', store_id: hubState.activeStore?.id }),
+        });
+        toast('Đã hủy liên kết tài khoản LINE cá nhân.');
+        await loadAutomationConfigs();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
     root.querySelector('#btn-hub-line-otp')?.addEventListener('click', async () => {
       try {
         const res = await window.apiFetch('/api/hub/line', {
@@ -4138,18 +4347,84 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'group_code', store_id: hubState.activeStore?.id }),
         });
-        const box = el('hub-line-otp-box');
-        if (box) {
-          box.classList.remove('hidden');
-          box.innerHTML = `🔑 Mã gắn nhóm LINE VPS: <strong style="font-size:1.15rem">${esc(res.otp)}</strong> (hiệu lực 10 phút). Hãy vào nhóm LINE gõ: <code>/gannhom ${esc(res.otp)}</code>`;
-        }
+        hubState.lineGroupOtp = { otp: res.otp || res.ma || '', ts: Date.now() };
+        renderHubWorkspace();
+        toast(`🔑 Đã tạo mã gắn nhóm ${hubState.lineGroupOtp.otp} (hiệu lực 10 phút).`);
       } catch (err) {
         toast(err.message);
       }
     });
 
+    root.querySelector('#btn-hub-copy-gannhom')?.addEventListener('click', async (e) => {
+      const cmd = e.currentTarget?.dataset?.cmd || '';
+      if (!cmd) return;
+      try {
+        await navigator.clipboard.writeText(cmd);
+        toast(`Đã sao chép "${cmd}" — dán vào nhóm LINE để gắn đồng bộ Bot OA & Bot VPS!`);
+      } catch {
+        toast(`Hãy gõ "${cmd}" trong nhóm LINE siêu thị.`);
+      }
+    });
+
+    root.querySelectorAll('[data-del-line-group]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const gName = btn.dataset.groupName || 'nhóm này';
+        if (!confirm(`Gỡ liên kết nhóm "${gName}" và xóa các lịch gửi thuộc nhóm này?`)) return;
+        try {
+          await window.apiFetch('/api/hub/line', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'delete_group',
+              store_id: hubState.activeStore?.id,
+              line_group_id: btn.dataset.delLineGroup,
+            }),
+          });
+          toast(`Đã gỡ nhóm "${gName}".`);
+          await loadAutomationConfigs();
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+    });
+
+    root.querySelector('#line-sched-kind')?.addEventListener('change', (e) => {
+      hubState.lineSchedKind = e.target.value;
+      hubState.lineSchedTime = el('line-sched-time')?.value || hubState.lineSchedTime || '08:30';
+      renderHubWorkspace();
+    });
+
     root.querySelector('#btn-hub-add-line-sched')?.addEventListener('click', async () => {
       try {
+        const kind = el('line-sched-kind')?.value || hubState.lineSchedKind || 'anh';
+        const dows = Array.from(root.querySelectorAll('input[name="line-sched-dow"]:checked'))
+          .map((x) => Number(x.value))
+          .filter((n) => n >= 1 && n <= 7);
+        if (!dows.length) {
+          toast('Vui lòng chọn ít nhất 1 thứ trong tuần (T2–CN).');
+          return;
+        }
+        let kieuGui = 'anh';
+        let cacNoiDung = [];
+        if (kind === 'anh') {
+          cacNoiDung = Array.from(root.querySelectorAll('input[name="line-sched-report"]:checked')).map((x) => x.value);
+          if (!cacNoiDung.length) {
+            toast('Vui lòng tick chọn ít nhất 1 loại ảnh báo cáo.');
+            return;
+          }
+        } else if (kind === 'text_tongquan') {
+          kieuGui = 'text';
+          cacNoiDung = [TONG_QUAN_DAU_CA_TOKEN];
+        } else {
+          kieuGui = 'text';
+          const txt = String(el('line-sched-text')?.value || '').trim();
+          if (!txt) {
+            toast('Vui lòng nhập nội dung văn bản cần hẹn giờ gửi.');
+            return;
+          }
+          cacNoiDung = [txt];
+        }
+
         await window.apiFetch('/api/hub/line', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -4158,12 +4433,12 @@
             store_id: hubState.activeStore?.id,
             line_group_id: el('line-sched-group')?.value,
             gio: el('line-sched-time')?.value || '08:30',
-            cac_thu: [1, 2, 3, 4, 5, 6, 7],
-            cac_noi_dung: [el('line-sched-type')?.value || 'luyke_du_kien'],
-            kieu_gui: 'anh',
+            cac_thu: dows,
+            cac_noi_dung: cacNoiDung,
+            kieu_gui: kieuGui,
           }),
         });
-        toast('Đã thêm lịch gửi báo cáo tự động LINE!');
+        toast('✅ Đã lưu lịch gửi báo cáo tự động LINE!');
         await loadAutomationConfigs();
       } catch (err) {
         toast(err.message);
@@ -4172,28 +4447,44 @@
 
     root.querySelectorAll('[data-del-line-sched]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        await window.apiFetch(`/api/hub/line?id=${encodeURIComponent(btn.dataset.delLineSched)}&store_id=${encodeURIComponent(hubState.activeStore?.id || '')}`, {
-          method: 'DELETE',
-        });
-        toast('Đã xóa lịch gửi LINE.');
-        await loadAutomationConfigs();
+        try {
+          await window.apiFetch(`/api/hub/line?id=${encodeURIComponent(btn.dataset.delLineSched)}&store_id=${encodeURIComponent(hubState.activeStore?.id || '')}`, {
+            method: 'DELETE',
+          });
+          toast('Đã xóa lịch gửi LINE.');
+          await loadAutomationConfigs();
+        } catch (err) {
+          toast(err.message);
+        }
       });
     });
 
-    root.querySelectorAll('[data-line-remind]').forEach((chk) => {
-      chk.addEventListener('change', async () => {
+    const saveReminderForGroup = async (gid) => {
+      const chk = root.querySelector(`[data-line-remind="${CSS.escape(gid)}"]`);
+      const sel = root.querySelector(`[data-line-remind-mins="${CSS.escape(gid)}"]`);
+      try {
         await window.apiFetch('/api/hub/line', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             action: 'reminder',
-            line_group_id: chk.dataset.lineRemind,
-            bat_nhac_phan_hoi: chk.checked,
-            so_phut_cho: 30,
+            store_id: hubState.activeStore?.id,
+            line_group_id: gid,
+            bat_nhac_phan_hoi: Boolean(chk?.checked),
+            so_phut_cho: Number(sel?.value || 30),
           }),
         });
         toast('Đã cập nhật nhắc @tag LINE!');
-      });
+      } catch (err) {
+        toast(err.message);
+      }
+    };
+
+    root.querySelectorAll('[data-line-remind]').forEach((chk) => {
+      chk.addEventListener('change', () => saveReminderForGroup(chk.dataset.lineRemind));
+    });
+    root.querySelectorAll('[data-line-remind-mins]').forEach((sel) => {
+      sel.addEventListener('change', () => saveReminderForGroup(sel.dataset.lineRemindMins));
     });
 
     root.querySelector('#btn-hub-add-fb')?.addEventListener('click', async () => {

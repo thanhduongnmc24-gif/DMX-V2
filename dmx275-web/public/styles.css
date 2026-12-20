@@ -10362,3 +10362,87 @@ html[data-theme='dark-neon'] .vtb-summary-banner {
   color: var(--text-muted, #64748b);
   line-height: 1.38;
 }
+
+/* ==================== LINE BOT LINKING & SCHEDULER (WEB PARITY) ==================== */
+.line-connect-box {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 11px 12px;
+  margin-bottom: 10px;
+}
+
+.line-connect-box:last-child {
+  margin-bottom: 0;
+}
+
+.line-connect-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.88rem;
+  color: var(--title-color);
+}
+
+.line-inline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.line-otp-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(26, 86, 219, 0.35);
+  background: var(--primary-soft);
+  color: var(--title-color);
+  margin-bottom: 8px;
+}
+
+.line-dow-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.line-dow-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--input-border);
+  background: var(--surface-elevated, var(--surface));
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.line-report-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+  gap: 6px;
+}
+
+.line-report-opt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated, var(--surface));
+  font-size: 0.81rem;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}

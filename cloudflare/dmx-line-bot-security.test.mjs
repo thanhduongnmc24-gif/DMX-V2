@@ -3936,3 +3936,158 @@ test("Morning briefing resolves Area Map location (with default Phường Cẩm 
     globalThis.fetch = oldFetch;
   }
 });
+
+test("VPS scan merge preserves comma-formatted revenue/negative subjects AND Web Hub Bridge supports full LINE Bot linking & schedules", async () => {
+  const DB = createTestD1();
+  const SYNC_SECRET = "sync-secret-scan-line-2026";
+  const env = {
+    DB,
+    JWT_SECRET,
+    VPS_R2_UPLOAD_SECRET: VPS_SECRET,
+    DMX_SYNC_SECRET: SYNC_SECRET,
+    DMX_ADMIN_INIT_PASS: "Admin#2026",
+  };
+  const admin = (await loginAs(env, "duongnt", "Admin#2026")).data;
+  const storesRes = await (
+    await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/stores", {
+        headers: { Authorization: `Bearer ${admin.access_token}` },
+      }),
+      env,
+      {}
+    )
+  ).json();
+  const storeId = storesRes.sieuThi[0].id;
+  const todayVN = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+
+  // 1. Tạo phiên quét VPS & hoàn tất với số liệu có dấu phẩy hàng nghìn, %, số âm
+  const createScan = await (
+    await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/web-hub/bridge", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${SYNC_SECRET}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "vps_scan_create",
+          tenant_id: "duongnt",
+          is_super_admin: true,
+          store_id: storeId,
+          ngay: todayVN,
+          che_do: "realtime",
+          fallback_api_keys: ["AIzaSyTestKeyLongEnough1234567890"],
+        }),
+      }),
+      env,
+      {}
+    )
+  ).json();
+  assert.equal(createScan.ok, true);
+
+  const completeScan = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/vps/scan-jobs/complete", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${VPS_SECRET}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: createScan.job_id,
+        status: "done",
+        tom_tat: "OK",
+        ket_qua: {
+          luyKe: {
+            doanhThu: {
+              doanhThuThuc: "5,420",
+              duKienQuyDoi: "16,106",
+              phanTramHTQuyDoi: "140.3%",
+              tangGiamCungKy: "+4.9%",
+              tb3Thang: "7,784",
+            },
+            nganhHang: [
+              { ten: "+ ⭐ T12 - Điện thoại OPPO (DT)", loai: "DT", thucHien: "136.55", target: "246.86", phanTramDuKien: "93.5%" },
+            ],
+          },
+          realtime: {
+            doanhThu: { doanhThuQuyDoi: "1,250", targetQuyDoi: "944" },
+            nganhHang: [
+              { ten: "T12 - Điện tử", loai: "DT", thucHien: "0.94", target: "5.93", phanTramHT: "-15.8%" },
+            ],
+          },
+        },
+      }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(completeScan.status, 200);
+
+  const dayRow = await DB.prepare("SELECT du_lieu FROM dmx_du_lieu_ngay WHERE sieu_thi_id = ? AND ngay = ? LIMIT 1")
+    .bind(storeId, todayVN)
+    .first();
+  const dl = JSON.parse(dayRow.du_lieu);
+  assert.equal(dl.doanhThu.doanhThuThuc, 5420);
+  assert.equal(dl.doanhThu.duKienQuyDoi, 16106);
+  assert.equal(dl.doanhThu.phanTramHTQuyDoi, 140.3);
+  assert.equal(dl.doanhThu.tangGiamCungKy, 4.9);
+  assert.equal(dl.doanhThu.tb3Thang, 7784);
+  assert.equal(dl.doanhThuRealtime.doanhThuQuyDoi, 1250);
+  assert.equal(dl.danhSachThiDua[0].tenNganhHang, "T12 - Điện thoại OPPO");
+  assert.equal(dl.danhSachThiDua[0].phanTramDuBaoGoc, 93.5);
+  assert.equal(dl.danhSachThiDuaRealtime[0].thucHien, -0.94);
+  assert.equal(dl.danhSachThiDuaRealtime[0].phanTramHTGoc, -15.8);
+
+  // 2. Web Hub Bridge LINE Bot: link_account (/lienket 6 số), group_code (/gannhom 6 số), save_schedule (anh & text), reminder, unlink
+  const bridge = async (payload) =>
+    (
+      await worker.fetch(
+        new Request("https://dmx-line-bot.example/api/dmx/web-hub/bridge", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${SYNC_SECRET}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ tenant_id: "duongnt", is_super_admin: true, store_id: storeId, ...payload }),
+        }),
+        env,
+        {}
+      )
+    ).json();
+
+  const cfg0 = await bridge({ action: "line_config" });
+  assert.equal(cfg0.ok, true);
+  assert.equal(cfg0.da_lien_ket_line, false);
+
+  // Giả lập Bot OA vừa cấp mã /lienket = "654321" cho tài khoản LINE U_WEB_ADMIN_123456
+  const hashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("654321"));
+  const hashHex = Array.from(new Uint8Array(hashBuf), (b) => b.toString(16).padStart(2, "0")).join("");
+  const expIso = new Date(Date.now() + 10 * 60_000).toISOString();
+  const nowIso = new Date().toISOString();
+  await DB.prepare("INSERT INTO dmx_line_ma_lien_ket (ma_hash, line_user_id, het_han, ngay_tao) VALUES (?, ?, ?, ?)")
+    .bind(hashHex, "U_WEB_ADMIN_123456", expIso, nowIso)
+    .run();
+
+  const linked = await bridge({ action: "line_link", ma: "654321" });
+  assert.equal(linked.ok, true);
+
+  const otpRes = await bridge({ action: "line_group_code" });
+  assert.equal(otpRes.ok, true);
+  assert.match(otpRes.otp, /^\d{6}$/);
+
+  // Giả lập đã có nhóm VPS gắn xong
+  await DB.prepare("INSERT INTO dmx_line_nhom (line_group_id, nguoi_dung_id, ten_nhom, dang_hoat_dong, ngay_tao, ngay_cap_nhat) VALUES (?, ?, ?, 1, ?, ?)")
+    .bind("c_web_vps_group_1", admin.user_id, "Nhóm ĐMX Web Test", nowIso, nowIso)
+    .run();
+
+  const saveSched = await bridge({
+    action: "line_save_schedule",
+    line_group_id: "c_web_vps_group_1",
+    gio: "08:30",
+    cac_thu: [1, 2, 3, 4, 5, 6, 7],
+    cac_noi_dung: ["luyke_du_kien", "doanhthu_thidua_realtime"],
+    kieu_gui: "anh",
+  });
+  assert.equal(saveSched.ok, true);
+
+  const cfg1 = await bridge({ action: "line_config" });
+  assert.equal(cfg1.da_lien_ket_line, true);
+  assert.equal(cfg1.groups.length, 1);
+  assert.equal(cfg1.schedules.length, 1);
+
+  const unlinked = await bridge({ action: "line_unlink" });
+  assert.equal(unlinked.ok, true);
+  const cfg2 = await bridge({ action: "line_config" });
+  assert.equal(cfg2.da_lien_ket_line, false);
+});

@@ -6313,37 +6313,55 @@ function normMaNvWorker(raw) {
   return String(raw || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
+function parseScanNumWorker(v) {
+  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
+  if (typeof v !== "string") return 0;
+  let s = v.replace(/[%\s+]/g, "").replace(/[−–—﹣－]/g, "-").trim();
+  if (!s || s === "-") return 0;
+  if (s.includes(",") && s.includes(".")) {
+    s = s.lastIndexOf(",") > s.lastIndexOf(".")
+      ? s.replace(/\./g, "").replace(",", ".")
+      : s.replace(/,/g, "");
+  } else if (s.includes(",")) {
+    s = /^-?\d{1,3}(,\d{3})+$/.test(s) ? s.replace(/,/g, "") : s.replace(",", ".");
+  }
+  const n = Number(s);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function cleanSubjectNameWorker(raw) {
+  return String(raw || "")
+    .replace(/\r?\n/g, " ")
+    .replace(/^[★⭐+\-•\s]+/, "")
+    .replace(/\s*\((?:DT|SL)\)\s*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function mergeVpsScanBucketIntoDay(targetDuLieu, bucket, isRT, storeCaiDat = null) {
   if (!bucket || typeof bucket !== "object") return false;
   let changed = false;
-  const numVal = (v) => {
-    const n = Number(v);
-    return Number.isFinite(n) ? n : 0;
-  };
+  const numVal = parseScanNumWorker;
 
   if (bucket.capNhatLuc) targetDuLieu.capNhatLuc = String(bucket.capNhatLuc);
   if (bucket.thongTinDonVi && !targetDuLieu.thongTinDonVi) targetDuLieu.thongTinDonVi = String(bucket.thongTinDonVi);
 
-  // 1. Doanh thu
+  // 1. Doanh thu (kiểm tra đủ toàn bộ 18 trường số + coTangGiam, dùng parseScanNumWorker chống mất số có dấu phẩy/%)
   const dt = bucket.doanhThu;
   if (dt && typeof dt === "object" && Object.keys(dt).length > 0) {
+    const numericFields = [
+      "doanhThuThuc", "targetThuc", "duKienThuc", "phanTramHTThuc",
+      "doanhThuQuyDoi", "targetQuyDoi", "duKienQuyDoi", "phanTramHTQuyDoi",
+      "phanTramTraGop", "doanhThuTraGop", "luotKhach", "soBill", "phanTramPVTC",
+      "tangGiamCungKy", "tb3Thang", "soNgayDaQua", "tongSoNgay", "phanTramTienDoThang",
+    ];
     const hasRev =
-      numVal(dt.doanhThuQuyDoi) > 0 ||
-      numVal(dt.targetQuyDoi) > 0 ||
-      numVal(dt.doanhThuThuc) > 0 ||
-      numVal(dt.luotKhach) > 0 ||
-      numVal(dt.soBill) > 0 ||
-      numVal(dt.phanTramTraGop) > 0;
+      Boolean(dt.coTangGiam) ||
+      numericFields.some((f) => Math.abs(numVal(dt[f])) > 0.0001);
     if (hasRev) {
       const key = isRT ? "doanhThuRealtime" : "doanhThu";
       const prev = targetDuLieu[key] && typeof targetDuLieu[key] === "object" ? targetDuLieu[key] : {};
       const next = { ...prev };
-      const numericFields = [
-        "doanhThuThuc", "targetThuc", "duKienThuc", "phanTramHTThuc",
-        "doanhThuQuyDoi", "targetQuyDoi", "duKienQuyDoi", "phanTramHTQuyDoi",
-        "phanTramTraGop", "doanhThuTraGop", "luotKhach", "soBill", "phanTramPVTC",
-        "tangGiamCungKy", "tb3Thang", "soNgayDaQua", "tongSoNgay", "phanTramTienDoThang",
-      ];
       for (const f of numericFields) {
         const v = numVal(dt[f]);
         if (Math.abs(v) > 0.0001) {
@@ -6358,7 +6376,7 @@ function mergeVpsScanBucketIntoDay(targetDuLieu, bucket, isRT, storeCaiDat = nul
     }
   }
 
-  // 2. Bảng thi đua siêu thị (gộp theo khóa chuẩn hóa, giữ UUID hợp lệ cho Swift Codable)
+  // 2. Bảng thi đua siêu thị (khớp 100% logic App iOS: sửa dấu âm, tự tính % HT & Dự kiến thiếu, giữ UUID hợp lệ cho Swift Codable)
   if (Array.isArray(bucket.nganhHang) && bucket.nganhHang.length > 0) {
     const key = isRT ? "danhSachThiDuaRealtime" : "danhSachThiDua";
     const prevList = Array.isArray(targetDuLieu[key]) ? targetDuLieu[key] : [];
@@ -6371,28 +6389,54 @@ function mergeVpsScanBucketIntoDay(targetDuLieu, bucket, isRT, storeCaiDat = nul
       byKey.set(k, { ...p });
     }
     bucket.nganhHang.forEach((x) => {
-      const ten = String(x?.ten || "").trim();
+      const ten = cleanSubjectNameWorker(x?.ten || x?.tenNganhHang);
       const k = compactScanKeyWorker(ten);
       if (!ten || !k) return;
       const prev = byKey.get(k) || {};
       if (!byKey.has(k)) order.push(k);
-      const tg = numVal(x.target);
-      const th = numVal(x.thucHien);
+      const upTen = ten.toUpperCase();
+      const isCardSL = upTen.includes("VPBANK") && upTen.includes("EVO");
+      const loaiChiTieu = (String(x.loai || prev.loaiChiTieu || "").toUpperCase().includes("SL") || isCardSL) ? "SL" : "DT";
+      let th = numVal(x.thucHien);
+      const rawTg = numVal(x.target);
+      const tg = rawTg > 0 ? rawTg : numVal(prev.target);
+      let ht = numVal(x.phanTramHT);
+      if (ht < -0.05 && th > 0) th = -Math.abs(th);
+      else if (th < -0.0001 && ht > 0) ht = -Math.abs(ht);
+      if (Math.abs(ht) <= 0.0001 && tg > 0 && Math.abs(th) > 0.0001) {
+        ht = Math.round((th / tg) * 1000) / 10;
+      }
+      const rawDb = numVal(x.phanTramDuKien);
+      let dk = numVal(x.duKien);
+      let phanTramDuBaoGoc;
+      if (isRT || Math.abs(rawDb) <= 0.0001) {
+        phanTramDuBaoGoc = Math.abs(ht) > 0.0001 ? ht : numVal(prev.phanTramDuBaoGoc);
+        if (isRT) dk = 0;
+      } else {
+        phanTramDuBaoGoc = rawDb;
+        if (dk <= 0 && tg > 0) {
+          const uoc = tg * (rawDb / 100);
+          dk = loaiChiTieu === "SL" ? Math.round(uoc) : Math.round(uoc * 100) / 100;
+        }
+      }
+      const keepPrevTh = Math.abs(th) <= 0.0001 && rawTg <= 0 && Math.abs(numVal(prev.thucHien)) > 0.0001;
+      const finalTh = keepPrevTh ? numVal(prev.thucHien) : th;
+      const finalHt = keepPrevTh ? numVal(prev.phanTramHTGoc) : ht;
       const validUuid = typeof prev.id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(prev.id)
         ? prev.id
         : crypto.randomUUID();
       byKey.set(k, {
         ...prev,
         id: validUuid,
-        tenNganhHangGoc: ten,
-        tenNganhHang: ten,
-        loaiChiTieu: String(x.loai || prev.loaiChiTieu || "").toUpperCase().includes("SL") ? "SL" : "DT",
-        thucHien: th,
-        target: tg > 0 ? tg : numVal(prev.target),
-        targetGoc: tg > 0 ? tg : numVal(prev.targetGoc),
-        phanTramHTGoc: numVal(x.phanTramHT) || numVal(prev.phanTramHTGoc),
-        duKienGoc: numVal(x.duKien) || numVal(prev.duKienGoc),
-        phanTramDuBaoGoc: numVal(x.phanTramDuKien) || numVal(prev.phanTramDuBaoGoc),
+        tenNganhHangGoc: ten.length >= String(prev.tenNganhHangGoc || "").length ? ten : prev.tenNganhHangGoc,
+        tenNganhHang: ten.length >= String(prev.tenNganhHang || "").length ? ten : prev.tenNganhHang,
+        loaiChiTieu,
+        thucHien: finalTh,
+        target: tg,
+        targetGoc: rawTg > 0 ? rawTg : (numVal(prev.targetGoc) || tg),
+        phanTramHTGoc: finalHt,
+        duKienGoc: dk > 0 ? dk : (isRT ? 0 : numVal(prev.duKienGoc)),
+        phanTramDuBaoGoc,
       });
     });
     targetDuLieu[key] = order.map((k) => byKey.get(k));
@@ -12410,6 +12454,257 @@ async function handleWebHubBridgeApi(request, env, url) {
           latest_done: serializeAiReportJobPublic(doneRow),
           active_job: serializeAiReportJobPublic(activeRow),
         });
+      }
+
+      if (action === "line_config") {
+        const reqSid = String(body?.store_id || "").trim();
+        const access = await resolveStoreAccess(env, virtualUser, reqSid);
+        if (!access?.sieuThiId) return jsonResponse({ loi: "Không xác định được siêu thị hợp lệ." }, 404);
+        const targetOwnerId = access.ownerUserId;
+        const targetSid = access.sieuThiId;
+        await ensureLineBindPairColumns(db);
+        const [ownerInfo, linkRow, nhomRes, lichRes] = await Promise.all([
+          db.prepare("SELECT id, username, la_admin, cho_dung_bot FROM dmx_users WHERE id = ? LIMIT 1").bind(targetOwnerId).first(),
+          db.prepare("SELECT line_user_id, ngay_cap_nhat FROM dmx_line_lien_ket WHERE nguoi_dung_id = ? ORDER BY ngay_cap_nhat DESC LIMIT 1").bind(targetOwnerId).first(),
+          db.prepare("SELECT line_group_id, ten_nhom, dang_hoat_dong, COALESCE(pair_hash, '') AS pair_hash FROM dmx_line_nhom WHERE nguoi_dung_id = ? ORDER BY ngay_tao ASC").bind(targetOwnerId).all(),
+          db.prepare("SELECT id, line_group_id, sieu_thi_id, gio, cac_thu, cac_noi_dung, kieu_gui, dang_hoat_dong FROM dmx_line_lich_gui WHERE nguoi_dung_id = ? AND sieu_thi_id = ? ORDER BY gio ASC").bind(targetOwnerId, targetSid).all(),
+        ]);
+
+        const allGroups = nhomRes?.results || [];
+        const oaPairSet = new Set();
+        const oaNameSet = new Set();
+        let oaGroupsCount = 0;
+        for (const g of allGroups) {
+          if (!isVpsLineGroupId(g.line_group_id) && Number(g.dang_hoat_dong) === 1) {
+            oaGroupsCount += 1;
+            if (g.pair_hash) oaPairSet.add(String(g.pair_hash));
+            const nk = normalizePairGroupName(g.ten_nhom || "");
+            if (nk) oaNameSet.add(nk);
+          }
+        }
+        const vpsGroups = allGroups.filter((g) => isVpsLineGroupId(g.line_group_id));
+        const gids = vpsGroups.map((g) => String(g.line_group_id || "")).filter(Boolean);
+        const nhacMap = new Map();
+        if (gids.length > 0) {
+          const ph = gids.map(() => "?").join(",");
+          const nhacRes = await db
+            .prepare(`SELECT line_group_id, bat_nhac_phan_hoi, so_phut_cho FROM dmx_line_cau_hinh_nhac WHERE line_group_id IN (${ph})`)
+            .bind(...gids)
+            .all()
+            .catch(() => ({ results: [] }));
+          for (const r of nhacRes?.results || []) {
+            nhacMap.set(String(r.line_group_id), {
+              bat: Number(r.bat_nhac_phan_hoi) === 1,
+              phut: Number(r.so_phut_cho || 30),
+            });
+          }
+        }
+        const rawLineUid = String(linkRow?.line_user_id || "").trim();
+        const lineUidMask = rawLineUid.length > 10 ? `${rawLineUid.slice(0, 6)}…${rawLineUid.slice(-4)}` : rawLineUid;
+        const botAllowed = isSuper || isUserBotAllowed(ownerInfo || ownerRow);
+
+        return jsonResponse({
+          ok: true,
+          cho_dung_bot: botAllowed,
+          owner_username: String(ownerInfo?.username || ownerRow?.username || "").trim(),
+          da_lien_ket_line: Boolean(rawLineUid),
+          line_user_id_mask: lineUidMask,
+          lien_ket_luc: linkRow?.ngay_cap_nhat ? formatIsoDateVN(linkRow.ngay_cap_nhat) : "",
+          oa_groups_count: oaGroupsCount,
+          groups: vpsGroups.map((g) => {
+            const nh = nhacMap.get(String(g.line_group_id));
+            const ph = String(g.pair_hash || "").trim();
+            const nk = normalizePairGroupName(g.ten_nhom || "");
+            return {
+              line_group_id: g.line_group_id,
+              ten_nhom: g.ten_nhom,
+              dang_hoat_dong: Number(g.dang_hoat_dong) === 1,
+              da_gan_oa: Boolean((ph && oaPairSet.has(ph)) || (nk && oaNameSet.has(nk))),
+              bat_nhac_phan_hoi: nh ? nh.bat : false,
+              so_phut_cho: nh ? nh.phut : 30,
+            };
+          }),
+          schedules: (lichRes?.results || [])
+            .filter((l) => isVpsLineGroupId(l.line_group_id))
+            .map((l) => ({
+              id: l.id,
+              line_group_id: l.line_group_id,
+              sieu_thi_id: l.sieu_thi_id,
+              gio: String(l.gio || "").slice(0, 5),
+              cac_thu: safeJsonParse(l.cac_thu, []),
+              cac_noi_dung: safeJsonParse(l.cac_noi_dung, []),
+              kieu_gui: l.kieu_gui || "anh",
+              dang_hoat_dong: Number(l.dang_hoat_dong) === 1,
+            })),
+        });
+      }
+
+      if (
+        action === "line_link" ||
+        action === "line_unlink" ||
+        action === "line_group_code" ||
+        action === "line_delete_group" ||
+        action === "line_save_schedule" ||
+        action === "line_delete_schedule" ||
+        action === "line_reminder"
+      ) {
+        const reqSid = String(body?.store_id || "").trim();
+        const access = await resolveStoreAccess(env, virtualUser, reqSid);
+        if (!access?.sieuThiId) return jsonResponse({ loi: "Không xác định được siêu thị hợp lệ." }, 404);
+        const targetOwnerId = access.ownerUserId;
+        const targetSid = access.sieuThiId;
+        const ownerInfo = await db.prepare("SELECT id, username, la_admin, cho_dung_bot FROM dmx_users WHERE id = ? LIMIT 1").bind(targetOwnerId).first();
+        const botAllowed = isSuper || isUserBotAllowed(ownerInfo || ownerRow);
+        if (!botAllowed) {
+          return jsonResponse({ loi: BOT_LINE_FORBIDDEN_MSG }, 403);
+        }
+        const isoNow = new Date().toISOString();
+
+        if (action === "line_link") {
+          const maSach = String(body?.ma || "").replace(/\D/g, "");
+          if (maSach.length !== 6) {
+            return jsonResponse({ loi: "Mã liên kết LINE phải gồm đúng 6 chữ số." }, 400);
+          }
+          const maHash = await sha256Hex(maSach);
+          const row = await db
+            .prepare("SELECT line_user_id FROM dmx_line_ma_lien_ket WHERE ma_hash = ? AND het_han > ? LIMIT 1")
+            .bind(maHash, isoNow)
+            .first();
+          if (!row?.line_user_id) {
+            return jsonResponse({ loi: "Mã liên kết không đúng hoặc đã hết hạn. Hãy nhắn /lienket cho Bot OA trên LINE để lấy mã mới." }, 400);
+          }
+          await db.batch([
+            db.prepare("DELETE FROM dmx_line_lien_ket WHERE nguoi_dung_id = ?").bind(targetOwnerId),
+            db
+              .prepare(
+                `INSERT INTO dmx_line_lien_ket (line_user_id, nguoi_dung_id, ngay_tao, ngay_cap_nhat)
+                 VALUES (?, ?, ?, ?)
+                 ON CONFLICT(line_user_id) DO UPDATE SET
+                   nguoi_dung_id = excluded.nguoi_dung_id,
+                   ngay_cap_nhat = excluded.ngay_cap_nhat`
+              )
+              .bind(row.line_user_id, targetOwnerId, isoNow, isoNow),
+            db.prepare("DELETE FROM dmx_line_ma_lien_ket WHERE line_user_id = ?").bind(row.line_user_id),
+          ]);
+          return jsonResponse({
+            ok: true,
+            thong_bao: `Đã liên kết tài khoản LINE với ${String(ownerInfo?.username || "DMX")} thành công!`,
+          });
+        }
+
+        if (action === "line_unlink") {
+          await db.prepare("DELETE FROM dmx_line_lien_ket WHERE nguoi_dung_id = ?").bind(targetOwnerId).run();
+          return jsonResponse({ ok: true, thong_bao: "Đã hủy liên kết tài khoản LINE cá nhân." });
+        }
+
+        if (action === "line_group_code") {
+          await ensureLineBindPairColumns(db);
+          const soPhut = THOI_HAN_MA_PHUT;
+          const otp = randomSixDigits();
+          const maHash = await sha256Hex(otp);
+          const hetHan = new Date(Date.now() + soPhut * 60_000).toISOString();
+          await db.batch([
+            db.prepare("DELETE FROM dmx_line_ma_gan_nhom WHERE nguoi_dung_id = ?").bind(targetOwnerId),
+            db
+              .prepare("INSERT INTO dmx_line_ma_gan_nhom (ma_hash, nguoi_dung_id, het_han, ngay_tao, da_gan_oa, da_gan_vps) VALUES (?, ?, ?, ?, 0, 0)")
+              .bind(maHash, targetOwnerId, hetHan, isoNow),
+          ]);
+          return jsonResponse({ ok: true, otp, ma: otp, expires_minutes: soPhut });
+        }
+
+        if (action === "line_delete_group") {
+          const groupId = String(body?.line_group_id || "").trim();
+          if (!groupId) return jsonResponse({ loi: "Thiếu mã nhóm LINE cần xóa." }, 400);
+          await db.batch([
+            db.prepare("DELETE FROM dmx_line_lich_gui WHERE line_group_id = ? AND nguoi_dung_id = ?").bind(groupId, targetOwnerId),
+            db.prepare("DELETE FROM dmx_line_cau_hinh_nhac WHERE line_group_id = ?").bind(groupId),
+            db.prepare("DELETE FROM dmx_line_nhom WHERE line_group_id = ? AND nguoi_dung_id = ?").bind(groupId, targetOwnerId),
+            prepareBumpSyncMetaStmt(db, { sched: true, isoNow }),
+          ]);
+          return jsonResponse({ ok: true });
+        }
+
+        if (action === "line_save_schedule") {
+          const groupId = String(body?.line_group_id || "").trim();
+          const gio = String(body?.gio || "").trim();
+          const cacThu = Array.isArray(body?.cac_thu) ? body.cac_thu.map(Number).filter((n) => n >= 1 && n <= 7) : [];
+          const cacNoiDung = Array.isArray(body?.cac_noi_dung) ? body.cac_noi_dung.map(String).filter(Boolean) : [];
+          const kieuGui = body?.kieu_gui === "text" ? "text" : "anh";
+          const dangHoatDong = body?.dang_hoat_dong !== false;
+          if (!groupId || !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(gio) || !cacThu.length || !cacNoiDung.length) {
+            return jsonResponse({ loi: "Vui lòng chọn nhóm LINE, giờ gửi, các thứ trong tuần và ít nhất 1 nội dung gửi." }, 400);
+          }
+          if (!isVpsLineGroupId(groupId)) {
+            return jsonResponse({ loi: "Nhóm này thuộc Bot OA. Hãy gõ /gannhom MÃ để gắn Bot VPS gửi lịch tự động." }, 400);
+          }
+          const owned = await db
+            .prepare("SELECT line_group_id FROM dmx_line_nhom WHERE line_group_id = ? AND nguoi_dung_id = ? LIMIT 1")
+            .bind(groupId, targetOwnerId)
+            .first();
+          if (!owned?.line_group_id) {
+            return jsonResponse({ loi: "Nhóm LINE không thuộc tài khoản siêu thị này." }, 403);
+          }
+          const gioFull = gio.length === 5 ? `${gio}:00` : gio;
+          const editId = String(body?.id || "").trim();
+          const schedId = editId || crypto.randomUUID();
+          if (editId) {
+            await db.batch([
+              db
+                .prepare(
+                  `UPDATE dmx_line_lich_gui
+                   SET line_group_id = ?, sieu_thi_id = ?, gio = ?, cac_thu = ?, cac_noi_dung = ?,
+                       kieu_gui = ?, dang_hoat_dong = ?, lan_gui_cuoi = NULL, ngay_cap_nhat = ?
+                   WHERE id = ? AND nguoi_dung_id = ?`
+                )
+                .bind(groupId, targetSid, gioFull, JSON.stringify(cacThu), JSON.stringify(cacNoiDung), kieuGui, dangHoatDong ? 1 : 0, isoNow, editId, targetOwnerId),
+              prepareBumpSyncMetaStmt(db, { sched: true, isoNow }),
+            ]);
+          } else {
+            await db.batch([
+              db
+                .prepare(
+                  `INSERT INTO dmx_line_lich_gui (id, line_group_id, nguoi_dung_id, sieu_thi_id, gio, cac_thu, cac_noi_dung, kieu_gui, dang_hoat_dong, lan_gui_cuoi, ngay_tao, ngay_cap_nhat)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
+                )
+                .bind(schedId, groupId, targetOwnerId, targetSid, gioFull, JSON.stringify(cacThu), JSON.stringify(cacNoiDung), kieuGui, dangHoatDong ? 1 : 0, isoNow, isoNow),
+              prepareBumpSyncMetaStmt(db, { sched: true, isoNow }),
+            ]);
+          }
+          return jsonResponse({ ok: true, id: schedId });
+        }
+
+        if (action === "line_delete_schedule") {
+          const schedId = String(body?.id || "").trim();
+          if (!schedId) return jsonResponse({ loi: "Thiếu mã lịch cần xóa." }, 400);
+          await db.batch([
+            db.prepare("DELETE FROM dmx_line_lich_gui WHERE id = ? AND nguoi_dung_id = ?").bind(schedId, targetOwnerId),
+            prepareBumpSyncMetaStmt(db, { sched: true, isoNow }),
+          ]);
+          return jsonResponse({ ok: true });
+        }
+
+        if (action === "line_reminder") {
+          const groupId = String(body?.line_group_id || "").trim();
+          const bat = Boolean(body?.bat_nhac_phan_hoi);
+          const soPhut = Math.max(1, Math.min(1440, Math.round(Number(body?.so_phut_cho || 30))));
+          if (!groupId || !isVpsLineGroupId(groupId)) {
+            return jsonResponse({ loi: "Mã nhóm LINE VPS không hợp lệ." }, 400);
+          }
+          await db.batch([
+            db
+              .prepare(
+                `INSERT INTO dmx_line_cau_hinh_nhac (line_group_id, bat_nhac_phan_hoi, so_phut_cho, ngay_cap_nhat)
+                 VALUES (?, ?, ?, ?)
+                 ON CONFLICT(line_group_id) DO UPDATE SET
+                   bat_nhac_phan_hoi = excluded.bat_nhac_phan_hoi,
+                   so_phut_cho = excluded.so_phut_cho,
+                   ngay_cap_nhat = excluded.ngay_cap_nhat`
+              )
+              .bind(groupId, bat ? 1 : 0, soPhut, isoNow),
+            prepareBumpSyncMetaStmt(db, { sched: true, isoNow }),
+          ]);
+          return jsonResponse({ ok: true });
+        }
       }
 
       return jsonResponse({ loi: "Action bridge không hợp lệ." }, 400);
