@@ -1835,7 +1835,7 @@
     const tabContent = !data
       ? `<div class="empty-state">
            Chưa nạp dữ liệu <strong>${vtbState.cheDo === 'luyKe' ? 'Lũy kế' : 'Realtime'}</strong>.<br/>
-           Bấm <strong>📂 Nguồn dữ liệu</strong> ở trên để chọn file Excel (.xlsx) hoặc dán Link Google Sheet giống như trên App.
+           Bấm <strong>Nguồn dữ liệu</strong> ở trên để chọn file Excel (.xlsx) hoặc dán Link Google Sheet giống như trên App.
          </div>`
       : vtbState.tabCon === 'vtb'
       ? renderTabVTB(data)
@@ -1862,9 +1862,9 @@
           </div>
 
           <div class="vtb-topbar-right">
-            <input type="search" id="vtb-search-input" class="vtb-search" placeholder="🔍 Tìm siêu thị / Boss / mã..." value="${esc(vtbState.searchQuery)}" />
-            <button type="button" class="btn btn-primary btn-sm" id="btn-vtb-toggle-source">📂 Nguồn</button>
-            <button type="button" class="btn btn-outline btn-sm" id="btn-vtb-export-png"${!data ? ' disabled' : ''}>📸 Xuất ảnh</button>
+            <input type="search" id="vtb-search-input" class="vtb-search" placeholder="Tìm siêu thị / Boss / mã..." value="${esc(vtbState.searchQuery)}" />
+            <button type="button" class="btn btn-ghost btn-sm hub-toggle-btn${vtbState.showSourcePanel ? ' is-active' : ''}" id="btn-vtb-toggle-source">Nguồn dữ liệu</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-vtb-export-png"${!data ? ' disabled' : ''}>Xuất ảnh</button>
           </div>
         </div>
 

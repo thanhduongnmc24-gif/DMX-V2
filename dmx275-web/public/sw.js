@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v96-scan-line-parity';
+const CACHE_NAME = 'dmx275-pwa-v97-ui-ux-sk-subject';
 const APP_SHELL = [
   '/',
   '/index.html',

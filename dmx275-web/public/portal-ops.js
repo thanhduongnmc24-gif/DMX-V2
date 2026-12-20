@@ -264,7 +264,7 @@
 
     if (ssState.dayFilter === 'all') {
       let html = '<div class="matrix-wrap"><table class="matrix-table"><thead><tr>';
-      html += `<th class="sticky-col">Nhân viên (${filtered.length})</th><th>Tổng</th>`;
+      html += `<th class="sticky-col">Nhân viên (${filtered.length})</th><th class="sticky-col-2">Tổng</th>`;
       for (const h of headers) {
         html += `<th>${escapeHtml(h.label || h.thu)}</th>`;
       }
@@ -284,7 +284,7 @@
               `<div class="staff-cell-name">${stt}. ${escapeHtml(r.ho_ten)}</div>` +
               `<div class="staff-cell-dept">${escapeHtml(r.user_code ? 'User: ' + r.user_code : r.bo_phan)}</div>` +
             `</td>` +
-            `<td><strong>${escapeHtml(String(r.tong_gio ?? 0))}h</strong></td>`;
+            `<td class="sticky-col-2"><strong>${escapeHtml(String(r.tong_gio ?? 0))}h</strong></td>`;
         for (let d = 0; d < 7; d++) {
           html += `<td>${renderStaffDayCellHtml(r.days?.[d])}</td>`;
         }

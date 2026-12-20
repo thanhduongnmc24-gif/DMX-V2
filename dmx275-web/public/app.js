@@ -97,7 +97,7 @@ async function prepareShareImageFile(blob, filename) {
   return new File([blob], safeName, { type: blob.type || 'image/jpeg' });
 }
 
-/* ==================== DÒNG CHỮ CHẠY QUA CHẠY LẠI ==================== */
+/* ==================== DÒNG CHỮ THÔNG BÁO TRÊN HEADER (TĨNH, CHỈ CUỘN KHI HOVER NẾU DÀI) ==================== */
 function updateMarqueeDisplay(text) {
   state.marqueeText = text || '';
   const textEl = $('marquee-text');
@@ -106,22 +106,24 @@ function updateMarqueeDisplay(text) {
   if (!textEl || !wrapEl || !trackEl) return;
 
   textEl.textContent = state.marqueeText;
+  textEl.title = state.marqueeText;
   try {
     localStorage.setItem(MARQUEE_CACHE_KEY, state.marqueeText);
   } catch {}
 
   requestAnimationFrame(() => {
+    wrapEl.classList.remove('is-overflowing');
     const wrapW = wrapEl.clientWidth;
     const textW = textEl.scrollWidth;
-    if (textW > wrapW) {
-      const overflow = textW - wrapW + 12;
+    if (wrapW > 0 && textW > wrapW + 4) {
+      const overflow = textW - wrapW + 16;
       trackEl.style.setProperty('--marquee-shift', `-${overflow}px`);
       const duration = Math.max(6, Math.min(22, overflow / 28 + 4));
       trackEl.style.animationDuration = `${duration.toFixed(1)}s`;
+      wrapEl.classList.add('is-overflowing');
     } else {
-      const travel = Math.max(24, wrapW - textW);
-      trackEl.style.setProperty('--marquee-shift', `${travel}px`);
-      trackEl.style.animationDuration = '8s';
+      trackEl.style.removeProperty('--marquee-shift');
+      trackEl.style.removeProperty('animation-duration');
     }
   });
 }
@@ -186,16 +188,34 @@ if ('serviceWorker' in navigator) {
 }
 
 /* ==================== SIDE DRAWER MENU ==================== */
+function isDesktopSidebarPinned() {
+  return window.innerWidth >= 900 && document.documentElement.getAttribute('data-shell') === 'pc';
+}
+
+function syncDrawerAriaState() {
+  const drawer = $('side-drawer');
+  if (!drawer) return;
+  if (isDesktopSidebarPinned()) {
+    drawer.setAttribute('aria-hidden', 'false');
+    $('drawer-backdrop')?.classList.add('hidden');
+  } else {
+    const isOpen = drawer.classList.contains('open');
+    drawer.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
+  }
+}
+
 function openDrawer() {
   $('side-drawer').classList.add('open');
   $('side-drawer').setAttribute('aria-hidden', 'false');
-  $('drawer-backdrop').classList.remove('hidden');
+  if (!isDesktopSidebarPinned()) {
+    $('drawer-backdrop').classList.remove('hidden');
+  }
 }
 
 function closeDrawer() {
   $('side-drawer').classList.remove('open');
-  $('side-drawer').setAttribute('aria-hidden', 'true');
   $('drawer-backdrop').classList.add('hidden');
+  syncDrawerAriaState();
 }
 
 const DRAWER_GROUP_STORAGE_KEY = 'dmx275_drawer_groups_v1';
@@ -725,17 +745,21 @@ function renderPostsGrid() {
 
   empty.classList.add('hidden');
   grid.innerHTML = state.posts
-    .map((p) => {
+    .map((p, idx) => {
       const imgs = p.images || [];
       const galleryHtml = buildPostCardGalleryHtml(imgs, p.id);
       const author = p.author_name || p.author_username || 'Ẩn danh';
       const initial = String(author).trim().slice(0, 1).toUpperCase() || 'A';
+      const isPinned = Boolean(p.is_pinned) || (idx === 0 && Number(state.pagination?.page || 1) === 1 && !state.search && state.category === 'ALL');
 
       return `
-        <article class="post-card" data-post-id="${p.id}">
+        <article class="post-card${isPinned ? ' is-pinned' : ''}" data-post-id="${p.id}">
           <div class="post-card-body">
             <div class="post-card-top">
-              <span class="tag post-cat-tag">${escapeHtml(p.category || 'Chung')}</span>
+              <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">
+                ${isPinned ? `<span class="post-pin-badge">${p.is_pinned ? 'Ghim' : 'Mới nhất'}</span>` : ''}
+                <span class="tag post-cat-tag">${escapeHtml(p.category || 'Chung')}</span>
+              </div>
               <span class="post-card-time">${escapeHtml(formatDate(p.created_at))}</span>
             </div>
             <h2 class="post-card-title">${escapeHtml(p.title)}</h2>
@@ -2155,7 +2179,11 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowRight') $('lightbox-next').click();
 });
 
-window.addEventListener('resize', () => updateMarqueeDisplay(state.marqueeText));
+window.addEventListener('resize', () => {
+  updateMarqueeDisplay(state.marqueeText);
+  syncDrawerAriaState();
+});
+window.syncDrawerAriaState = syncDrawerAriaState;
 
 /* ==================== MỤC LẤY MÃ COUPON & QUẢN LÝ COUPON ==================== */
 const DEFAULT_COUPON_CATEGORIES = [
@@ -2166,7 +2194,7 @@ const DEFAULT_COUPON_CATEGORIES = [
 ];
 
 const couponState = {
-  adminTab: 'import',
+  adminTab: 'claim',
   categories: [...DEFAULT_COUPON_CATEGORIES],
   selectedCategory: 'Tivi / Loa',
   selectedDate: 'ALL',
@@ -2326,10 +2354,8 @@ async function openCouponsView() {
   $('coupon-admin-tabs').classList.toggle('hidden', !isAdmin);
 
   if (isAdmin) {
-    const activeTab = couponState.adminTab || 'import';
-    if (activeTab === 'import') {
-      await loadCouponCategories();
-    }
+    const activeTab = couponState.adminTab || 'claim';
+    await loadCouponCategories();
     switchCouponAdminTab(activeTab);
   } else {
     $('coupon-panel-import').classList.add('hidden');
@@ -2969,7 +2995,7 @@ function initTableTopScrollbars() {
   }
 
   function scanAll() {
-    document.querySelectorAll('.table-wrap').forEach((wrap) => {
+    document.querySelectorAll('.table-wrap:not(.no-top-scroll)').forEach((wrap) => {
       attach(wrap);
       syncBar(wrap);
     });

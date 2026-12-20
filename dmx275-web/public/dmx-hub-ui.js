@@ -25,6 +25,9 @@
     })(),
     compSort: 'pct_desc',
     staffSort: 'dt_desc',
+    staffCompactMode: true,
+    overviewDocTab: 'shift', // 'shift' | 'secretary' | 'morning'
+    actionMenuOpen: false,
     realtime: false,
     shiftReportType: 'dau_ca',
     mode: 'management_full', // 'management_full' | 'staff_personal'
@@ -84,6 +87,40 @@
     }
   }
 
+  const HUB_SVGS = {
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+    refresh: '<path d="M3 12a9 9 0 0 1 15.5-6.3L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><path d="M8 16H3v5"/>',
+    image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+    sheet: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/>',
+    trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+    chart: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+    zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+    trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
+    target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+    trend: '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>',
+    medal: '<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>',
+    box: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
+    layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+    sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+    chevronDown: '<polyline points="6 9 12 15 18 9"/>',
+    copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    sparkles: '<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+    fileText: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+    filter: '<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>',
+  };
+
+  function ico(name) {
+    const p = HUB_SVGS[name] || '';
+    return p
+      ? `<svg class="hub-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`
+      : '';
+  }
+
   /* ==================== 1. NHẬN DIỆN & CHUYỂN GIAO DIỆN KÉP PC vs PWA ==================== */
 
   function isStandalonePwa() {
@@ -126,6 +163,7 @@
 
     document.documentElement.setAttribute('data-shell', hubState.effectiveShell);
     document.documentElement.setAttribute('data-shell-pref', hubState.shellPref);
+    if (typeof window.syncDrawerAriaState === 'function') window.syncDrawerAriaState();
 
     const pill = el('topbar-shell-switch');
     if (pill) {
@@ -1108,6 +1146,8 @@
       })
       .join('');
 
+    const isVtbView = hubState.activeTab === 'competition' && hubState.compSubTab === 'vtb';
+
     if (!isPC) {
       return `
         <div class="app-pwa-ctx">
@@ -1115,19 +1155,25 @@
             ${
               !isReadonly
                 ? `<select id="hub-store-select" class="app-pwa-select" aria-label="Chọn siêu thị">${storeOptions}</select>`
-                : `<strong class="app-pwa-store-lbl">🏢 ${esc(hubState.activeStore?.ten_sieu_thi || 'Siêu thị')}</strong>`
+                : `<strong class="app-pwa-store-lbl">${esc(hubState.activeStore?.ten_sieu_thi || 'Siêu thị')}</strong>`
             }
             <input type="date" id="hub-date-input" class="app-pwa-date" value="${esc(hubState.ngay)}" aria-label="Chọn ngày" />
-            <button type="button" class="app-pwa-icon-btn" id="btn-hub-refresh" title="Đồng bộ mới nhất">↻</button>
-            <button type="button" class="app-pwa-icon-btn app-pwa-icon-export" id="btn-hub-export-png" title="Xuất ảnh">📤</button>
-            ${!isReadonly ? `<button type="button" class="app-pwa-icon-btn app-pwa-icon-danger" id="btn-hub-clear-data" title="Xóa dữ liệu">🗑️</button>` : ''}
+            <button type="button" class="app-pwa-icon-btn" id="btn-hub-refresh" title="Đồng bộ mới nhất">${ico('refresh')}</button>
+            ${!isVtbView ? `<button type="button" class="app-pwa-icon-btn app-pwa-icon-export" id="btn-hub-export-png" title="Xuất ảnh báo cáo">${ico('image')}</button>` : ''}
+            ${!isReadonly ? `<button type="button" class="app-pwa-icon-btn app-pwa-icon-danger" id="btn-hub-clear-data" title="Xóa dữ liệu">${ico('trash')}</button>` : ''}
           </div>
-          <div class="app-pwa-mode-bar">
-            <button type="button" class="app-pwa-mode-btn${!hubState.realtime ? ' active' : ''}" data-hub-rt="0">📊 Lũy kế</button>
-            <button type="button" class="app-pwa-mode-btn${hubState.realtime ? ' active' : ''}" data-hub-rt="1">⚡ Realtime</button>
-            ${isAdmin && !isReadonly ? `<button type="button" class="app-pwa-mode-btn app-pwa-mode-add" id="btn-hub-rename-store" title="Đổi tên siêu thị">✏️</button>` : ''}
-            ${isAdmin && !isReadonly ? `<button type="button" class="app-pwa-mode-btn app-pwa-mode-add" id="btn-hub-add-store" title="Thêm siêu thị mới">+ ST</button>` : ''}
-          </div>
+          ${
+            !isVtbView
+              ? `
+            <div class="app-pwa-mode-bar">
+              <button type="button" class="app-pwa-mode-btn${!hubState.realtime ? ' active' : ''}" data-hub-rt="0">${ico('chart')} Lũy kế</button>
+              <button type="button" class="app-pwa-mode-btn${hubState.realtime ? ' active' : ''}" data-hub-rt="1">${ico('zap')} Realtime</button>
+              ${isAdmin && !isReadonly ? `<button type="button" class="app-pwa-mode-btn app-pwa-mode-add" id="btn-hub-rename-store" title="Đổi tên siêu thị">${ico('edit')}</button>` : ''}
+              ${isAdmin && !isReadonly ? `<button type="button" class="app-pwa-mode-btn app-pwa-mode-add" id="btn-hub-add-store" title="Thêm siêu thị mới">+ ST</button>` : ''}
+            </div>
+          `
+              : ''
+          }
         </div>
       `;
     }
@@ -1138,25 +1184,38 @@
           ${
             !isReadonly
               ? `<select id="hub-store-select" class="hub-select" aria-label="Chọn siêu thị">${storeOptions}</select>`
-              : `<strong>🏢 ${esc(hubState.activeStore?.ten_sieu_thi || 'Siêu thị')}</strong>`
+              : `<strong>${esc(hubState.activeStore?.ten_sieu_thi || 'Siêu thị')}</strong>`
           }
-          ${isAdmin && !isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-rename-store" title="Đổi tên siêu thị đang chọn">✏️ Đổi tên</button>` : ''}
-          ${isAdmin && !isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-add-store" title="Thêm siêu thị mới">+ ST</button>` : ''}
+          ${isAdmin && !isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-rename-store" title="Đổi tên siêu thị đang chọn">${ico('edit')} Đổi tên</button>` : ''}
+          ${isAdmin && !isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-add-store" title="Thêm siêu thị mới">${ico('plus')} ST</button>` : ''}
           <div class="hub-date-group">
             <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-prev-day" title="Ngày trước">◀</button>
-            <input type="date" id="hub-date-input" class="hub-date-input" value="${esc(hubState.ngay)}" />
+            <input type="date" id="hub-date-input" class="hub-date-input" value="${esc(hubState.ngay)}" aria-label="Chọn ngày" />
             <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-next-day" title="Ngày sau">▶</button>
           </div>
-          <div class="hub-mode-seg">
-            <button type="button" class="hub-seg-btn${!hubState.realtime ? ' active' : ''}" data-hub-rt="0">📊 Lũy kế</button>
-            <button type="button" class="hub-seg-btn${hubState.realtime ? ' active' : ''}" data-hub-rt="1">⚡ Realtime</button>
-          </div>
+          ${
+            !isVtbView
+              ? `
+            <div class="hub-mode-seg">
+              <button type="button" class="hub-seg-btn${!hubState.realtime ? ' active' : ''}" data-hub-rt="0">${ico('chart')} Lũy kế</button>
+              <button type="button" class="hub-seg-btn${hubState.realtime ? ' active' : ''}" data-hub-rt="1">${ico('zap')} Realtime</button>
+            </div>
+          `
+              : ''
+          }
         </div>
         <div class="hub-ctx-right">
-          <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-export-png">🖼️ Xuất ảnh</button>
-          ${isPC && !isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-export-xlsx">📗 Excel</button>` : ''}
-          ${!isReadonly ? `<button type="button" class="btn btn-danger-outline btn-sm" id="btn-hub-clear-data" title="Xóa dữ liệu đã quét (đồng bộ 2 chiều với App)">🗑️ Xóa DL</button>` : ''}
-          <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-refresh" title="Đồng bộ số liệu mới nhất từ App & D1">🔄</button>
+          <div class="hub-action-menu" id="hub-action-menu">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-actions-toggle" aria-expanded="${hubState.actionMenuOpen ? 'true' : 'false'}">
+              Thao tác ${ico('chevronDown')}
+            </button>
+            <div class="hub-action-dropdown${hubState.actionMenuOpen ? '' : ' hidden'}" id="hub-action-dropdown" role="menu">
+              ${!isVtbView ? `<button type="button" class="hub-action-item" id="btn-hub-export-png" role="menuitem">${ico('image')} Xuất ảnh PNG</button>` : ''}
+              ${!isReadonly ? `<button type="button" class="hub-action-item" id="btn-hub-export-xlsx" role="menuitem">${ico('sheet')} Xuất Excel (.xlsx)</button>` : ''}
+              ${!isReadonly ? `<div class="hub-action-sep"></div><button type="button" class="hub-action-item is-danger" id="btn-hub-clear-data" role="menuitem" title="Xóa dữ liệu đã quét (đồng bộ 2 chiều với App)">${ico('trash')} Xóa dữ liệu...</button>` : ''}
+            </div>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-refresh" title="Đồng bộ số liệu mới nhất từ App & D1">${ico('refresh')} Làm mới</button>
         </div>
       </div>
     `;
@@ -1247,7 +1306,11 @@
         <div class="hub-kpi-card">
           <span class="hub-kpi-lbl">DOANH THU THỰC &amp; TỶ LỆ QĐ</span>
           <strong class="hub-kpi-val">${C.fmtNum(ov.dtThuc)} <small>tr</small></strong>
-          <span class="hub-kpi-sub">% Quy đổi: <b>${C.fmtPct(ov.phanTramQuyDoi)}</b> · Trả chậm: <b>${C.fmtPct(ov.phanTramTraGop)}</b></span>
+          ${
+            ov.dtThuc <= 0.0001
+              ? '<span class="hub-kpi-empty-badge">Chưa đồng bộ dữ liệu</span>'
+              : `<span class="hub-kpi-sub">% Quy đổi: <b>${C.fmtPct(ov.phanTramQuyDoi)}</b> · Trả chậm: <b>${C.fmtPct(ov.phanTramTraGop)}</b></span>`
+          }
         </div>
         <div class="hub-kpi-card">
           <span class="hub-kpi-lbl">KHÁCH HÀNG &amp; THI ĐUA</span>
@@ -1257,91 +1320,81 @@
       </div>
     `;
 
-    // Trên PC màn hình lớn: hiển thị Split-View 2 cột (Trái: Ngành hàng & Top/Bottom NV; Phải: Báo cáo Ca & Trợ lý AI)
+    // Full-width 50/50 row cho Ngành hàng trọng tâm & Nhân viên Top/Bottom (không bị bóp cụt tên ở 1280px)
     const topSubjects = td.rows.slice(0, isPC ? 8 : 6);
     const soTopNV = rk.quota.topCount || 3;
     const soBotNV = rk.quota.bottomCount || 3;
     let staffDisplayHtml = '';
+    const renderNvMini = (nv) => `
+      <div class="hub-mini-row hub-mini-aligned is-clickable ${nv.isTop ? 'row-top' : nv.isBottom ? 'row-bot' : ''}" data-inspect-nv="${esc(nv.maNV)}" title="Bấm xem hồ sơ sức khỏe & tải ảnh SK của ${esc(nv.hoTen)}">
+        <span class="hub-mini-name"><b>${esc(nv.medalText)}</b> ${esc(nv.hoTen)} <small class="muted">(${esc(nv.maNV)})</small></span>
+        <b class="hub-mini-val">${C.fmtNum(nv.dtQD)} tr</b>
+        <span class="hub-mini-badge">${nv.phanTramHTDT !== null ? `<span class="hub-pill ${nv.phanTramHTDT >= 100 ? 'ok' : nv.phanTramHTDT >= 70 ? 'warn' : 'bad'}">${C.fmtPct(nv.phanTramHTDT)}</span>` : '<span class="muted">—</span>'}</span>
+      </div>
+    `;
     if (rk.rows.length === 0) {
       staffDisplayHtml = '<p class="muted">Chưa có dữ liệu doanh thu nhân viên.</p>';
     } else if (rk.rows.length <= soTopNV + soBotNV) {
-      staffDisplayHtml = rk.rows
-        .map(
-          (nv) => `
-            <div class="hub-mini-row hub-mini-aligned ${nv.isTop ? 'row-top' : nv.isBottom ? 'row-bot' : ''}">
-              <span class="hub-mini-name" title="${esc(nv.hoTen)} (${esc(nv.maNV)})"><b>${esc(nv.medalText)}</b> ${esc(nv.hoTen)} <small class="muted">(${esc(nv.maNV)})</small></span>
-              <b class="hub-mini-val">${C.fmtNum(nv.dtQD)} tr</b>
-              <span class="hub-mini-badge">${nv.phanTramHTDT !== null ? `<span class="hub-pill ${nv.phanTramHTDT >= 100 ? 'ok' : nv.phanTramHTDT >= 70 ? 'warn' : 'bad'}">${C.fmtPct(nv.phanTramHTDT)}</span>` : '<span class="muted">—</span>'}</span>
-            </div>
-          `
-        )
-        .join('');
+      staffDisplayHtml = rk.rows.map(renderNvMini).join('');
     } else {
       const topRows = rk.rows.slice(0, soTopNV);
       const botRows = rk.rows.slice(-soBotNV);
-      const renderNvMini = (nv) => `
-        <div class="hub-mini-row hub-mini-aligned ${nv.isTop ? 'row-top' : nv.isBottom ? 'row-bot' : ''}">
-          <span class="hub-mini-name" title="${esc(nv.hoTen)} (${esc(nv.maNV)})"><b>${esc(nv.medalText)}</b> ${esc(nv.hoTen)} <small class="muted">(${esc(nv.maNV)})</small></span>
-          <b class="hub-mini-val">${C.fmtNum(nv.dtQD)} tr</b>
-          <span class="hub-mini-badge">${nv.phanTramHTDT !== null ? `<span class="hub-pill ${nv.phanTramHTDT >= 100 ? 'ok' : nv.phanTramHTDT >= 70 ? 'warn' : 'bad'}">${C.fmtPct(nv.phanTramHTDT)}</span>` : '<span class="muted">—</span>'}</span>
-        </div>
-      `;
       staffDisplayHtml = `${topRows.map(renderNvMini).join('')}<div class="hub-mini-sep">··· Nhóm cuối cần thúc đẩy ···</div>${botRows.map(renderNvMini).join('')}`;
     }
 
-    const quickBoardsHtml = `
-      <div class="hub-card">
-        <div class="${isPC ? 'hub-split-2' : 'hub-stack'}">
-          <div>
-            <h4 class="hub-mini-title">Ngành hàng trọng tâm (${td.soMonDat}/${td.tongMonCoTarget} đạt)</h4>
-            ${
-              topSubjects.length
-                ? topSubjects
-                    .map((m) => {
-                      const p = hubState.realtime ? m.phanTramHT : m.phanTramDuBao;
-                      return `
-                        <div class="hub-mini-row hub-mini-aligned">
-                          <span class="hub-mini-name" title="${esc(m.tenNganhHang)}">${m.isStarred ? '⭐ ' : ''}${esc(m.tenNganhHang)}</span>
-                          <b class="hub-mini-val">${C.fmtNum(m.thucHien)}/${C.fmtNum(m.target)}</b>
-                          <span class="hub-mini-badge"><span class="hub-pill ${p >= 100 ? 'ok' : p >= 85 ? 'warn' : 'bad'}">${C.fmtPct(p)}</span></span>
-                        </div>
-                      `;
-                    })
-                    .join('')
-                : '<p class="muted">Chưa có dữ liệu thi đua ngày này. Bấm "Quét số" để nạp ảnh báo cáo.</p>'
-            }
-          </div>
-          <div>
-            <h4 class="hub-mini-title">Nhân viên Top đầu &amp; Cuối bảng</h4>
-            ${staffDisplayHtml}
-          </div>
+    const highlightsRowHtml = `
+      <div class="hub-overview-highlights">
+        <div class="hub-card">
+          <h4 class="hub-mini-title">Ngành hàng trọng tâm (${td.soMonDat}/${td.tongMonCoTarget} đạt)</h4>
+          ${
+            topSubjects.length
+              ? topSubjects
+                  .map((m) => {
+                    const p = hubState.realtime ? m.phanTramHT : m.phanTramDuBao;
+                    return `
+                      <div class="hub-mini-row hub-mini-aligned is-clickable" data-inspect-subject-idx="${m.idx}" title="Bấm xem toàn bộ nhân viên cho môn ${esc(m.tenNganhHang)}">
+                        <span class="hub-mini-name">${m.isStarred ? '★ ' : ''}${esc(m.tenNganhHang)}</span>
+                        <b class="hub-mini-val">${C.fmtNum(m.thucHien)}/${C.fmtNum(m.target)}</b>
+                        <span class="hub-mini-badge"><span class="hub-pill ${p >= 100 ? 'ok' : p >= 85 ? 'warn' : 'bad'}">${C.fmtPct(p)}</span></span>
+                      </div>
+                    `;
+                  })
+                  .join('')
+              : '<p class="muted">Chưa có dữ liệu thi đua ngày này. Bấm "Quét số" để nạp ảnh báo cáo.</p>'
+          }
+        </div>
+        <div class="hub-card">
+          <h4 class="hub-mini-title">Nhân viên Top đầu &amp; Cuối bảng</h4>
+          ${staffDisplayHtml}
         </div>
       </div>
     `;
 
     const aiMeta = hubState.aiBriefingMeta || {};
-    const isMorningTab = hubState.aiCardSubTab === 'morning';
+    const docTab = hubState.overviewDocTab || 'shift';
+    const isShiftTab = docTab === 'shift';
+    const isMorningTab = docTab === 'morning';
     const mb = hubState.morningBriefing;
     const unreadMorningDot = hasUnreadMorningBriefing() ? '<span class="hub-ai-dot"></span>' : '';
     const canRegenMorning = window.state?.user?.role === 'admin' || window.state?.user?.role === 'manager' || window.state?.user?.is_super_admin;
 
     const aiStatusText = isMorningTab
       ? hubState.morningBriefingLoading
-        ? '⏳ Đang tổng hợp tin Đối thủ (FPT Shop, ĐM Chợ Lớn, CellphoneS, MediaMart...), Công nghệ ĐMX & Hot Trend...'
+        ? 'Đang tổng hợp tin Đối thủ (FPT Shop, ĐM Chợ Lớn, CellphoneS, MediaMart...), Thời tiết 7 ngày & Hot Trend...'
         : mb?.noi_dung
-        ? `✅ ${mb.tieu_de || 'Bản tin Sáng 07:30'}${mb.so_tin ? ` · ${mb.so_tin} tin nguồn thực` : ''}${hubState.morningBriefingIsToday ? ' · Hôm nay' : ' · Bản mới nhất'}`
-        : 'Tự động tổng hợp lúc 07:30 mỗi sáng: Đối thủ (FPT Shop, ĐM Chợ Lớn, CellphoneS, MediaMart...), Công nghệ ĐMX & Hot Trend.'
+        ? `${mb.tieu_de || 'Bản tin Sáng 07:30'}${mb.so_tin ? ` · ${mb.so_tin} tin nguồn thực` : ''}${hubState.morningBriefingIsToday ? ' · Hôm nay' : ' · Bản mới nhất'}`
+        : 'Tự động tổng hợp lúc 07:30 mỗi sáng: Đối thủ, Thời tiết 7 ngày & Hot Trend.'
       : aiMeta.loading
-      ? '⏳ Thư ký AI đang tổng hợp Doanh thu, Thi đua, Nhân sự & Kế hoạch...'
+      ? 'Thư ký AI đang tổng hợp Doanh thu, Thi đua, Nhân sự & Kế hoạch...'
       : aiMeta.updatedAt
-      ? `✅ Cập nhật lúc ${aiMeta.updatedAt}${aiMeta.source ? ` · ${aiMeta.source}` : ''}`
+      ? `Cập nhật lúc ${aiMeta.updatedAt}${aiMeta.source ? ` · ${aiMeta.source}` : ''}`
       : 'Tự động tổng hợp điểm mạnh, điểm yếu, đánh giá nhân sự & kế hoạch hành động khi có số liệu.';
 
     const aiCardBodyHtml = isMorningTab
       ? mb?.noi_dung
         ? formatSecretaryReportHtml(mb.noi_dung)
         : hubState.morningBriefingLoading
-        ? '<span class="muted">Đang cào tin Đối thủ (FPT Shop, Điện Máy Chợ Lớn, CellphoneS, MediaMart...), Công nghệ ĐMX &amp; Google Hot Search VN...</span>'
+        ? '<span class="muted">Đang cào tin Đối thủ (FPT Shop, Điện Máy Chợ Lớn, CellphoneS, MediaMart...), Thời tiết 7 ngày &amp; Google Hot Search VN...</span>'
         : '<span class="muted">Chưa có Bản tin Sáng hôm nay. Hệ thống tự động tạo lúc 07:30 mỗi sáng hoặc bấm "Cập nhật bản tin" để tạo ngay.</span>'
       : hubState.aiBriefingText
       ? formatSecretaryReportHtml(hubState.aiBriefingText)
@@ -1349,50 +1402,50 @@
       ? '<span class="muted">Đang tổng hợp báo cáo chi tiết 5 phần cho Quản lý siêu thị...</span>'
       : '<span class="muted">Khi siêu thị có số liệu, Trợ lý AI sẽ tự động lập báo cáo điểm mạnh, điểm yếu, đánh giá nhân viên &amp; kế hoạch phát triển tại đây.</span>';
 
-    const aiActionBtnsHtml = isMorningTab
+    const docTabActionsHtml = isShiftTab
       ? `
-        ${canRegenMorning ? `<button type="button" class="btn btn-primary btn-sm" id="btn-hub-refresh-morning"${hubState.morningBriefingLoading ? ' disabled' : ''}>${hubState.morningBriefingLoading ? '⏳ Đang tạo...' : '🔄 Cập nhật bản tin'}</button>` : ''}
-        ${mb?.noi_dung ? '<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-copy-morning">📋 Copy</button>' : ''}
+        <div class="hub-mode-seg">
+          <button type="button" class="hub-seg-btn${hubState.shiftReportType === 'dau_ca' ? ' active' : ''}" data-shift-type="dau_ca">Đầu ca</button>
+          <button type="button" class="hub-seg-btn${hubState.shiftReportType === 'cuoi_ca' ? ' active' : ''}" data-shift-type="cuoi_ca">Cuối ca</button>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-hub-copy-shift">${ico('copy')} Copy báo cáo</button>
+      `
+      : isMorningTab
+      ? `
+        ${canRegenMorning ? `<button type="button" class="btn btn-primary btn-sm" id="btn-hub-refresh-morning"${hubState.morningBriefingLoading ? ' disabled' : ''}>${ico('refresh')} ${hubState.morningBriefingLoading ? 'Đang tạo...' : 'Cập nhật bản tin'}</button>` : ''}
+        ${mb?.noi_dung ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-copy-morning">${ico('copy')} Copy</button>` : ''}
       `
       : `
-        <button type="button" class="btn btn-primary btn-sm" id="btn-hub-run-ai-briefing"${aiMeta.loading ? ' disabled' : ''}>${aiMeta.loading ? '⏳ Đang phân tích...' : '🔄 Phân tích lại'}</button>
-        ${hubState.aiBriefingText ? '<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-copy-ai-briefing">📋 Copy</button>' : ''}
+        <button type="button" class="btn btn-primary btn-sm" id="btn-hub-run-ai-briefing"${aiMeta.loading ? ' disabled' : ''}>${ico('refresh')} ${aiMeta.loading ? 'Đang phân tích...' : 'Phân tích lại'}</button>
+        ${hubState.aiBriefingText ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-copy-ai-briefing">${ico('copy')} Copy</button>` : ''}
       `;
 
-    const shiftAndAiHtml = `
-      <div class="hub-card">
+    // Gộp Báo cáo Ca + Thư ký AI + Bản tin Sáng thành 1 card có 3 tab gọn gàng (giảm chiều dài trang)
+    const unifiedDocCardHtml = `
+      <div class="hub-card" id="hub-ai-secretary-card">
         <div class="hub-card-head">
-          <h3>📋 Mẫu Báo Cáo Ca &amp; Trợ lý AI Điều hành</h3>
-          <div class="hub-btn-row">
-            <button type="button" class="btn btn-ghost btn-sm${hubState.shiftReportType === 'dau_ca' ? ' active-btn' : ''}" data-shift-type="dau_ca">🌅 Đầu ca</button>
-            <button type="button" class="btn btn-ghost btn-sm${hubState.shiftReportType === 'cuoi_ca' ? ' active-btn' : ''}" data-shift-type="cuoi_ca">🌙 Cuối ca</button>
-            <button type="button" class="btn btn-primary btn-sm" id="btn-hub-copy-shift">📋 Copy báo cáo</button>
+          <div class="hub-ai-subtabs" style="margin-bottom:0">
+            <button type="button" class="hub-ai-subtab${isShiftTab ? ' active' : ''}" data-ov-doc-tab="shift">${ico('fileText')} Báo cáo Ca</button>
+            <button type="button" class="hub-ai-subtab${docTab === 'secretary' ? ' active' : ''}" data-ov-doc-tab="secretary">${ico('sparkles')} Thư ký AI</button>
+            <button type="button" class="hub-ai-subtab${isMorningTab ? ' active' : ''}" data-ov-doc-tab="morning">${ico('sun')} Bản tin Sáng 07:30${unreadMorningDot}</button>
           </div>
+          <div class="hub-btn-row">${docTabActionsHtml}</div>
         </div>
-        <textarea id="hub-shift-report-box" class="hub-report-textarea" rows="${isPC ? 10 : 8}" readonly>${esc(shiftText)}</textarea>
-        <div class="hub-ai-box hub-ai-secretary-card" id="hub-ai-secretary-card">
-          <div class="hub-ai-subtabs">
-            <button type="button" class="hub-ai-subtab${!isMorningTab ? ' active' : ''}" data-ai-subtab="secretary">📊 Thư ký Điều hành</button>
-            <button type="button" class="hub-ai-subtab${isMorningTab ? ' active' : ''}" data-ai-subtab="morning">☀️ Bản tin Sáng 07:30${unreadMorningDot}</button>
-          </div>
-          <div class="hub-ai-head">
-            <div>
-              <strong>${isMorningTab ? '☀️ Bản tin Sáng 07:30 — Đối thủ (FPT, ĐM Chợ Lớn...) &amp; Thị trường' : '🤖 Trợ lý AI — Báo cáo Thư ký Điều hành'}</strong>
-              <div class="hub-ai-meta">${esc(aiStatusText)}</div>
-            </div>
-            <div class="hub-btn-row">${aiActionBtnsHtml}</div>
-          </div>
-          <div id="hub-ai-briefing-out" class="hub-ai-content">${aiCardBodyHtml}</div>
-        </div>
+        ${
+          isShiftTab
+            ? `<textarea id="hub-shift-report-box" class="hub-report-textarea" rows="${isPC ? 11 : 9}" readonly>${esc(shiftText)}</textarea>`
+            : `
+              <div class="hub-ai-meta" style="margin-bottom:8px">${esc(aiStatusText)}</div>
+              <div id="hub-ai-briefing-out" class="hub-ai-content">${aiCardBodyHtml}</div>
+            `
+        }
       </div>
     `;
 
     return `
       ${kpiHtml}
-      <div class="${isPC ? 'hub-overview-pc-grid' : 'hub-stack'}">
-        <div>${quickBoardsHtml}</div>
-        <div>${shiftAndAiHtml}</div>
-      </div>
+      ${highlightsRowHtml}
+      ${unifiedDocCardHtml}
     `;
   }
 
@@ -1565,11 +1618,11 @@
     const C = window.DMXHubCore;
     const subNav = `
       <div class="hub-pill-tabs">
-        <button type="button" class="hub-pill-tab${hubState.compSubTab === 'store' ? ' active' : ''}" data-comp-sub="store">🏆 Thi đua Ngành hàng</button>
-        <button type="button" class="hub-pill-tab${hubState.compSubTab === 'tracked' ? ' active' : ''}" data-comp-sub="tracked">🎯 Theo dõi môn</button>
-        <button type="button" class="hub-pill-tab${hubState.compSubTab === 'chart' ? ' active' : ''}" data-comp-sub="chart">📈 Biểu đồ</button>
-        ${!isReadonly && hubState.canViewProvinceVtb ? `<button type="button" class="hub-pill-tab${hubState.compSubTab === 'vtb' ? ' active' : ''}" data-comp-sub="vtb">🏅 Thi đua Tỉnh (VTB)</button>` : ''}
-        ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.compSubTab === 'inventory' ? ' active' : ''}" data-comp-sub="inventory">📦 Lọc Tồn kho Excel</button>` : ''}
+        <button type="button" class="hub-pill-tab${hubState.compSubTab === 'store' ? ' active' : ''}" data-comp-sub="store">${ico('trophy')} Thi đua Ngành hàng</button>
+        <button type="button" class="hub-pill-tab${hubState.compSubTab === 'tracked' ? ' active' : ''}" data-comp-sub="tracked">${ico('target')} Theo dõi môn</button>
+        <button type="button" class="hub-pill-tab${hubState.compSubTab === 'chart' ? ' active' : ''}" data-comp-sub="chart">${ico('trend')} Biểu đồ</button>
+        ${!isReadonly && hubState.canViewProvinceVtb ? `<button type="button" class="hub-pill-tab${hubState.compSubTab === 'vtb' ? ' active' : ''}" data-comp-sub="vtb">${ico('medal')} Thi đua Tỉnh (VTB)</button>` : ''}
+        ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.compSubTab === 'inventory' ? ' active' : ''}" data-comp-sub="inventory">${ico('box')} Lọc Tồn kho Excel</button>` : ''}
       </div>
     `;
 
@@ -1602,8 +1655,9 @@
                   `
                   : ''
               }
-              ${!isReadonly && activeDot ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-tracked-add-mon">+ Thêm môn</button>` : ''}
-              ${!isReadonly ? `<button type="button" class="btn btn-primary btn-sm" id="btn-tracked-new-dot">+ Tạo đợt mới</button>` : ''}
+              ${activeDot ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-tracked-export-png">${ico('image')} Xuất ảnh</button>` : ''}
+              ${!isReadonly && activeDot ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-tracked-add-mon">${ico('plus')} Thêm môn</button>` : ''}
+              ${!isReadonly ? `<button type="button" class="btn btn-primary btn-sm" id="btn-tracked-new-dot">${ico('plus')} Tạo đợt mới</button>` : ''}
             </div>
           </div>
           ${
@@ -1826,21 +1880,21 @@
     const toolbar = `
       <div class="hub-card-head">
         <div>
-          <h3>🏆 Bảng Thi đua Ngành hàng — ${hubState.realtime ? 'Realtime' : 'Lũy kế'} (${td.soMonDat}/${td.tongMonCoTarget} đạt • TB ${C.fmtPct(td.tbPhanTram)})</h3>
-          ${isPC && !isReadonly ? '<span class="muted">Mẹo bản PC: Bấm trực tiếp vào số Thực hiện hoặc Target trên bảng để sửa nhanh</span>' : ''}
+          <h3>Bảng Thi đua Ngành hàng — ${hubState.realtime ? 'Realtime' : 'Lũy kế'} (${td.soMonDat}/${td.tongMonCoTarget} đạt • TB ${C.fmtPct(td.tbPhanTram)})</h3>
+          <span class="muted">Bấm vào tên môn để xem chi tiết toàn bộ nhân viên${isPC && !isReadonly ? ' · Bấm vào số Thực hiện / Target để sửa nhanh' : ''}</span>
         </div>
         <div class="hub-btn-row hub-comp-toolbar">
-          <button type="button" class="btn ${hubState.compGroupEnabled ? 'btn-primary' : 'btn-ghost'} btn-sm" id="btn-hub-config-groups" title="Mở bảng chia nhóm & chọn màu sắc giống App">🗂️ ${hubState.compGroupEnabled ? `Chia nhóm (${groupsDef.length})` : 'Chia nhóm'}</button>
-          <button type="button" class="btn ${hubState.compShowProgress ? 'btn-primary' : 'btn-ghost'} btn-sm" id="btn-hub-toggle-progress" title="Bật/tắt thanh tiến độ trên cột Chương trình Thi đua">📊 Tiến độ</button>
-          ${td.hasTrackedFilter ? `<button type="button" class="btn ${hubState.compOnlyTracked ? 'btn-primary' : 'btn-ghost'} btn-sm" id="btn-hub-toggle-tracked" title="Chỉ hiện các môn đang theo dõi trên App">🎯 ${hubState.compOnlyTracked ? `Theo dõi (${td.trackedCount})` : `Tất cả (${td.rawCount})`}</button>` : ''}
+          <button type="button" class="btn btn-sm hub-toggle-btn${hubState.compGroupEnabled ? ' is-active' : ''}" id="btn-hub-config-groups" title="Mở bảng chia nhóm & chọn màu sắc giống App">${ico('layers')} ${hubState.compGroupEnabled ? `Chia nhóm (${groupsDef.length})` : 'Chia nhóm'}</button>
+          <button type="button" class="btn btn-sm hub-toggle-btn${hubState.compShowProgress ? ' is-active' : ''}" id="btn-hub-toggle-progress" title="Bật/tắt thanh tiến độ trên cột Chương trình Thi đua">${ico('chart')} Tiến độ</button>
+          ${td.hasTrackedFilter ? `<button type="button" class="btn btn-sm hub-toggle-btn${hubState.compOnlyTracked ? ' is-active' : ''}" id="btn-hub-toggle-tracked" title="Chỉ hiện các môn đang theo dõi trên App">${ico('target')} ${hubState.compOnlyTracked ? `Theo dõi (${td.trackedCount})` : `Tất cả (${td.rawCount})`}</button>` : ''}
           <select id="hub-comp-sort" class="hub-select">
             <option value="pct_desc"${hubState.compSort === 'pct_desc' ? ' selected' : ''}>% HT Cao → Thấp</option>
             <option value="pct_asc"${hubState.compSort === 'pct_asc' ? ' selected' : ''}>% HT Thấp → Cao</option>
             <option value="gap_desc"${hubState.compSort === 'gap_desc' ? ' selected' : ''}>Còn thiếu nhiều nhất</option>
             <option value="name_az"${hubState.compSort === 'name_az' ? ' selected' : ''}>Tên môn A → Z</option>
           </select>
-          ${!isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-add-subject">+ Thêm môn</button>` : ''}
-          ${!isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-filter-words">🧹 Lọc cụm từ</button>` : ''}
+          ${!isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-add-subject">${ico('plus')} Thêm môn</button>` : ''}
+          ${!isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-filter-words">${ico('filter')} Lọc cụm từ</button>` : ''}
         </div>
       </div>
     `;
@@ -1901,7 +1955,7 @@
                       })()
                     : `<span class="app-td-dk-pill ${dkBadgeCls}">${C.fmtPct(pctDK)}${pctDK >= 100 ? ' ✓' : ''}</span>`;
                   return `
-                    <div class="app-td-row" data-edit-subject="${r.idx}">
+                    <div class="app-td-row" data-inspect-subject-idx="${r.idx}" title="Bấm xem thi đua toàn bộ nhân viên cho môn này">
                       <div class="app-td-fill ${fillCls}" style="width:${fillPct}%"></div>
                       <div class="app-td-cell app-td-stt">${stt}</div>
                       <div class="app-td-cell app-td-name${r.isStarred ? ' is-star' : ''}">${r.isStarred ? '★ ' : ''}${esc(r.tenNganhHang)}</div>
@@ -2007,19 +2061,24 @@
                             const fillW = Math.min(100, Math.max(0, r.phanTramHT));
                             const fillColor =
                               pct >= 100
-                                ? 'rgba(110, 198, 164, 0.36)'
+                                ? 'rgba(34, 197, 94, 0.28)'
                                 : pct >= 80
-                                ? 'rgba(134, 197, 178, 0.28)'
-                                : 'rgba(148, 184, 196, 0.26)';
-                            const nameCellStyle = hubState.compShowProgress
-                              ? `style="background:linear-gradient(to right, ${fillColor} ${fillW}%, transparent ${fillW}%)"`
+                                ? 'rgba(245, 158, 11, 0.26)'
+                                : 'rgba(59, 130, 246, 0.20)';
+                            const edgeColor =
+                              pct >= 100 ? '#16a34a' : pct >= 80 ? '#d97706' : '#2563eb';
+                            const nameCellStyle = hubState.compShowProgress && fillW > 0.2
+                              ? `style="background:linear-gradient(to right, ${fillColor} ${Math.max(0, fillW - 0.6)}%, ${edgeColor} ${fillW}%, transparent ${fillW}%)"`
                               : '';
                             return `
                               <tr class="${pct >= 100 && !hubState.compShowProgress ? 'hub-tr-ok' : ''}">
                                 <td>
                                   <button type="button" class="hub-star-btn" data-toggle-star="${esc(r.tenNganhHangGoc)}" ${isReadonly ? 'disabled' : ''}>${r.isStarred ? '⭐' : '☆'}</button>
                                 </td>
-                                <td class="hub-td-name-cell${r.isStarred ? ' is-star' : ''}" ${nameCellStyle}><strong>${r.isStarred ? '★ ' : ''}${esc(r.tenNganhHang)}</strong></td>
+                                <td class="hub-td-name-cell is-clickable${r.isStarred ? ' is-star' : ''}" data-inspect-subject-idx="${r.idx}" title="Bấm để xem thi đua toàn bộ nhân viên của môn này" ${nameCellStyle}>
+                                  <strong>${r.isStarred ? '★ ' : ''}${esc(r.tenNganhHang)}</strong>
+                                  <span class="hub-td-sub-hint">NV &rarr;</span>
+                                </td>
                                 <td style="text-align:center"><span class="tag">${r.loaiChiTieu}</span></td>
                                 <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-td-idx="${r.idx}" data-edit-td-field="thucHien">${C.fmtNum(r.thucHien)}</td>
                                 <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-td-idx="${r.idx}" data-edit-td-field="target">${C.fmtNum(r.target)}</td>
@@ -2061,9 +2120,9 @@
     const C = window.DMXHubCore;
     const subNav = `
       <div class="hub-pill-tabs">
-        <button type="button" class="hub-pill-tab${hubState.staffSubTab === 'ranking' ? ' active' : ''}" data-staff-sub="ranking">🏆 Bảng Xếp Hạng NV</button>
-        ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.staffSubTab === 'health' ? ' active' : ''}" data-staff-sub="health">❤️ Sức Khỏe Đội Ngũ</button>` : ''}
-        ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.staffSubTab === 'event' ? ' active' : ''}" data-staff-sub="event">🎯 Event Nhân Viên</button>` : ''}
+        <button type="button" class="hub-pill-tab${hubState.staffSubTab === 'ranking' ? ' active' : ''}" data-staff-sub="ranking">${ico('trophy')} Bảng Xếp Hạng NV</button>
+        ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.staffSubTab === 'health' ? ' active' : ''}" data-staff-sub="health">${ico('heart')} Sức Khỏe Đội Ngũ</button>` : ''}
+        ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.staffSubTab === 'event' ? ' active' : ''}" data-staff-sub="event">${ico('target')} Event Nhân Viên</button>` : ''}
       </div>
     `;
 
@@ -2111,8 +2170,8 @@
                     </div>
                     <div class="hub-m-bar"><div style="width:${barW}%" class="${nv.diemSucKhoe >= 95 ? 'ok' : nv.diemSucKhoe >= 75 ? 'warn' : 'bad'}"></div></div>
                     <div class="hub-m-meta">
-                      <span>DT QĐ: <b>${C.fmtNum(nv.dtQD)} tr</b> ${nv.phanTramHTDT !== null ? `(${C.fmtPct(nv.phanTramHTDT)})` : ''}</span>
-                      <span>% Thi đua TB: <b>${C.fmtPct(nv.phanTramHTTB)}</b></span>
+                      <span>DT QĐ: <b>${C.fmtNum(nv.dtQD)} tr</b> ${nv.phanTramHTDT !== null ? `(${C.fmtPct(nv.phanTramHTDT)})` : ''} · % Thi đua TB: <b>${C.fmtPct(nv.phanTramHTTB)}</b></span>
+                      <button type="button" class="hub-nv-sk-btn" data-export-nv-sk="${esc(nv.maNV)}" title="Tải ảnh Sức khỏe chi tiết của ${esc(nv.hoTen)}">${ico('download')} Tải ảnh SK</button>
                     </div>
                   </div>
                 `;
@@ -2202,13 +2261,23 @@
         ? `Đánh dấu tự co giãn: ${rk.quota.topCount} TOP dẫn đầu & ${rk.quota.bottomCount} BOTTOM cuối bảng`
         : 'Bảng xếp hạng nhân viên';
 
+    const hideGioHT = !hubState.realtime && hubState.staffCompactMode && Math.abs(rk.tongGioHT || 0) < 0.001;
+    const hideDtVay = hubState.staffCompactMode && Math.abs(rk.tongVay || 0) < 0.001;
+    const hiddenZeroCount = (hideGioHT ? 1 : 0) + (hideDtVay ? 1 : 0);
+    const hasZeroColsToToggle = (!hubState.realtime && Math.abs(rk.tongGioHT || 0) < 0.001) || Math.abs(rk.tongVay || 0) < 0.001;
+
     const headHtml = `
       <div class="hub-card-head">
         <div>
-          <h3>👥 Bảng Xếp Hạng Nhân Viên — ${hubState.realtime ? 'Realtime' : 'Lũy kế'} (${rk.totalStaff} NV)</h3>
+          <h3>Bảng Xếp Hạng Nhân Viên — ${hubState.realtime ? 'Realtime' : 'Lũy kế'} (${rk.totalStaff} NV)</h3>
           <span class="muted">Target DT/NV: <b>${rk.targetMoiNV > 0 ? `${C.fmtNum(rk.targetMoiNV)} tr` : '--'}</b>  •  ${esc(quotaNote)}</span>
         </div>
         <div class="hub-btn-row">
+          ${
+            isPC && hasZeroColsToToggle
+              ? `<button type="button" class="btn btn-sm hub-toggle-btn${hubState.staffCompactMode ? ' is-active' : ''}" id="btn-hub-staff-compact" title="Ẩn/hiện các cột đang bằng 0 (Giờ hỗ trợ, DT Vay)">${ico('sliders')} ${hubState.staffCompactMode ? `Gọn (ẩn ${hiddenZeroCount} cột 0)` : 'Đầy đủ'}</button>`
+              : ''
+          }
           <select id="hub-staff-sort" class="hub-select">
             <option value="dt_desc"${hubState.staffSort === 'dt_desc' ? ' selected' : ''}>DT QĐ Cao → Thấp</option>
             <option value="pttb_desc"${hubState.staffSort === 'pttb_desc' ? ' selected' : ''}>% HT Thi đua TB</option>
@@ -2216,7 +2285,7 @@
             <option value="gio_desc"${hubState.staffSort === 'gio_desc' ? ' selected' : ''}>Giờ công tại ST</option>
             <option value="name_az"${hubState.staffSort === 'name_az' ? ' selected' : ''}>Tên A → Z</option>
           </select>
-          ${!isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-add-nv-row">+ Nhập NV</button>` : ''}
+          ${!isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-add-nv-row">${ico('plus')} Nhập NV</button>` : ''}
         </div>
       </div>
       <div class="hub-summary-strip">
@@ -2268,6 +2337,7 @@
                                 : `<div class="app-nv-td-top">${tbBadge}<b>${C.fmtPct(nv.phanTramHTTB)}</b></div>
                                    <div class="app-nv-sub-txt">${nv.soMonDat}/${nv.tongMonGiao} môn</div>`
                             }
+                            <button type="button" class="hub-pwa-sk-mini-btn" data-export-nv-sk="${esc(nv.maNV)}" title="Tải ảnh SK của ${esc(nv.hoTen)}">Ảnh SK</button>
                           </div>
                         </div>
                       `;
@@ -2280,28 +2350,30 @@
       `;
     }
 
-    // Trên PC Màn hình lớn: đủ 11 cột Lũy kế / 7 cột Realtime giống hệt BangNhanVienView trên App iOS + click-to-edit
+    // Trên PC Màn hình lớn: cố định 2 cột đầu (HẠNG + NHÂN VIÊN), bỏ cuộn dọc lồng nhau, hỗ trợ chế độ Gọn/Đầy đủ & nút Tải ảnh SK từng NV
+    const totalColsPC = hubState.realtime ? (hideDtVay ? 7 : 8) : (12 - (hideGioHT ? 1 : 0) - (hideDtVay ? 1 : 0));
     return `
       ${subNav}
       <div class="hub-card">
         ${headHtml}
-        <div class="table-wrap">
-          <table class="data-table hub-dense-table">
+        <div class="table-wrap hub-staff-table-wrap no-top-scroll">
+          <table class="data-table hub-dense-table hub-staff-table">
             <thead>
               ${
                 hubState.realtime
                   ? `<tr>
-                      <th style="text-align:center">HẠNG</th>
-                      <th>NHÂN VIÊN</th>
+                      <th class="hub-col-sticky-rank" style="text-align:center">HẠNG</th>
+                      <th class="hub-col-sticky-nv">NHÂN VIÊN</th>
                       <th style="text-align:right">SỐ LƯỢNG</th>
                       <th style="text-align:right">DOANH THU QĐ</th>
                       <th style="text-align:center">% HT DOANH THU</th>
-                      <th style="text-align:right">DT QĐ VAY</th>
+                      ${!hideDtVay ? '<th style="text-align:right">DT QĐ VAY</th>' : ''}
                       <th style="text-align:right">% TỈ TRỌNG</th>
+                      <th style="text-align:center">ẢNH SK</th>
                     </tr>`
                   : `<tr>
-                      <th style="text-align:center">HẠNG</th>
-                      <th>NHÂN VIÊN</th>
+                      <th class="hub-col-sticky-rank" style="text-align:center">HẠNG</th>
+                      <th class="hub-col-sticky-nv">NHÂN VIÊN</th>
                       <th style="text-align:right">% TỈ TRỌNG</th>
                       <th style="text-align:right">DOANH THU QĐ</th>
                       <th style="text-align:center">% HT DT</th>
@@ -2309,8 +2381,9 @@
                       <th style="text-align:right">SỐ LƯỢNG</th>
                       <th style="text-align:center">SỐ MÔN ĐẠT</th>
                       <th style="text-align:right">GIỜ CÔNG ST</th>
-                      <th style="text-align:right">GIỜ HỖ TRỢ</th>
-                      <th style="text-align:right">DT VAY</th>
+                      ${!hideGioHT ? '<th style="text-align:right">GIỜ HỖ TRỢ</th>' : ''}
+                      ${!hideDtVay ? '<th style="text-align:right">DT VAY</th>' : ''}
+                      <th style="text-align:center">ẢNH SK</th>
                     </tr>`
               }
             </thead>
@@ -2332,28 +2405,30 @@
                           nv.phanTramHTDT !== null
                             ? `<span class="hub-pill ${nv.phanTramHTDT >= 100 ? 'ok' : nv.phanTramHTDT >= 80 ? 'warn' : 'bad'}">${C.fmtPct(nv.phanTramHTDT)}</span>`
                             : '--';
+                        const skBtnHtml = `<button type="button" class="hub-nv-sk-btn" data-export-nv-sk="${esc(nv.maNV)}" title="Tải ảnh Hồ sơ Sức khỏe của ${esc(nv.hoTen)}">${ico('download')} Tải SK</button>`;
 
                         if (hubState.realtime) {
                           return `
                             <tr class="${rowCls}">
-                              <td style="text-align:center"><b>${esc(nv.medalText)}</b></td>
-                              <td>
+                              <td class="hub-col-sticky-rank" style="text-align:center"><b>${esc(nv.medalText)}</b></td>
+                              <td class="hub-col-sticky-nv">
                                 <strong class="hub-link-nv" data-inspect-nv="${esc(nv.maNV)}">${esc(nv.hoTen)}</strong>
                                 <div class="muted" style="font-size:0.76rem">id: ${esc(nv.maNV)}</div>
                               </td>
                               <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-nv="${esc(nv.maNV)}" data-nv-field="soLuong">${C.fmtNum(nv.soLuong, 0)}</td>
                               <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-nv="${esc(nv.maNV)}" data-nv-field="doanhThuQD">${dtCell}</td>
                               <td style="text-align:center">${pctPill}</td>
-                              <td style="text-align:right">${C.fmtNum(nv.dtVay)}</td>
+                              ${!hideDtVay ? `<td style="text-align:right">${C.fmtNum(nv.dtVay)}</td>` : ''}
                               <td style="text-align:right">${C.fmtPct(nv.phanTramTiTrong)}</td>
+                              <td style="text-align:center">${skBtnHtml}</td>
                             </tr>
                           `;
                         }
 
                         return `
                           <tr class="${rowCls}">
-                            <td style="text-align:center"><b>${esc(nv.medalText)}</b></td>
-                            <td>
+                            <td class="hub-col-sticky-rank" style="text-align:center"><b>${esc(nv.medalText)}</b></td>
+                            <td class="hub-col-sticky-nv">
                               <strong class="hub-link-nv" data-inspect-nv="${esc(nv.maNV)}">${esc(nv.hoTen)}</strong>
                               <div class="muted" style="font-size:0.76rem">id: ${esc(nv.maNV)}</div>
                             </td>
@@ -2367,13 +2442,14 @@
                             <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-nv="${esc(nv.maNV)}" data-nv-field="soLuong">${C.fmtNum(nv.soLuong, 0)}</td>
                             <td style="text-align:center"><button type="button" class="btn btn-ghost btn-xs" data-inspect-nv="${esc(nv.maNV)}">${nv.soMonDat}/${nv.tongMonGiao}</button></td>
                             <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-nv="${esc(nv.maNV)}" data-nv-field="gioCong">${C.fmtNum(nv.gioCongTaiST)}h</td>
-                            <td style="text-align:right">${C.fmtNum(nv.gioCongHoTro)}h</td>
-                            <td style="text-align:right">${C.fmtNum(nv.dtVay)}</td>
+                            ${!hideGioHT ? `<td style="text-align:right">${C.fmtNum(nv.gioCongHoTro)}h</td>` : ''}
+                            ${!hideDtVay ? `<td style="text-align:right">${C.fmtNum(nv.dtVay)}</td>` : ''}
+                            <td style="text-align:center">${skBtnHtml}</td>
                           </tr>
                         `;
                       })
                       .join('')
-                  : '<tr><td colspan="11" class="muted" style="text-align:center;padding:24px">Chưa có danh sách nhân viên.</td></tr>'
+                  : `<tr><td colspan="${totalColsPC}" class="muted" style="text-align:center;padding:24px">Chưa có danh sách nhân viên.</td></tr>`
               }
             </tbody>
           </table>
@@ -2448,12 +2524,15 @@
               <div class="hub-card">
                 <div class="hub-card-head">
                   <div>
-                    <h3>🏢 ${esc(st.ten_sieu_thi)} — ${esc(st.ho_ten)} (${esc(st.ma_nv)})</h3>
+                    <h3>${esc(st.ten_sieu_thi)} — ${esc(st.ho_ten)} (${esc(st.ma_nv)})</h3>
                     <span class="muted">Ngày ${esc(st.ngay)} ${st.cap_nhat_luc ? `• Cập nhật ${esc(st.cap_nhat_luc)}` : ''}</span>
                   </div>
-                  <span class="hub-pill ${st.luy_ke.tier === 'top' ? 'ok' : st.luy_ke.tier === 'bottom' ? 'bad' : 'warn'}">
-                    Hạng ${st.luy_ke.rank}/${st.total_staff} • ${esc(st.luy_ke.tier_label)}
-                  </span>
+                  <div class="hub-btn-row">
+                    <span class="hub-pill ${st.luy_ke.tier === 'top' ? 'ok' : st.luy_ke.tier === 'bottom' ? 'bad' : 'warn'}">
+                      Hạng ${st.luy_ke.rank}/${st.total_staff} • ${esc(st.luy_ke.tier_label)}
+                    </span>
+                    <button type="button" class="btn btn-primary btn-sm" data-export-personal-sk="${idxSt}">${ico('download')} Tải ảnh SK</button>
+                  </div>
                 </div>
 
                 <div class="hub-ai-cheer-banner" id="hub-personal-ai-cheer-${idxSt}">
@@ -3192,6 +3271,298 @@
     }
   }
 
+  async function downloadOrSharePngBlob(blob, filename, successMsg) {
+    if (!blob) {
+      toast('Không tạo được ảnh báo cáo.');
+      return;
+    }
+    const file = new File([blob], filename, { type: 'image/png' });
+    if (hubState.effectiveShell === 'pwa' && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: filename });
+        return;
+      } catch {}
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    if (successMsg) toast(successMsg);
+  }
+
+  async function handleExportEmployeeHealthImage(maNV, personalStore = null) {
+    const C = window.DMXHubCore;
+    if (!C?.renderEmployeeHealthCanvasBlob) return;
+    toast('Đang tạo ảnh Hồ sơ Sức khỏe nhân viên...');
+    try {
+      const blob = await C.renderEmployeeHealthCanvasBlob({
+        maNV,
+        storeName: personalStore?.ten_sieu_thi || hubState.activeStore?.ten_sieu_thi || 'ĐMX Hub',
+        ngay: personalStore?.ngay || hubState.ngay,
+        capNhatLuc: personalStore?.cap_nhat_luc || hubState.duLieu?.capNhatLuc || '',
+        duLieu: hubState.duLieu,
+        caiDat: hubState.caiDat,
+        realtime: hubState.realtime,
+        personalStore,
+      });
+      if (!blob) {
+        toast('Không tìm thấy dữ liệu nhân viên để xuất ảnh.');
+        return;
+      }
+      const safeMa = String(personalStore?.ma_nv || maNV || 'nv').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const modeTag = hubState.realtime ? 'RT' : 'LK';
+      await downloadOrSharePngBlob(
+        blob,
+        `SK_${safeMa}_${modeTag}_${hubState.ngay || 'homnay'}.png`,
+        `Đã tải ảnh Sức khỏe nhân viên (${safeMa})!`
+      );
+    } catch (err) {
+      toast(err?.message || 'Lỗi tạo ảnh Sức khỏe nhân viên.');
+    }
+  }
+
+  async function handleExportSubjectStaffImage(subjectIdx) {
+    const C = window.DMXHubCore;
+    if (!C?.renderSubjectStaffCanvasBlob) return;
+    const td = C.computeCompetitionBoard(hubState.duLieu, hubState.caiDat, hubState.ngay, {
+      realtime: hubState.realtime,
+      sortMode: hubState.compSort,
+      onlyTracked: false,
+    });
+    const subjectRow = (td.rows || []).find((r) => r.idx === Number(subjectIdx));
+    if (!subjectRow) {
+      toast('Không tìm thấy môn thi đua để xuất ảnh.');
+      return;
+    }
+    toast('Đang tạo ảnh bảng thi đua nhân viên theo môn...');
+    try {
+      const blob = await C.renderSubjectStaffCanvasBlob({
+        subjectRow,
+        storeName: hubState.activeStore?.ten_sieu_thi || 'ĐMX Hub',
+        ngay: hubState.ngay,
+        capNhatLuc: hubState.duLieu?.capNhatLuc || '',
+        duLieu: hubState.duLieu,
+        caiDat: hubState.caiDat,
+        realtime: hubState.realtime,
+      });
+      const safeSubj = C.normalizeKey(subjectRow.tenNganhHang).slice(0, 28) || 'mon';
+      const modeTag = hubState.realtime ? 'RT' : 'LK';
+      await downloadOrSharePngBlob(
+        blob,
+        `ThiDuaNV_${safeSubj}_${modeTag}_${hubState.ngay || 'homnay'}.png`,
+        `Đã tải ảnh chi tiết nhân viên môn ${subjectRow.tenNganhHang}!`
+      );
+    } catch (err) {
+      toast(err?.message || 'Lỗi xuất ảnh môn thi đua.');
+    }
+  }
+
+  function openSubjectDetailModal(subjectIdx) {
+    const C = window.DMXHubCore;
+    const td = C.computeCompetitionBoard(hubState.duLieu, hubState.caiDat, hubState.ngay, {
+      realtime: hubState.realtime,
+      sortMode: hubState.compSort,
+      onlyTracked: false,
+    });
+    const subjectRow = (td.rows || []).find((r) => r.idx === Number(subjectIdx));
+    if (!subjectRow) return;
+    const bd = C.computeSubjectEmployeeBreakdown(subjectRow, hubState.duLieu, hubState.caiDat, {
+      realtime: hubState.realtime,
+    });
+    if (!bd) return;
+
+    const isReadonly = window.state?.user?.role === 'user';
+    let modal = el('hub-subject-detail-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'hub-subject-detail-modal';
+      modal.className = 'modal';
+      document.body.appendChild(modal);
+    }
+
+    let searchQuery = '';
+
+    const renderBody = () => {
+      const q = searchQuery.trim().toLowerCase();
+      const filteredRows = q
+        ? bd.rows.filter(
+            (r) =>
+              String(r.hoTen || '').toLowerCase().includes(q) ||
+              String(r.maNV || '').toLowerCase().includes(q)
+          )
+        : bd.rows;
+
+      const pctMain = hubState.realtime ? bd.phanTramST : bd.phanTramDuBaoST;
+      const pctCls = pctMain >= 100 ? 'hub-good' : pctMain >= 85 ? 'hub-warn' : 'hub-bad';
+
+      modal.innerHTML = `
+        <div class="modal-backdrop" id="hub-subj-modal-bg"></div>
+        <div class="modal-dialog modal-lg">
+          <div class="modal-head">
+            <div>
+              <h3 style="margin:0">${bd.isStarred ? '★ ' : ''}${esc(bd.tenMon)}</h3>
+              <span class="muted">Thi đua toàn bộ nhân viên (${hubState.realtime ? 'Realtime' : 'Lũy kế'}) • Loại: ${bd.loaiChiTieu === 'SL' ? 'Số lượng' : 'Doanh thu'} • Ngày ${esc(hubState.ngay)}</span>
+            </div>
+            <div class="hub-btn-row">
+              <button type="button" class="btn btn-primary btn-sm" id="hub-subj-export-png">${ico('download')} Tải ảnh môn</button>
+              <button type="button" class="icon-btn" id="hub-subj-modal-close">&times;</button>
+            </div>
+          </div>
+          <div class="modal-body">
+            <div class="hub-detail-kpi-strip">
+              <div class="hub-detail-kpi-box">
+                <span>Thực hiện / Target ST</span>
+                <strong>${C.fmtNum(bd.thucHienST)} / ${C.fmtNum(bd.targetST)}</strong>
+                <small>HT: ${C.fmtPct(bd.phanTramST)}</small>
+              </div>
+              <div class="hub-detail-kpi-box">
+                <span>${hubState.realtime ? '% HT Ngày' : '% Dự kiến Tháng'}</span>
+                <strong class="${pctCls}">${C.fmtPct(pctMain)}</strong>
+                <small>${bd.thucHienST >= bd.targetST ? 'Đã đạt chỉ tiêu ST' : `Còn thiếu ${C.fmtNum(Math.max(0, bd.targetST - bd.thucHienST))}`}</small>
+              </div>
+              <div class="hub-detail-kpi-box">
+                <span>Nhân viên đạt</span>
+                <strong class="hub-good">${bd.soNVDat}/${bd.totalStaff} NV</strong>
+                <small>Chia cho ${bd.soNguoiChia} NV</small>
+              </div>
+              <div class="hub-detail-kpi-box">
+                <span>Target chia / NV</span>
+                <strong>${C.fmtNum(bd.targetMoiNV)}</strong>
+                <small>Tổng NV ghi nhận: ${C.fmtNum(bd.tongThucHienNV)}</small>
+              </div>
+            </div>
+
+            <div class="hub-modal-toolbar">
+              <input type="search" id="hub-subj-nv-search" class="hub-modal-search" placeholder="Tìm nhanh nhân viên hoặc mã NV..." value="${esc(searchQuery)}" />
+              ${!isReadonly ? '<span class="muted" style="font-size:0.78rem">Bấm vào tên NV để xem SK · Bấm số Thực hiện để sửa</span>' : '<span class="muted" style="font-size:0.78rem">Bấm vào tên NV để xem Hồ sơ Sức khỏe</span>'}
+            </div>
+
+            <div class="table-wrap no-top-scroll" style="max-height:52vh">
+              <table class="data-table hub-dense-table hub-subj-staff-table">
+                <thead>
+                  <tr>
+                    <th style="width:48px;text-align:center">Hạng</th>
+                    <th>Nhân viên</th>
+                    <th style="text-align:right">Thực hiện</th>
+                    <th style="text-align:right">Target NV</th>
+                    <th style="text-align:right">Vượt / Thiếu</th>
+                    <th style="text-align:right">% Đóng góp</th>
+                    <th style="text-align:center">% HT</th>
+                    <th style="text-align:center">Ảnh SK</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${
+                    filteredRows.length
+                      ? filteredRows
+                          .map((r) => {
+                            const rowCls = r.isTop
+                              ? `hub-tr-top${Math.min(r.hang, 3)}`
+                              : r.isBottom
+                              ? `hub-tr-bot${Math.min(r.fromBottom + 1, 3)}`
+                              : '';
+                            const fillW = Math.min(100, Math.max(0, r.phanTramHT));
+                            const barCls = r.daDat ? 'is-ok' : r.phanTramHT >= 70 ? 'is-warn' : 'is-bad';
+                            return `
+                              <tr class="${rowCls}">
+                                <td style="text-align:center"><b>${esc(r.medalText)}</b></td>
+                                <td class="hub-prog-cell">
+                                  ${fillW > 0.2 ? `<div class="hub-prog-bar ${barCls}" style="width:${fillW}%"></div>` : ''}
+                                  <div class="hub-prog-inner">
+                                    <strong class="hub-link-nv" data-subj-open-nv="${esc(r.maNV)}">${esc(r.hoTen)}</strong>
+                                    <div class="muted" style="font-size:0.74rem">id: ${esc(r.maNV)}${!r.duocGiao ? ' · Không giao target' : ''}</div>
+                                  </div>
+                                </td>
+                                <td style="text-align:right;font-weight:800" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-subj-edit-nv="${esc(r.maNV)}" data-subj-cur="${r.thucHien}">${C.fmtNum(r.thucHien)}</td>
+                                <td style="text-align:right">${C.fmtNum(r.targetCaNhan)}</td>
+                                <td style="text-align:right;font-weight:700;color:${r.chenhLech >= -0.005 ? '#15803d' : '#dc2626'}">${r.chenhLech >= -0.005 ? `+${C.fmtNum(Math.max(0, r.chenhLech))}` : `-${C.fmtNum(r.conThieu)}`}</td>
+                                <td style="text-align:right">${C.fmtPct(r.tyTrongDongGop, 1)}</td>
+                                <td style="text-align:center"><span class="hub-pill ${r.daDat ? 'ok' : r.phanTramHT >= 70 ? 'warn' : 'bad'}">${C.fmtPct(r.phanTramHT)}${r.daDat ? ' ✓' : ''}</span></td>
+                                <td style="text-align:center"><button type="button" class="hub-nv-sk-btn" data-subj-dl-nv="${esc(r.maNV)}" title="Tải ảnh SK của ${esc(r.hoTen)}">${ico('download')}</button></td>
+                              </tr>
+                            `;
+                          })
+                          .join('')
+                      : '<tr><td colspan="8" class="muted" style="text-align:center;padding:20px">Không có nhân viên nào khớp tìm kiếm.</td></tr>'
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="btn btn-primary btn-sm" id="hub-subj-export-png-2">${ico('download')} Tải ảnh bảng môn</button>
+            <button type="button" class="btn btn-ghost" id="hub-subj-modal-close-2">Đóng</button>
+          </div>
+        </div>
+      `;
+
+      const close = () => modal.classList.add('hidden');
+      modal.querySelector('#hub-subj-modal-bg')?.addEventListener('click', close);
+      modal.querySelector('#hub-subj-modal-close')?.addEventListener('click', close);
+      modal.querySelector('#hub-subj-modal-close-2')?.addEventListener('click', close);
+      modal.querySelector('#hub-subj-export-png')?.addEventListener('click', () => handleExportSubjectStaffImage(subjectIdx));
+      modal.querySelector('#hub-subj-export-png-2')?.addEventListener('click', () => handleExportSubjectStaffImage(subjectIdx));
+
+      const searchInp = modal.querySelector('#hub-subj-nv-search');
+      if (searchInp) {
+        searchInp.addEventListener('input', (e) => {
+          searchQuery = e.target.value;
+          const caret = e.target.selectionStart || searchQuery.length;
+          renderBody();
+          const nextInp = modal.querySelector('#hub-subj-nv-search');
+          if (nextInp) {
+            nextInp.focus();
+            nextInp.setSelectionRange?.(caret, caret);
+          }
+        });
+      }
+
+      modal.querySelectorAll('[data-subj-open-nv]').forEach((node) => {
+        node.addEventListener('click', () => {
+          close();
+          openStaffDetailModal(node.dataset.subjOpenNv);
+        });
+      });
+
+      modal.querySelectorAll('[data-subj-dl-nv]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          handleExportEmployeeHealthImage(btn.dataset.subjDlNv);
+        });
+      });
+
+      if (!isReadonly) {
+        modal.querySelectorAll('[data-subj-edit-nv]').forEach((cell) => {
+          cell.addEventListener('click', async () => {
+            const ma = cell.dataset.subjEditNv;
+            const nvRow = bd.rows.find((x) => x.maNV === ma);
+            const raw = prompt(
+              `Nhập kết quả môn "${bd.tenMon}" cho ${nvRow?.hoTen || ma} (${ma}):\n• Gõ kèm dấu % (VD: 25%) để tự tính = Thực hiện ST (${C.fmtNum(bd.thucHienST)}) × %\n• Hoặc gõ số lượng/doanh thu trực tiếp:`,
+              String(cell.dataset.subjCur || '0')
+            );
+            if (raw === null) return;
+            const trimmed = raw.trim();
+            const val =
+              trimmed.includes('%') && bd.thucHienST > 0
+                ? Math.round(((bd.thucHienST * C.num(trimmed)) / 100) * 10000) / 10000
+                : C.num(trimmed);
+            const secKey = hubState.realtime ? 'thiDuaNhanVienRealtime' : 'thiDuaNhanVien';
+            const ok = await saveDaySections(
+              { [secKey]: { [bd.khoaMon]: { [ma]: val } } },
+              { mergeNestedMaps: true, successMsg: `Đã lưu môn ${bd.tenMon} cho ${nvRow?.hoTen || ma}.` }
+            );
+            if (ok) openSubjectDetailModal(subjectIdx);
+          });
+        });
+      }
+    };
+
+    modal.classList.remove('hidden');
+    renderBody();
+  }
+
   function openStaffDetailModal(maNV) {
     const C = window.DMXHubCore;
     const rk = C.computeEmployeeRanking(hubState.duLieu, hubState.caiDat, { realtime: hubState.realtime });
@@ -3207,6 +3578,11 @@
       document.body.appendChild(modal);
     }
 
+    const sortedSubjects = [...(nv.chiTietMon || [])].sort(
+      (a, b) => b.phanTramHT - a.phanTramHT || a.tenMon.localeCompare(b.tenMon, 'vi')
+    );
+    const skCls = nv.diemSucKhoe >= 95 ? 'hub-good' : nv.diemSucKhoe >= 75 ? 'hub-warn' : 'hub-bad';
+
     modal.classList.remove('hidden');
     modal.innerHTML = `
       <div class="modal-backdrop" id="hub-nv-modal-bg"></div>
@@ -3214,47 +3590,66 @@
         <div class="modal-head">
           <div>
             <h3 style="margin:0">${esc(nv.medalText)} ${esc(nv.hoTen)} (id: ${esc(nv.maNV)})</h3>
-            <span class="muted">Hạng #${nv.hang}/${rk.totalStaff}  •  DT QĐ: ${C.fmtNum(nv.dtQD)} tr  •  Đạt ${nv.soMonDat}/${nv.tongMonGiao} môn (${C.fmtPct(nv.phanTramHTTB)})</span>
+            <span class="muted">Hạng #${nv.hang}/${rk.totalStaff}  •  Chế độ: ${hubState.realtime ? 'Realtime' : 'Lũy kế'}  •  Ngày ${esc(hubState.ngay)}</span>
           </div>
-          <button type="button" class="icon-btn" id="hub-nv-modal-close">&times;</button>
+          <div class="hub-btn-row">
+            <button type="button" class="btn btn-primary btn-sm" id="hub-nv-export-sk">${ico('download')} Tải ảnh SK</button>
+            <button type="button" class="icon-btn" id="hub-nv-modal-close">&times;</button>
+          </div>
         </div>
         <div class="modal-body">
-          ${!isReadonly ? '<p class="muted" style="margin-top:0">Bấm vào dòng môn thi đua bất kỳ để nhập % đóng góp hoặc số thực hiện của nhân viên này (giống hệt trên App iOS).</p>' : ''}
-          <div class="table-wrap">
-            <table class="data-table hub-dense-table">
-              <thead>
-                <tr>
-                  <th>Môn thi đua</th>
-                  <th style="text-align:right">Thực hiện NV</th>
-                  <th style="text-align:right">Target chia NV</th>
-                  <th style="text-align:right">Vượt / Thiếu</th>
-                  <th style="text-align:center">% HT</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${
-                  nv.chiTietMon.length
-                    ? nv.chiTietMon
-                        .map((m) => {
-                          const diff = m.thucHien - m.targetCaNhan;
-                          return `
-                            <tr data-score-mon="${esc(m.khoaMon)}" data-score-ten="${esc(m.tenMon)}" data-score-st="${m.thucHienMonST}" data-score-cur="${m.thucHien}" style="${!isReadonly ? 'cursor:pointer' : ''}">
-                              <td><b>${esc(m.tenMon)}</b></td>
-                              <td style="text-align:right">${C.fmtNum(m.thucHien)}</td>
-                              <td style="text-align:right">${C.fmtNum(m.targetCaNhan)}</td>
-                              <td style="text-align:right;color:${diff >= 0 ? '#15803d' : '#dc2626'}">${diff >= 0 ? `+${C.fmtNum(diff)}` : C.fmtNum(diff)}</td>
-                              <td style="text-align:center"><span class="hub-pill ${m.daDat ? 'ok' : m.phanTramHT >= 80 ? 'warn' : 'bad'}">${C.fmtPct(m.phanTramHT)}</span></td>
-                            </tr>
-                          `;
-                        })
-                        .join('')
-                    : '<tr><td colspan="5" class="muted" style="text-align:center;padding:18px">Chưa có môn thi đua nào có Target.</td></tr>'
-                }
-              </tbody>
-            </table>
+          <div class="hub-detail-kpi-strip">
+            <div class="hub-detail-kpi-box">
+              <span>DT Quy đổi</span>
+              <strong class="hub-good">${C.fmtNum(nv.dtQD)} tr</strong>
+              <small>${rk.targetMoiNV > 0 ? `Target: ${C.fmtNum(rk.targetMoiNV)} tr (${nv.phanTramHTDT !== null ? C.fmtPct(nv.phanTramHTDT) : '--'})` : `Tỉ trọng: ${C.fmtPct(nv.phanTramTiTrong)}`}</small>
+            </div>
+            <div class="hub-detail-kpi-box">
+              <span>Điểm Sức khỏe</span>
+              <strong class="${skCls}">${C.fmtPct(nv.diemSucKhoe)}</strong>
+              <small>${nv.diemSucKhoe >= 95 ? 'Nhóm Khỏe' : nv.diemSucKhoe >= 75 ? 'Trung bình' : 'Cần bứt tốc'}</small>
+            </div>
+            <div class="hub-detail-kpi-box">
+              <span>Môn thi đua đạt</span>
+              <strong>${nv.soMonDat}/${nv.tongMonGiao} môn</strong>
+              <small>TB % HT: ${C.fmtPct(nv.phanTramHTTB)}</small>
+            </div>
+            <div class="hub-detail-kpi-box">
+              <span>Đơn &amp; Giờ công</span>
+              <strong>${C.fmtNum(nv.soLuong, 0)} đơn</strong>
+              <small>ST: ${C.fmtNum(nv.gioCongTaiST)}h · HT: ${C.fmtNum(nv.gioCongHoTro)}h</small>
+            </div>
+          </div>
+
+          ${!isReadonly ? '<p class="muted" style="margin:0 0 8px;font-size:0.8rem">Bấm vào dòng môn thi đua bất kỳ để nhập % đóng góp hoặc số thực hiện của nhân viên này (giống hệt trên App iOS).</p>' : ''}
+          <div class="hub-subj-list" style="max-height:48vh;overflow-y:auto">
+            ${
+              sortedSubjects.length
+                ? sortedSubjects
+                    .map((m, idx) => {
+                      const diff = m.thucHien - m.targetCaNhan;
+                      const fillW = Math.min(100, Math.max(0, m.phanTramHT || 0));
+                      const cls = m.daDat ? 'is-ok' : m.phanTramHT >= 70 ? 'is-warn' : 'is-bad';
+                      return `
+                        <div class="hub-subj-row" data-score-mon="${esc(m.khoaMon)}" data-score-ten="${esc(m.tenMon)}" data-score-st="${m.thucHienMonST}" data-score-cur="${m.thucHien}" style="${!isReadonly ? 'cursor:pointer' : ''}">
+                          ${fillW > 0.2 ? `<div class="hub-subj-fill ${cls}" style="width:${fillW}%"></div>` : ''}
+                          <span class="hub-subj-stt">${idx + 1}</span>
+                          <span class="hub-subj-name">${esc(m.tenMon)}</span>
+                          <span class="hub-subj-val">
+                            <b>${C.fmtNum(m.thucHien)} / ${C.fmtNum(m.targetCaNhan)}</b>
+                            <small class="${diff >= -0.005 ? 'is-ok' : 'is-miss'}">${diff >= -0.005 ? 'Đã đạt ✓' : `Thiếu ${C.fmtNum(Math.abs(diff))}`}</small>
+                          </span>
+                          <span class="hub-subj-pct ${cls}">${C.fmtPct(m.phanTramHT)}${m.daDat ? ' ✓' : ''}</span>
+                        </div>
+                      `;
+                    })
+                    .join('')
+                : '<div class="muted" style="text-align:center;padding:20px">Chưa có môn thi đua nào có Target.</div>'
+            }
           </div>
         </div>
         <div class="modal-foot">
+          <button type="button" class="btn btn-primary btn-sm" id="hub-nv-export-sk-2">${ico('download')} Tải ảnh Sức khỏe PNG</button>
           <button type="button" class="btn btn-ghost" id="hub-nv-modal-close-2">Đóng</button>
         </div>
       </div>
@@ -3264,16 +3659,18 @@
     modal.querySelector('#hub-nv-modal-bg')?.addEventListener('click', close);
     modal.querySelector('#hub-nv-modal-close')?.addEventListener('click', close);
     modal.querySelector('#hub-nv-modal-close-2')?.addEventListener('click', close);
+    modal.querySelector('#hub-nv-export-sk')?.addEventListener('click', () => handleExportEmployeeHealthImage(nv.maNV));
+    modal.querySelector('#hub-nv-export-sk-2')?.addEventListener('click', () => handleExportEmployeeHealthImage(nv.maNV));
 
     if (!isReadonly) {
-      modal.querySelectorAll('[data-score-mon]').forEach((tr) => {
-        tr.addEventListener('click', async () => {
-          const khoa = tr.dataset.scoreMon;
-          const ten = tr.dataset.scoreTen;
-          const tongST = C.num(tr.dataset.scoreSt);
+      modal.querySelectorAll('[data-score-mon]').forEach((rowEl) => {
+        rowEl.addEventListener('click', async () => {
+          const khoa = rowEl.dataset.scoreMon;
+          const ten = rowEl.dataset.scoreTen;
+          const tongST = C.num(rowEl.dataset.scoreSt);
           const raw = prompt(
             `Nhập kết quả môn "${ten}" cho ${nv.hoTen} (${nv.maNV}):\n• Gõ kèm dấu % (VD: 25%) để tự tính = Thực hiện ST (${C.fmtNum(tongST)}) × %\n• Hoặc gõ số lượng/doanh thu trực tiếp:`,
-            String(tr.dataset.scoreCur || '0')
+            String(rowEl.dataset.scoreCur || '0')
           );
           if (raw === null) return;
           const trimmed = raw.trim();
@@ -3754,13 +4151,48 @@
       });
     });
 
+    // Dropdown "Thao tác" trên Hub context bar
+    const actionBtn = root.querySelector('#btn-hub-actions-toggle');
+    const actionDrop = root.querySelector('#hub-action-dropdown');
+    const closeActionMenu = () => {
+      hubState.actionMenuOpen = false;
+      actionDrop?.classList.add('hidden');
+      actionBtn?.setAttribute('aria-expanded', 'false');
+    };
+    actionBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hubState.actionMenuOpen = !hubState.actionMenuOpen;
+      actionDrop?.classList.toggle('hidden', !hubState.actionMenuOpen);
+      actionBtn.setAttribute('aria-expanded', hubState.actionMenuOpen ? 'true' : 'false');
+    });
+    if (actionDrop) {
+      const onOutside = (e) => {
+        if (!root.contains(actionDrop)) {
+          document.removeEventListener('click', onOutside);
+          return;
+        }
+        if (hubState.actionMenuOpen && !e.target.closest('#hub-action-menu')) {
+          closeActionMenu();
+        }
+      };
+      document.addEventListener('click', onOutside);
+    }
+
     root.querySelector('#btn-hub-refresh')?.addEventListener('click', () => {
+      closeActionMenu();
       clearOfflineSnapshots();
       loadHubBootstrap({ storeId: hubState.activeStore?.id, ngay: hubState.ngay, forceSync: true });
     });
-    root.querySelector('#btn-hub-clear-data')?.addEventListener('click', openClearDataModal);
-    root.querySelector('#btn-hub-export-png')?.addEventListener('click', handleExportReportImage);
+    root.querySelector('#btn-hub-clear-data')?.addEventListener('click', () => {
+      closeActionMenu();
+      openClearDataModal();
+    });
+    root.querySelector('#btn-hub-export-png')?.addEventListener('click', () => {
+      closeActionMenu();
+      handleExportReportImage();
+    });
     root.querySelector('#btn-hub-export-xlsx')?.addEventListener('click', () => {
+      closeActionMenu();
       try {
         C.exportHubWorkbookXlsx({
           storeName: hubState.activeStore?.ten_sieu_thi || 'DMX',
@@ -3768,13 +4200,30 @@
           duLieu: hubState.duLieu,
           caiDat: hubState.caiDat,
         });
-        toast('📗 Đã xuất file báo cáo Excel (.xlsx)!');
+        toast('Đã xuất file báo cáo Excel (.xlsx)!');
       } catch (err) {
         toast(err.message);
       }
     });
 
-    // Overview events
+    // Overview events (gồm 3 tab gộp Báo cáo Ca / Thư ký AI / Bản tin Sáng)
+    root.querySelectorAll('[data-ov-doc-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTab = btn.dataset.ovDocTab || 'shift';
+        hubState.overviewDocTab = nextTab;
+        if (nextTab === 'morning') {
+          hubState.aiCardSubTab = 'morning';
+          hubState.morningBriefingNotice = null;
+          if (hubState.morningBriefing?.ngay) markMorningBriefingSeen(hubState.morningBriefing.ngay);
+          if (!hubState.morningBriefing && !hubState.morningBriefingLoading) {
+            loadMorningBriefing({ force: false, silent: false, auto: true });
+          }
+        } else if (nextTab === 'secretary') {
+          hubState.aiCardSubTab = 'secretary';
+        }
+        renderHubWorkspace();
+      });
+    });
     root.querySelectorAll('[data-shift-type]').forEach((btn) => {
       btn.addEventListener('click', () => {
         hubState.shiftReportType = btn.dataset.shiftType;
@@ -3784,12 +4233,13 @@
     root.querySelector('#btn-hub-copy-shift')?.addEventListener('click', async () => {
       const txt = root.querySelector('#hub-shift-report-box')?.value || '';
       await navigator.clipboard.writeText(txt).catch(() => {});
-      toast('📋 Đã copy nội dung Báo cáo Ca!');
+      toast('Đã copy nội dung Báo cáo Ca!');
     });
     root.querySelectorAll('[data-ai-subtab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextTab = btn.dataset.aiSubtab === 'morning' ? 'morning' : 'secretary';
         hubState.aiCardSubTab = nextTab;
+        hubState.overviewDocTab = nextTab;
         if (nextTab === 'morning') {
           hubState.morningBriefingNotice = null;
           if (hubState.morningBriefing?.ngay) markMorningBriefingSeen(hubState.morningBriefing.ngay);
@@ -3807,12 +4257,13 @@
       const txt = hubState.morningBriefing?.noi_dung || '';
       if (!txt) return;
       await navigator.clipboard.writeText(txt).catch(() => {});
-      toast('📋 Đã copy Bản tin Sáng 07:30!');
+      toast('Đã copy Bản tin Sáng 07:30!');
     });
     root.querySelector('#btn-hub-morning-popup-open')?.addEventListener('click', () => {
       if (hubState.morningBriefingNotice?.ngay) markMorningBriefingSeen(hubState.morningBriefingNotice.ngay);
       hubState.morningBriefingNotice = null;
       hubState.aiCardSubTab = 'morning';
+      hubState.overviewDocTab = 'morning';
       if (window.state?.user?.role !== 'user') hubState.activeTab = 'overview';
       renderHubWorkspace();
       setTimeout(() => {
@@ -3831,11 +4282,12 @@
     root.querySelector('#btn-hub-copy-ai-briefing')?.addEventListener('click', async () => {
       if (!hubState.aiBriefingText) return;
       await navigator.clipboard.writeText(hubState.aiBriefingText).catch(() => {});
-      toast('📋 Đã copy Báo cáo Trợ lý AI!');
+      toast('Đã copy Báo cáo Trợ lý AI!');
     });
     root.querySelector('#btn-hub-ai-popup-open')?.addEventListener('click', () => {
       hubState.aiNewReportNotice = null;
       hubState.aiCardSubTab = 'secretary';
+      hubState.overviewDocTab = 'secretary';
       hubState.activeTab = 'overview';
       renderHubWorkspace();
       setTimeout(() => {
@@ -3949,6 +4401,7 @@
       hubState.selectedDotId = e.target.value;
       renderHubWorkspace();
     });
+    root.querySelector('#btn-tracked-export-png')?.addEventListener('click', handleExportReportImage);
 
     root.querySelectorAll('[data-edit-tracked-idx]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -4072,6 +4525,13 @@
       });
     });
 
+    root.querySelectorAll('[data-inspect-subject-idx]').forEach((node) => {
+      node.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        openSubjectDetailModal(Number(node.dataset.inspectSubjectIdx));
+      });
+    });
+
     root.querySelectorAll('[data-edit-td-idx]').forEach((cell) => {
       cell.addEventListener('click', async () => {
         const idx = Number(cell.dataset.editTdIdx);
@@ -4151,6 +4611,26 @@
     root.querySelector('#hub-staff-sort')?.addEventListener('change', (e) => {
       hubState.staffSort = e.target.value;
       renderHubWorkspace();
+    });
+    root.querySelector('#btn-hub-staff-compact')?.addEventListener('click', () => {
+      hubState.staffCompactMode = !hubState.staffCompactMode;
+      renderHubWorkspace();
+    });
+
+    root.querySelectorAll('[data-export-nv-sk]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleExportEmployeeHealthImage(btn.dataset.exportNvSk);
+      });
+    });
+
+    root.querySelectorAll('[data-export-personal-sk]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idxSt = Number(btn.dataset.exportPersonalSk);
+        const st = hubState.personalData?.stores?.[idxSt];
+        if (st) handleExportEmployeeHealthImage(st.ma_nv, st);
+      });
     });
 
     root.querySelectorAll('[data-inspect-nv]').forEach((node) => {
