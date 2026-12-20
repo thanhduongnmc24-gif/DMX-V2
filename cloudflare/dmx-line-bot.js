@@ -3,10 +3,8 @@ const LINE_PUSH_URL = "https://api.line.me/v2/bot/message/push";
 const FB_GRAPH_API_BASE = "https://graph.facebook.com/v21.0";
 const FB_AI_BOT_METADATA = "dmx_ai_bot";
 const FB_GEMINI_MODELS = [
-  { model: "gemini-3.5-flash", thinking: { thinkingLevel: "minimal" } },
   { model: "gemini-3.6-flash", thinking: { thinkingLevel: "minimal" } },
   { model: "gemini-3.5-flash-lite", thinking: { thinkingLevel: "minimal" } },
-  { model: "gemini-2.5-flash", thinking: { thinkingBudget: 0 } },
 ];
 
 const DEFAULT_DMX275_URL = "https://dmx275.pages.dev";
@@ -1091,7 +1089,7 @@ export default {
       return handleFacebookWebhook(request, env, ctx);
     }
 
-    if (request.method === "GET" && url.pathname.startsWith("/r2/img/")) {
+    if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/r2/img/")) {
       return handleR2ImageGet(request, env, url);
     }
 
@@ -3238,6 +3236,58 @@ async function autoPairOaGroupFromExistingVps(env, oaGroupId, lineUserId = "") {
   return { nguoiDungId: String(chosen.nguoi_dung_id), tenNhom, paired: true };
 }
 
+async function appendAiCheerToGroupPersonalReportOA(env, personalReport, { cmdKind = "sk" } = {}) {
+  if (!personalReport || !personalReport.userId || !personalReport.sieuThiId || !personalReport.maNV) {
+    return personalReport;
+  }
+  const db = getDb(env);
+  const [{ ngay, duLieu }, stRow] = await Promise.all([
+    docDuLieuNgay(env, personalReport.userId, personalReport.sieuThiId, ""),
+    db
+      .prepare("SELECT ten_sieu_thi, cai_dat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1")
+      .bind(personalReport.sieuThiId, personalReport.userId)
+      .first()
+      .catch(() => null),
+  ]);
+  const caiDat = doiTuong(safeJsonParse(stRow?.cai_dat, {}));
+  const tenSieuThi = String(stRow?.ten_sieu_thi || personalReport.tenSieuThi || "").trim();
+  const employee = {
+    maNV: String(personalReport.maNV || "").trim(),
+    hoTen: String(personalReport.hoTen || "").trim() || String(personalReport.maNV || "").trim(),
+  };
+  const evalInfo = evaluateEmployeeStoreRankOA(duLieu, caiDat, ngay, tenSieuThi, employee);
+  if (!evalInfo) return personalReport;
+
+  const cheerText = await generateStaffRankCheerOA(
+    env,
+    [{ nguoiDungId: personalReport.userId, sieuThiId: personalReport.sieuThiId, tenSieuThi, ngay, duLieu, caiDat, employee, evalInfo }],
+    "sk"
+  );
+  const rankLine = formatRankLineOA(evalInfo, { realtime: false });
+  const hasImage = Boolean(personalReport.imageUrl);
+
+  if (cmdKind !== "msnv" && hasImage) {
+    const staleLine = String(personalReport.text || "")
+      .split("\n")
+      .find(l => l.includes("VPS đang dựng ảnh mới"));
+    const ngayStr = personalReport.reportDate ? ` (${hienThiNgay(personalReport.reportDate)})` : "";
+    const captionLines = [
+      `📋 Hồ sơ sức khỏe cá nhân: ${evalInfo.hoTen} (${evalInfo.maNV})${tenSieuThi ? ` • ${tenSieuThi}` : ""}${ngayStr}`,
+      rankLine,
+    ];
+    if (staleLine) captionLines.push(staleLine);
+    if (cheerText) {
+      captionLines.push("━━━━━━━━━━━━━━━━━━", `🎭 Góc AI Truyền Lửa:\n${cheerText}`);
+    }
+    personalReport.text = captionLines.join("\n").slice(0, 4900);
+  } else {
+    const extra = [rankLine];
+    if (cheerText) extra.push("━━━━━━━━━━━━━━━━━━", `🎭 Góc AI Truyền Lửa:\n${cheerText}`);
+    personalReport.text = [String(personalReport.text || "").trim(), ...extra].filter(Boolean).join("\n").slice(0, 4900);
+  }
+  return personalReport;
+}
+
 async function isAdminSenderForGroupOA(env, lineUserId, groupId) {
   if (!lineUserId) return false;
   const db = getDb(env);
@@ -3460,14 +3510,19 @@ async function handleLineEvent(event, env) {
         await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, personalReport);
         return;
       }
+      await appendAiCheerToGroupPersonalReportOA(env, personalReport, { cmdKind }).catch(() => null);
       const resolvedName = ownName || String(personalReport.hoTen || "").trim();
       const resolvedMa = String(personalReport.maNV || targetMa).trim();
       const labelNV = resolvedName ? `${resolvedName} (${resolvedMa})` : `MSNV ${resolvedMa}`;
       if (lineUserId) {
         const pushed = await pushReport(env.LINE_CHANNEL_ACCESS_TOKEN, lineUserId, personalReport);
+        const hasImage = Boolean(personalReport.imageUrl);
+        console.log("GROUP_SK_PUSH", { groupId, maNV: resolvedMa, hasImage, pushed });
         await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
           text: pushed
-            ? `📩 Đã gửi kết quả Hồ sơ sức khỏe của ${labelNV} qua tin nhắn riêng (1:1 với Bot OA)!`
+            ? hasImage
+              ? `📩 Đã gửi ảnh Hồ sơ sức khỏe + Góc AI Truyền Lửa của ${labelNV} qua tin nhắn riêng (1:1 với Bot OA)!`
+              : `📩 Đã gửi kết quả Hồ sơ sức khỏe (dạng chữ) + Góc AI Truyền Lửa của ${labelNV} qua tin nhắn riêng (1:1 với Bot OA)!`
             : `⚠️ Chưa gửi được qua tin nhắn riêng cho ${labelNV}. Hãy bấm kết bạn với Bot OA rồi gõ lại lệnh nhé!`,
         });
       } else {
@@ -4329,6 +4384,8 @@ async function loadDmxReport(env, reportType, lineUserId = "", dmxUserId = "", m
       reportType: finalReportType,
       reportDate,
       updatedAt,
+      userId,
+      sieuThiId,
       maNV: String(baoCao.maNV || ""),
       hoTen: String(baoCao.hoTen || ""),
       imageVersion: [finalReportType, reportDate, updatedAt, updatedAt ? "" : urlAnhCuoi].join("|"),
@@ -4745,7 +4802,7 @@ async function resolveOpsTargetAccount(env, user, request, url) {
   };
 }
 
-async function handleR2ImageGet(_request, env, url) {
+async function handleR2ImageGet(request, env, url) {
   if (!env.R2_IMAGES) {
     return new Response("R2 storage is not bound", { status: 503 });
   }
@@ -4753,17 +4810,21 @@ async function handleR2ImageGet(_request, env, url) {
   if (!key || !key.startsWith("bot-anh/") || key.includes("..") || !/\.(jpg|jpeg|png|webp)$/i.test(key)) {
     return new Response("Invalid key", { status: 400 });
   }
-  const object = await env.R2_IMAGES.get(key);
+  const isHead = request.method === "HEAD";
+  const object = isHead && typeof env.R2_IMAGES.head === "function"
+    ? await env.R2_IMAGES.head(key)
+    : await env.R2_IMAGES.get(key);
   if (!object) {
     return new Response("Not found", { status: 404 });
   }
   const headers = new Headers();
   object.writeHttpMetadata(headers);
   if (!headers.has("Content-Type")) headers.set("Content-Type", "image/jpeg");
+  if (typeof object.size === "number") headers.set("Content-Length", String(object.size));
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Cache-Control", "public, max-age=31536000, immutable");
   headers.set("ETag", object.httpEtag);
-  return new Response(object.body, { status: 200, headers });
+  return new Response(isHead ? null : object.body, { status: 200, headers });
 }
 
 async function storeReportImageInR2(env, url, { userId, sieuThiId, loai, ngay, bytes }) {

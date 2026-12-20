@@ -410,10 +410,15 @@ test("/r2/img blocks JSON metadata files and serves valid JPEG with nosniff; /r2
   const upBody = await upRes.json();
   assert.equal(upBody.ok, true);
 
-  // Serve JPEG with nosniff; block .json metadata paths
+  // Serve JPEG with nosniff (both GET and HEAD); block .json metadata paths
   const imgRes = await worker.fetch(new Request(upBody.url), env, {});
   assert.equal(imgRes.status, 200);
   assert.equal(imgRes.headers.get("X-Content-Type-Options"), "nosniff");
+
+  const headRes = await worker.fetch(new Request(upBody.url, { method: "HEAD" }), env, {});
+  assert.equal(headRes.status, 200);
+  assert.equal(headRes.headers.get("Content-Type"), "image/jpeg");
+  assert.equal(await headRes.text(), "");
 
   const jsonRes = await worker.fetch(
     new Request(`https://dmx-line-bot.example/r2/img/bot-anh/${admin.user_id}/${storeId}/meta-sk_116719.json`),
@@ -2791,6 +2796,15 @@ test("Unified 1-command /gannhom binds both Bot OA & Bot VPS, auto-pairs existin
       nowIso,
       nowIso
     ),
+    // Ảnh sk_285688 đã dựng sẵn trên R2 cho Lê Tuấn
+    DB.prepare("INSERT INTO dmx_line_anh_bao_cao VALUES (?, ?, ?, ?, 'r2', NULL, ?, ?, NULL)").bind(
+      admin.user_id,
+      storeId,
+      "sk_285688",
+      todayVN,
+      `https://dmx-line-bot.example/r2/img/bot-anh/${admin.user_id}/${storeId}/sk_285688-1.jpg`,
+      nowIso
+    ),
     // Nhóm cũ #1: Đã gắn Bot VPS trước đó (chưa gắn Bot OA)
     DB.prepare("INSERT INTO dmx_line_nhom (line_group_id, nguoi_dung_id, ten_nhom, dang_hoat_dong, ngay_tao, ngay_cap_nhat) VALUES (?, ?, ?, 1, ?, ?)").bind(
       "c22222222222222222222222222222222",
@@ -3004,14 +3018,18 @@ test("Unified 1-command /gannhom binds both Bot OA & Bot VPS, auto-pairs existin
     );
     await Promise.all(tasks3);
 
-    // Nhân viên tự gõ sk 285688: push riêng tới U_EMP_TUAN, trong nhóm chỉ hiện 1 dòng thông báo
+    // Nhân viên tự gõ sk 285688: push riêng (ảnh + Góc AI Truyền Lửa) tới U_EMP_TUAN, trong nhóm chỉ hiện 1 dòng thông báo
     assert.equal(pushes.length, 1);
     assert.equal(pushes[0].to, "U_EMP_TUAN");
-    assert.match(pushes[0].messages[0].text, /SỨC KHỎE NHÂN VIÊN Lê Tuấn \(285688\)/);
+    assert.equal(pushes[0].messages[0].type, "image");
+    assert.match(pushes[0].messages[0].originalContentUrl, /sk_285688-1\.jpg/);
+    assert.equal(pushes[0].messages[1].type, "text");
+    assert.match(pushes[0].messages[1].text, /Hồ sơ sức khỏe cá nhân: Lê Tuấn \(285688\)/);
+    assert.match(pushes[0].messages[1].text, /Góc AI Truyền Lửa:/);
 
     const rEmpSelf = replies.find((r) => r.replyToken === "rt-emp-self");
     assert.ok(rEmpSelf);
-    assert.match(rEmpSelf.messages[0].text, /Đã gửi kết quả Hồ sơ sức khỏe của Lê Tuấn \(285688\) qua tin nhắn riêng/);
+    assert.match(rEmpSelf.messages[0].text, /Đã gửi ảnh Hồ sơ sức khỏe \+ Góc AI Truyền Lửa của Lê Tuấn \(285688\) qua tin nhắn riêng/);
     assert.doesNotMatch(rEmpSelf.messages[0].text, /DT QĐ/);
 
     // Nhân viên gõ mã người khác -> chặn
