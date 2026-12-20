@@ -137,24 +137,24 @@ export function parseMemberNameAndMsnv(displayName) {
   const raw = String(displayName || "").trim();
   if (!raw) return null;
 
-  // 1. Dạng phổ biến trong nhóm: QNG-275QT-Vĩ-293044, QNG/275/Loan /201962, QNG/275/Sơn/24939
-  const tail4 = /^(.+?)[\s]*[-–—/\s]\s*(\d{4,10})\s*$/.exec(raw);
+  // 1. Dạng phổ biến trong nhóm: QNG-275QT-Vĩ-293044, QNG/275/Loan /201962, QNG_ĐT_Dương_281232
+  const tail4 = /^(.+?)[\s]*[-–—/_\s]\s*(\d{4,10})\s*$/.exec(raw);
   if (tail4) {
     const namePart = tail4[1].trim();
     const maNV = tail4[2].trim();
     if (namePart && maNV) return { maNV, namePart, displayName: raw };
   }
 
-  // 2. Dạng MSNV đứng đầu: 24939-Sơn hoặc 24939/Sơn
-  const head4 = /^(\d{4,10})\s*[-–—/]\s*(.+)$/.exec(raw);
+  // 2. Dạng MSNV đứng đầu: 24939-Sơn hoặc 24939_Sơn
+  const head4 = /^(\d{4,10})\s*[-–—/_]\s*(.+)$/.exec(raw);
   if (head4) {
     const maNV = head4[1].trim();
     const namePart = head4[2].trim();
     if (namePart && maNV) return { maNV, namePart, displayName: raw };
   }
 
-  // 3. Dạng MSNV nằm giữa các dấu - hoặc /: QNG/275/24939/Sơn (ưu tiên số 4-10 chữ số cuối cùng để bỏ qua mã siêu thị 3 số)
-  const parts = raw.split(/\s*[-–—/]\s*/).map((s) => s.trim()).filter(Boolean);
+  // 3. Dạng MSNV nằm giữa các dấu -, / hoặc _: QNG_LÂM_57930_TC, QNG/275/24939/Sơn (ưu tiên số 4-10 chữ số cuối cùng để bỏ qua mã siêu thị 3 số)
+  const parts = raw.split(/\s*[-–—/_]\s*/).map((s) => s.trim()).filter(Boolean);
   for (let i = parts.length - 1; i >= 0; i--) {
     if (/^\d{4,10}$/.test(parts[i])) {
       const maNV = parts[i];
@@ -163,8 +163,8 @@ export function parseMemberNameAndMsnv(displayName) {
     }
   }
 
-  // 4. Dự phòng MSNV 3 chữ số ở cuối sau dấu - hoặc /
-  const tail3 = /^(.+?)\s*[-–—/]\s*(\d{3})\s*$/.exec(raw);
+  // 4. Dự phòng MSNV 3 chữ số ở cuối sau dấu -, / hoặc _
+  const tail3 = /^(.+?)\s*[-–—/_]\s*(\d{3})\s*$/.exec(raw);
   if (tail3) {
     const namePart = tail3[1].trim();
     const maNV = tail3[2].trim();

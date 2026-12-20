@@ -2842,8 +2842,18 @@ test("Unified 1-command /gannhom binds both Bot OA & Bot VPS, auto-pairs existin
     if (u.hostname === "api.line.me" && u.pathname === "/v2/bot/group/C22222222222222222222222222222222/summary") {
       return Response.json({ groupId: "C22222222222222222222222222222222", groupName: "Nhóm ĐMX 275 Cũ VPS" });
     }
+    if (u.hostname === "api.line.me" && u.pathname === "/v2/bot/profile/U_EMP_TUAN") {
+      return Response.json({ userId: "U_EMP_TUAN", displayName: "Lê Tuấn - 285688" });
+    }
+    if (u.hostname === "api.line.me" && u.pathname === "/v2/bot/profile/U_EMP_AN") {
+      // Chưa kết bạn với Bot OA -> /v2/bot/profile/{userId} trả 404!
+      return new Response("Not Found", { status: 404 });
+    }
     if (u.hostname === "api.line.me" && u.pathname.includes("/member/U_EMP_TUAN")) {
       return Response.json({ userId: "U_EMP_TUAN", displayName: "Lê Tuấn - 285688" });
+    }
+    if (u.hostname === "api.line.me" && u.pathname.includes("/member/U_EMP_AN")) {
+      return Response.json({ userId: "U_EMP_AN", displayName: "QNG_ĐT_An_54453" });
     }
     throw new Error(`Unexpected external fetch: ${u.toString()}`);
   };
@@ -3000,6 +3010,18 @@ test("Unified 1-command /gannhom binds both Bot OA & Bot VPS, auto-pairs existin
         },
         {
           type: "message",
+          replyToken: "rt-emp-nofriend",
+          source: { type: "group", groupId: "C11111111111111111111111111111111", userId: "U_EMP_AN" },
+          message: { type: "text", text: "sk 54453" },
+        },
+        {
+          type: "message",
+          replyToken: "rt-emp-nofriend-peek",
+          source: { type: "group", groupId: "C11111111111111111111111111111111", userId: "U_EMP_AN" },
+          message: { type: "text", text: "sk 285688" },
+        },
+        {
+          type: "message",
           replyToken: "rt-admin-grp",
           source: { type: "group", groupId: "C11111111111111111111111111111111", userId: "U_ADMIN_LINE" },
           message: { type: "text", text: "sk 54453" },
@@ -3036,6 +3058,16 @@ test("Unified 1-command /gannhom binds both Bot OA & Bot VPS, auto-pairs existin
     const rEmpOther = replies.find((r) => r.replyToken === "rt-emp-other");
     assert.ok(rEmpOther);
     assert.match(rEmpOther.messages[0].text, /bảo mật số liệu cá nhân/i);
+
+    // Nhân viên chưa kết bạn Bot OA (QNG_ĐT_An_54453) gõ sk 54453 -> KHÔNG push ảo & báo rõ hướng dẫn kết bạn Bot OA
+    const rEmpNoFriend = replies.find((r) => r.replyToken === "rt-emp-nofriend");
+    assert.ok(rEmpNoFriend);
+    assert.match(rEmpNoFriend.messages[0].text, /chưa kết bạn \(hoặc đang chặn\) với Bot OA/i);
+
+    // Nhân viên dùng tên có dấu gạch dưới (QNG_ĐT_An_54453) thử xem mã người khác -> bị chặn
+    const rEmpPeek = replies.find((r) => r.replyToken === "rt-emp-nofriend-peek");
+    assert.ok(rEmpPeek);
+    assert.match(rEmpPeek.messages[0].text, /bảo mật số liệu cá nhân/i);
 
     // Admin gõ sk 54453 trong nhóm -> trả thẳng kết quả trong nhóm
     const rAdminGrp = replies.find((r) => r.replyToken === "rt-admin-grp");

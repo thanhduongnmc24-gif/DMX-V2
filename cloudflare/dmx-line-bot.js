@@ -1979,11 +1979,11 @@ async function donDuLieuTamHetHan(env) {
 function parseMemberNameAndMsnvOA(displayName) {
   const raw = String(displayName || "").trim();
   if (!raw) return null;
-  const tail4 = /^(.+?)[\s]*[-–—/\s]\s*(\d{4,10})\s*$/.exec(raw);
+  const tail4 = /^(.+?)[\s]*[-–—/_\s]\s*(\d{4,10})\s*$/.exec(raw);
   if (tail4) return { maNV: tail4[2].trim(), namePart: tail4[1].trim(), displayName: raw };
-  const head4 = /^(\d{4,10})\s*[-–—/]\s*(.+)$/.exec(raw);
+  const head4 = /^(\d{4,10})\s*[-–—/_]\s*(.+)$/.exec(raw);
   if (head4) return { maNV: head4[1].trim(), namePart: head4[2].trim(), displayName: raw };
-  const parts = raw.split(/\s*[-–—/]\s*/).map(s => s.trim()).filter(Boolean);
+  const parts = raw.split(/\s*[-–—/_]\s*/).map(s => s.trim()).filter(Boolean);
   for (let i = parts.length - 1; i >= 0; i--) {
     if (/^\d{4,10}$/.test(parts[i])) {
       const maNV = parts[i];
@@ -1991,7 +1991,7 @@ function parseMemberNameAndMsnvOA(displayName) {
       return { maNV, namePart, displayName: raw };
     }
   }
-  const tail3 = /^(.+?)\s*[-–—/]\s*(\d{3})\s*$/.exec(raw);
+  const tail3 = /^(.+?)\s*[-–—/_]\s*(\d{3})\s*$/.exec(raw);
   if (tail3) return { maNV: tail3[2].trim(), namePart: tail3[1].trim(), displayName: raw };
   return null;
 }
@@ -2164,7 +2164,7 @@ async function findStaffForDirectMessageOA(env, lineUserId, displayName = "") {
     const storeMsnvHits = [];
 
     for (const nv of dsNV) {
-      const rawLine = nv?.taiKhoanLine ?? nv?.tai_khoan_line ?? nv?.lineId ?? nv?.line_id ?? "";
+      const rawLine = nv?.taiKhoanLine ?? nv?.tai_khoan_line ?? nv?.lineUserId ?? nv?.line_user_id ?? nv?.lineId ?? nv?.line_id ?? "";
       const tokens = extractLineTokensOA(rawLine);
       if (!tokens.length) continue;
 
@@ -3465,9 +3465,14 @@ async function handleLineEvent(event, env) {
       const parts = normalizedRaw.split(/\s+/);
       const cmdKind = /^\/?msnv\b/i.test(rawCommand) ? "msnv" : "sk";
       const argMa = (parts[1] || "").trim();
+      // Kiểm tra trạng thái kết bạn với Bot OA bằng GET /v2/bot/profile/{userId}:
+      // Lưu ý của LINE Messaging API: POST /message/push vẫn trả 200 OK rồi âm thầm hủy tin nếu user CHƯA kết bạn hoặc đã chặn Bot OA!
+      // Chỉ GET /v2/bot/profile/{userId} mới trả 200 khi user ĐÃ kết bạn và KHÔNG chặn Bot OA (trả 404 nếu chưa kết bạn / bị chặn).
+      const friendProf = lineUserId ? await getLineUserProfile(env.LINE_CHANNEL_ACCESS_TOKEN, lineUserId) : null;
+      const isFriendWithOA = Boolean(friendProf);
       const memberProf =
+        friendProf ||
         (lineUserId && (await getGroupMemberProfileOA(env.LINE_CHANNEL_ACCESS_TOKEN, groupId, lineUserId))) ||
-        (lineUserId && (await getLineUserProfile(env.LINE_CHANNEL_ACCESS_TOKEN, lineUserId))) ||
         null;
       const dispName = memberProf?.displayName || "";
       const staffMatch = lineUserId ? await findStaffForDirectMessageOA(env, lineUserId, dispName) : { status: "unlinked" };
@@ -3510,26 +3515,32 @@ async function handleLineEvent(event, env) {
         await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, personalReport);
         return;
       }
-      await appendAiCheerToGroupPersonalReportOA(env, personalReport, { cmdKind }).catch(() => null);
       const resolvedName = ownName || String(personalReport.hoTen || "").trim();
       const resolvedMa = String(personalReport.maNV || targetMa).trim();
       const labelNV = resolvedName ? `${resolvedName} (${resolvedMa})` : `MSNV ${resolvedMa}`;
-      if (lineUserId) {
-        const pushed = await pushReport(env.LINE_CHANNEL_ACCESS_TOKEN, lineUserId, personalReport);
-        const hasImage = Boolean(personalReport.imageUrl);
-        console.log("GROUP_SK_PUSH", { groupId, maNV: resolvedMa, hasImage, pushed });
+
+      if (!lineUserId || !isFriendWithOA) {
+        console.log("GROUP_SK_NOT_FRIEND", { groupId, maNV: resolvedMa, hasUserId: Boolean(lineUserId) });
         await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
-          text: pushed
-            ? hasImage
-              ? `📩 Đã gửi ảnh Hồ sơ sức khỏe + Góc AI Truyền Lửa của ${labelNV} qua tin nhắn riêng (1:1 với Bot OA)!`
-              : `📩 Đã gửi kết quả Hồ sơ sức khỏe (dạng chữ) + Góc AI Truyền Lửa của ${labelNV} qua tin nhắn riêng (1:1 với Bot OA)!`
-            : `⚠️ Chưa gửi được qua tin nhắn riêng cho ${labelNV}. Hãy bấm kết bạn với Bot OA rồi gõ lại lệnh nhé!`,
+          text: [
+            `⚠️ ${labelNV} chưa kết bạn (hoặc đang chặn) với Bot OA nên chưa nhận được tin nhắn riêng!`,
+            `👉 Hãy bấm vào ảnh đại diện của BOT ở tin nhắn này → chọn "Thêm bạn" (Add) → sau đó gõ lại lệnh sk ${resolvedMa} nhé!`,
+          ].join("\n"),
         });
-      } else {
-        await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
-          text: "📩 Vui lòng kết bạn và nhắn riêng 1:1 với Bot OA để nhận kết quả Hồ sơ sức khỏe.",
-        });
+        return;
       }
+
+      await appendAiCheerToGroupPersonalReportOA(env, personalReport, { cmdKind }).catch(() => null);
+      const pushed = await pushReport(env.LINE_CHANNEL_ACCESS_TOKEN, lineUserId, personalReport);
+      const hasImage = Boolean(personalReport.imageUrl);
+      console.log("GROUP_SK_PUSH", { groupId, maNV: resolvedMa, hasImage, pushed });
+      await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
+        text: pushed
+          ? hasImage
+            ? `📩 Đã gửi ảnh Hồ sơ sức khỏe + Góc AI Truyền Lửa của ${labelNV} qua tin nhắn riêng (1:1 với Bot OA)!`
+            : `📩 Đã gửi kết quả Hồ sơ sức khỏe (dạng chữ) + Góc AI Truyền Lửa của ${labelNV} qua tin nhắn riêng (1:1 với Bot OA)!`
+          : `⚠️ Chưa gửi được qua tin nhắn riêng cho ${labelNV}. Hãy kiểm tra kết bạn với Bot OA rồi gõ lại lệnh nhé!`,
+      });
       return;
     }
   }
