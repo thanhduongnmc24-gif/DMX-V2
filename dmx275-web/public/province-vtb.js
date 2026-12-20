@@ -1945,10 +1945,11 @@
       localStorage.setItem(LS_GSHEET_RT, clean);
     }
     vtbState.loadingMsg = `Đang tải Google Sheet (${cheDo === 'luyKe' ? 'Lũy kế' : 'Realtime'})...`;
-    onRender?.();
     try {
+      onRender?.();
       const resp = await fetch('/api/hub/gsheet', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: clean }),
       });
@@ -1960,7 +1961,7 @@
       await loadExcelArrayBuffer(buf, `Google Sheet (${cheDo === 'luyKe' ? 'Lũy kế' : 'Realtime'})`, cheDo, onRender);
     } catch (err) {
       vtbState.loadingMsg = '';
-      window.DMX275Core?.showToast?.(err.message || 'Không tải được Google Sheet.');
+      (window.DMX275Core?.showToast || window.showToast)?.(err.message || 'Không tải được Google Sheet.');
       onRender?.();
     }
   }
@@ -2036,7 +2037,15 @@
       searchInput.addEventListener('input', (e) => {
         vtbState.searchQuery = e.target.value;
         clearTimeout(t);
-        t = setTimeout(() => onRender?.(), 180);
+        t = setTimeout(() => {
+          onRender?.();
+          const nextInput = document.getElementById('vtb-search-input');
+          if (nextInput) {
+            nextInput.focus();
+            const len = nextInput.value.length;
+            nextInput.setSelectionRange?.(len, len);
+          }
+        }, 180);
       });
     }
 

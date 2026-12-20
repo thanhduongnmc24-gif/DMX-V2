@@ -3949,7 +3949,7 @@
 
     // VTB Province full App-parity events & Inventory Excel reader
     if (hubState.compSubTab === 'vtb' && hubState.canViewProvinceVtb && window.DMXProvinceVTB) {
-      window.DMXProvinceVTB.bindEvents(root, () => renderHubView());
+      window.DMXProvinceVTB.bindEvents(root, () => renderHubWorkspace());
     }
 
     root.querySelector('#btn-hub-pick-inv')?.addEventListener('click', () => root.querySelector('#hub-inv-file')?.click());
