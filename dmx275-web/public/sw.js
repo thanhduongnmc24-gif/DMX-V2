@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v100-vtb-source-toggle';
+const CACHE_NAME = 'dmx275-pwa-v101-bot-group-fix';
 const APP_SHELL = [
   '/',
   '/index.html',

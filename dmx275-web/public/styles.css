@@ -9388,6 +9388,7 @@ html[data-shell='pc'] .hub-pc-kpi-banner .app-kpi-ms {
 .app-td-tool-btn,
 .app-td-sort-sel {
   flex: 0 0 auto;
+  width: auto !important;
   height: 32px;
   border-radius: 8px;
   border: 1px solid var(--input-border);
@@ -9402,6 +9403,10 @@ html[data-shell='pc'] .hub-pc-kpi-banner .app-kpi-ms {
   justify-content: center;
   gap: 4px;
   cursor: pointer;
+}
+
+.app-td-sort-sel {
+  max-width: 118px;
 }
 
 .app-td-tool-btn.active {
@@ -9833,26 +9838,42 @@ html[data-theme='dark-neon'] .hub-subj-pct.is-mid {
 }
 
 .hub-group-modal-box {
-  width: min(680px, 100%);
-  max-height: 88vh;
-  overflow-y: auto;
-  background: var(--card-bg, #ffffff);
-  color: var(--text, #0f172a);
-  border: 1px solid var(--border, #e2e8f0);
+  width: min(640px, 100%);
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 16px;
-  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.25);
+  padding: 0;
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.28);
+}
+
+.hub-group-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px 14px;
 }
 
 .hub-group-toggle-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 9px;
+  padding: 9px 11px;
   border-radius: 10px;
-  background: var(--primary-soft, #eff6ff);
+  background: var(--primary-soft);
+  border: 1px solid #bfdbfe;
   margin-bottom: 12px;
+  font-size: 0.86rem;
   cursor: pointer;
+}
+
+html[data-theme='dark-neon'] .hub-group-toggle-row {
+  border-color: rgba(56, 189, 248, 0.35);
 }
 
 .hub-group-section-head {
@@ -9861,7 +9882,7 @@ html[data-theme='dark-neon'] .hub-subj-pct.is-mid {
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 8px;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
 }
 
 .hub-group-def-list {
@@ -9872,80 +9893,103 @@ html[data-theme='dark-neon'] .hub-subj-pct.is-mid {
 
 .hub-group-def-item {
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.hub-group-def-top {
+  display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
-  padding: 8px 10px;
-  border-radius: 10px;
-  border: 1px solid var(--border, #e2e8f0);
-  background: var(--bg-soft, #f8fafc);
+  width: 100%;
 }
 
 .hub-group-name-inp {
-  flex: 1;
-  min-width: 180px;
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
   font-weight: 700;
 }
 
 .hub-color-swatches {
   display: flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .hub-color-dot {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border-radius: 999px;
   border: 2px solid transparent;
   cursor: pointer;
   padding: 0;
+  flex-shrink: 0;
   transition: transform 0.12s ease;
 }
 
 .hub-color-dot.active {
   border-color: #ffffff;
   box-shadow: 0 0 0 2px #0f172a;
-  transform: scale(1.15);
+  transform: scale(1.12);
 }
 
 .hub-group-assign-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 260px;
-  overflow-y: auto;
-  padding-right: 4px;
 }
 
 .hub-group-assign-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
-  padding: 6px 10px;
+  padding: 7px 10px;
   border-radius: 8px;
-  border: 1px solid var(--border, #e2e8f0);
+  border: 1px solid var(--border);
+  background: var(--surface);
 }
 
 .hub-group-subj-lbl {
   font-size: 0.84rem;
   font-weight: 600;
-  flex: 1;
+  min-width: 0;
+  word-break: break-word;
 }
 
 .hub-group-assign-sel {
-  min-width: 190px;
-  max-width: 240px;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 600px) {
+  .hub-group-assign-row {
+    grid-template-columns: 1fr;
+    gap: 5px;
+    padding: 8px 9px;
+  }
+  .hub-group-modal-body {
+    padding: 10px 11px;
+  }
 }
 
 .hub-modal-footer {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 14px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border, #e2e8f0);
+  margin-top: 0;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  flex-shrink: 0;
 }
 
 /* ==================== FORM NHẬP DOANH THU GỌN ĐẸP & THEO DÕI MÔN ==================== */

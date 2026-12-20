@@ -28,6 +28,7 @@
     staffCompactMode: true,
     overviewDocTab: 'shift', // 'shift' | 'secretary' | 'morning'
     actionMenuOpen: false,
+    lineBotPanelOpen: false,
     realtime: false,
     shiftReportType: 'dau_ca',
     mode: 'management_full', // 'management_full' | 'staff_personal'
@@ -2671,18 +2672,34 @@
     const schedKind = hubState.lineSchedKind || 'anh';
     const fbPages = hubState.fbPages || [];
 
+    const botOpen = Boolean(hubState.lineBotPanelOpen);
+
     return `
       <div class="${isPC ? 'hub-split-2' : 'hub-stack'}">
         <div class="hub-stack">
           <div class="hub-card">
-            <div class="hub-card-head">
+            <div class="hub-card-head" style="${botOpen ? '' : 'margin-bottom:0'}">
               <div>
                 <h3>🤖 Liên kết Bot LINE &amp; Lịch gửi tự động</h3>
-                <span class="muted">Đồng bộ 100% với App iOS — gắn nhóm 1 lần cho cả Bot OA &amp; Bot VPS</span>
+                <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:4px">
+                  ${
+                    daLienKetLine
+                      ? `<span class="vtb-pill vtb-ok">🟢 Đã liên kết${lc.line_user_id_mask ? ` (${esc(lc.line_user_id_mask)})` : ''}</span>`
+                      : `<span class="vtb-pill vtb-mid">⚪ Chưa liên kết</span>`
+                  }
+                  <span class="vtb-pill vtb-mid">${lineGroups.length} nhóm</span>
+                  <span class="vtb-pill vtb-mid">${lineSchedules.length} lịch</span>
+                </div>
               </div>
-              <button type="button" class="btn btn-outline btn-sm" id="btn-hub-line-refresh">🔄 Tải lại</button>
+              <div class="hub-btn-row">
+                <button type="button" class="btn btn-sm hub-toggle-btn${botOpen ? ' is-active' : ''}" id="btn-hub-toggle-line-bot" aria-expanded="${botOpen ? 'true' : 'false'}">
+                  ${botOpen ? 'Thu gọn ▴' : 'Liên kết Bot ▾'}
+                </button>
+                ${botOpen ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-line-refresh">${ico('refresh')} Tải lại</button>` : ''}
+              </div>
             </div>
 
+            <div class="${botOpen ? '' : 'hidden'}" id="hub-line-bot-body">
             ${
               !choDungBot
                 ? `<div class="alert alert-danger" style="margin-bottom:10px">🔒 Tài khoản này chưa được Admin bật quyền dùng Bot LINE (Bot OA &amp; Bot VPS). Hãy bật quyền trong mục Quản trị.</div>`
@@ -2844,6 +2861,7 @@
                   `
                   : ''
               }
+            </div>
             </div>
           </div>
 
@@ -3911,79 +3929,81 @@
 
       overlay.innerHTML = `
         <div class="hub-modal-box hub-group-modal-box">
-          <div class="hub-card-head" style="margin-bottom:10px">
+          <div class="modal-head">
             <div>
-              <h3>🗂️ Chia nhóm môn thi đua &amp; Chọn màu sắc</h3>
-              <p class="muted" style="margin:2px 0 0">Đồng bộ trực tiếp 2 chiều giữa Web 275 và App iOS</p>
+              <h3>Chia nhóm môn thi đua &amp; Màu sắc</h3>
+              <span class="muted">Đồng bộ trực tiếp 2 chiều giữa Web 275 và App iOS</span>
             </div>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-close-group-modal">✕ Đóng</button>
+            <button type="button" class="icon-btn" id="btn-close-group-modal" aria-label="Đóng">&times;</button>
           </div>
 
-          <label class="hub-group-toggle-row">
-            <input type="checkbox" id="chk-group-enabled"${enabled ? ' checked' : ''} />
-            <strong>Bật hiển thị bảng thi đua theo nhóm ngành hàng</strong>
-          </label>
+          <div class="hub-group-modal-body">
+            <label class="hub-group-toggle-row">
+              <input type="checkbox" id="chk-group-enabled"${enabled ? ' checked' : ''} />
+              <strong>Bật hiển thị bảng thi đua theo nhóm ngành hàng</strong>
+            </label>
 
-          <div class="hub-group-section-head">
-            <strong>1. Danh sách Nhóm &amp; Màu tiêu đề (${groups.length} nhóm)</strong>
-            ${
-              !isReadonly
-                ? `<div class="hub-btn-row">
-                     <button type="button" class="btn btn-ghost btn-sm" id="btn-group-add">+ Thêm nhóm</button>
-                   </div>`
-                : ''
-            }
-          </div>
+            <div class="hub-group-section-head">
+              <strong>1. Danh sách Nhóm &amp; Màu (${groups.length})</strong>
+              ${
+                !isReadonly
+                  ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-group-add" style="flex-shrink:0;white-space:nowrap">+ Thêm nhóm</button>`
+                  : ''
+              }
+            </div>
 
-          <div class="hub-group-def-list">
-            ${groups
-              .map(
-                (g, gi) => `
-                  <div class="hub-group-def-item" data-gi="${gi}">
-                    <input type="text" class="hub-input-sm hub-group-name-inp" data-gi="${gi}" value="${esc(g.ten)}" placeholder="Tên nhóm..." ${isReadonly ? 'disabled' : ''} />
-                    <div class="hub-color-swatches">
-                      ${COLOR_OPTIONS.map(
-                        (c) => `
-                          <button type="button" class="hub-color-dot${g.maMau === c.id ? ' active' : ''}" data-gi="${gi}" data-color="${c.id}" title="${c.label}" style="background:${c.hex}" ${isReadonly ? 'disabled' : ''}></button>
-                        `
-                      ).join('')}
+            <div class="hub-group-def-list">
+              ${groups
+                .map(
+                  (g, gi) => `
+                    <div class="hub-group-def-item" data-gi="${gi}">
+                      <div class="hub-group-def-top">
+                        <input type="text" class="hub-input-sm hub-group-name-inp" data-gi="${gi}" value="${esc(g.ten)}" placeholder="Tên nhóm..." ${isReadonly ? 'disabled' : ''} />
+                        ${
+                          !isReadonly && groups.length > 1
+                            ? `<button type="button" class="btn btn-danger-outline btn-xs hub-group-del-btn" data-gi="${gi}" title="Xóa nhóm">Xóa</button>`
+                            : ''
+                        }
+                      </div>
+                      <div class="hub-color-swatches">
+                        ${COLOR_OPTIONS.map(
+                          (c) => `
+                            <button type="button" class="hub-color-dot${g.maMau === c.id ? ' active' : ''}" data-gi="${gi}" data-color="${c.id}" title="${c.label}" style="background:${c.hex}" ${isReadonly ? 'disabled' : ''}></button>
+                          `
+                        ).join('')}
+                      </div>
                     </div>
-                    ${
-                      !isReadonly && groups.length > 1
-                        ? `<button type="button" class="btn btn-ghost btn-sm hub-group-del-btn" data-gi="${gi}" title="Xóa nhóm">🗑</button>`
-                        : ''
-                    }
-                  </div>
-                `
-              )
-              .join('')}
-          </div>
+                  `
+                )
+                .join('')}
+            </div>
 
-          <div class="hub-group-section-head" style="margin-top:12px">
-            <strong>2. Phân bổ từng môn thi đua vào nhóm (${(td.rows || []).length} môn)</strong>
-          </div>
+            <div class="hub-group-section-head" style="margin-top:12px">
+              <strong>2. Phân bổ từng môn vào nhóm (${(td.rows || []).length} môn)</strong>
+            </div>
 
-          <div class="hub-group-assign-list">
-            ${(td.rows || [])
-              .map((r) => {
-                const sk = (r.subjectKey || C.normalizeSubjectKey(r.tenNganhHangGoc) || r.key).toUpperCase();
-                return `
-                  <div class="hub-group-assign-row">
-                    <span class="hub-group-subj-lbl">${r.isStarred ? '⭐ ' : ''}${esc(r.tenNganhHang)}</span>
-                    <select class="hub-select hub-group-assign-sel" data-sk="${esc(sk)}" ${isReadonly ? 'disabled' : ''}>
-                      ${groupOpts(assignMap[sk] || '')}
-                    </select>
-                  </div>
-                `;
-              })
-              .join('')}
+            <div class="hub-group-assign-list">
+              ${(td.rows || [])
+                .map((r) => {
+                  const sk = (r.subjectKey || C.normalizeSubjectKey(r.tenNganhHangGoc) || r.key).toUpperCase();
+                  return `
+                    <div class="hub-group-assign-row">
+                      <span class="hub-group-subj-lbl">${r.isStarred ? '★ ' : ''}${esc(r.tenNganhHang)}</span>
+                      <select class="hub-select hub-group-assign-sel" data-sk="${esc(sk)}" ${isReadonly ? 'disabled' : ''}>
+                        ${groupOpts(assignMap[sk] || '')}
+                      </select>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
           </div>
 
           <div class="hub-modal-footer">
             <button type="button" class="btn btn-ghost btn-sm" id="btn-cancel-group-modal">Hủy</button>
             ${
               !isReadonly
-                ? `<button type="button" class="btn btn-primary btn-sm" id="btn-save-group-modal">💾 Lưu chia nhóm</button>`
+                ? `<button type="button" class="btn btn-primary btn-sm" id="btn-save-group-modal">Lưu chia nhóm</button>`
                 : `<button type="button" class="btn btn-primary btn-sm" id="btn-apply-group-toggle">Áp dụng chế độ xem</button>`
             }
           </div>
@@ -4767,6 +4787,11 @@
         body: JSON.stringify({ action: 'delete', store_id: hubState.activeStore.id }),
       });
       await loadHubBootstrap({ storeId: res.active_store_id });
+    });
+
+    root.querySelector('#btn-hub-toggle-line-bot')?.addEventListener('click', () => {
+      hubState.lineBotPanelOpen = !hubState.lineBotPanelOpen;
+      renderHubWorkspace();
     });
 
     root.querySelector('#btn-hub-line-refresh')?.addEventListener('click', () => {
