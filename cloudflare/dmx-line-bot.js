@@ -2166,17 +2166,18 @@ async function findStaffForDirectMessageOA(env, lineUserId, displayName = "") {
     for (const nv of dsNV) {
       const rawLine = nv?.taiKhoanLine ?? nv?.tai_khoan_line ?? nv?.lineUserId ?? nv?.line_user_id ?? nv?.lineId ?? nv?.line_id ?? "";
       const tokens = extractLineTokensOA(rawLine);
-      if (!tokens.length) continue;
 
-      if (cleanUid && tokens.some(t => /^[uU][0-9a-f]{16,64}$/.test(t) && t.toLowerCase() === cleanUid)) {
-        storeIdHits.push(nv);
-        continue;
-      }
-      if (normDisp) {
-        const nonIdTokens = tokens.filter(t => !/^[uU][0-9a-f]{16,64}$/.test(t));
-        if (nonIdTokens.some(t => normalizeLineKeyOA(t) === normDisp)) {
-          storeNameHits.push(nv);
+      if (tokens.length) {
+        if (cleanUid && tokens.some(t => /^[uU][0-9a-f]{16,64}$/.test(t) && t.toLowerCase() === cleanUid)) {
+          storeIdHits.push(nv);
           continue;
+        }
+        if (normDisp) {
+          const nonIdTokens = tokens.filter(t => !/^[uU][0-9a-f]{16,64}$/.test(t));
+          if (nonIdTokens.some(t => normalizeLineKeyOA(t) === normDisp)) {
+            storeNameHits.push(nv);
+            continue;
+          }
         }
       }
       if (parsedMsnv && normalizeMaNVOA(nv?.maNV) === parsedMsnv) {
@@ -3563,6 +3564,10 @@ async function handleLineEvent(event, env) {
   } else if (/^(?:\/)?msnv\s+\S+$/i.test(rawCommand)) {
     const maNV = normalizedRaw.split(/\s+/)[1] || "";
     report = await loadDmxReport(env, "msnv", lineUserId, "", maNV, "", groupId);
+  } else if (command === "sk" || command === "msnv") {
+    report = {
+      text: "💡 Admin vui lòng gõ kèm mã nhân viên: sk <MSNV> (VD: sk 281232) để xem 1 nhân viên, hoặc gõ suckhoe để xem sức khỏe cả đội ngũ.",
+    };
   } else if ([
     "tongquan", "doanhthu", "realtime", "luyke", "nhanvien",
     "nvrealtime", "thidua", "suckhoe", "bieudo", "bieudorealtime",
@@ -3772,13 +3777,7 @@ async function layNguoiDungBot(env) {
 
 async function layNguoiDungTheoLine(env, lineUserId, lineGroupId = "") {
   const db = getDb(env);
-  if (lineUserId) {
-    const data = await db
-      .prepare("SELECT nguoi_dung_id FROM dmx_line_lien_ket WHERE line_user_id = ? LIMIT 1")
-      .bind(lineUserId)
-      .first();
-    if (data?.nguoi_dung_id) return String(data.nguoi_dung_id);
-  }
+  // Trong nhóm đã gắn Bot: ưu tiên chủ sở hữu của chính nhóm đó trước để Admin hệ thống (VD: duongnt) gõ lệnh trong nhóm của tài khoản khác vẫn lấy đúng dữ liệu nhóm đó
   if (lineGroupId) {
     const row = await db
       .prepare("SELECT nguoi_dung_id FROM dmx_line_nhom WHERE line_group_id = ? AND dang_hoat_dong = 1 ORDER BY ngay_cap_nhat DESC LIMIT 1")
@@ -3786,7 +3785,56 @@ async function layNguoiDungTheoLine(env, lineUserId, lineGroupId = "") {
       .first();
     if (row?.nguoi_dung_id) return String(row.nguoi_dung_id);
   }
-  throw new Error("Tài khoản hoặc nhóm LINE chưa liên kết DMX. Gõ lienket (chat riêng với Bot OA) hoặc gannhomoa MÃ (trong nhóm) để tra cứu lệnh.");
+  if (lineUserId) {
+    const data = await db
+      .prepare("SELECT nguoi_dung_id FROM dmx_line_lien_ket WHERE line_user_id = ? LIMIT 1")
+      .bind(lineUserId)
+      .first();
+    if (data?.nguoi_dung_id) return String(data.nguoi_dung_id);
+  }
+  throw new Error("Tài khoản hoặc nhóm LINE chưa liên kết DMX. Gõ lienket (chat riêng với Bot OA) hoặc /gannhom MÃ (trong nhóm) để tra cứu lệnh.");
+}
+
+function matchStoreIdByGroupName(groupName, stores = []) {
+  const gNorm = normalizeLineKeyOA(groupName || "");
+  if (!gNorm || !Array.isArray(stores) || stores.length <= 1) return "";
+  const gTokens = new Set(gNorm.split(/[^a-z0-9]+/).filter(Boolean));
+  let bestId = "";
+  let bestScore = 0;
+  let tie = false;
+
+  for (const st of stores) {
+    const sid = String(st?.id || "").trim();
+    if (!sid) continue;
+    const rawName = normalizeLineKeyOA(st?.ten_sieu_thi || "");
+    const coreName = rawName
+      .replace(/^(?:dmx|dml|dms|tgdd|sieu thi|st)\b[\s\-_\/]*/i, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    const maSt = normalizeLineKeyOA(st?.ma_sieu_thi || "");
+    let score = 0;
+    if (coreName && coreName.length >= 3 && coreName !== "mac dinh" && coreName !== "sieu thi mac dinh") {
+      if (gNorm.includes(coreName)) {
+        score = Math.max(score, 100 + coreName.length);
+      } else {
+        const coreWords = coreName.split(/[^a-z0-9]+/).filter(w => w.length >= 2);
+        if (coreWords.length >= 2 && coreWords.every(w => gNorm.includes(w))) {
+          score = Math.max(score, 90 + coreName.length);
+        }
+      }
+    }
+    if (maSt && maSt.length >= 3 && (gTokens.has(maSt) || gNorm.includes(maSt))) {
+      score = Math.max(score, 80 + maSt.length);
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = sid;
+      tie = false;
+    } else if (score > 0 && score === bestScore) {
+      tie = true;
+    }
+  }
+  return bestScore > 0 && !tie ? bestId : "";
 }
 
 async function laySieuThiBaoCao(env, userId, storeIdYeuCau = "", lineGroupId = "") {
@@ -3805,37 +3853,47 @@ async function laySieuThiBaoCao(env, userId, storeIdYeuCau = "", lineGroupId = "
       .first();
     if (row?.sieu_thi_id) return String(row.sieu_thi_id);
 
+    await ensureLineBindPairColumns(db);
+    const groupRow = await db
+      .prepare("SELECT ten_nhom, COALESCE(pair_hash, '') AS pair_hash FROM dmx_line_nhom WHERE line_group_id = ? AND nguoi_dung_id = ? AND dang_hoat_dong = 1 LIMIT 1")
+      .bind(lineGroupId, userId)
+      .first()
+      .catch(() => null);
+
     // Nếu nhóm OA (C...) được ghép cặp với nhóm VPS (c...) có lịch gửi riêng -> lấy đúng siêu thị của nhóm VPS đó
-    if (!isVpsLineGroupId(lineGroupId)) {
-      await ensureLineBindPairColumns(db);
-      const oaRow = await db
-        .prepare("SELECT ten_nhom, COALESCE(pair_hash, '') AS pair_hash FROM dmx_line_nhom WHERE line_group_id = ? AND nguoi_dung_id = ? AND dang_hoat_dong = 1 LIMIT 1")
-        .bind(lineGroupId, userId)
-        .first()
-        .catch(() => null);
-      if (oaRow) {
-        const ph = String(oaRow.pair_hash || "").trim();
-        const nk = normalizePairGroupName(oaRow.ten_nhom || "");
-        const { results: userGroups } = await db
-          .prepare("SELECT line_group_id, ten_nhom, COALESCE(pair_hash, '') AS pair_hash FROM dmx_line_nhom WHERE nguoi_dung_id = ? AND dang_hoat_dong = 1")
-          .bind(userId)
-          .all()
-          .catch(() => ({ results: [] }));
-        const pairedVps = (userGroups || []).find(g => {
-          if (!isVpsLineGroupId(g.line_group_id)) return false;
-          if (ph && String(g.pair_hash || "").trim() === ph) return true;
-          if (nk && normalizePairGroupName(g.ten_nhom || "") === nk) return true;
-          return false;
-        });
-        if (pairedVps?.line_group_id) {
-          const vpsSched = await db
-            .prepare("SELECT sieu_thi_id FROM dmx_line_lich_gui WHERE line_group_id = ? AND nguoi_dung_id = ? AND dang_hoat_dong = 1 ORDER BY ngay_cap_nhat DESC LIMIT 1")
-            .bind(String(pairedVps.line_group_id), userId)
-            .first()
-            .catch(() => null);
-          if (vpsSched?.sieu_thi_id) return String(vpsSched.sieu_thi_id);
-        }
+    if (!isVpsLineGroupId(lineGroupId) && groupRow) {
+      const ph = String(groupRow.pair_hash || "").trim();
+      const nk = normalizePairGroupName(groupRow.ten_nhom || "");
+      const { results: userGroups } = await db
+        .prepare("SELECT line_group_id, ten_nhom, COALESCE(pair_hash, '') AS pair_hash FROM dmx_line_nhom WHERE nguoi_dung_id = ? AND dang_hoat_dong = 1")
+        .bind(userId)
+        .all()
+        .catch(() => ({ results: [] }));
+      const pairedVps = (userGroups || []).find(g => {
+        if (!isVpsLineGroupId(g.line_group_id)) return false;
+        if (ph && String(g.pair_hash || "").trim() === ph) return true;
+        if (nk && normalizePairGroupName(g.ten_nhom || "") === nk) return true;
+        return false;
+      });
+      if (pairedVps?.line_group_id) {
+        const vpsSched = await db
+          .prepare("SELECT sieu_thi_id FROM dmx_line_lich_gui WHERE line_group_id = ? AND nguoi_dung_id = ? AND dang_hoat_dong = 1 ORDER BY ngay_cap_nhat DESC LIMIT 1")
+          .bind(String(pairedVps.line_group_id), userId)
+          .first()
+          .catch(() => null);
+        if (vpsSched?.sieu_thi_id) return String(vpsSched.sieu_thi_id);
       }
+    }
+
+    // Nếu tài khoản có nhiều siêu thị và nhóm chưa cài lịch gửi -> tự khớp tên nhóm (VD: "ĐỨC THẠNH - VẬN HÀNH" -> "ĐỨC THẠNH") để không bị nhảy siêu thị khi quản lý chuyển ST trên App!
+    if (groupRow?.ten_nhom) {
+      const { results: ownerStores } = await db
+        .prepare("SELECT id, ma_sieu_thi, ten_sieu_thi FROM dmx_sieu_thi WHERE nguoi_dung_id = ? ORDER BY ngay_tao ASC")
+        .bind(userId)
+        .all()
+        .catch(() => ({ results: [] }));
+      const matchedSid = matchStoreIdByGroupName(groupRow.ten_nhom, ownerStores || []);
+      if (matchedSid) return matchedSid;
     }
   }
   const profile = await db
@@ -4367,8 +4425,32 @@ async function loadDmxReport(env, reportType, lineUserId = "", dmxUserId = "", m
     if (!botAllowed) {
       return { text: `⛔ ${BOT_LINE_FORBIDDEN_MSG}` };
     }
-    const sieuThiId = await laySieuThiBaoCao(env, userId, storeId || sieuThiTrongLoai, lineGroupId);
-    const baoCao = await taoBaoCaoBot(env, loai, userId, sieuThiId, maNV);
+    let sieuThiId = await laySieuThiBaoCao(env, userId, storeId || sieuThiTrongLoai, lineGroupId);
+    let baoCao = null;
+    try {
+      baoCao = await taoBaoCaoBot(env, loai, userId, sieuThiId, maNV);
+    } catch (primaryErr) {
+      // Tài khoản có nhiều siêu thị (VD: lambello quản lý ĐMX Mộ Đức + ĐỨC THẠNH + ĐMS Đức Thắng):
+      // nếu sk/msnv không thấy ở siêu thị mặc định -> tự tìm qua tất cả siêu thị còn lại của chủ nhóm!
+      if ((loai === "sk" || loai === "msnv") && maNV && !storeId && !sieuThiTrongLoai) {
+        const { results: otherStores } = await getDb(env)
+          .prepare("SELECT id FROM dmx_sieu_thi WHERE nguoi_dung_id = ? AND id <> ? ORDER BY ngay_cap_nhat DESC LIMIT 20")
+          .bind(userId, sieuThiId)
+          .all()
+          .catch(() => ({ results: [] }));
+        for (const st of otherStores || []) {
+          const altSid = String(st?.id || "").trim();
+          if (!altSid) continue;
+          try {
+            const altBaoCao = await taoBaoCaoBot(env, loai, userId, altSid, maNV);
+            sieuThiId = altSid;
+            baoCao = altBaoCao;
+            break;
+          } catch {}
+        }
+      }
+      if (!baoCao) throw primaryErr;
+    }
     const anhDaTao = await layAnhBaoCaoDaTaoSan(env, userId, loai, sieuThiId, baoCao.ngay, baoCao.maNV || maNV);
     const urlAnhCuoi = anhDaTao?.url || "";
     const ngayHienThiCuoi = anhDaTao?.ngay ? hienThiNgay(anhDaTao.ngay) : baoCao.ngayHienThi;

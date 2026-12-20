@@ -3248,3 +3248,188 @@ test("Bot OA Admin broadcast (/thongbao, /thongbaoadmin, /api/dmx/admin/notify-l
     globalThis.fetch = oldFetch;
   }
 });
+
+test("Multi-store account (lambello-like): group name matching + cross-store sk fallback + 1:1 DM MSNV match + duongnt in another owner group + bare sk hint", async () => {
+  const DB = createTestD1();
+  const LINE_SECRET = "line-secret-multistore-2026";
+  const env = {
+    DB,
+    JWT_SECRET,
+    DMX_ADMIN_INIT_PASS: "Admin#2026",
+    LINE_CHANNEL_SECRET: LINE_SECRET,
+    LINE_CHANNEL_ACCESS_TOKEN: "line-token-multistore-2026",
+  };
+  const root = (await loginAs(env, "duongnt", "Admin#2026")).data;
+  const nowIso = new Date().toISOString();
+  const todayVN = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+
+  // Tạo tài khoản lambello có 2 siêu thị: ĐMX MỘ ĐỨC (đang chọn trong App) & ĐỨC THẠNH (nhóm đang hỏi sk)
+  const createLam = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/admin/users", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${root.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ ten_dang_nhap: "lambello", mat_khau: "Lam#2026", la_admin: false, cho_dung_bot: true }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(createLam.status, 201);
+  const lamUser = (await createLam.json()).user;
+  const sidMoDuc = "11111111-1111-4111-8111-111111111111";
+  const sidDucThanh = "22222222-2222-4222-8222-222222222222";
+
+  await DB.batch([
+    DB.prepare("INSERT INTO dmx_sieu_thi (id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_tao, ngay_cap_nhat) VALUES (?, ?, 'MD', 'ĐMX MỘ ĐỨC', ?, ?, ?)").bind(
+      sidMoDuc,
+      lamUser.id,
+      JSON.stringify({ danhSachNhanVien: [{ maNV: "260699", hoTen: "Nguyễn Thị Thuỳ Trang" }] }),
+      nowIso,
+      nowIso
+    ),
+    DB.prepare("INSERT INTO dmx_sieu_thi (id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_tao, ngay_cap_nhat) VALUES (?, ?, 'DT', 'ĐỨC THẠNH', ?, ?, ?)").bind(
+      sidDucThanh,
+      lamUser.id,
+      JSON.stringify({ danhSachNhanVien: [{ maNV: "281232", hoTen: "Phạm Cao Nhật Dương", taiKhoanLine: "u73b0e1d6cc0955440ead546a0cd9deb9" }] }),
+      nowIso,
+      nowIso
+    ),
+    // Admin đang chọn nhầm ĐMX MỘ ĐỨC trên App!
+    DB.prepare("INSERT OR REPLACE INTO dmx_ho_so (nguoi_dung_id, ten_dang_nhap, sieu_thi_dang_chon, ngay_tao, ngay_cap_nhat) VALUES (?, 'lambello', ?, ?, ?)").bind(
+      lamUser.id,
+      sidMoDuc,
+      nowIso,
+      nowIso
+    ),
+    DB.prepare("INSERT INTO dmx_du_lieu_ngay (nguoi_dung_id, sieu_thi_id, ngay, du_lieu, ngay_tao, ngay_cap_nhat) VALUES (?, ?, ?, ?, ?, ?)").bind(
+      lamUser.id,
+      sidMoDuc,
+      todayVN,
+      JSON.stringify({
+        capNhatLuc: "09:40 20/12",
+        doanhThu: { doanhThuQuyDoi: 400, targetQuyDoi: 800 },
+        doanhThuNhanVien: [{ maNV: "260699", hoTen: "Nguyễn Thị Thuỳ Trang", doanhThuQD: 333, soLuong: 132 }],
+      }),
+      nowIso,
+      nowIso
+    ),
+    DB.prepare("INSERT INTO dmx_du_lieu_ngay (nguoi_dung_id, sieu_thi_id, ngay, du_lieu, ngay_tao, ngay_cap_nhat) VALUES (?, ?, ?, ?, ?, ?)").bind(
+      lamUser.id,
+      sidDucThanh,
+      todayVN,
+      JSON.stringify({
+        capNhatLuc: "09:40 20/12",
+        doanhThu: { doanhThuQuyDoi: 600, targetQuyDoi: 1000 },
+        doanhThuNhanVien: [{ maNV: "281232", hoTen: "Phạm Cao Nhật Dương", doanhThuQD: 427, soLuong: 107 }],
+      }),
+      nowIso,
+      nowIso
+    ),
+    DB.prepare("INSERT INTO dmx_line_anh_bao_cao VALUES (?, ?, 'sk_281232', ?, 'r2', NULL, ?, ?, NULL)").bind(
+      lamUser.id,
+      sidDucThanh,
+      todayVN,
+      `https://dmx-line-bot.example/r2/img/bot-anh/${lamUser.id}/${sidDucThanh}/sk_281232-1.jpg`,
+      nowIso
+    ),
+    DB.prepare("INSERT INTO dmx_line_lien_ket VALUES ('U_ROOT_DUONG', ?, ?, ?)").bind(root.user_id, nowIso, nowIso),
+    DB.prepare("INSERT INTO dmx_line_nhom (line_group_id, nguoi_dung_id, ten_nhom, dang_hoat_dong, ngay_tao, ngay_cap_nhat) VALUES ('C74c0c09951422446625dd884794a4c8b', ?, 'ĐỨC THẠNH -  VẬN HÀNH', 1, ?, ?)").bind(
+      lamUser.id,
+      nowIso,
+      nowIso
+    ),
+  ]);
+
+  const replies = [];
+  const pushes = [];
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (input, options = {}) => {
+    const u = new URL(typeof input === "string" ? input : input.url);
+    if (u.hostname === "api.line.me" && u.pathname.endsWith("/reply")) {
+      replies.push(JSON.parse(options.body));
+      return Response.json({});
+    }
+    if (u.hostname === "api.line.me" && u.pathname.endsWith("/push")) {
+      pushes.push(JSON.parse(options.body));
+      return Response.json({});
+    }
+    if (u.hostname === "api.line.me" && u.pathname === "/v2/bot/profile/Ua948e0c5d762497cb84bebfae1086e16") {
+      return Response.json({ userId: "Ua948e0c5d762497cb84bebfae1086e16", displayName: "QNG_ĐT_Dương_281232" });
+    }
+    throw new Error(`Unexpected external fetch: ${u.toString()}`);
+  };
+
+  try {
+    const body = JSON.stringify({
+      events: [
+        // 1. Nhân viên gõ sk 281232 trong nhóm ĐỨC THẠNH dù lambello đang chọn ĐMX MỘ ĐỨC
+        {
+          type: "message",
+          replyToken: "rt-ms-group",
+          source: { type: "group", groupId: "C74c0c09951422446625dd884794a4c8b", userId: "Ua948e0c5d762497cb84bebfae1086e16" },
+          message: { type: "text", text: "sk 281232" },
+        },
+        // 2. Nhân viên nhắn riêng 1:1 `sk` cho Bot OA (chỉ có VPS u... trong App, nhưng tên LINE có 281232)
+        {
+          type: "message",
+          replyToken: "rt-ms-dm",
+          source: { type: "user", userId: "Ua948e0c5d762497cb84bebfae1086e16" },
+          message: { type: "text", text: "sk" },
+        },
+        // 3. Super Admin duongnt gõ sk 281232 trong nhóm của lambello -> lấy đúng nhóm lambello (không nhảy về ĐMX111)
+        {
+          type: "message",
+          replyToken: "rt-ms-root",
+          source: { type: "group", groupId: "C74c0c09951422446625dd884794a4c8b", userId: "U_ROOT_DUONG" },
+          message: { type: "text", text: "sk 281232" },
+        },
+        // 4. Admin gõ `sk` không có MSNV -> nhắc cú pháp thay vì im lặng
+        {
+          type: "message",
+          replyToken: "rt-ms-bare",
+          source: { type: "group", groupId: "C74c0c09951422446625dd884794a4c8b", userId: "U_ROOT_DUONG" },
+          message: { type: "text", text: "sk" },
+        },
+      ],
+    });
+    const tasks = [];
+    const res = await worker.fetch(
+      new Request("https://dmx-line-bot.example/webhook", {
+        method: "POST",
+        headers: { "x-line-signature": await signLineBody(body, LINE_SECRET) },
+        body,
+      }),
+      env,
+      { waitUntil: (p) => tasks.push(p) }
+    );
+    assert.equal(res.status, 200);
+    await Promise.all(tasks);
+
+    // 1. Group sk -> push ảnh + Góc AI Truyền Lửa tới Dương, nhóm hiện thông báo xác nhận
+    assert.equal(pushes.length, 1);
+    assert.equal(pushes[0].to, "Ua948e0c5d762497cb84bebfae1086e16");
+    assert.equal(pushes[0].messages[0].type, "image");
+    assert.match(pushes[0].messages[0].originalContentUrl, /sk_281232-1\.jpg/);
+    assert.match(pushes[0].messages[1].text, /Góc AI Truyền Lửa:/);
+    assert.match(replies.find((r) => r.replyToken === "rt-ms-group").messages[0].text, /Đã gửi ảnh Hồ sơ sức khỏe \+ Góc AI Truyền Lửa của Phạm Cao Nhật Dương \(281232\)/);
+
+    // 2. 1:1 DM sk -> nhận diện được 281232 qua tên LINE, trả ảnh + Góc AI Truyền Lửa
+    const rDm = replies.find((r) => r.replyToken === "rt-ms-dm");
+    assert.ok(rDm);
+    assert.equal(rDm.messages[0].type, "image");
+    assert.match(rDm.messages[1].text, /Phạm Cao Nhật Dương \(281232\)/);
+    assert.match(rDm.messages[1].text, /Góc AI Truyền Lửa:/);
+
+    // 3. duongnt gõ sk 281232 trong nhóm lambello -> trả đúng ảnh + tên của Phạm Cao Nhật Dương
+    const rRoot = replies.find((r) => r.replyToken === "rt-ms-root");
+    assert.ok(rRoot);
+    assert.equal(rRoot.messages[0].type, "image");
+    assert.match(rRoot.messages[1].text, /PHẠM CAO NHẬT DƯƠNG \(281232\)/);
+
+    // 4. Admin gõ `sk` trống -> trả gợi ý cú pháp
+    const rBare = replies.find((r) => r.replyToken === "rt-ms-bare");
+    assert.ok(rBare);
+    assert.match(rBare.messages[0].text, /sk <MSNV>/);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
