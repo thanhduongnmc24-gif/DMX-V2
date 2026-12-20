@@ -96,7 +96,25 @@ export async function vpsBindGroup({ maHash, lineGroupId, tenNhom }) {
   if (!data?.nguoi_dung_id) {
     throw new Error("Mã gắn nhóm không đúng hoặc đã hết hạn.");
   }
-  return { nguoiDungId: String(data.nguoi_dung_id) };
+  return {
+    nguoiDungId: String(data.nguoi_dung_id),
+    oaBound: Boolean(data.oa_bound),
+  };
+}
+
+export async function vpsAutoPairGroup({ lineGroupId, tenNhom }) {
+  const data = await vpsJsonRequest("/api/vps/auto-pair-group", {
+    method: "POST",
+    body: {
+      line_group_id: lineGroupId,
+      ten_nhom: String(tenNhom || "").trim().slice(0, 120),
+    },
+  });
+  return {
+    paired: Boolean(data?.paired),
+    already: Boolean(data?.already),
+    nguoiDungId: String(data?.nguoi_dung_id || ""),
+  };
 }
 
 export async function vpsCheckSentImage({ lineGroupId, nguoiDungId, sieuThiId, loai }) {

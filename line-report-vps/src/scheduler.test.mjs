@@ -1182,3 +1182,149 @@ test("renderThiDuaReport follows caiDat.kieuHienThi (bangChiTiet / theGon / bang
   assert.doesNotMatch(noGroup.svg, /NHÓM ICT \(1 môn\)/);
   assert.match(noGroup.svg, /url\(#appBannerNeon\)/);
 });
+
+test("VPS scheduler supports unified /gannhom confirmation, auto-pairs existing OA groups, and yields interactive queries to Bot OA (Part C)", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "dmx-vps-partc-"));
+  try {
+    for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs", "staff-commands.mjs"]) {
+      const content = await readFile(join(srcDir, file), "utf8");
+      await writeFile(join(folder, file), content);
+    }
+    await writeFile(join(folder, "renderer.mjs"), `
+      export const CORE_REPORT_TYPES = ["luyke_du_kien"];
+      export function normalizeReportType(v) { return String(v || ""); }
+      export function listEmployeeHealthTypes() { return []; }
+      export function mergeMonthDataset(days) {
+        return { empty: false, ngay: "2026-12-20", updatedAt: "", duLieu: {}, caiDat: {}, monthDays: days };
+      }
+      export async function renderReportJpeg() { throw new Error("Should not render when Bot OA handles query"); }
+      export async function renderMultiReportJpegs() { return []; }
+    `);
+    await writeFile(join(folder, "api.mjs"), `
+      import { appendFileSync } from "node:fs";
+      const autoPairCalls = [];
+      process.on("exit", () => appendFileSync(process.env.DMX_TEST_OUT, JSON.stringify({ kind: "meta", autoPairCalls }) + "\\n"));
+      export function isVpsR2UploadConfigured() { return false; }
+      export async function uploadRenderedImageToR2() { return { ok: true }; }
+      export async function vpsFetchSchedulesAndReminders() {
+        return {
+          schedules: [],
+          reminders: [],
+          groups: [
+            { line_group_id: "c-paired-oa", nguoi_dung_id: "u1", sieu_thi_id: "s1", ten_nhom: "Nhóm Song Song", oa_linked: true },
+          ],
+          stores: [{ sieu_thi_id: "s1", nguoi_dung_id: "u1", ma_sieu_thi: "275", ten_sieu_thi: "ĐMX 275" }],
+        };
+      }
+      export async function vpsFetchSyncCandidates() { return []; }
+      export async function vpsCheckScheduleActive() { return false; }
+      export async function vpsMarkScheduleSent() {}
+      export async function vpsBindGroup({ lineGroupId }) {
+        return { nguoiDungId: "u1", oaBound: lineGroupId === "c-new-unified" };
+      }
+      export async function vpsAutoPairGroup({ lineGroupId, tenNhom }) {
+        autoPairCalls.push({ lineGroupId, tenNhom });
+        return { paired: lineGroupId === "c-legacy-oa", already: false, nguoiDungId: "u1" };
+      }
+      export async function vpsCheckSentImage() { return null; }
+      export async function vpsMarkSentImage() {}
+      export async function vpsLoadStoreDataset() {
+        return { store: { id: "s1", cai_dat: { danhSachNhanVien: [{ maNV: "285688", hoTen: "Lê Tuấn", lineUserId: "u_emp" }] } }, days: [] };
+      }
+    `);
+    await writeFile(join(folder, "client.mjs"), `
+      import { appendFileSync } from "node:fs";
+      export async function createLineClient() {
+        return {
+          base: {
+            profile: { mid: "u_bot" },
+            talk: {
+              getAllChatMids: async () => ({ invitedChatMids: [] }),
+              getAllContactIds: async () => [],
+              getContacts: async () => [],
+              getChats: async () => ({ chats: [] }),
+              sendMessage: async (payload) => {
+                appendFileSync(process.env.DMX_TEST_OUT, JSON.stringify({ kind: "send", to: payload.to, text: payload.text || "" }) + "\\n");
+              },
+            },
+          },
+          client: {
+            fetchJoinedChats: async () => [
+              {
+                mid: "c-new-unified",
+                name: "Nhóm Mới 1 Lần",
+                fetchMessages: async () => [
+                  { id: "m1", text: "/gannhom 654321", isMyMessage: false, from: { id: "u_admin" }, raw: { id: "m1", from: "u_admin", createdTime: 2000 } },
+                ],
+                fetchMembers: async () => [],
+              },
+              {
+                mid: "c-paired-oa",
+                name: "Nhóm Song Song",
+                fetchMessages: async () => [
+                  { id: "m2", text: "sk 285688", isMyMessage: false, from: { id: "u_emp" }, raw: { id: "m2", from: "u_emp", createdTime: 5000 } },
+                  { id: "m3", text: "dt", isMyMessage: false, from: { id: "u_emp" }, raw: { id: "m3", from: "u_emp", createdTime: 5001 } },
+                ],
+                fetchMembers: async () => [],
+              },
+              {
+                mid: "c-legacy-oa",
+                name: "Nhóm Cũ OA",
+                fetchMessages: async () => [],
+                fetchMembers: async () => [],
+              },
+            ],
+          },
+        };
+      }
+    `);
+
+    const output = join(folder, "result.jsonl");
+    const stateFile = join(folder, "state.json");
+    // Khởi tạo groupCommandLastSeen trước thời điểm m2 để xác nhận nếu không có Part C thì VPS đã xử lý sk/dt rồi
+    await writeFile(
+      stateFile,
+      JSON.stringify({
+        groupCommandLastSeen: {
+          "c-paired-oa": { createdTime: 1000, messageId: "m0" },
+        },
+        groupLastSeen: {},
+        trackedMentions: [],
+      })
+    );
+
+    const run = spawnSync(process.execPath, [join(folder, "scheduler.mjs")], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        DMX_TEST_OUT: output,
+        VPS_STATE_FILE: stateFile,
+        VPS_SYNC_R2_ON_TICK: "0",
+        VPS_DAEMON_MODE: "0",
+      },
+    });
+    assert.equal(run.status, 0, run.stderr || run.stdout);
+    const records = (await readFile(output, "utf8")).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    const sent = records.filter((r) => r.kind === "send");
+    const meta = records.find((r) => r.kind === "meta");
+
+    // 1. Nhóm mới gắn gộp 2 bot -> gửi tin xác nhận gộp cho cả Bot VPS và Bot OA
+    assert.ok(
+      sent.some((m) => m.to === "c-new-unified" && /cho cả Bot VPS.*và Bot OA/.test(m.text)),
+      `Expected unified confirmation message, got: ${JSON.stringify(sent)}`
+    );
+    // 2. Nhóm đã có oa_linked=true -> Bot VPS KHÔNG gửi bất kỳ phản hồi nào cho lệnh sk / dt (không trùng với Bot OA!)
+    assert.equal(
+      sent.filter((m) => m.to === "c-paired-oa" || m.to === "u_emp").length,
+      0,
+      `Expected VPS to skip sk/dt when oa_linked=true, got: ${JSON.stringify(sent)}`
+    );
+    // 3. Nhóm cũ chưa gắn VPS ("c-legacy-oa") -> tự động gọi vpsAutoPairGroup
+    assert.ok(
+      meta?.autoPairCalls?.some((c) => c.lineGroupId === "c-legacy-oa" && c.tenNhom === "Nhóm Cũ OA"),
+      `Expected auto-pair call for c-legacy-oa, got: ${JSON.stringify(meta)}`
+    );
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});

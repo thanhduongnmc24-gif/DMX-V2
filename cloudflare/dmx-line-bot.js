@@ -497,7 +497,24 @@ async function loadVpsSyncCandidates(db) {
     );
 }
 
+const lineBindPairColsReadyDbs = new WeakSet();
+
+async function ensureLineBindPairColumns(db) {
+  if (!db || lineBindPairColsReadyDbs.has(db)) return;
+  for (const sql of [
+    "ALTER TABLE dmx_line_ma_gan_nhom ADD COLUMN da_gan_oa INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE dmx_line_ma_gan_nhom ADD COLUMN da_gan_vps INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE dmx_line_nhom ADD COLUMN pair_hash TEXT NOT NULL DEFAULT ''",
+  ]) {
+    try {
+      await db.prepare(sql).run();
+    } catch {}
+  }
+  lineBindPairColsReadyDbs.add(db);
+}
+
 async function loadVpsSchedulesAndReminders(db) {
+  await ensureLineBindPairColumns(db);
   const [schedRes, remRes, grpRes, storeRes] = await Promise.all([
     db
       .prepare(
@@ -531,7 +548,7 @@ async function loadVpsSchedulesAndReminders(db) {
       .all(),
     db
       .prepare(
-        `SELECT n.line_group_id, n.nguoi_dung_id, n.ten_nhom,
+        `SELECT n.line_group_id, n.nguoi_dung_id, n.ten_nhom, COALESCE(n.pair_hash, '') AS pair_hash,
                 COALESCE(
                   (SELECT l.sieu_thi_id
                    FROM dmx_line_lich_gui l
@@ -591,14 +608,39 @@ async function loadVpsSchedulesAndReminders(db) {
     bat_nhac_phan_hoi: Number(r.bat_nhac_phan_hoi) === 1,
     so_phut_cho: Number(r.so_phut_cho || 30),
   }));
-  const groups = (grpRes?.results || [])
-    .filter(r => r.line_group_id && r.nguoi_dung_id && r.sieu_thi_id)
-    .map(r => ({
+  const rawGroupRows = (grpRes?.results || []).filter(r => r.line_group_id && r.nguoi_dung_id && r.sieu_thi_id);
+  const oaPairsByOwner = new Map();
+  const oaNamesByOwner = new Map();
+  for (const r of rawGroupRows) {
+    if (!isVpsLineGroupId(r.line_group_id)) {
+      const uid = String(r.nguoi_dung_id);
+      const ph = String(r.pair_hash || "").trim();
+      if (ph) {
+        if (!oaPairsByOwner.has(uid)) oaPairsByOwner.set(uid, new Set());
+        oaPairsByOwner.get(uid).add(ph);
+      }
+      const normName = normalizePairGroupName(r.ten_nhom || "");
+      if (normName) {
+        if (!oaNamesByOwner.has(uid)) oaNamesByOwner.set(uid, new Set());
+        oaNamesByOwner.get(uid).add(normName);
+      }
+    }
+  }
+  const groups = rawGroupRows.map(r => {
+    const uid = String(r.nguoi_dung_id);
+    const ph = String(r.pair_hash || "").trim();
+    const normName = normalizePairGroupName(r.ten_nhom || "");
+    const oaLinked = isVpsLineGroupId(r.line_group_id)
+      ? Boolean((ph && oaPairsByOwner.get(uid)?.has(ph)) || (normName && oaNamesByOwner.get(uid)?.has(normName)))
+      : true;
+    return {
       line_group_id: r.line_group_id,
       nguoi_dung_id: r.nguoi_dung_id,
       sieu_thi_id: r.sieu_thi_id,
       ten_nhom: r.ten_nhom || "Nhóm LINE",
-    }));
+      oa_linked: oaLinked,
+    };
+  });
   const stores = (storeRes?.results || [])
     .filter(r => r.sieu_thi_id && r.nguoi_dung_id)
     .map(r => ({
@@ -1824,6 +1866,12 @@ function normalizeLineKeyOA(value) {
     .trim();
 }
 
+function normalizePairGroupName(value) {
+  const norm = normalizeLineKeyOA(value || "");
+  if (!norm || norm === "nhom line") return "";
+  return norm;
+}
+
 function extractLineTokensOA(raw) {
   return String(raw || "")
     .split(/[,;\n|]+/)
@@ -2956,10 +3004,132 @@ async function handleStaffDirectMessageOA(env, rawCommand, lineUserId) {
   return staffInvalidCommandReportOA(allowedSet);
 }
 
+async function autoPairOaGroupFromExistingVps(env, oaGroupId, lineUserId = "") {
+  if (!oaGroupId || !/^[CR][0-9a-f]{20,64}$/.test(oaGroupId)) return null;
+  const db = getDb(env);
+  await ensureLineBindPairColumns(db);
+
+  const existing = await db
+    .prepare("SELECT nguoi_dung_id, ten_nhom FROM dmx_line_nhom WHERE line_group_id = ? AND dang_hoat_dong = 1 LIMIT 1")
+    .bind(oaGroupId)
+    .first();
+  if (existing?.nguoi_dung_id) {
+    return { nguoiDungId: String(existing.nguoi_dung_id), tenNhom: String(existing.ten_nhom || "Nhóm LINE"), already: true };
+  }
+
+  const { results: allActive } = await db
+    .prepare(
+      `SELECT n.line_group_id, n.nguoi_dung_id, n.ten_nhom, COALESCE(n.pair_hash, '') AS pair_hash
+       FROM dmx_line_nhom n
+       INNER JOIN dmx_users u ON u.id = n.nguoi_dung_id
+       WHERE n.dang_hoat_dong = 1
+         AND u.is_active = 1
+         AND (u.cho_dung_bot = 1 OR u.username = ?)`
+    )
+    .bind(DMX_ROOT_ADMIN)
+    .all();
+
+  const rows = Array.isArray(allActive) ? allActive : [];
+  const existingOaPairHashes = new Set();
+  const existingOaByOwnerName = new Set();
+  for (const r of rows) {
+    if (!isVpsLineGroupId(r.line_group_id)) {
+      if (r.pair_hash) existingOaPairHashes.add(`${r.nguoi_dung_id}|${r.pair_hash}`);
+      const nk = normalizePairGroupName(r.ten_nhom || "");
+      if (nk) existingOaByOwnerName.add(`${r.nguoi_dung_id}|${nk}`);
+    }
+  }
+
+  const unpairedVpsRows = rows.filter(r => {
+    if (!isVpsLineGroupId(r.line_group_id)) return false;
+    const nk = normalizePairGroupName(r.ten_nhom || "");
+    if (!nk) return false;
+    if (r.pair_hash && existingOaPairHashes.has(`${r.nguoi_dung_id}|${r.pair_hash}`)) return false;
+    if (existingOaByOwnerName.has(`${r.nguoi_dung_id}|${nk}`)) return false;
+    return true;
+  });
+  if (unpairedVpsRows.length === 0) return null;
+
+  const tenNhom = await getGroupName(env.LINE_CHANNEL_ACCESS_TOKEN, oaGroupId, "");
+  const normName = normalizePairGroupName(tenNhom);
+  if (!normName) return null;
+
+  const vpsCandidates = unpairedVpsRows.filter(r => normalizePairGroupName(r.ten_nhom || "") === normName);
+  if (vpsCandidates.length === 0) return null;
+
+  let chosen = null;
+  const distinctOwners = Array.from(new Set(vpsCandidates.map(c => String(c.nguoi_dung_id))));
+  if (distinctOwners.length === 1) {
+    chosen = vpsCandidates[0];
+  } else if (lineUserId) {
+    const adminLink = await db
+      .prepare("SELECT nguoi_dung_id FROM dmx_line_lien_ket WHERE line_user_id = ? LIMIT 1")
+      .bind(lineUserId)
+      .first()
+      .catch(() => null);
+    if (adminLink?.nguoi_dung_id) {
+      chosen = vpsCandidates.find(c => String(c.nguoi_dung_id) === String(adminLink.nguoi_dung_id)) || null;
+    }
+  }
+  if (!chosen) return null;
+
+  const isoNow = new Date().toISOString();
+  const pairHash = String(chosen.pair_hash || "").trim() || `auto:${chosen.line_group_id}`;
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO dmx_line_nhom (line_group_id, nguoi_dung_id, ten_nhom, dang_hoat_dong, pair_hash, ngay_tao, ngay_cap_nhat)
+         VALUES (?, ?, ?, 1, ?, ?, ?)
+         ON CONFLICT(line_group_id, nguoi_dung_id) DO UPDATE SET
+           ten_nhom = excluded.ten_nhom,
+           dang_hoat_dong = 1,
+           pair_hash = excluded.pair_hash,
+           ngay_cap_nhat = excluded.ngay_cap_nhat`
+      )
+      .bind(oaGroupId, String(chosen.nguoi_dung_id), String(tenNhom).slice(0, 120), pairHash, isoNow, isoNow),
+    db
+      .prepare("UPDATE dmx_line_nhom SET pair_hash = ? WHERE line_group_id = ? AND nguoi_dung_id = ? AND COALESCE(pair_hash, '') = ''")
+      .bind(pairHash, String(chosen.line_group_id), String(chosen.nguoi_dung_id)),
+    prepareBumpSyncMetaStmt(db, { sched: true, isoNow }),
+  ]);
+
+  return { nguoiDungId: String(chosen.nguoi_dung_id), tenNhom, paired: true };
+}
+
+async function isAdminSenderForGroupOA(env, lineUserId, groupId) {
+  if (!lineUserId) return false;
+  const db = getDb(env);
+  const link = await db
+    .prepare(
+      `SELECT l.nguoi_dung_id, u.username, u.la_admin
+       FROM dmx_line_lien_ket l
+       LEFT JOIN dmx_users u ON u.id = l.nguoi_dung_id
+       WHERE l.line_user_id = ? LIMIT 1`
+    )
+    .bind(lineUserId)
+    .first()
+    .catch(() => null);
+  if (!link?.nguoi_dung_id) return false;
+  if (Number(link.la_admin) === 1 || isRootSuperAdmin(link.username)) return true;
+  if (!groupId) return true;
+  const grp = await db
+    .prepare("SELECT nguoi_dung_id FROM dmx_line_nhom WHERE line_group_id = ? AND nguoi_dung_id = ? AND dang_hoat_dong = 1 LIMIT 1")
+    .bind(groupId, String(link.nguoi_dung_id))
+    .first()
+    .catch(() => null);
+  return Boolean(grp?.nguoi_dung_id);
+}
+
 async function handleLineEvent(event, env) {
   const sourceType = event.source?.type || "";
   const groupId = event.source?.groupId || event.source?.roomId || "";
   const lineUserId = event.source?.userId || "";
+
+  // Khi Bot OA mới được mời vào 1 nhóm ĐÃ gắn Bot VPS từ trước -> tự động liên kết luôn Bot OA (không làm xáo trộn nhóm cũ)
+  if (event.type === "join" && (sourceType === "group" || sourceType === "room") && groupId) {
+    await autoPairOaGroupFromExistingVps(env, groupId, lineUserId).catch(() => null);
+    return;
+  }
 
   if (event.type !== "message" || event.message?.type !== "text" || !event.replyToken) return;
 
@@ -2968,13 +3138,23 @@ async function handleLineEvent(event, env) {
   const command = normalizedRaw.toLowerCase();
 
   if (sourceType === "group" || sourceType === "room") {
-    // Bỏ qua `/gannhom <6 số>` để nhường hoàn toàn cho Bot VPS (gửi lịch + nhắc @tag).
-    // Chỉ gắn nhóm cho Bot OA khi gõ tường minh `/gannhomoa <6 số>` (dùng để tra cứu lệnh trong nhóm).
+    // 1. Gắn nhóm 1 lần duy nhất `/gannhom <6 số>` cho cả Bot OA và Bot VPS (mã OTP lấy từ App)
+    const matchGanNhomChung = /^(?:\/)?gannhom(?:vps)?\s+(\d{6})$/i.exec(rawCommand);
+    if (matchGanNhomChung && groupId) {
+      const report = await bindGroup(env, groupId, matchGanNhomChung[1], "", { viaUnifiedCommand: true });
+      if (report && !report.silent) {
+        await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, report);
+      }
+      return;
+    }
+
+    // Lệnh gắn riêng Bot OA tường minh `/gannhomoa <6 số>` (giữ tương thích)
     const matchGanNhomOa = /^(?:\/)?gannhomoa\s+(\d{6})$/i.exec(rawCommand);
     if (matchGanNhomOa && groupId) {
-      const tenNhom = await getGroupName(env.LINE_CHANNEL_ACCESS_TOKEN, groupId);
-      const report = await bindGroup(env, groupId, matchGanNhomOa[1], tenNhom);
-      await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, report);
+      const report = await bindGroup(env, groupId, matchGanNhomOa[1], "", { viaUnifiedCommand: false });
+      if (report && !report.silent) {
+        await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, report);
+      }
       return;
     }
 
@@ -3025,6 +3205,97 @@ async function handleLineEvent(event, env) {
       const staffReport = await handleStaffDirectMessageOA(env, rawCommand, lineUserId);
       if (staffReport) {
         await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, staffReport);
+      }
+      return;
+    }
+  }
+
+  const isSkOrMsnvCmd = /^(?:\/)?(?:sk|msnv)(?:\s+\S+)?$/i.test(rawCommand);
+  const isKnownGroupCmd =
+    rawCommand === "/" ||
+    isSkOrMsnvCmd ||
+    [
+      "menu", "help", "trogiup", "lenh", "ping", "id", "groupid",
+      "lienket", "taikhoan", "huyketnoi",
+      "tongquan", "doanhthu", "realtime", "luyke", "nhanvien",
+      "nvrealtime", "thidua", "suckhoe", "bieudo", "bieudorealtime",
+    ].includes(command);
+
+  if (!isKnownGroupCmd) return;
+
+  // Tự động ghép Bot OA cho các nhóm CŨ đã gắn Bot VPS trước đó (không cần gắn lại, không làm xáo trộn)
+  if ((sourceType === "group" || sourceType === "room") && groupId) {
+    await autoPairOaGroupFromExistingVps(env, groupId, lineUserId).catch(() => null);
+  }
+
+  // Trong nhóm LINE: Nhân viên gõ `sk` / `sk xxx` / `msnv xxx` -> gửi kết quả QUA TIN NHẮN RIÊNG (DM)
+  // và trả lời 1 dòng thông báo ngắn trong nhóm để mọi người biết Bot vẫn đang hoạt động.
+  // Admin gõ trong nhóm thì trả lời ngay trong nhóm như bình thường!
+  if ((sourceType === "group" || sourceType === "room") && groupId && isSkOrMsnvCmd) {
+    const isAdminInGroup = await isAdminSenderForGroupOA(env, lineUserId, groupId);
+    if (!isAdminInGroup) {
+      const parts = normalizedRaw.split(/\s+/);
+      const cmdKind = /^\/?msnv\b/i.test(rawCommand) ? "msnv" : "sk";
+      const argMa = (parts[1] || "").trim();
+      const memberProf =
+        (lineUserId && (await getGroupMemberProfileOA(env.LINE_CHANNEL_ACCESS_TOKEN, groupId, lineUserId))) ||
+        (lineUserId && (await getLineUserProfile(env.LINE_CHANNEL_ACCESS_TOKEN, lineUserId))) ||
+        null;
+      const dispName = memberProf?.displayName || "";
+      const staffMatch = lineUserId ? await findStaffForDirectMessageOA(env, lineUserId, dispName) : { status: "unlinked" };
+      const ownMa = staffMatch?.status === "matched" ? String(staffMatch.employee?.maNV || "").trim() : "";
+      const ownName = staffMatch?.status === "matched" ? String(staffMatch.employee?.hoTen || "").trim() : "";
+      const dispMsnv = normalizeMaNVOA(parseMemberNameAndMsnvOA(dispName)?.maNV || "");
+
+      let targetMa = argMa || ownMa || dispMsnv;
+      if (argMa) {
+        if (staffMatch?.status === "matched" && isArgForbiddenForStaffOA(argMa, staffMatch.employee, staffMatch.matches)) {
+          await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
+            text: "🔒 Để bảo mật số liệu cá nhân, bạn chỉ tra cứu được mã của chính mình (gõ sk hoặc sk <mã của bạn>).",
+          });
+          return;
+        }
+        const normArg = normalizeMaNVOA(argMa);
+        if (ownMa && normalizeMaNVOA(ownMa) !== normArg) {
+          await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
+            text: "🔒 Để bảo mật số liệu cá nhân, bạn chỉ tra cứu được mã của chính mình (gõ sk hoặc sk <mã của bạn>).",
+          });
+          return;
+        }
+        if (!ownMa && dispMsnv && dispMsnv !== normArg) {
+          await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
+            text: "🔒 Để bảo mật số liệu cá nhân, bạn chỉ tra cứu được đúng mã nhân viên của mình.",
+          });
+          return;
+        }
+      }
+
+      if (!targetMa) {
+        await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
+          text: "📩 Chưa nhận diện được MSNV của bạn. Hãy gõ sk <Mã NV> hoặc kết bạn & mở chat riêng với Bot OA nhé!",
+        });
+        return;
+      }
+
+      const personalReport = await loadDmxReport(env, cmdKind, lineUserId, "", targetMa, "", groupId);
+      if (!personalReport?.reportType) {
+        await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, personalReport);
+        return;
+      }
+      const resolvedName = ownName || String(personalReport.hoTen || "").trim();
+      const resolvedMa = String(personalReport.maNV || targetMa).trim();
+      const labelNV = resolvedName ? `${resolvedName} (${resolvedMa})` : `MSNV ${resolvedMa}`;
+      if (lineUserId) {
+        const pushed = await pushReport(env.LINE_CHANNEL_ACCESS_TOKEN, lineUserId, personalReport);
+        await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
+          text: pushed
+            ? `📩 Đã gửi kết quả Hồ sơ sức khỏe của ${labelNV} qua tin nhắn riêng (1:1 với Bot OA)!`
+            : `⚠️ Chưa gửi được qua tin nhắn riêng cho ${labelNV}. Hãy bấm kết bạn với Bot OA rồi gõ lại lệnh nhé!`,
+        });
+      } else {
+        await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
+          text: "📩 Vui lòng kết bạn và nhắn riêng 1:1 với Bot OA để nhận kết quả Hồ sơ sức khỏe.",
+        });
       }
       return;
     }
@@ -3289,6 +3560,39 @@ async function laySieuThiBaoCao(env, userId, storeIdYeuCau = "", lineGroupId = "
       .bind(lineGroupId, userId)
       .first();
     if (row?.sieu_thi_id) return String(row.sieu_thi_id);
+
+    // Nếu nhóm OA (C...) được ghép cặp với nhóm VPS (c...) có lịch gửi riêng -> lấy đúng siêu thị của nhóm VPS đó
+    if (!isVpsLineGroupId(lineGroupId)) {
+      await ensureLineBindPairColumns(db);
+      const oaRow = await db
+        .prepare("SELECT ten_nhom, COALESCE(pair_hash, '') AS pair_hash FROM dmx_line_nhom WHERE line_group_id = ? AND nguoi_dung_id = ? AND dang_hoat_dong = 1 LIMIT 1")
+        .bind(lineGroupId, userId)
+        .first()
+        .catch(() => null);
+      if (oaRow) {
+        const ph = String(oaRow.pair_hash || "").trim();
+        const nk = normalizePairGroupName(oaRow.ten_nhom || "");
+        const { results: userGroups } = await db
+          .prepare("SELECT line_group_id, ten_nhom, COALESCE(pair_hash, '') AS pair_hash FROM dmx_line_nhom WHERE nguoi_dung_id = ? AND dang_hoat_dong = 1")
+          .bind(userId)
+          .all()
+          .catch(() => ({ results: [] }));
+        const pairedVps = (userGroups || []).find(g => {
+          if (!isVpsLineGroupId(g.line_group_id)) return false;
+          if (ph && String(g.pair_hash || "").trim() === ph) return true;
+          if (nk && normalizePairGroupName(g.ten_nhom || "") === nk) return true;
+          return false;
+        });
+        if (pairedVps?.line_group_id) {
+          const vpsSched = await db
+            .prepare("SELECT sieu_thi_id FROM dmx_line_lich_gui WHERE line_group_id = ? AND nguoi_dung_id = ? AND dang_hoat_dong = 1 ORDER BY ngay_cap_nhat DESC LIMIT 1")
+            .bind(String(pairedVps.line_group_id), userId)
+            .first()
+            .catch(() => null);
+          if (vpsSched?.sieu_thi_id) return String(vpsSched.sieu_thi_id);
+        }
+      }
+    }
   }
   const profile = await db
     .prepare("SELECT sieu_thi_dang_chon FROM dmx_ho_so WHERE nguoi_dung_id = ? LIMIT 1")
@@ -3723,6 +4027,7 @@ async function taoBaoCaoBot(env, loai, userId, sieuThiId, maNV = "") {
         capNhatLuc,
         dataUpdatedAt,
         maNV: item.maNV,
+        hoTen: item.hoTen,
         tieuDe: `SỨC KHỎE ${item.hoTen.toUpperCase()} (${item.maNV})`,
         noiDung: [
           `SỨC KHỎE NHÂN VIÊN ${item.hoTen} (${item.maNV})`,
@@ -3846,6 +4151,8 @@ async function loadDmxReport(env, reportType, lineUserId = "", dmxUserId = "", m
       reportType: finalReportType,
       reportDate,
       updatedAt,
+      maNV: String(baoCao.maNV || ""),
+      hoTen: String(baoCao.hoTen || ""),
       imageVersion: [finalReportType, reportDate, updatedAt, updatedAt ? "" : urlAnhCuoi].join("|"),
     };
   } catch (error) {
@@ -3854,46 +4161,68 @@ async function loadDmxReport(env, reportType, lineUserId = "", dmxUserId = "", m
   }
 }
 
-async function bindGroup(env, groupId, ma, tenNhom) {
+async function bindGroup(env, groupId, ma, tenNhom, options = {}) {
+  const { viaUnifiedCommand = false } = options || {};
   try {
     const maSach = String(ma || "").replace(/\D/g, "");
     if (maSach.length !== 6 || !/^[CR][0-9a-f]{20,64}$/.test(groupId)) {
-      return { text: "Mã gắn nhóm hoặc mã nhóm LINE OA không hợp lệ." };
+      return viaUnifiedCommand ? { silent: true } : { text: "Mã gắn nhóm hoặc mã nhóm LINE OA không hợp lệ." };
     }
     const db = getDb(env);
+    await ensureLineBindPairColumns(db);
     const maHash = await sha256Hex(maSach);
     const isoNow = new Date().toISOString();
     const maGan = await db
-      .prepare("SELECT nguoi_dung_id FROM dmx_line_ma_gan_nhom WHERE ma_hash = ? AND het_han > ? LIMIT 1")
+      .prepare("SELECT nguoi_dung_id, COALESCE(da_gan_oa, 0) AS da_gan_oa, COALESCE(da_gan_vps, 0) AS da_gan_vps FROM dmx_line_ma_gan_nhom WHERE ma_hash = ? AND het_han > ? LIMIT 1")
       .bind(maHash, isoNow)
       .first();
     if (!maGan?.nguoi_dung_id) {
-      return { text: "Mã gắn nhóm không đúng hoặc đã hết hạn." };
+      return viaUnifiedCommand ? { silent: true } : { text: "Mã gắn nhóm không đúng hoặc đã hết hạn." };
+    }
+    if (Number(maGan.da_gan_oa) === 1 && viaUnifiedCommand) {
+      return { silent: true };
     }
     const botAllowed = await checkUserBotPermission(db, maGan.nguoi_dung_id);
     if (!botAllowed) {
-      return { text: `⛔ ${BOT_LINE_FORBIDDEN_MSG}` };
+      return viaUnifiedCommand ? { silent: true } : { text: `⛔ ${BOT_LINE_FORBIDDEN_MSG}` };
     }
+    const resolvedTenNhom = String(tenNhom || "").trim() || (await getGroupName(env.LINE_CHANNEL_ACCESS_TOKEN, groupId));
+    const vpsAlreadyBound = Number(maGan.da_gan_vps) === 1;
+    const otpStmt = !viaUnifiedCommand || vpsAlreadyBound
+      ? db.prepare("DELETE FROM dmx_line_ma_gan_nhom WHERE ma_hash = ?").bind(maHash)
+      : db.prepare("UPDATE dmx_line_ma_gan_nhom SET da_gan_oa = 1 WHERE ma_hash = ?").bind(maHash);
+
     await db.batch([
       db
         .prepare(
-          `INSERT INTO dmx_line_nhom (line_group_id, nguoi_dung_id, ten_nhom, dang_hoat_dong, ngay_tao, ngay_cap_nhat)
-           VALUES (?, ?, ?, 1, ?, ?)
+          `INSERT INTO dmx_line_nhom (line_group_id, nguoi_dung_id, ten_nhom, dang_hoat_dong, pair_hash, ngay_tao, ngay_cap_nhat)
+           VALUES (?, ?, ?, 1, ?, ?, ?)
            ON CONFLICT(line_group_id, nguoi_dung_id) DO UPDATE SET
              ten_nhom = excluded.ten_nhom,
              dang_hoat_dong = 1,
+             pair_hash = excluded.pair_hash,
              ngay_cap_nhat = excluded.ngay_cap_nhat`
         )
-        .bind(groupId, maGan.nguoi_dung_id, String(tenNhom || "Nhóm LINE").slice(0, 120), isoNow, isoNow),
-      db.prepare("DELETE FROM dmx_line_ma_gan_nhom WHERE ma_hash = ?").bind(maHash),
+        .bind(groupId, maGan.nguoi_dung_id, resolvedTenNhom.slice(0, 120), maHash, isoNow, isoNow),
+      otpStmt,
       prepareBumpSyncMetaStmt(db, { sched: true, isoNow }),
     ]);
+
+    if (viaUnifiedCommand && !vpsAlreadyBound) {
+      // Nhường Bot VPS (chạy chậm hơn ~2-8 giây) gửi 1 tin xác nhận gộp duy nhất cho cả 2 bot
+      return { silent: true };
+    }
+    if (viaUnifiedCommand && vpsAlreadyBound) {
+      return {
+        text: `✅ Đã gắn nhóm “${resolvedTenNhom}” thành công cho cả Bot VPS (lịch gửi ảnh & nhắc @tag) và Bot OA (tra cứu lệnh & SK cá nhân).`,
+      };
+    }
     return {
-      text: `Đã gắn nhóm “${tenNhom}” cho Bot OA (chỉ tra cứu lệnh menu, doanhthu, realtime...). Gửi lịch & nhắc @tag chạy trên Bot VPS (dùng lệnh /gannhom MÃ).`,
+      text: `✅ Đã gắn nhóm “${resolvedTenNhom}” cho Bot OA (tra cứu lệnh & SK cá nhân).`,
     };
   } catch (error) {
     console.error("Bind group error", error);
-    return { text: "Không kết nối được cơ sở dữ liệu khi gắn nhóm. Vui lòng thử lại." };
+    return viaUnifiedCommand ? { silent: true } : { text: "Không kết nối được cơ sở dữ liệu khi gắn nhóm. Vui lòng thử lại." };
   }
 }
 
@@ -3903,9 +4232,9 @@ async function getGroupName(accessToken, groupId, fallbackName = "Nhóm LINE") {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     const data = await response.json();
-    return response.ok && data.groupName ? String(data.groupName) : (fallbackName || "Nhóm LINE");
+    return response.ok && data.groupName ? String(data.groupName) : fallbackName;
   } catch {
-    return fallbackName || "Nhóm LINE";
+    return fallbackName;
   }
 }
 
@@ -3993,8 +4322,7 @@ function commandMenuReport() {
       "• Chọn nút gợi ý bên dưới hoặc gõ trực tiếp tên lệnh (không cần dấu /):",
       "• Ảnh sức khỏe 1 NV: sk MÃ_NV (VD: sk 116719)",
       "• Chi tiết chữ + ảnh 1 NV: msnv MÃ_NV (VD: msnv 116719)",
-      "• Gắn nhóm gửi lịch & nhắc @tag (Bot VPS): /gannhom MÃ_6_SỐ",
-      "• Gắn nhóm tra cứu lệnh (Bot OA): /gannhomoa MÃ_6_SỐ",
+      "• Gắn nhóm 1 lần cho cả Bot VPS & Bot OA: /gannhom MÃ_6_SỐ (lấy mã trong App)",
     ].join("\n"),
     quickReply: {
       items: commands.map(([label, text]) => ({
@@ -4557,6 +4885,7 @@ async function handleVpsApi(request, env, url) {
 
     // 6. Gắn nhóm Bot VPS bằng mã OTP 6 số
     if (method === "POST" && path === "/api/vps/group-bind") {
+      await ensureLineBindPairColumns(db);
       const body = await request.json().catch(() => ({}));
       const maHash = String(body?.ma_hash || "").trim();
       const lineGroupId = String(body?.line_group_id || "").trim();
@@ -4566,7 +4895,7 @@ async function handleVpsApi(request, env, url) {
       }
       const isoNow = new Date().toISOString();
       const maGan = await db
-        .prepare("SELECT nguoi_dung_id FROM dmx_line_ma_gan_nhom WHERE ma_hash = ? AND het_han > ? LIMIT 1")
+        .prepare("SELECT nguoi_dung_id, COALESCE(da_gan_oa, 0) AS da_gan_oa, COALESCE(da_gan_vps, 0) AS da_gan_vps FROM dmx_line_ma_gan_nhom WHERE ma_hash = ? AND het_han > ? LIMIT 1")
         .bind(maHash, isoNow)
         .first();
       if (!maGan?.nguoi_dung_id) {
@@ -4576,21 +4905,109 @@ async function handleVpsApi(request, env, url) {
       if (!botAllowed) {
         return jsonResponse({ loi: BOT_LINE_FORBIDDEN_MSG }, 403);
       }
+      const oaAlreadyBound = Number(maGan.da_gan_oa) === 1;
+      const otpStmt = oaAlreadyBound
+        ? db.prepare("DELETE FROM dmx_line_ma_gan_nhom WHERE ma_hash = ?").bind(maHash)
+        : db.prepare("UPDATE dmx_line_ma_gan_nhom SET da_gan_vps = 1 WHERE ma_hash = ?").bind(maHash);
+
       await db.batch([
         db
           .prepare(
-            `INSERT INTO dmx_line_nhom (line_group_id, nguoi_dung_id, ten_nhom, dang_hoat_dong, ngay_tao, ngay_cap_nhat)
-             VALUES (?, ?, ?, 1, ?, ?)
+            `INSERT INTO dmx_line_nhom (line_group_id, nguoi_dung_id, ten_nhom, dang_hoat_dong, pair_hash, ngay_tao, ngay_cap_nhat)
+             VALUES (?, ?, ?, 1, ?, ?, ?)
              ON CONFLICT(line_group_id, nguoi_dung_id) DO UPDATE SET
                ten_nhom = excluded.ten_nhom,
                dang_hoat_dong = 1,
+               pair_hash = excluded.pair_hash,
                ngay_cap_nhat = excluded.ngay_cap_nhat`
           )
-          .bind(lineGroupId, maGan.nguoi_dung_id, tenNhom, isoNow, isoNow),
-        db.prepare("DELETE FROM dmx_line_ma_gan_nhom WHERE ma_hash = ?").bind(maHash),
+          .bind(lineGroupId, maGan.nguoi_dung_id, tenNhom, maHash, isoNow, isoNow),
+        otpStmt,
         prepareBumpSyncMetaStmt(db, { sched: true, isoNow }),
       ]);
-      return jsonResponse({ ok: true, nguoi_dung_id: String(maGan.nguoi_dung_id) });
+      return jsonResponse({
+        ok: true,
+        nguoi_dung_id: String(maGan.nguoi_dung_id),
+        oa_bound: oaAlreadyBound,
+      });
+    }
+
+    // 6a-bis. Tự động gắn Bot VPS cho nhóm CŨ đã gắn Bot OA trước đó (không cần gắn lại, không làm xáo trộn)
+    if (method === "POST" && path === "/api/vps/auto-pair-group") {
+      await ensureLineBindPairColumns(db);
+      const body = await request.json().catch(() => ({}));
+      const lineGroupId = String(body?.line_group_id || "").trim();
+      const tenNhom = String(body?.ten_nhom || "").trim().slice(0, 120);
+      if (!lineGroupId || !isVpsLineGroupId(lineGroupId) || !tenNhom) {
+        return jsonResponse({ ok: true, paired: false });
+      }
+      const existing = await db
+        .prepare("SELECT nguoi_dung_id FROM dmx_line_nhom WHERE line_group_id = ? AND dang_hoat_dong = 1 LIMIT 1")
+        .bind(lineGroupId)
+        .first();
+      if (existing?.nguoi_dung_id) {
+        return jsonResponse({ ok: true, paired: false, already: true, nguoi_dung_id: String(existing.nguoi_dung_id) });
+      }
+
+      const normName = normalizePairGroupName(tenNhom);
+      if (!normName) return jsonResponse({ ok: true, paired: false });
+
+      const { results: allActive } = await db
+        .prepare(
+          `SELECT n.line_group_id, n.nguoi_dung_id, n.ten_nhom, COALESCE(n.pair_hash, '') AS pair_hash
+           FROM dmx_line_nhom n
+           INNER JOIN dmx_users u ON u.id = n.nguoi_dung_id
+           WHERE n.dang_hoat_dong = 1
+             AND u.is_active = 1
+             AND (u.cho_dung_bot = 1 OR u.username = ?)`
+        )
+        .bind(DMX_ROOT_ADMIN)
+        .all();
+
+      const rows = Array.isArray(allActive) ? allActive : [];
+      const existingVpsPairs = new Set();
+      const existingVpsByOwnerName = new Set();
+      for (const r of rows) {
+        if (isVpsLineGroupId(r.line_group_id)) {
+          if (r.pair_hash) existingVpsPairs.add(`${r.nguoi_dung_id}|${r.pair_hash}`);
+          const nk = normalizePairGroupName(r.ten_nhom || "");
+          if (nk) existingVpsByOwnerName.add(`${r.nguoi_dung_id}|${nk}`);
+        }
+      }
+
+      const oaCandidates = rows.filter(r => {
+        if (isVpsLineGroupId(r.line_group_id)) return false;
+        if (normalizePairGroupName(r.ten_nhom || "") !== normName) return false;
+        if (r.pair_hash && existingVpsPairs.has(`${r.nguoi_dung_id}|${r.pair_hash}`)) return false;
+        if (existingVpsByOwnerName.has(`${r.nguoi_dung_id}|${normName}`)) return false;
+        return true;
+      });
+      const distinctOwners = Array.from(new Set(oaCandidates.map(c => String(c.nguoi_dung_id))));
+      if (distinctOwners.length !== 1) {
+        return jsonResponse({ ok: true, paired: false });
+      }
+
+      const chosen = oaCandidates[0];
+      const isoNow = new Date().toISOString();
+      const pairHash = String(chosen.pair_hash || "").trim() || `auto:${lineGroupId}`;
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO dmx_line_nhom (line_group_id, nguoi_dung_id, ten_nhom, dang_hoat_dong, pair_hash, ngay_tao, ngay_cap_nhat)
+             VALUES (?, ?, ?, 1, ?, ?, ?)
+             ON CONFLICT(line_group_id, nguoi_dung_id) DO UPDATE SET
+               ten_nhom = excluded.ten_nhom,
+               dang_hoat_dong = 1,
+               pair_hash = excluded.pair_hash,
+               ngay_cap_nhat = excluded.ngay_cap_nhat`
+          )
+          .bind(lineGroupId, String(chosen.nguoi_dung_id), tenNhom, pairHash, isoNow, isoNow),
+        db
+          .prepare("UPDATE dmx_line_nhom SET pair_hash = ? WHERE line_group_id = ? AND nguoi_dung_id = ? AND COALESCE(pair_hash, '') = ''")
+          .bind(pairHash, String(chosen.line_group_id), String(chosen.nguoi_dung_id)),
+        prepareBumpSyncMetaStmt(db, { sched: true, isoNow }),
+      ]);
+      return jsonResponse({ ok: true, paired: true, nguoi_dung_id: String(chosen.nguoi_dung_id) });
     }
 
     // 6b. Bot VPS nhờ Bot OA gửi riêng danh sách ID + MSNV cho Admin (sau lệnh /layid trong nhóm)
@@ -5760,10 +6177,11 @@ async function handleDmxApi(request, env, url, ctx = null) {
       const maHash = await sha256Hex(ma);
       const isoNow = new Date().toISOString();
       const hetHan = new Date(Date.now() + soPhut * 60_000).toISOString();
+      await ensureLineBindPairColumns(db);
       await db.batch([
         db.prepare("DELETE FROM dmx_line_ma_gan_nhom WHERE nguoi_dung_id = ?").bind(user.id),
         db
-          .prepare("INSERT INTO dmx_line_ma_gan_nhom (ma_hash, nguoi_dung_id, het_han, ngay_tao) VALUES (?, ?, ?, ?)")
+          .prepare("INSERT INTO dmx_line_ma_gan_nhom (ma_hash, nguoi_dung_id, het_han, ngay_tao, da_gan_oa, da_gan_vps) VALUES (?, ?, ?, ?, 0, 0)")
           .bind(maHash, user.id, hetHan, isoNow),
       ]);
       return jsonResponse({ ok: true, ma, soPhut });
@@ -5777,9 +6195,10 @@ async function handleDmxApi(request, env, url, ctx = null) {
       }
       const { sieuThiId, ownerUserId } = storeAccess;
       const db = getDb(env);
+      await ensureLineBindPairColumns(db);
       const [nhomRes, lichRes] = await Promise.all([
         db
-          .prepare("SELECT line_group_id, ten_nhom, dang_hoat_dong FROM dmx_line_nhom WHERE nguoi_dung_id = ? ORDER BY ngay_tao ASC")
+          .prepare("SELECT line_group_id, ten_nhom, dang_hoat_dong, COALESCE(pair_hash, '') AS pair_hash FROM dmx_line_nhom WHERE nguoi_dung_id = ? ORDER BY ngay_tao ASC")
           .bind(ownerUserId)
           .all(),
         db
@@ -5787,7 +6206,17 @@ async function handleDmxApi(request, env, url, ctx = null) {
           .bind(ownerUserId, sieuThiId)
           .all(),
       ]);
-      const dsNhomVps = (nhomRes?.results || []).filter(item => isVpsLineGroupId(item.line_group_id));
+      const allOwnerGroups = nhomRes?.results || [];
+      const oaPairSet = new Set();
+      const oaNameSet = new Set();
+      for (const g of allOwnerGroups) {
+        if (!isVpsLineGroupId(g.line_group_id) && Number(g.dang_hoat_dong) === 1) {
+          if (g.pair_hash) oaPairSet.add(String(g.pair_hash));
+          const nk = normalizePairGroupName(g.ten_nhom || "");
+          if (nk) oaNameSet.add(nk);
+        }
+      }
+      const dsNhomVps = allOwnerGroups.filter(item => isVpsLineGroupId(item.line_group_id));
       const dsLichVps = (lichRes?.results || [])
         .filter(item => isVpsLineGroupId(item.line_group_id))
         .map(item => ({
@@ -5819,10 +6248,14 @@ async function handleDmxApi(request, env, url, ctx = null) {
       }
       const nhom = dsNhomVps.map(item => {
         const ch = mapCauHinh.get(String(item.line_group_id));
+        const ph = String(item.pair_hash || "").trim();
+        const nk = normalizePairGroupName(item.ten_nhom || "");
+        const daGanOa = Boolean((ph && oaPairSet.has(ph)) || (nk && oaNameSet.has(nk)));
         return {
           line_group_id: item.line_group_id,
           ten_nhom: item.ten_nhom,
           dang_hoat_dong: Number(item.dang_hoat_dong) === 1,
+          da_gan_oa: daGanOa,
           bat_nhac_phan_hoi: ch ? ch.bat : false,
           so_phut_cho: ch ? ch.phut : 30,
         };

@@ -2734,3 +2734,296 @@ test("VPS AI Reports Queue: 07:30 Morning Briefing + Executive Secretary enqueue
     globalThis.fetch = oldFetch;
   }
 });
+
+test("Unified 1-command /gannhom binds both Bot OA & Bot VPS, auto-pairs existing groups without disruption, and enforces group sk DM vs Admin reply-in-group", async () => {
+  const DB = createTestD1();
+  const LINE_SECRET = "line-secret-unified-pair-2026";
+  const VPS_SECRET = "vps-secret-unified-pair-2026";
+  const env = {
+    DB,
+    JWT_SECRET,
+    DMX_ADMIN_INIT_PASS: "Admin#2026",
+    LINE_CHANNEL_SECRET: LINE_SECRET,
+    LINE_CHANNEL_ACCESS_TOKEN: "line-token-unified-pair",
+    VPS_R2_UPLOAD_SECRET: VPS_SECRET,
+  };
+  const admin = (await loginAs(env, "duongnt", "Admin#2026")).data;
+  const storesRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/stores", {
+      method: "GET",
+      headers: { Authorization: `Bearer ${admin.access_token}` },
+    }),
+    env,
+    {}
+  );
+  const storeId = (await storesRes.json()).sieuThi[0].id;
+  const todayVN = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+  const nowIso = new Date().toISOString();
+
+  await DB.batch([
+    DB.prepare("UPDATE dmx_sieu_thi SET cai_dat = ?, ngay_cap_nhat = ? WHERE id = ?").bind(
+      JSON.stringify({
+        danhSachNhanVien: [
+          { maNV: "285688", hoTen: "Lê Tuấn", lineUserId: "U_EMP_TUAN" },
+          { maNV: "54453", hoTen: "Nguyễn An", lineUserId: "U_EMP_AN" },
+        ],
+      }),
+      nowIso,
+      storeId
+    ),
+    DB.prepare("INSERT INTO dmx_line_lien_ket VALUES ('U_ADMIN_LINE', ?, ?, ?)").bind(admin.user_id, nowIso, nowIso),
+    DB.prepare("INSERT INTO dmx_du_lieu_ngay (nguoi_dung_id, sieu_thi_id, ngay, du_lieu, ngay_tao, ngay_cap_nhat) VALUES (?, ?, ?, ?, ?, ?)").bind(
+      admin.user_id,
+      storeId,
+      todayVN,
+      JSON.stringify({
+        capNhatLuc: "14:00 20/12",
+        doanhThu: { doanhThuQuyDoi: 500, targetQuyDoi: 1000 },
+        danhSachThiDua: [{ tenNganhHang: "Tivi", thucHien: 100, target: 100 }],
+        doanhThuNhanVien: [
+          { maNV: "285688", hoTen: "Lê Tuấn", doanhThuQD: 82, soLuong: 7, phanTramQuyDoi: 12 },
+          { maNV: "54453", hoTen: "Nguyễn An", doanhThuQD: 65, soLuong: 5, phanTramQuyDoi: 10 },
+        ],
+        thiDuaNhanVien: {
+          "TIVI": { "285688": 110, "54453": 90 },
+        },
+      }),
+      nowIso,
+      nowIso
+    ),
+    // Nhóm cũ #1: Đã gắn Bot VPS trước đó (chưa gắn Bot OA)
+    DB.prepare("INSERT INTO dmx_line_nhom (line_group_id, nguoi_dung_id, ten_nhom, dang_hoat_dong, ngay_tao, ngay_cap_nhat) VALUES (?, ?, ?, 1, ?, ?)").bind(
+      "c22222222222222222222222222222222",
+      admin.user_id,
+      "Nhóm ĐMX 275 Cũ VPS",
+      nowIso,
+      nowIso
+    ),
+    // Nhóm cũ #2: Đã gắn Bot OA trước đó (chưa gắn Bot VPS)
+    DB.prepare("INSERT INTO dmx_line_nhom (line_group_id, nguoi_dung_id, ten_nhom, dang_hoat_dong, ngay_tao, ngay_cap_nhat) VALUES (?, ?, ?, 1, ?, ?)").bind(
+      "C33333333333333333333333333333333",
+      admin.user_id,
+      "Nhóm ĐMX 275 Cũ OA",
+      nowIso,
+      nowIso
+    ),
+  ]);
+
+  const replies = [];
+  const pushes = [];
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (input, options = {}) => {
+    const u = new URL(typeof input === "string" ? input : input.url);
+    if (u.hostname === "api.line.me" && u.pathname.endsWith("/reply")) {
+      replies.push(JSON.parse(options.body));
+      return Response.json({});
+    }
+    if (u.hostname === "api.line.me" && u.pathname.endsWith("/push")) {
+      pushes.push(JSON.parse(options.body));
+      return Response.json({});
+    }
+    if (u.hostname === "api.line.me" && u.pathname === "/v2/bot/group/C11111111111111111111111111111111/summary") {
+      return Response.json({ groupId: "C11111111111111111111111111111111", groupName: "Nhóm ĐMX Mới 1 Lần" });
+    }
+    if (u.hostname === "api.line.me" && u.pathname === "/v2/bot/group/C22222222222222222222222222222222/summary") {
+      return Response.json({ groupId: "C22222222222222222222222222222222", groupName: "Nhóm ĐMX 275 Cũ VPS" });
+    }
+    if (u.hostname === "api.line.me" && u.pathname.includes("/member/U_EMP_TUAN")) {
+      return Response.json({ userId: "U_EMP_TUAN", displayName: "Lê Tuấn - 285688" });
+    }
+    throw new Error(`Unexpected external fetch: ${u.toString()}`);
+  };
+
+  try {
+    // 1. Tạo 1 mã OTP từ App
+    const codeRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/line/group-code", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${admin.access_token}` },
+      }),
+      env,
+      {}
+    );
+    assert.equal(codeRes.status, 200);
+    const { ma } = await codeRes.json();
+    assert.match(ma, /^\d{6}$/);
+
+    // 2. Bot OA nhận /gannhom <ma> -> gắn C111... im lặng (giữ OTP cho Bot VPS)
+    const bindOaBody = JSON.stringify({
+      events: [
+        {
+          type: "message",
+          replyToken: "rt-bind-oa",
+          source: { type: "group", groupId: "C11111111111111111111111111111111", userId: "U_ADMIN_LINE" },
+          message: { type: "text", text: `/gannhom ${ma}` },
+        },
+      ],
+    });
+    const tasks1 = [];
+    const wh1 = await worker.fetch(
+      new Request("https://dmx-line-bot.example/webhook", {
+        method: "POST",
+        headers: { "x-line-signature": await signLineBody(bindOaBody, LINE_SECRET) },
+        body: bindOaBody,
+      }),
+      env,
+      { waitUntil: (p) => tasks1.push(p) }
+    );
+    assert.equal(wh1.status, 200);
+    await Promise.all(tasks1);
+    assert.equal(replies.length, 0); // Nhường Bot VPS gửi 1 tin xác nhận gộp duy nhất
+
+    // 3. Bot VPS gọi /api/vps/group-bind bằng cùng OTP -> trả oa_bound: true & xóa OTP
+    const hashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ma));
+    const maHash = Array.from(new Uint8Array(hashBuf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    const vpsBindRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/vps/group-bind", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${VPS_SECRET}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ma_hash: maHash,
+          line_group_id: "c11111111111111111111111111111111",
+          ten_nhom: "Nhóm ĐMX Mới 1 Lần",
+        }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(vpsBindRes.status, 200);
+    const vpsBindJson = await vpsBindRes.json();
+    assert.equal(vpsBindJson.ok, true);
+    assert.equal(vpsBindJson.oa_bound, true);
+
+    const otpRemain = await DB.prepare("SELECT ma_hash FROM dmx_line_ma_gan_nhom WHERE ma_hash = ?").bind(maHash).first();
+    assert.equal(otpRemain, null);
+
+    // 4. Tự động ghép nhóm CŨ #1 (VPS đã gắn -> OA mới join / nhận sự kiện)
+    const joinOaBody = JSON.stringify({
+      events: [
+        {
+          type: "join",
+          source: { type: "group", groupId: "C22222222222222222222222222222222" },
+        },
+      ],
+    });
+    const tasks2 = [];
+    await worker.fetch(
+      new Request("https://dmx-line-bot.example/webhook", {
+        method: "POST",
+        headers: { "x-line-signature": await signLineBody(joinOaBody, LINE_SECRET) },
+        body: joinOaBody,
+      }),
+      env,
+      { waitUntil: (p) => tasks2.push(p) }
+    );
+    await Promise.all(tasks2);
+    const autoPairedOaRow = await DB.prepare("SELECT line_group_id, nguoi_dung_id, pair_hash FROM dmx_line_nhom WHERE line_group_id = ?")
+      .bind("C22222222222222222222222222222222")
+      .first();
+    assert.equal(autoPairedOaRow?.nguoi_dung_id, admin.user_id);
+    assert.ok(autoPairedOaRow?.pair_hash);
+
+    // 5. Tự động ghép nhóm CŨ #2 (OA đã gắn -> VPS gọi /api/vps/auto-pair-group)
+    const vpsAutoRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/vps/auto-pair-group", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${VPS_SECRET}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          line_group_id: "c33333333333333333333333333333333",
+          ten_nhom: "Nhóm ĐMX 275 Cũ OA",
+        }),
+      }),
+      env,
+      {}
+    );
+    assert.equal(vpsAutoRes.status, 200);
+    const vpsAutoJson = await vpsAutoRes.json();
+    assert.equal(vpsAutoJson.paired, true);
+    assert.equal(vpsAutoJson.nguoi_dung_id, admin.user_id);
+
+    // 6. Kiểm tra /api/vps/poll & /api/dmx/line/config đều phản ánh cả 3 nhóm đã ghép song song (oa_linked / da_gan_oa = true)
+    const pollRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/vps/poll?data_ver=0&sched_ver=0", {
+        method: "GET",
+        headers: { Authorization: `Bearer ${VPS_SECRET}` },
+      }),
+      env,
+      {}
+    );
+    const pollJson = await pollRes.json();
+    for (const vpsGid of ["c11111111111111111111111111111111", "c22222222222222222222222222222222", "c33333333333333333333333333333333"]) {
+      const grp = pollJson.groups.find((g) => g.line_group_id === vpsGid);
+      assert.ok(grp, `Expected ${vpsGid} in /api/vps/poll`);
+      assert.equal(grp.oa_linked, true, `Expected oa_linked=true for ${vpsGid}`);
+    }
+
+    const cfgRes = await worker.fetch(
+      new Request("https://dmx-line-bot.example/api/dmx/line/config", {
+        method: "GET",
+        headers: { Authorization: `Bearer ${admin.access_token}` },
+      }),
+      env,
+      {}
+    );
+    const cfgJson = await cfgRes.json();
+    assert.equal(cfgJson.nhom.length, 3);
+    assert.ok(cfgJson.nhom.every((g) => g.da_gan_oa === true));
+
+    // 7. Trong nhóm: Nhân viên gõ sk 285688 -> đẩy kết quả qua DM (/push) + thông báo 1 dòng trong nhóm; gõ sk 54453 -> bị chặn bảo mật; Admin gõ sk 54453 -> trả thẳng trong nhóm!
+    const groupCmdBody = JSON.stringify({
+      events: [
+        {
+          type: "message",
+          replyToken: "rt-emp-self",
+          source: { type: "group", groupId: "C11111111111111111111111111111111", userId: "U_EMP_TUAN" },
+          message: { type: "text", text: "sk 285688" },
+        },
+        {
+          type: "message",
+          replyToken: "rt-emp-other",
+          source: { type: "group", groupId: "C11111111111111111111111111111111", userId: "U_EMP_TUAN" },
+          message: { type: "text", text: "sk 54453" },
+        },
+        {
+          type: "message",
+          replyToken: "rt-admin-grp",
+          source: { type: "group", groupId: "C11111111111111111111111111111111", userId: "U_ADMIN_LINE" },
+          message: { type: "text", text: "sk 54453" },
+        },
+      ],
+    });
+    const tasks3 = [];
+    await worker.fetch(
+      new Request("https://dmx-line-bot.example/webhook", {
+        method: "POST",
+        headers: { "x-line-signature": await signLineBody(groupCmdBody, LINE_SECRET) },
+        body: groupCmdBody,
+      }),
+      env,
+      { waitUntil: (p) => tasks3.push(p) }
+    );
+    await Promise.all(tasks3);
+
+    // Nhân viên tự gõ sk 285688: push riêng tới U_EMP_TUAN, trong nhóm chỉ hiện 1 dòng thông báo
+    assert.equal(pushes.length, 1);
+    assert.equal(pushes[0].to, "U_EMP_TUAN");
+    assert.match(pushes[0].messages[0].text, /SỨC KHỎE NHÂN VIÊN Lê Tuấn \(285688\)/);
+
+    const rEmpSelf = replies.find((r) => r.replyToken === "rt-emp-self");
+    assert.ok(rEmpSelf);
+    assert.match(rEmpSelf.messages[0].text, /Đã gửi kết quả Hồ sơ sức khỏe của Lê Tuấn \(285688\) qua tin nhắn riêng/);
+    assert.doesNotMatch(rEmpSelf.messages[0].text, /DT QĐ/);
+
+    // Nhân viên gõ mã người khác -> chặn
+    const rEmpOther = replies.find((r) => r.replyToken === "rt-emp-other");
+    assert.ok(rEmpOther);
+    assert.match(rEmpOther.messages[0].text, /bảo mật số liệu cá nhân/i);
+
+    // Admin gõ sk 54453 trong nhóm -> trả thẳng kết quả trong nhóm
+    const rAdminGrp = replies.find((r) => r.replyToken === "rt-admin-grp");
+    assert.ok(rAdminGrp);
+    assert.match(rAdminGrp.messages[0].text, /SỨC KHỎE NHÂN VIÊN Nguyễn An \(54453\)/);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});

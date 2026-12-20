@@ -903,6 +903,8 @@ let cachedGroups = [];
 let cachedStores = [];
 let currentGroupStoreMap = new Map();
 const warnedEmptyMessageBox = new Set();
+const autoPairAttemptedAt = new Map(); // groupMidLower -> timestamp
+const AUTO_PAIR_RETRY_MS = 30 * 60_000;
 const commandDatasetCache = new Map(); // storeKey -> { dataset, expiresAt, dataVer }
 const COMMAND_DATASET_TTL_MS = 60_000;
 
@@ -917,6 +919,7 @@ function buildGroupStoreMap(groups, schedules) {
       nguoiDungId: uid,
       sieuThiId: sid,
       tenNhom: String(g?.ten_nhom || "").trim(),
+      oaLinked: Boolean(g?.oa_linked),
     });
   }
   // Dự phòng từ lịch gửi nếu Worker chưa cập nhật trả về `groups`
@@ -931,6 +934,7 @@ function buildGroupStoreMap(groups, schedules) {
         nguoiDungId: uid,
         sieuThiId: sid,
         tenNhom: String(s?.dmx_line_nhom?.ten_nhom || "").trim(),
+        oaLinked: false,
       });
     }
   }
@@ -1487,7 +1491,10 @@ async function scanChatMessages(chat, reminderConfig, groupStoreInfo, stateChang
     const senderMid = String(message.from?.id || message.raw?.from || (message.isMyMessage ? botMid : "")).trim();
     const isSelfBinder = Boolean(message.isMyMessage || (botMid && senderMid === botMid));
     try {
-      const { nguoiDungId } = await ganNhom(match[1], chat.mid, chat.name);
+      const { nguoiDungId, oaBound } = await ganNhom(match[1], chat.mid, chat.name);
+      if (oaBound && groupStoreInfo) {
+        groupStoreInfo.oaLinked = true;
+      }
       const getName = senderMid ? await resolveContactNames([senderMid]) : () => "";
       const binderName = senderMid ? getName(senderMid) : "";
       if (senderMid) {
@@ -1501,7 +1508,12 @@ async function scanChatMessages(chat, reminderConfig, groupStoreInfo, stateChang
         warnedMissingBinder.delete(chat.mid.toLowerCase());
         stateChangedRef.dirty = true;
       }
-      await sendTextToTarget(chat.mid, "Gắn nhóm thành công");
+      await sendTextToTarget(
+        chat.mid,
+        oaBound
+          ? `✅ Đã gắn nhóm “${chat.name}” thành công cho cả Bot VPS (lịch gửi ảnh & nhắc @tag) và Bot OA (tra cứu lệnh & SK cá nhân).`
+          : "Gắn nhóm thành công"
+      );
       const dmTarget = resolvePrivateReportTarget(senderMid, chat.mid);
       if (dmTarget && (!/^u/i.test(dmTarget) || (await isLineFriendMid(dmTarget)))) {
         await sendTextToTarget(
@@ -1551,6 +1563,10 @@ async function scanChatMessages(chat, reminderConfig, groupStoreInfo, stateChang
         const text = String(message.text || "").trim();
         const parsedCmd = parseStaffCommand(text);
         if (!parsedCmd) continue;
+        // Phần C: Khi nhóm đã có Bot OA liên kết song song, Bot VPS nhường toàn bộ lệnh tra cứu (sk/dt/rt/menu...) cho Bot OA để không trả trùng; chỉ giữ lại /layid để hỗ trợ Admin lấy ID thành viên nhóm.
+        if (groupStoreInfo?.oaLinked && parsedCmd.kind !== "list_member_ids") {
+          continue;
+        }
         const senderMid = String(message.from?.id || message.raw?.from || (message.isMyMessage ? botMid : "")).trim();
         if (!senderMid) continue;
         await handleStaffInteractiveCommand({ chat, senderMid, parsedCmd, groupStoreInfo });
@@ -1893,8 +1909,26 @@ async function runSingleTick() {
 
   // 1. Quét tin nhắn mọi nhóm mỗi 10s để nhận /gannhom, lệnh cá nhân nhân viên (/sk, /dt, /rt, /myid), /chuatraloi và theo dõi @tag tức thì
   for (const chat of chats) {
-    const cfg = reminderConfigs.get(chat.mid.toLowerCase());
-    const groupStoreInfo = groupStoreMap.get(chat.mid.toLowerCase()) || null;
+    const groupKeyLower = chat.mid.toLowerCase();
+    const cfg = reminderConfigs.get(groupKeyLower);
+    const groupStoreInfo = groupStoreMap.get(groupKeyLower) || null;
+    // Tự động ghép Bot VPS cho nhóm CŨ đã gắn Bot OA từ trước (không cần gắn lại, không làm xáo trộn)
+    if (
+      !groupStoreInfo &&
+      isVpsLineGroupId(chat.mid) &&
+      String(chat.name || "").trim() &&
+      typeof vpsApi.vpsAutoPairGroup === "function"
+    ) {
+      const lastTry = autoPairAttemptedAt.get(groupKeyLower) || 0;
+      if (Date.now() - lastTry >= AUTO_PAIR_RETRY_MS) {
+        autoPairAttemptedAt.set(groupKeyLower, Date.now());
+        const pairRes = await vpsApi.vpsAutoPairGroup({ lineGroupId: chat.mid, tenNhom: chat.name }).catch(() => null);
+        if (pairRes?.paired) {
+          autoPairAttemptedAt.delete(groupKeyLower);
+          console.log(`AUTO_PAIRED_VPS_GROUP=${chat.mid} name=${chat.name}`);
+        }
+      }
+    }
     try {
       await scanChatMessages(chat, cfg, groupStoreInfo, stateChangedRef);
       warnedEmptyMessageBox.delete(chat.mid);
