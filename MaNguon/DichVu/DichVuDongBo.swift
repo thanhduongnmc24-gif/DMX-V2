@@ -410,8 +410,16 @@ final class DichVuDongBo {
     private var maLanTaiDuLieu = UUID()
     private var daXacMinhPhienTrongLanMo: Bool = false
 
+    private static let khoaCacheDanhSachSieuThi = "dmx.danh-sach-sieu-thi-cache.v1"
+
     var daDangNhap: Bool { phien != nil }
-    private(set) var danhSachSieuThi: [SieuThiDMX] = []
+    private(set) var danhSachSieuThi: [SieuThiDMX] = [] {
+        didSet {
+            if let data = try? JSONEncoder().encode(danhSachSieuThi) {
+                UserDefaults.standard.set(data, forKey: Self.khoaCacheDanhSachSieuThi)
+            }
+        }
+    }
     var sieuThiDangChonId: String { BoNhoSieuThiDMX.idDangChon }
     var sieuThiDangChon: SieuThiDMX? { danhSachSieuThi.first { $0.id == sieuThiDangChonId } }
     var tenDangNhap: String { phien?.tenDangNhap ?? "" }
@@ -505,6 +513,10 @@ final class DichVuDongBo {
 
     private init() {
         phien = docKeychain()
+        if let cacheData = UserDefaults.standard.data(forKey: Self.khoaCacheDanhSachSieuThi),
+           let dsCache = try? JSONDecoder().decode([SieuThiDMX].self, from: cacheData) {
+            danhSachSieuThi = dsCache
+        }
         if var p = phien, p.tenDangNhap.lowercased() == Self.taiKhoanAdminGoc,
            (p.laAdmin != true || p.choDungBot != true || p.choXemThiDuaTinh != true || p.choXemDonHangXa != true || p.choDungWeb != true) {
             p.laAdmin = true
@@ -615,6 +627,7 @@ final class DichVuDongBo {
         khoaTrangThai.unlock()
 
         phien = nil
+        danhSachSieuThi = []
         xoaKeychain()
         KhoDuLieu.dungChung.datLaiSauDangXuat()
     }

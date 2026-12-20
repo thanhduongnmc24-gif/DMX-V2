@@ -382,7 +382,11 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
         let caoHeaderBang: CGFloat = 40
         let caoDong: CGFloat = 44
         let caoDongTong: CGFloat = 38
-        let caoTong = le + caoHeaderBanner + 10 + caoKPI + 10 + caoHeaderBang + CGFloat(ds.count) * caoDong + caoDongTong + le
+        let tenDonViChan = thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? KhoDuLieu.dungChung.tenDonViHienThi()
+            : thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines)
+        let caoFooter: CGFloat = tenDonViChan.isEmpty ? 0 : 28
+        let caoTong = le + caoHeaderBanner + 10 + caoKPI + 10 + caoHeaderBang + CGFloat(ds.count) * caoDong + caoDongTong + caoFooter + le
 
         let nenSang = UIColor(red: 0.965, green: 0.973, blue: 0.988, alpha: 1.0)
         let mauHeaderDam = UIColor(red: 0.055, green: 0.145, blue: 0.325, alpha: 1.0)
@@ -786,6 +790,15 @@ final class BangEventNhanVienView: UIView, UITableViewDataSource, UITableViewDel
                 dongTong.addSubview(vach)
             }
             xTong += w
+        }
+
+        if caoFooter > 0 {
+            let lbFooter = UILabel(frame: CGRect(x: le, y: khungBang.frame.maxY + 8, width: rongBang, height: 20))
+            lbFooter.text = tenDonViChan.uppercased()
+            lbFooter.font = .systemFont(ofSize: 13, weight: .heavy)
+            lbFooter.textColor = mauHeaderDam
+            lbFooter.textAlignment = .center
+            khungAnh.addSubview(lbFooter)
         }
 
         let format = UIGraphicsImageRendererFormat()

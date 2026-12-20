@@ -796,7 +796,9 @@ final class ManHinhChiTietNganhHang: UIViewController, UITableViewDataSource, UI
             return max(44, ceil(rect.height) + 22)
         }
         let tongCaoDong = cacCaoDong.reduce(0, +)
-        let caoChan: CGFloat = 52
+        let dlNgay = KhoDuLieu.dungChung.duLieu(cho: ngay)
+        let tenDonViChan = KhoDuLieu.dungChung.tenDonViHienThi(cho: dlNgay).uppercased()
+        let caoChan: CGFloat = tenDonViChan.isEmpty ? 52 : 80
         let cao = le * 2 + caoHeader + caoTieuDeCot + tongCaoDong + caoChan
 
         let fmt = UIGraphicsImageRendererFormat()
@@ -905,6 +907,13 @@ final class ManHinhChiTietNganhHang: UIViewController, UITableViewDataSource, UI
                 .foregroundColor: UIColor(red: 0.11, green: 0.31, blue: 0.85, alpha: 1),
                 .paragraphStyle: pRight
             ])
+            if !tenDonViChan.isEmpty {
+                (tenDonViChan as NSString).draw(in: CGRect(x: le, y: y + 52, width: rong - le * 2, height: 20), withAttributes: [
+                    .font: UIFont.systemFont(ofSize: 13, weight: .heavy),
+                    .foregroundColor: UIColor(red: 0.06, green: 0.19, blue: 0.45, alpha: 1.0),
+                    .paragraphStyle: pCenter
+                ])
+            }
         }
     }
 }

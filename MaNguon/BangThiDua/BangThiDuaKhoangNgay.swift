@@ -1109,7 +1109,11 @@ enum BangThiDuaKhoangNgayRenderer {
         let caoHeaderBang: CGFloat = 42
         let caoMoiDong: CGFloat = 54
         let caoBang = caoHeaderBang + CGFloat(kq.cacDong.count) * caoMoiDong
-        let tongCao = padNgoai + caoTheTren + khoangCachThe + caoBang + padNgoai
+        let tenDonViChan = thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? KhoDuLieu.dungChung.tenDonViHienThi()
+            : thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines)
+        let caoFooter: CGFloat = tenDonViChan.isEmpty ? 0 : 28
+        let tongCao = padNgoai + caoTheTren + khoangCachThe + caoBang + caoFooter + padNgoai
 
         let khung = UIView(frame: CGRect(x: 0, y: 0, width: rongAnh, height: tongCao))
         khung.backgroundColor = mauNenTrang
@@ -1349,6 +1353,15 @@ enum BangThiDuaKhoangNgayRenderer {
             row.addSubview(vachDuoi)
 
             curY += caoMoiDong
+        }
+
+        if caoFooter > 0 {
+            let lbFooter = UILabel(frame: CGRect(x: padNgoai, y: theBang.frame.maxY + 8, width: rongThe, height: 20))
+            lbFooter.text = tenDonViChan.uppercased()
+            lbFooter.font = .systemFont(ofSize: 13, weight: .heavy)
+            lbFooter.textColor = mauNavy
+            lbFooter.textAlignment = .center
+            khung.addSubview(lbFooter)
         }
 
         return khung.ketXuatAnhChuanSang(scale: 2.0)

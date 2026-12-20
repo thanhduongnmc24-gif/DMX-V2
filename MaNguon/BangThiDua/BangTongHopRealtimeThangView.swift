@@ -1644,7 +1644,11 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         let caoDong: CGFloat = 48
         let tongSoDongBang = dsVe.count + soDongTongKetCuoiBang
         let caoBang = caoHeaderBang + CGFloat(max(1, tongSoDongBang)) * caoDong
-        let caoAnh = le * 2 + caoHeader + 10 + caoTieuDeLuyKe + 6 + caoLuyKe + 12 + caoHopTomTat + 10 + caoBieuDo + 12 + caoTieuDeBang + 6 + caoBang
+        let tenDonViChan = thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? KhoDuLieu.dungChung.tenDonViHienThi()
+            : thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines)
+        let caoFooter: CGFloat = tenDonViChan.isEmpty ? 0 : 30
+        let caoAnh = le * 2 + caoHeader + 10 + caoTieuDeLuyKe + 6 + caoLuyKe + 12 + caoHopTomTat + 10 + caoBieuDo + 12 + caoTieuDeBang + 6 + caoBang + caoFooter
 
         let khung = UIView(frame: CGRect(x: 0, y: 0, width: rongAnh, height: caoAnh))
         khung.backgroundColor = .white
@@ -1792,6 +1796,14 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
             vDong.addSubview(vach)
             khungBang.addSubview(vDong)
         }
+        if caoFooter > 0 {
+            let lbFooter = UILabel(frame: CGRect(x: le, y: khungBang.frame.maxY + 8, width: rongBieuDo, height: 20))
+            lbFooter.text = tenDonViChan.uppercased()
+            lbFooter.font = .systemFont(ofSize: 13.5, weight: .heavy)
+            lbFooter.textColor = UIColor(red: 0.06, green: 0.19, blue: 0.45, alpha: 1.0)
+            lbFooter.textAlignment = .center
+            khung.addSubview(lbFooter)
+        }
         return khung.ketXuatAnhChuanSang(scale: 3.0)
     }
 
@@ -1882,8 +1894,12 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         let chartTemp = VeBieuDoSucKhoeNhanVienView()
         let caoBieuDo = chartTemp.chieuCaoCanThiet(cho: dsVe.count)
         let caoKhungBieuDo = 54 + caoBieuDo + 12
+        let tenDonViChan = thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? KhoDuLieu.dungChung.tenDonViHienThi()
+            : thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines)
+        let caoFooter: CGFloat = tenDonViChan.isEmpty ? 0 : 30
 
-        let caoAnh = le * 2 + caoHeader + 10 + caoKPI + 12 + caoKhungTop5 + 12 + caoKhungBieuDo
+        let caoAnh = le * 2 + caoHeader + 10 + caoKPI + 12 + caoKhungTop5 + 12 + caoKhungBieuDo + caoFooter
 
         let khung = UIView(frame: CGRect(x: 0, y: 0, width: rongAnh, height: caoAnh))
         khung.backgroundColor = .white
@@ -2011,6 +2027,15 @@ final class BangTongHopRealtimeThangView: UIView, UITableViewDataSource, UITable
         chart.overrideUserInterfaceStyle = .light
         chart.danhSachHoSo = dsVe
         hopBD.addSubview(chart)
+
+        if caoFooter > 0 {
+            let lbFooter = UILabel(frame: CGRect(x: le, y: hopBD.frame.maxY + 8, width: rongNoiDung, height: 20))
+            lbFooter.text = tenDonViChan.uppercased()
+            lbFooter.font = .systemFont(ofSize: 13.5, weight: .heavy)
+            lbFooter.textColor = UIColor(red: 0.06, green: 0.19, blue: 0.45, alpha: 1.0)
+            lbFooter.textAlignment = .center
+            khung.addSubview(lbFooter)
+        }
 
         return khung.ketXuatAnhChuanSang(scale: 3.0)
     }

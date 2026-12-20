@@ -1088,7 +1088,11 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         let cacCaoDong: [CGFloat] = ds.isEmpty ? [56] : ds.map { tinhChieuCaoDongNV($0) }
         let tongCaoDong = cacCaoDong.reduce(0, +)
         let caoBang = caoTieuDeCot + tongCaoDong
-        let caoAnh = le * 2 + caoHeader + 8 + caoTomTat + 10 + caoBang
+        let tenDonViChan = thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? KhoDuLieu.dungChung.tenDonViHienThi()
+            : thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines)
+        let caoFooter: CGFloat = tenDonViChan.isEmpty ? 0 : 30
+        let caoAnh = le * 2 + caoHeader + 8 + caoTomTat + 10 + caoBang + caoFooter
 
         let khungBaoCao = UIView(frame: CGRect(x: 0, y: 0, width: rongAnh, height: caoAnh))
         khungBaoCao.backgroundColor = .white
@@ -1168,6 +1172,15 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
             }
             self.danhSach = cu
             self.capNhatThuHangTheoCot(cho: cu)
+        }
+
+        if caoFooter > 0 {
+            let lbFooter = UILabel(frame: CGRect(x: le, y: khungBang.frame.maxY + 8, width: rongBang, height: 20))
+            lbFooter.text = tenDonViChan.uppercased()
+            lbFooter.font = .systemFont(ofSize: 13.5, weight: .heavy)
+            lbFooter.textColor = UIColor(red: 0.06, green: 0.19, blue: 0.45, alpha: 1.0)
+            lbFooter.textAlignment = .center
+            khungBaoCao.addSubview(lbFooter)
         }
 
         let anh = khungBaoCao.ketXuatAnhChuanSang(scale: 3.0)

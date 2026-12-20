@@ -3434,7 +3434,8 @@ function renderEventSvgForBot(dataset, ev, todayStr, family) {
   const rowH = 52;
   const footerRowH = 46;
   const tableH = headerH + rows.length * rowH + footerRowH;
-  const H = pad + topCardH + 12 + tableH + pad;
+  const storeFooterH = dataset?.donVi ? 28 : 0;
+  const H = pad + topCardH + 12 + tableH + storeFooterH + pad;
   const ten = `BẢNG XẾP HẠNG DOANH THU EVENT: ${String(ev.tenEvent || "EVENT NHÂN VIÊN").toUpperCase()}`;
   const trangThai = soNgayConLai === 0 ? "Đã kết thúc" : `Còn ${soNgayConLai} ngày`;
   const sub = `${fmtYmdVN(bd)} - ${fmtYmdVN(kt)} • ${trangThai} • Có số Realtime ${soNgayCoSo}/${tongSoNgay} ngày`;
@@ -3591,6 +3592,7 @@ function renderEventSvgForBot(dataset, ev, todayStr, family) {
       ${footerSvg}
     </g>
     <rect x="${pad}" y="${tblY}" width="${cardW}" height="${tableH}" rx="14" fill="none" stroke="#DCE3EE" stroke-width="1"/>
+    ${dataset?.donVi ? `<text x="${W / 2}" y="${tblY + tableH + 22}" text-anchor="middle" font-size="13.5" font-weight="800" fill="#0F3073">${escapeXmlSimple(dataset.donVi)}</text>` : ""}
   </svg>`;
 }
 
@@ -3665,7 +3667,8 @@ function renderDotTheoDoiSvgForBot(dataset, dot, todayStr, family) {
   });
   const totalRowsH = preparedRows.reduce((s, r) => s + r.h, 0);
   const tableH = headerH + totalRowsH;
-  const H = pad + topCardH + 12 + tableH + pad;
+  const storeFooterH = dataset?.donVi ? 28 : 0;
+  const H = pad + topCardH + 12 + tableH + storeFooterH + pad;
   const ten = String(dot.tenDot || "ĐỢT THI ĐUA").toUpperCase();
   const trangThai = soNgayConLai === 0 ? "Đã kết thúc" : `Còn ${soNgayConLai} ngày`;
   const sub = `${fmtYmdVN(bd)} - ${fmtYmdVN(kt)} • ${trangThai} • Có số Realtime ${soNgayCoSo}/${tongSoNgay} ngày`;
@@ -3783,6 +3786,7 @@ function renderDotTheoDoiSvgForBot(dataset, dot, todayStr, family) {
       ${rowSvgs}
     </g>
     <rect x="${pad}" y="${tblY}" width="${cardW}" height="${tableH}" rx="10" fill="none" stroke="#D8E0ED" stroke-width="1.2"/>
+    ${dataset?.donVi ? `<text x="${W / 2}" y="${tblY + tableH + 22}" text-anchor="middle" font-size="13.5" font-weight="800" fill="#0F3073">${escapeXmlSimple(dataset.donVi)}</text>` : ""}
   </svg>`;
 }
 

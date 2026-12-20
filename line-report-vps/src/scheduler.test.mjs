@@ -1357,6 +1357,17 @@ test("mergeMonthDataset & renderReportSvg prioritize store ten_sieu_thi over scr
   assert.match(svg, />ĐỨC THẠNH<\/text>/);
   assert.doesNotMatch(svg, /VÙNG TRUNG BỘ/);
 
+  for (const kieu of ["bangChiTiet", "theGon"]) {
+    const dsStyle = mergeMonthDataset(
+      dayRows,
+      { id: "st-dt", ma_sieu_thi: "2390", ten_sieu_thi: "ĐỨC THẠNH", cai_dat: { kieuHienThi: kieu } },
+      { targetMonth: "2026-12", fallbackDate: "2026-12-20" }
+    );
+    const resStyle = renderReportSvg("doanhthu_thidua_luyke", dsStyle);
+    assert.match(resStyle.svg, />ĐỨC THẠNH<\/text>/);
+    assert.doesNotMatch(resStyle.svg, /VÙNG TRUNG BỘ/);
+  }
+
   // 2. Siêu thị vẫn là "Siêu thị mặc định" -> mới fallback sang thongTinDonVi quét từ ảnh
   const dsGeneric = mergeMonthDataset(
     dayRows,
