@@ -334,9 +334,13 @@ test("end-to-end scheduler.mjs isolates personal commands per sender via private
     assert.equal(run.status, 0, run.stderr);
 
     const res = JSON.parse((await readFile(output, "utf8")).trim());
-    // Không gửi bất kỳ số liệu nào ra nhóm công khai c-store275
-    assert.equal(res.sentTexts.some((m) => m.to === "c-store275"), false);
+    // Tuyệt đối KHÔNG gửi ảnh hay bất kỳ số liệu/MSNV/xếp hạng cá nhân nào ra nhóm công khai c-store275 (chỉ được phép gửi teaser hài hước không lộ số)
     assert.equal(res.sentImages.some((m) => m.to === "c-store275"), false);
+    const groupTeasers = res.sentTexts.filter((m) => m.to === "c-store275");
+    assert.ok(groupTeasers.length >= 1, "nhóm nhận được teaser hài hước xác nhận đã gửi mật thư riêng");
+    for (const gt of groupTeasers) {
+      assert.doesNotMatch(gt.text, /185,5|499,9|12,4|24939|116719|Quỳnh Nga/);
+    }
 
     // 1. Sơn nhận kết quả /dt của riêng mình
     const sonMsgs = res.sentTexts.filter((m) => m.to === "ub0000000000000000000000000000002");
@@ -1331,4 +1335,100 @@ test("VPS AI Truyền Lửa cycles all 18 personas with ZERO repeats in 18 turns
     resetCheerHistoryCacheForTest();
     rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("Turn 6: parseFunGroupCommand, colleague targeting (Tuấn -> Ánh), promo cooldown, and privacy-safe group buzz/shift fortune", async () => {
+  const {
+    parseFunGroupCommand,
+    resolveColleagueDisplayName,
+    generateFunGroupReply,
+    buildGroupPrivateSentTeaser,
+    maybeAppendFunCommandHint,
+    resetFunPromoCooldownForTest,
+    buildStoreShiftOpeningFortune,
+    detectAnonymousGroupBuzz,
+  } = await import("./staff-commands.mjs");
+
+  // 1. Parse commands (self + colleague + accented + unaccented + with/without slash)
+  assert.deepEqual(parseFunGroupCommand("boique"), { kind: "boique", targetRaw: "" });
+  assert.deepEqual(parseFunGroupCommand("/boique cho Ánh"), { kind: "boique", targetRaw: "Ánh" });
+  assert.deepEqual(parseFunGroupCommand("bói quẻ giúp @Ánh"), { kind: "boique", targetRaw: "Ánh" });
+  assert.deepEqual(parseFunGroupCommand("nhavia Ánh"), { kind: "nhavia", targetRaw: "Ánh" });
+  assert.deepEqual(parseFunGroupCommand("nhả vía cho Tuấn"), { kind: "nhavia", targetRaw: "Tuấn" });
+  assert.deepEqual(parseFunGroupCommand("quesieuthi"), { kind: "quesieuthi", targetRaw: "" });
+  assert.equal(parseFunGroupCommand("xin chào cả nhà"), null);
+
+  // 2. Resolve colleague name against store roster
+  const mockDataset = {
+    empty: false,
+    ngay: "2026-12-21",
+    tenSieuThi: "ĐMX 275",
+    caiDat: {
+      danhSachNhanVien: [
+        { maNV: "1001", hoTen: "Lê Minh Tuấn" },
+        { maNV: "1002", hoTen: "Nguyễn Ngọc Ánh" },
+      ],
+    },
+    duLieu: {
+      doanhThuRealtime: { doanhThuQuyDoi: 85, targetQuyDoi: 100 },
+      danhSachThiDua: [
+        { tenNganhHang: "Tivi", thucHien: 88, target: 100 },
+        { tenNganhHang: "Máy lạnh", thucHien: 72, target: 100 },
+        { tenNganhHang: "Tủ lạnh", thucHien: 105, target: 100 },
+      ],
+    },
+  };
+  assert.equal(resolveColleagueDisplayName("Ánh", mockDataset), "Ánh");
+  assert.equal(resolveColleagueDisplayName("ngoc anh", mockDataset), "ngoc anh");
+  assert.equal(resolveColleagueDisplayName("Nguyễn Ngọc Ánh", mockDataset), "Ánh");
+
+  // 3. Colleague fortune & blessing fallback mentions BOTH sender and target without leaking KPI
+  const boiReply = await generateFunGroupReply({
+    kind: "boique",
+    senderName: "Lê Minh Tuấn",
+    targetName: "Ánh",
+    storeLabel: "ĐMX 275",
+    geminiKeys: [],
+  });
+  assert.match(boiReply, /Tuấn/);
+  assert.match(boiReply, /Ánh/);
+  assert.doesNotMatch(boiReply, /1001|1002|Bottom|Top đầu/);
+
+  const viaReply = await generateFunGroupReply({
+    kind: "nhavia",
+    senderName: "Lê Minh Tuấn",
+    targetName: "Ánh",
+    storeLabel: "ĐMX 275",
+    geminiKeys: [],
+  });
+  assert.match(viaReply, /Tuấn/);
+  assert.match(viaReply, /Ánh/);
+  assert.doesNotMatch(viaReply, /1001|1002/);
+
+  // 4. Promo hint respects cooldown (never spams back-to-back)
+  resetFunPromoCooldownForTest();
+  const firstPromo = maybeAppendFunCommandHint("Tin 1", "grp-test-cooldown", { probability: 1, cooldownMs: 60_000 });
+  const secondPromo = maybeAppendFunCommandHint("Tin 2", "grp-test-cooldown", { probability: 1, cooldownMs: 60_000 });
+  assert.ok(firstPromo.includes("boique") || firstPromo.includes("nhavia"), "first message gets promo hint");
+  assert.equal(secondPromo, "Tin 2", "second message within cooldown MUST NOT include promo hint");
+
+  // 5. Group teaser hides all numbers
+  const teaser = buildGroupPrivateSentTeaser("Nguyễn Ngọc Ánh", { scopeKey: "grp-teaser" });
+  assert.match(teaser, /Ánh/);
+  assert.doesNotMatch(teaser, /1002|\d+,\d+tr/);
+
+  // 6. Shift opening fortune uses ONLY store-level subjects (60-99%)
+  const shiftMsg = buildStoreShiftOpeningFortune({ dataset: mockDataset, storeLabel: "ĐMX 275", shiftKey: "morning", scopeKey: "grp-shift" });
+  assert.match(shiftMsg, /Tivi \(88%\)/);
+  assert.match(shiftMsg, /Máy lạnh \(72%\)/);
+  assert.doesNotMatch(shiftMsg, /Tuấn|Ánh|1001|1002/);
+
+  // 7. Anonymous buzz fires 80% milestone once & deduplicates on repeat
+  const buzzState = {};
+  const buzz1 = detectAnonymousGroupBuzz({ dataset: mockDataset, storeKey: "u1:s1", storeLabel: "ĐMX 275", buzzState });
+  assert.equal(buzz1.length, 1);
+  assert.match(buzz1[0], /80%/);
+  assert.doesNotMatch(buzz1[0], /Tuấn|Ánh|1001|1002/);
+  const buzz2 = detectAnonymousGroupBuzz({ dataset: mockDataset, storeKey: "u1:s1", storeLabel: "ĐMX 275", buzzState });
+  assert.equal(buzz2.length, 0, "80% milestone must not fire twice on the same day");
 });

@@ -1303,7 +1303,7 @@ export function formatPersonalHealthCaptionText(storeEvaluations = [], { cheerTe
       formatRankStatusLine(ev, { realtime: false }),
     ];
     if (cleanCheer) {
-      lines.push(`🎭 Góc AI Truyền Lửa:\n${cleanCheer}`);
+      lines.push(`🎭 Góc AI Truyền Lửa:\n${maybeAppendFunCommandHint(cleanCheer, `dm:${ev.maNV || "anon"}`, { probability: 0.2 })}`);
     }
     return lines.join("\n").slice(0, 4900);
   }
@@ -2277,4 +2277,393 @@ export async function prewarmStoreStaffCheers({
   }
 
   return { preparedCount, skippedCount, syncedItems };
+}
+
+// ============================================================================
+// KHUẤY ĐỘNG NHÓM LINE BẢO MẬT (ZERO SỐ LIỆU CÁ NHÂN):
+// 1. Câu mồi tấu hài khi gửi DM riêng
+// 2. Bắn tin ẩn danh gây tò mò & cột mốc tập thể siêu thị
+// 3. Gieo quẻ mở hàng & Mục tiêu chung đầu ca
+// 4. Lệnh giải trí boique / nhavia (tự chơi hoặc bói giúp / nhả vía giúp đồng nghiệp)
+// ============================================================================
+
+const funPromoLastSentMap = new Map();
+const FUN_PROMO_COOLDOWN_MS = 2 * 3600 * 1000;
+const FUN_PROMO_LINES = [
+  '💡 Mẹo vui: Thử gõ "boique [tên]" hoặc "nhavia [tên]" ngay trong nhóm để gieo quẻ, nhả vía chốt đơn giúp đồng nghiệp nha!',
+  '🎲 Lâu lâu đổi gió: Gõ "boique" hoặc "nhavia cho [tên đồng nghiệp]" trong nhóm cho ca làm việc thêm xôm tụ nhé cả nhà!',
+  '✨ Bật mí: Nhóm mình có lệnh vui "nhavia [tên]" và "boique [tên]" — ai đang cần vía đơn to cứ nhờ đồng đội nhả vía hộ liền!',
+];
+
+export function maybeAppendFunCommandHint(text, scopeKey = "global", { probability = 0.25, cooldownMs = FUN_PROMO_COOLDOWN_MS, force = false } = {}) {
+  const clean = String(text || "").trim();
+  if (!clean) return clean;
+  const key = String(scopeKey || "global");
+  const now = Date.now();
+  const last = Number(funPromoLastSentMap.get(key) || 0);
+  if (!force) {
+    if (now - last < cooldownMs) return clean;
+    if (Math.random() > probability) return clean;
+  }
+  funPromoLastSentMap.set(key, now);
+  const line = FUN_PROMO_LINES[Math.floor(Math.random() * FUN_PROMO_LINES.length)];
+  return `${clean}\n\n${line}`;
+}
+
+export function resetFunPromoCooldownForTest() {
+  funPromoLastSentMap.clear();
+}
+
+const GROUP_TEASER_LINES = [
+  "🕵️‍♂️ Nghe phong phanh mật thư ca này có biến động thú vị lắm, mở tin riêng xem liền kẻo nguội nha! 🔥",
+  "🤭 Tèo vừa nhét bí kíp chốt đơn vào hộp thư riêng rồi đó, đọc xong nhớ ra quầy nở nụ cười tỏa nắng nhé! ✨",
+  "⚡ Bồ câu đưa thư vừa hạ cánh tin nhắn riêng, mở xem hôm nay Tèo hóa thân vai gì chọc bạn nè! 🎭",
+  "🔮 Mật thư KPI đã cập bến hộp thư riêng an toàn tuyệt đối — mở ra hít hà năng lượng chốt bill ngay thôi! 🚀",
+  "🎬 Đã chuyển phát nhanh hồ sơ riêng tư, bảo mật 100% — đọc xong nhớ bật chế độ săn khách sộp nha! 😄",
+  "💌 Tin riêng đã tới tay! Chuyện nội bộ chỉ hai ta biết, còn chuyện chốt đơn to thì để cả siêu thị trầm trồ nhé! 🏆",
+  "🚀 Đã thả dù mật thư xuống hộp thư riêng thành công! Mở xem Tèo phán quẻ ca này thế nào liền đi nè! ✨",
+  "🎯 Hồ sơ bí mật đã gửi riêng gọn gàng — nạp nhanh vitamin hài hước rồi ra quầy hốt đơn thôi chiến binh! 💪",
+];
+
+export function buildGroupPrivateSentTeaser(empName = "", { scopeKey = "" } = {}) {
+  const ten = getShortGivenName(empName);
+  const teaser = GROUP_TEASER_LINES[Math.floor(Math.random() * GROUP_TEASER_LINES.length)];
+  const base = `📩 Đã gửi mật thư KPI + Góc AI Truyền Lửa cho ${ten} qua tin nhắn riêng!\n${teaser}`;
+  return maybeAppendFunCommandHint(base, scopeKey, { probability: 0.25 });
+}
+
+function stripVietnameseTonesFun(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase();
+}
+
+function cleanTargetColleagueArg(rawArg) {
+  let s = String(rawArg || "").trim();
+  if (!s) return "";
+  s = s.replace(/^[@,:\-–—]+/, "").trim();
+  // Gỡ các từ nối tự nhiên: "cho Ánh", "giúp Ánh", "hộ Ánh", "tới Ánh", "gửi Ánh"
+  s = s.replace(/^(?:cho|giup|giúp|ho|hộ|toi|tới|gui|gửi|dum|dùm|gium|giùm)\s+/i, "").trim();
+  s = s.replace(/^@+/, "").trim();
+  return s.slice(0, 40);
+}
+
+/**
+ * Nhận diện lệnh vui trong nhóm & DM (không cần dấu `/` cũng nhận):
+ * - boique / bói quẻ / gieoque / gieo quẻ / xemque / xem quẻ [+ tên đồng nghiệp]
+ * - nhavia / nhả vía / xinvia / xin vía / truyenvia / truyền vía [+ tên đồng nghiệp]
+ * - quesieuthi / quẻ siêu thị / muctieuca / mục tiêu ca
+ */
+export function parseFunGroupCommand(rawText) {
+  const raw = String(rawText || "").trim();
+  if (!raw) return null;
+  const noSlash = raw.replace(/^\/+/, "").trim();
+  const norm = stripVietnameseTonesFun(noSlash);
+
+  const matchBoi = /^(?:boi\s*que|gieo\s*que|xem\s*que)(?:\s+([\s\S]+))?$/i.exec(norm);
+  if (matchBoi) {
+    const origRest = noSlash.replace(/^(?:b[oóòỏõọ]i\s*qu[eẻèéẽẹ]|gieo\s*qu[eẻèéẽẹ]|xem\s*qu[eẻèéẽẹ]|boique|gieoque|xemque)/i, "").trim();
+    return { kind: "boique", targetRaw: cleanTargetColleagueArg(origRest) };
+  }
+
+  const matchVia = /^(?:nha\s*via|xin\s*via|truyen\s*via)(?:\s+([\s\S]+))?$/i.exec(norm);
+  if (matchVia) {
+    const origRest = noSlash.replace(/^(?:nh[aảàáãạ]\s*v[iíìỉĩị]a|xin\s*v[iíìỉĩị]a|truy[eềếểễệ]n\s*v[iíìỉĩị]a|nhavia|xinvia|truyenvia)/i, "").trim();
+    return { kind: "nhavia", targetRaw: cleanTargetColleagueArg(origRest) };
+  }
+
+  if (/^(?:que\s*sieu\s*thi|muc\s*tieu\s*ca|que\s*dau\s*ca)$/i.test(norm)) {
+    return { kind: "quesieuthi", targetRaw: "" };
+  }
+
+  return null;
+}
+
+export function resolveColleagueDisplayName(targetRaw, dataset = null) {
+  const clean = cleanTargetColleagueArg(targetRaw);
+  if (!clean) return "";
+  const normTarget = stripVietnameseTonesFun(clean);
+  const roster = Array.isArray(dataset?.caiDat?.danhSachNhanVien) ? dataset.caiDat.danhSachNhanVien : [];
+  for (const nv of roster) {
+    const hoTen = String(nv?.hoTen || "").trim();
+    if (!hoTen) continue;
+    const normFull = stripVietnameseTonesFun(hoTen);
+    const normShort = stripVietnameseTonesFun(getShortGivenName(hoTen));
+    if (normFull === normTarget || normShort === normTarget) {
+      return getShortGivenName(hoTen);
+    }
+  }
+  return clean;
+}
+
+function buildFallbackFunReply({ kind, senderName, targetName, storeLabel }) {
+  const sender = getShortGivenName(senderName || "chiến binh");
+  const isForOther = Boolean(targetName && stripVietnameseTonesFun(targetName) !== stripVietnameseTonesFun(sender));
+  const target = isForOther ? targetName : sender;
+  const stPart = storeLabel ? ` tại ${storeLabel}` : "";
+
+  if (kind === "boique") {
+    const selfBank = [
+      `🔮 Quẻ Thượng Cát cho ${sender}${stPart}: Hôm nay vận chốt đơn đỏ rực! Khách ghé quầy hỏi chơi chơi nhưng lát sau quẹt thẻ combo Tivi + Gia dụng thiệt luôn. Vật phẩm hộ mệnh: nụ cười tươi như hoa hướng dương! ✨😆`,
+      `🔮 Quẻ Thần Tài Gõ Cửa gọi tên ${sender}: Giờ vàng sắp tới cực hợp tư vấn Trả góp 0% — khách vừa nghe bạn phân tích là gật đầu cái rụp! Cứ đứng gần lối vào đón khách sộp nha! 💰🔥`,
+      `🔮 Quẻ Đại Cát ĐMX phán cho ${sender}: Hôm nay vía bán kèm cực vượng, bán 1 món chính dễ dính thêm 2 món phụ kiện/gia dụng! Nhớ giữ cái đầu lạnh và giọng tư vấn thật ngọt nhé! 🎯✨`,
+      `🔮 Quẻ Gió Đông Thổi Đơn cho ${sender}: Quẻ báo hôm nay có quý nhân đi mua Tủ lạnh hoặc Máy giặt ghé đúng ca bạn trực! Chuẩn bị sẵn tâm thế chốt bill to nha! 🚀😄`,
+      `🔮 Quẻ Lò Xo Bật Nóc cho ${sender}: Đầu ca hơi êm nhưng càng về cuối ca vía chốt đơn càng nổ giòn tan như bắp rang bơ! Ai hỏi gì cũng cười tươi tiếp chiêu là dính đơn liền! 🌟🔥`,
+    ];
+    const otherBank = [
+      `🔮 ${sender} vừa đốt 3 nén nhang điện tử gieo quẻ giùm ${target}${stPart} nè! Quẻ báo: ĐẠI CÁT HÚT KHÁCH SỘP — sắp có khách vào chốt gọn đơn điện máy to kèm trả góp, ${target} chuẩn bị máy tính bấm bill mỏi tay đi nha! ✨😆`,
+      `🔮 Loa loa! ${sender} vừa lắc ống xăm ra Quẻ Thượng Cát gửi tặng ${target}: Hôm nay ${target} có vía "nói câu nào khách chốt câu đó", đặc biệt hợp kèo Tivi & Gia dụng! Nhớ cảm ơn thầy bói ${sender} bằng 1 ly trà sữa cuối ca nha! 🧋🔥`,
+      `🔮 ${sender} vừa bấm độn xem quẻ cho ${target}${stPart}: Vận khí chốt đơn của ${target} đang lên đỉnh, khách hỏi giá xong tự giác rút ví luôn! Môn hộ mệnh hôm nay: mời khéo thêm đồ gia dụng bán kèm nhé! 🎯✨`,
+      `🔮 Thầy phong thủy ${sender} vừa rút Quẻ Thần Tài cho ${target}: Sắp có luồng khách VIP bước thẳng tới quầy của ${target}! Đứng ngay vị trí đẹp, bật nụ cười 10 điểm là đơn tự bay vào túi! 💰🚀`,
+      `🔮 ${sender} gieo quẻ hộ ${target} ra ngay Quẻ Bùng Nổ: Ca này ${target} đánh đâu thắng đó, chốt đơn mượt như lụa! Hôm nay mà về đích rực rỡ thì nhớ chia vía lại cho ${sender} nha! 🌟😄`,
+    ];
+    const pool = isForOther ? otherBank : selfBank;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  // kind === "nhavia"
+  const selfViaBank = [
+    `✨⚡ Tèo vừa truyền thẳng 200% luồng VÍA CHỐT ĐƠN SIÊU CẤP cho ${sender}${stPart}! Nhận vía xong là từ giờ tới cuối ca khách gặp ${sender} tự động hỏi mua combo lớn, trả góp duyệt trong 3 nốt nhạc nha! 🚀🔥`,
+    `🍀💰 BÙM! Cơn mưa vía Thần Tài vừa đổ thẳng xuống quầy của ${sender}! Khách đi ngang lỡ nhìn vào mắt ${sender} là tự nhiên muốn sắm liền Tivi mới + Máy giặt xịn luôn! ✨😆`,
+    `🔥🎯 Nạp đầy bình VÍA MỞ HÀNG cho ${sender}${stPart}! Chúc ${sender} ca này tư vấn mượt như nhung, chốt bill giòn tan liên thanh không kịp thở luôn nha! 💪🌟`,
+    `⚡👑 Tèo vừa triệu hồi VÍA BÁN KÈM ĐỈNH CAO gửi riêng cho ${sender}: 1 khách vào là chốt hẳn combo, 2 khách vào là bay luôn kho gia dụng! Ra quầy hốt lộc liền thôi! 🎉🔥`,
+  ];
+  const otherViaBank = [
+    `✨⚡ BÙM! ${sender} vừa vận 200% nội công truyền thẳng luồng VÍA CHỐT ĐƠN SIÊU CẤP sang cho ${target}${stPart}! Nhận vía nóng hổi này xong là ${target} chuẩn bị chốt bill liên thanh tới cuối ca nha! 🚀🔥`,
+    `🍀💰 ${sender} vừa hào phóng chia nửa gia tài VÍA THẦN TÀI sang cho ${target}! Chúc ${target} đón toàn khách sộp dễ tính, hỏi 1 câu chốt luôn combo điện máy + trả góp 0% nhé! ✨😆`,
+    `🔥👏 Tình đồng đội quá đỉnh: ${sender} vừa bắn tia laser NHẢ VÍA MỞ HÀNG tới thẳng quầy của ${target}${stPart}! ${target} hứng trọn vía này rồi bung lụa chốt đơn rực rỡ cho cả nhóm vỗ tay nào! 🎯🌟`,
+    `⚡🎉 Loa loa! ${sender} vừa gửi gói chuyển phát nhanh 1000kg VÍA CHỐT BILL cho ${target}! Từ phút này trở đi khách bước qua cửa từ là tự động đi tìm ${target} để mua hàng nha! 💰🚀`,
+  ];
+  const pool = isForOther ? otherViaBank : selfViaBank;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+export async function generateFunGroupReply({
+  kind = "boique",
+  senderName = "",
+  targetName = "",
+  storeLabel = "",
+  geminiKeys = [],
+  preferredModel = "auto",
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  const sender = getShortGivenName(senderName || "chiến binh");
+  const isForOther = Boolean(targetName && stripVietnameseTonesFun(targetName) !== stripVietnameseTonesFun(sender));
+  const target = isForOther ? targetName : sender;
+
+  if (!Array.isArray(geminiKeys) || geminiKeys.length === 0 || typeof fetchImpl !== "function") {
+    return buildFallbackFunReply({ kind, senderName: sender, targetName: target, storeLabel });
+  }
+
+  const actionDesc =
+    kind === "boique"
+      ? isForOther
+        ? `${sender} đang gieo quẻ bán hàng giùm đồng nghiệp tên ${target}`
+        : `${sender} đang tự gieo quẻ bán hàng hôm nay cho chính mình`
+      : isForOther
+        ? `${sender} đang nhả vía / truyền vía chốt đơn siêu mạnh sang cho đồng nghiệp tên ${target}`
+        : `${sender} đang xin vía chốt đơn đầu ca cho chính mình`;
+
+  const systemInstruction = [
+    `Bạn là "Trợ lý Tấu Hài & Nhả Vía" cực duyên dáng của nhóm nội bộ siêu thị Điện Máy Xanh (ĐMX).`,
+    `Nhiệm vụ: Viết ĐÚNG MỘT tin nhắn ngắn gọn (2-3 câu, 40-80 từ), cực kỳ hài hước, vui nhộn, tích cực, đậm chất dân bán hàng Điện Máy Xanh (Tivi, Tủ lạnh, Máy giặt, Gia dụng, Trả góp 0%, Bán kèm...), có 2-4 emoji.`,
+    `TUYỆT ĐỐI BẢO MẬT: Không nhắc tới bất kỳ con số doanh thu, xếp hạng, Top/Bottom hay KPI thật nào (đây là trò giải trí khuấy động nhóm).`,
+    `Không dùng dấu ** Markdown hay tiêu đề thừa, trả về trực tiếp lời nhắn.`,
+  ].join("\n");
+
+  const userPrompt = [
+    `Tình huống (#${Math.floor(100000 + Math.random() * 900000)}): ${actionDesc}${storeLabel ? ` tại ${storeLabel}` : ""}.`,
+    `Bối cảnh thời gian: ${getVietnamTimeContext()}.`,
+    kind === "boique"
+      ? `Yêu cầu: Đặt 1 tên Quẻ thật hài hước (vd: Quẻ Thượng Cát Hút Khách Sộp, Quẻ Combo Nổ Đơn...), phán vận bán hàng siêu duyên và gợi ý 1 "vật phẩm/hành động hộ mệnh" vui nhộn (nếu làm hộ đồng nghiệp thì chọc nhẹ tình đồng đội giữa ${sender} và ${target}).`
+      : `Yêu cầu: Tạo hiệu ứng truyền vía/nhả vía cực sung, hài hước kiểu kiếm hiệp/Thần Tài/game để cả nhóm đọc xong phải bật cười và muốn thả tim (nếu ${sender} nhả vía cho ${target} thì khen vui tình đồng đội).`,
+  ].join("\n");
+
+  const models = [
+    ...(preferredModel && preferredModel !== "auto" ? [{ model: preferredModel, thinking: { thinkingLevel: "minimal" } }] : []),
+    ...CHEER_GEMINI_MODELS,
+  ];
+  for (let i = 0; i < Math.min(2, models.length); i++) {
+    const { model, thinking } = models[i];
+    const apiKey = geminiKeys[i % geminiKeys.length];
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+      const res = await fetchImpl(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+            generationConfig: { temperature: 1.05, topP: 0.95, maxOutputTokens: 260, thinkingConfig: thinking },
+          }),
+          signal: controller.signal,
+        }
+      );
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const nonThought = parts.filter((p) => p && p.thought !== true && typeof p.text === "string");
+      const text = (nonThought.length ? nonThought : parts)
+        .map((p) => (typeof p?.text === "string" ? p.text : ""))
+        .join(" ")
+        .replace(/\*\*/g, "")
+        .replace(/^["'“”]+|["'“”]+$/g, "")
+        .replace(/[ \t]+/g, " ")
+        .trim();
+      if (text && text.length >= 20) return text.slice(0, 500);
+    } catch {
+      clearTimeout(timer);
+    }
+  }
+  return buildFallbackFunReply({ kind, senderName: sender, targetName: target, storeLabel });
+}
+
+/**
+ * Gieo quẻ mở hàng & Mục tiêu chung đầu ca cho cả siêu thị (CHỈ dùng dữ liệu tập thể, KHÔNG đụng cá nhân).
+ */
+export function buildStoreShiftOpeningFortune({ dataset, storeLabel = "", shiftKey = "morning", scopeKey = "" } = {}) {
+  const dl = dataset?.duLieu && typeof dataset.duLieu === "object" ? dataset.duLieu : {};
+  const tenST = storeLabel || String(dataset?.tenSieuThi || dataset?.donVi || "Siêu thị ĐMX").trim();
+  const dsTD = Array.isArray(dl.danhSachThiDua) ? dl.danhSachThiDua : [];
+
+  const nearSubjects = dsTD
+    .map((m) => {
+      const target = num(m?.target);
+      const th = num(m?.thucHien);
+      const pt = target > 0 ? (th / target) * 100 : num(m?.phanTramHT);
+      return {
+        ten: String(m?.tenNganhHang || m?.tenNganhHangGoc || "").trim(),
+        pt,
+      };
+    })
+    .filter((m) => m.ten && m.pt >= 60 && m.pt < 100)
+    .sort((a, b) => b.pt - a.pt)
+    .slice(0, 2);
+
+  const isMorning = shiftKey === "morning";
+  const header = isMorning
+    ? `☀️ QUẺ MỞ HÀNG CA SÁNG — ${tenST.toUpperCase()}`
+    : `⚡ QUẺ TĂNG TỐC CA CHIỀU — ${tenST.toUpperCase()}`;
+
+  const fortuneBody = isMorning
+    ? "🔮 Quẻ tập thể sáng nay: ĐẠI CÁT MỞ BÁT! Năng lượng đón khách cực vượng, anh em ra quầy giữ nụ cười tươi hết cỡ, tư vấn nhiệt tình là vía đơn to nối đuôi nhau ghé cửa!"
+    : "🔮 Quẻ tập thể chiều nay: GIÓ ĐÔNG TĂNG TỐC! Khung giờ vàng đón sóng khách chiều sắp tới, cả đội cùng bật chế độ săn combo trả góp + bán kèm đẩy doanh số siêu thị bay cao nhé!";
+
+  const focusLine = nearSubjects.length > 0
+    ? `🎯 Môn hộ mệnh chung của siêu thị (sắp cán đích 100%): ${nearSubjects.map((m) => `${m.ten} (${Math.round(m.pt)}%)`).join(" • ")} — cả nhà cùng dồn lực hốt trọn hôm nay nha! 🔥`
+    : "🎯 Mục tiêu chung ca này: Đẩy mạnh tư vấn Trả góp 0% & Bán kèm Gia dụng để cả siêu thị bứt tốc rực rỡ! 🚀";
+
+  const msg = `${header}\n${fortuneBody}\n${focusLine}`;
+  return maybeAppendFunCommandHint(msg, scopeKey || tenST, { probability: 0.35 });
+}
+
+/**
+ * Phát hiện các cột mốc tập thể (50%/80%/100% target ngày) & biến động ẩn danh gây tò mò
+ * (TUYỆT ĐỐI không nêu tên, MSNV hay số tiền cá nhân).
+ */
+export function detectAnonymousGroupBuzz({ dataset, storeKey = "", storeLabel = "", buzzState = {} } = {}) {
+  if (!dataset || dataset.empty) return [];
+  const dl = dataset?.duLieu && typeof dataset.duLieu === "object" ? dataset.duLieu : {};
+  const cd = dataset?.caiDat && typeof dataset.caiDat === "object" ? dataset.caiDat : {};
+  const tenST = storeLabel || String(dataset?.tenSieuThi || dataset?.donVi || "Siêu thị ĐMX").trim();
+  const ngay = String(dataset?.ngay || "").trim() || new Date().toISOString().slice(0, 10);
+  const messages = [];
+
+  if (!buzzState[storeKey]) buzzState[storeKey] = {};
+  const sb = buzzState[storeKey];
+
+  // 1. Cột mốc doanh thu tập thể Realtime hôm nay (50%, 80%, 100%)
+  const rt = dl.doanhThuRealtime && typeof dl.doanhThuRealtime === "object" ? dl.doanhThuRealtime : {};
+  const rtQD = num(rt.doanhThuQuyDoi) || num(rt.doanhThuThuc);
+  const rtTarget = num(rt.targetQuyDoi) || num(rt.targetThuc);
+  const rtPct = rtTarget > 0 ? (rtQD / rtTarget) * 100 : num(rt.phanTramHTQuyDoi) || num(rt.phanTramHTThuc);
+
+  const milestones = [
+    {
+      pct: 100,
+      key: `ms100:${ngay}`,
+      text: `🏆 PHÁ ĐẢO MỤC TIÊU NGÀY tại ${tenST}! Cả siêu thị vừa chính thức cán mốc 100% target hôm nay! Xin gửi ngàn tràng pháo tay cho toàn thể anh em, tiếp đà lập kỷ lục mới luôn nào! 🎉🔥`,
+    },
+    {
+      pct: 80,
+      key: `ms80:${ngay}`,
+      text: `🚨 BREAKING NEWS tại ${tenST}: Siêu thị mình vừa vượt mốc 80% mục tiêu hôm nay! Chỉ còn một cú hích cuối cùng là về đích 100%, anh em bung lụa hết ga nhé! 🚀🔥`,
+    },
+    {
+      pct: 50,
+      key: `ms50:${ngay}`,
+      text: `⚡ TING TING! ${tenST} vừa vượt qua mốc 50% chặng đường mục tiêu hôm nay! Nhịp chốt đơn đang cực mượt, giữ vững phong độ tiến thẳng về đích nha cả nhà! 💪✨`,
+    },
+  ];
+  for (const ms of milestones) {
+    if (rtPct >= ms.pct && !sb[ms.key]) {
+      sb[ms.key] = Date.now();
+      // Đánh dấu luôn các mốc thấp hơn để không bắn chồng nếu nhảy thẳng lên 100%
+      for (const lower of milestones) {
+        if (lower.pct < ms.pct) sb[lower.key] = sb[lower.key] || Date.now();
+      }
+      messages.push(maybeAppendFunCommandHint(ms.text, storeKey, { probability: 0.3 }));
+      break;
+    }
+  }
+
+  // 2. Biến động ẩn danh gây tò mò (so với snapshot trước đó trong VPS JSON, cooldown 90 phút/siêu thị)
+  const lastAnonTs = Number(sb.lastAnonBuzzAt || 0);
+  if (Date.now() - lastAnonTs >= 90 * 60 * 1000) {
+    ensureCheerHistoryLoaded();
+    const roster = Array.isArray(cd.danhSachNhanVien) ? cd.danhSachNhanVien : [];
+    let maxRankJump = 0;
+    let escapedBottomCount = 0;
+    let newMonCount = 0;
+
+    for (const nv of roster) {
+      const ma = normalizeMaNV(nv?.maNV);
+      if (!ma) continue;
+      const prevSnap = recentStaffCheerHistory.get(ma)?.snapshots?.[tenST];
+      if (!prevSnap) continue;
+      const ev = evaluateEmployeeStoreRank(dataset, nv);
+      const jump = Number(prevSnap.rankLK || 0) > 0 ? Number(prevSnap.rankLK) - Number(ev.rankLK) : 0;
+      if (jump > maxRankJump) maxRankJump = jump;
+      if (prevSnap.tierLK === "bottom" && ev.tierLK !== "bottom") escapedBottomCount++;
+      if (Number(ev.soMonDat || 0) > Number(prevSnap.soMonDat || 0)) newMonCount++;
+    }
+
+    if (escapedBottomCount > 0) {
+      sb.lastAnonBuzzAt = Date.now();
+      messages.push(
+        maybeAppendFunCommandHint(
+          `🌱 LỘI NGƯỢC DÒNG NGOẠN MỤC tại ${tenST}: Vừa có chiến binh nhà mình âm thầm bật lò xo thoát khỏi vùng đèn đỏ thành công! Tèo giữ bí mật danh tính nhưng đề nghị cả nhóm thả tim chúc mừng ngay nhé! 🚀👏`,
+          storeKey,
+          { probability: 0.3 }
+        )
+      );
+    } else if (maxRankJump >= 3) {
+      sb.lastAnonBuzzAt = Date.now();
+      messages.push(
+        maybeAppendFunCommandHint(
+          `🚨 ĐỊA CHẤN NỘI BỘ tại ${tenST}: Vừa có 1 chiến binh âm thầm nhảy vọt +${maxRankJump} bậc trên bảng vàng! Không tiện nêu tên nhưng cả nhà thử đoán xem cao thủ nào đang giấu nghề nha! 🔥😆`,
+          storeKey,
+          { probability: 0.3 }
+        )
+      );
+    } else if (newMonCount >= 2) {
+      sb.lastAnonBuzzAt = Date.now();
+      messages.push(
+        maybeAppendFunCommandHint(
+          `🎯 TING TING tại ${tenST}: Vừa có thêm ${newMonCount} lượt cán đích 100% môn thi đua mới từ anh em trong đội! Không khí siêu thị đang nóng dần lên rồi đó cả nhà ơi! 🔥✨`,
+          storeKey,
+          { probability: 0.3 }
+        )
+      );
+    }
+  }
+
+  return messages;
 }

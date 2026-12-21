@@ -4225,7 +4225,8 @@ async function appendAiCheerToGroupPersonalReportOA(env, personalReport, { cmdKi
     ];
     if (staleLine) captionLines.push(staleLine);
     if (cheerText) {
-      captionLines.push("━━━━━━━━━━━━━━━━━━", `🎭 Góc AI Truyền Lửa:\n${cheerText}`);
+      const cheerWithOptionalHint = maybeAppendFunCommandHintOA(cheerText, `dm:${personalReport.maNV}`, { probability: 0.2 });
+      captionLines.push("━━━━━━━━━━━━━━━━━━", `🎭 Góc AI Truyền Lửa:\n${cheerWithOptionalHint}`);
     }
     personalReport.text = captionLines.join("\n").slice(0, 4900);
   } else {
@@ -4234,6 +4235,338 @@ async function appendAiCheerToGroupPersonalReportOA(env, personalReport, { cmdKi
     personalReport.text = [String(personalReport.text || "").trim(), ...extra].filter(Boolean).join("\n").slice(0, 4900);
   }
   return personalReport;
+}
+
+const oaFunPromoLastSent = new Map();
+const FUN_COMMAND_PROMO_HINTS_OA = [
+  "💡 Mẹo vui: Rảnh tay gõ `boique` (hoặc `boique cho [tên]`) để gieo quẻ chốt đơn, hoặc `nhavia [tên]` để nhả vía cho đồng nghiệp nha!",
+  "🎲 Góc giải trí nhóm: Gõ `nhavia` để xin vía mở hàng, hay `nhavia cho [tên]` để truyền 200% công lực chốt bill cho đồng đội nhé!",
+  "🔮 Thử chưa cả nhà: Gõ `boique [tên đồng nghiệp]` để bói quẻ bán hàng giùm nhau hoặc `quesieuthi` xem quẻ chung đầu ca nha!",
+];
+
+function stripVietnameseTonesFunOA(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .trim();
+}
+
+function getShortNameFunOA(fullName) {
+  const parts = String(fullName || "").trim().replace(/_\d+$/, "").split(/\s+/).filter(Boolean);
+  if (!parts.length) return "chiến binh";
+  return parts[parts.length - 1];
+}
+
+function maybeAppendFunCommandHintOA(text, scopeKey = "global", { probability = 0.25, cooldownMs = 2 * 3600 * 1000 } = {}) {
+  const base = String(text || "").trim();
+  if (!base) return base;
+  const key = String(scopeKey || "global");
+  const now = Date.now();
+  const last = Number(oaFunPromoLastSent.get(key) || 0);
+  if (now - last < cooldownMs) return base;
+  if (Math.random() > probability) return base;
+  oaFunPromoLastSent.set(key, now);
+  const hint = FUN_COMMAND_PROMO_HINTS_OA[Math.floor(Math.random() * FUN_COMMAND_PROMO_HINTS_OA.length)];
+  return `${base}\n${hint}`;
+}
+
+function cleanTargetColleagueArgOA(raw) {
+  let s = String(raw || "").trim();
+  s = s.replace(/^(?:cho|giup|giúp|ho|hộ|toi|tới|gui|gửi|gium|giùm|tang|tặng)\s+/i, "").trim();
+  s = s.replace(/^@+/, "").trim();
+  s = s.replace(/[.,!?]+$/g, "").trim();
+  return s.slice(0, 40);
+}
+
+function parseFunGroupCommandOA(rawText) {
+  const raw = String(rawText || "").trim();
+  if (!raw) return null;
+  const stripped = raw.replace(/^\/+/, "").trim();
+  if (!stripped) return null;
+  const norm = stripVietnameseTonesFunOA(stripped);
+
+  if (/^(?:quesieuthi|que\s+sieu\s+thi|que\s+dau\s+ca|quedauca|muctieuca|muc\s+tieu\s+ca)$/i.test(norm)) {
+    return { kind: "quesieuthi", targetRaw: "" };
+  }
+  const mBoi = /^(?:boique|boi\s+que|gieoque|gieo\s+que|xemque|xem\s+que)(?:\s+(.+))?$/i.exec(norm);
+  if (mBoi) {
+    let targetRaw = "";
+    if (mBoi[1]) {
+      const mOrig = /^(?:b[oóòỏõọ]i\s*qu[eẻéèẽẹ]|gieo\s*qu[eẻéèẽẹ]|xem\s*qu[eẻéèẽẹ]|boique|gieoque|xemque)\s+(.+)$/i.exec(stripped);
+      targetRaw = cleanTargetColleagueArgOA(mOrig ? mOrig[1] : mBoi[1]);
+    }
+    return { kind: "boique", targetRaw };
+  }
+  const mVia = /^(?:nhavia|nha\s+via|xinvia|xin\s+via|truyenvia|truyen\s+via)(?:\s+(.+))?$/i.exec(norm);
+  if (mVia) {
+    let targetRaw = "";
+    if (mVia[1]) {
+      const mOrig = /^(?:nh[aảáàãạ]\s*v[iíìỉĩị]a|xin\s*v[iíìỉĩị]a|truy[eềếểễệ]n\s*v[iíìỉĩị]a|nhavia|xinvia|truyenvia)\s+(.+)$/i.exec(stripped);
+      targetRaw = cleanTargetColleagueArgOA(mOrig ? mOrig[1] : mVia[1]);
+    }
+    return { kind: "nhavia", targetRaw };
+  }
+  return null;
+}
+
+function resolveColleagueDisplayNameOA(targetRaw, caiDat = {}) {
+  const clean = cleanTargetColleagueArgOA(targetRaw);
+  if (!clean) return "";
+  const normTarget = stripVietnameseTonesFunOA(clean);
+  const roster = Array.isArray(caiDat?.danhSachNhanVien) ? caiDat.danhSachNhanVien : [];
+  for (const nv of roster) {
+    const hoTen = String(nv?.hoTen || "").trim();
+    if (!hoTen) continue;
+    if (
+      stripVietnameseTonesFunOA(hoTen) === normTarget ||
+      stripVietnameseTonesFunOA(getShortNameFunOA(hoTen)) === normTarget
+    ) {
+      return getShortNameFunOA(hoTen);
+    }
+  }
+  return clean;
+}
+
+function buildGroupPrivateSentTeaserLineOA(empName, scopeKey = "global") {
+  const ten = getShortNameFunOA(empName || "chiến binh");
+  const lines = [
+    `🤫 Tèo đã ship hỏa tốc "mật thư KPI" kèm lời phán riêng cho ${ten} — mở hộp thư cười nhẹ rồi ra quầy hốt đơn nha! 🔥`,
+    `📩 Hồ sơ mật + liều doping tinh thần vừa hạ cánh an toàn trong inbox của ${ten}! Cả nhà đoán xem hôm nay ${ten} nhận Quẻ gì nè? 😆✨`,
+    `🚀 Tín hiệu mật đã gửi riêng cho ${ten}! Chúc ${ten} đọc xong là bật mode chốt bill liên thanh tới cuối ca! ⚡`,
+    `🎭 Đã giao trọn bộ "bí kíp truyền lửa" tận tay ${ten} trong tin nhắn riêng — bí mật tuyệt đối, chỉ bật mí là cực cháy! 🔥😄`,
+    `📬 Hàng nóng vừa cập bến inbox của ${ten}! Mở xem nhanh rồi ra đón khách sộp thôi chiến thần ơi! 💪✨`,
+    `🔔 Ting ting! Mật thư riêng đã tới tay ${ten} — đọc xong nhớ truyền vía lại cho anh em trong nhóm nha! 🌟`,
+  ];
+  const line = lines[Math.floor(Math.random() * lines.length)];
+  return maybeAppendFunCommandHintOA(line, scopeKey, { probability: 0.25 });
+}
+
+function buildFallbackFunReplyOA({ kind, senderName, targetName, storeLabel }) {
+  const sender = getShortNameFunOA(senderName || "chiến binh");
+  const isForOther = Boolean(targetName && stripVietnameseTonesFunOA(targetName) !== stripVietnameseTonesFunOA(sender));
+  const target = isForOther ? targetName : sender;
+  const stPart = storeLabel ? ` tại ${storeLabel}` : "";
+
+  if (kind === "boique") {
+    const selfBank = [
+      `🔮 Quẻ Thượng Cát cho ${sender}${stPart}: Hôm nay vận chốt đơn đỏ rực! Khách ghé hỏi chơi chơi nhưng lát sau quẹt thẻ combo Tivi + Gia dụng thiệt luôn. Vật phẩm hộ mệnh: nụ cười tươi như hoa hướng dương! ✨😆`,
+      `🔮 Quẻ Thần Tài Gõ Cửa gọi tên ${sender}: Giờ vàng sắp tới cực hợp tư vấn Trả góp 0% — khách vừa nghe bạn phân tích là gật đầu cái rụp! Cứ đứng gần lối vào đón khách sộp nha! 💰🔥`,
+      `🔮 Quẻ Đại Cát ĐMX phán cho ${sender}: Hôm nay vía bán kèm cực vượng, bán 1 món chính dễ dính thêm 2 món phụ kiện/gia dụng! Giữ cái đầu lạnh và giọng tư vấn thật ngọt nhé! 🎯✨`,
+      `🔮 Quẻ Lò Xo Bật Nóc cho ${sender}: Đầu ca hơi êm nhưng càng về cuối ca vía chốt đơn càng nổ giòn tan như bắp rang bơ! Ai hỏi gì cũng cười tươi tiếp chiêu là dính đơn liền! 🌟🔥`,
+    ];
+    const otherBank = [
+      `🔮 ${sender} vừa đốt 3 nén nhang điện tử gieo quẻ giùm ${target}${stPart} nè! Quẻ báo: ĐẠI CÁT HÚT KHÁCH SỘP — sắp có khách vào chốt gọn đơn điện máy to kèm trả góp, ${target} chuẩn bị bấm bill mỏi tay đi nha! ✨😆`,
+      `🔮 Loa loa! ${sender} vừa lắc ống xăm ra Quẻ Thượng Cát gửi tặng ${target}: Hôm nay ${target} có vía "nói câu nào khách chốt câu đó", cực hợp kèo Tivi & Gia dụng! Nhớ cảm ơn thầy bói ${sender} ly trà sữa cuối ca nha! 🧋🔥`,
+      `🔮 ${sender} vừa bấm độn xem quẻ cho ${target}${stPart}: Vận khí chốt đơn của ${target} đang lên đỉnh, khách hỏi giá xong tự giác rút ví luôn! Môn hộ mệnh hôm nay: mời khéo thêm đồ gia dụng bán kèm nhé! 🎯✨`,
+      `🔮 Thầy phong thủy ${sender} vừa rút Quẻ Thần Tài cho ${target}: Sắp có luồng khách VIP bước thẳng tới quầy của ${target}! Đứng ngay vị trí đẹp, bật nụ cười 10 điểm là đơn tự bay vào túi! 💰🚀`,
+    ];
+    const pool = isForOther ? otherBank : selfBank;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  const selfViaBank = [
+    `✨⚡ Tèo vừa truyền thẳng 200% luồng VÍA CHỐT ĐƠN SIÊU CẤP cho ${sender}${stPart}! Nhận vía xong là từ giờ tới cuối ca khách gặp ${sender} tự động hỏi mua combo lớn, trả góp duyệt trong 3 nốt nhạc nha! 🚀🔥`,
+    `🍀💰 BÙM! Cơn mưa vía Thần Tài vừa đổ thẳng xuống quầy của ${sender}! Khách đi ngang lỡ nhìn vào mắt ${sender} là tự nhiên muốn sắm liền Tivi mới + Máy giặt xịn luôn! ✨😆`,
+    `🔥🎯 Nạp đầy bình VÍA MỞ HÀNG cho ${sender}${stPart}! Chúc ${sender} ca này tư vấn mượt như nhung, chốt bill giòn tan liên thanh không kịp thở luôn nha! 💪🌟`,
+  ];
+  const otherViaBank = [
+    `✨⚡ BÙM! ${sender} vừa vận 200% nội công truyền thẳng luồng VÍA CHỐT ĐƠN SIÊU CẤP sang cho ${target}${stPart}! Nhận vía nóng hổi này xong là ${target} chuẩn bị chốt bill liên thanh tới cuối ca nha! 🚀🔥`,
+    `🍀💰 ${sender} vừa hào phóng chia nửa gia tài VÍA THẦN TÀI sang cho ${target}! Chúc ${target} đón toàn khách sộp dễ tính, hỏi 1 câu chốt luôn combo điện máy + trả góp 0% nhé! ✨😆`,
+    `🔥👏 Tình đồng đội quá đỉnh: ${sender} vừa bắn tia laser NHẢ VÍA MỞ HÀNG tới thẳng quầy của ${target}${stPart}! ${target} hứng trọn vía này rồi bung lụa chốt đơn rực rỡ cho cả nhóm vỗ tay nào! 🎯🌟`,
+    `⚡🎉 Loa loa! ${sender} vừa gửi gói chuyển phát nhanh 1000kg VÍA CHỐT BILL cho ${target}! Từ phút này trở đi khách bước qua cửa từ là tự động đi tìm ${target} để mua hàng nha! 💰🚀`,
+  ];
+  const pool = isForOther ? otherViaBank : selfViaBank;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+async function generateFunGroupReplyOA(env, { kind = "boique", senderName = "", targetName = "", storeLabel = "", caiDat = {} } = {}) {
+  const sender = getShortNameFunOA(senderName || "chiến binh");
+  const isForOther = Boolean(targetName && stripVietnameseTonesFunOA(targetName) !== stripVietnameseTonesFunOA(sender));
+  const target = isForOther ? targetName : sender;
+
+  const keys = [];
+  const pushKey = (k) => {
+    const s = String(k || "").trim();
+    if (s && s.length >= 20 && !keys.includes(s)) keys.push(s);
+  };
+  pushKey(caiDat?.geminiApiKey);
+  pushKey(caiDat?.geminiApiKey2);
+  pushKey(caiDat?.geminiApiKey3);
+  pushKey(env?.GEMINI_API_KEY);
+
+  if (!keys.length) {
+    return buildFallbackFunReplyOA({ kind, senderName: sender, targetName: target, storeLabel });
+  }
+
+  const actionDesc =
+    kind === "boique"
+      ? isForOther
+        ? `${sender} đang gieo quẻ bán hàng giùm đồng nghiệp tên ${target}`
+        : `${sender} đang tự gieo quẻ bán hàng hôm nay cho chính mình`
+      : isForOther
+        ? `${sender} đang nhả vía / truyền vía chốt đơn siêu mạnh sang cho đồng nghiệp tên ${target}`
+        : `${sender} đang xin vía chốt đơn đầu ca cho chính mình`;
+
+  const systemInstruction = [
+    `Bạn là "Trợ lý Tấu Hài & Nhả Vía" cực duyên dáng của nhóm nội bộ siêu thị Điện Máy Xanh (ĐMX).`,
+    `Nhiệm vụ: Viết ĐÚNG MỘT tin nhắn ngắn gọn (2-3 câu, 40-80 từ), cực kỳ hài hước, vui nhộn, tích cực, đậm chất dân bán hàng Điện Máy Xanh (Tivi, Tủ lạnh, Máy giặt, Gia dụng, Trả góp 0%, Bán kèm...), có 2-4 emoji.`,
+    `TUYỆT ĐỐI BẢO MẬT: Không nhắc tới bất kỳ con số doanh thu, xếp hạng, Top/Bottom hay KPI thật nào (đây là trò giải trí khuấy động nhóm).`,
+    `Không dùng dấu ** Markdown hay tiêu đề thừa, trả về trực tiếp lời nhắn.`,
+  ].join("\n");
+
+  const userPrompt = [
+    `Tình huống (#${Math.floor(100000 + Math.random() * 900000)}): ${actionDesc}${storeLabel ? ` tại ${storeLabel}` : ""}.`,
+    `Bối cảnh thời gian: ${getVietnamTimeContextOA()}.`,
+    kind === "boique"
+      ? `Yêu cầu: Đặt 1 tên Quẻ thật hài hước, phán vận bán hàng siêu duyên và gợi ý 1 "vật phẩm/hành động hộ mệnh" vui nhộn (nếu làm hộ đồng nghiệp thì chọc nhẹ tình đồng đội giữa ${sender} và ${target}).`
+      : `Yêu cầu: Tạo hiệu ứng truyền vía/nhả vía cực sung, hài hước kiểu kiếm hiệp/Thần Tài/game để cả nhóm đọc xong phải bật cười và muốn thả tim (nếu ${sender} nhả vía cho ${target} thì khen vui tình đồng đội).`,
+  ].join("\n");
+
+  const models = ["gemini-2.5-flash", "gemini-2.5-flash-lite"];
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    const apiKey = keys[i % keys.length];
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+            generationConfig: { temperature: 1.05, topP: 0.95, maxOutputTokens: 260 },
+          }),
+          signal: controller.signal,
+        }
+      );
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const nonThought = parts.filter((pt) => pt && pt.thought !== true && typeof pt.text === "string");
+      const text = (nonThought.length ? nonThought : parts)
+        .map((pt) => (typeof pt?.text === "string" ? pt.text : ""))
+        .join(" ")
+        .replace(/\*\*/g, "")
+        .replace(/^["'“”]+|["'“”]+$/g, "")
+        .replace(/[ \t]+/g, " ")
+        .trim();
+      if (text && text.length >= 20) return text.slice(0, 500);
+    } catch {
+      clearTimeout(timer);
+    }
+  }
+  return buildFallbackFunReplyOA({ kind, senderName: sender, targetName: target, storeLabel });
+}
+
+function buildStoreShiftOpeningFortuneOA({ duLieu = {}, storeLabel = "", shiftKey = "morning", scopeKey = "" } = {}) {
+  const tenST = storeLabel || "Siêu thị ĐMX";
+  const dsTD = Array.isArray(duLieu?.danhSachThiDua) ? duLieu.danhSachThiDua : [];
+  const nearSubjects = dsTD
+    .map((m) => {
+      const target = Number(m?.target || 0);
+      const th = Number(m?.thucHien || 0);
+      const pt = target > 0 ? (th / target) * 100 : Number(m?.phanTramHT || 0);
+      return { ten: String(m?.tenNganhHang || m?.tenNganhHangGoc || "").trim(), pt };
+    })
+    .filter((m) => m.ten && m.pt >= 60 && m.pt < 100)
+    .sort((a, b) => b.pt - a.pt)
+    .slice(0, 2);
+
+  const isMorning = shiftKey === "morning";
+  const header = isMorning
+    ? `☀️ QUẺ MỞ HÀNG CA SÁNG — ${tenST.toUpperCase()}`
+    : `⚡ QUẺ TĂNG TỐC CA CHIỀU — ${tenST.toUpperCase()}`;
+  const fortuneBody = isMorning
+    ? "🔮 Quẻ tập thể sáng nay: ĐẠI CÁT MỞ BÁT! Năng lượng đón khách cực vượng, anh em ra quầy giữ nụ cười tươi hết cỡ, tư vấn nhiệt tình là vía đơn to nối đuôi nhau ghé cửa!"
+    : "🔮 Quẻ tập thể chiều nay: GIÓ ĐÔNG TĂNG TỐC! Khung giờ vàng đón sóng khách chiều sắp tới, cả đội cùng bật chế độ săn combo trả góp + bán kèm đẩy doanh số siêu thị bay cao nhé!";
+  const focusLine = nearSubjects.length > 0
+    ? `🎯 Môn hộ mệnh chung của siêu thị (sắp cán đích 100%): ${nearSubjects.map((m) => `${m.ten} (${Math.round(m.pt)}%)`).join(" • ")} — cả nhà cùng dồn lực hốt trọn hôm nay nha! 🔥`
+    : "🎯 Mục tiêu chung ca này: Đẩy mạnh tư vấn Trả góp 0% & Bán kèm Gia dụng để cả siêu thị bứt tốc rực rỡ! 🚀";
+
+  return maybeAppendFunCommandHintOA(`${header}\n${fortuneBody}\n${focusLine}`, scopeKey || tenST, { probability: 0.35 });
+}
+
+async function handleFunGroupCommandOA(env, event, { funCmd, sourceType, groupId, lineUserId }) {
+  const db = getDb(env);
+  let storeLabel = "";
+  let caiDat = {};
+  let duLieu = {};
+
+  try {
+    let userId = "";
+    let sieuThiId = "";
+    if (groupId) {
+      const grp = await db
+        .prepare("SELECT nguoi_dung_id, sieu_thi_id, ten_nhom FROM dmx_line_nhom WHERE line_group_id = ? AND dang_hoat_dong = 1 LIMIT 1")
+        .bind(groupId)
+        .first()
+        .catch(() => null);
+      if (grp?.nguoi_dung_id) {
+        userId = String(grp.nguoi_dung_id);
+        sieuThiId = String(grp.sieu_thi_id || "");
+        storeLabel = String(grp.ten_nhom || "").trim();
+      }
+    }
+    if (!userId && lineUserId) {
+      userId = await layNguoiDungTheoLine(env, lineUserId, groupId || "").catch(() => "");
+    }
+    if (userId) {
+      const stRow = sieuThiId
+        ? await db.prepare("SELECT id, ten_sieu_thi, cai_dat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1").bind(sieuThiId, userId).first().catch(() => null)
+        : await db.prepare("SELECT id, ten_sieu_thi, cai_dat FROM dmx_sieu_thi WHERE nguoi_dung_id = ? ORDER BY updated_at DESC LIMIT 1").bind(userId).first().catch(() => null);
+      if (stRow) {
+        sieuThiId = String(stRow.id || sieuThiId);
+        if (stRow.ten_sieu_thi) storeLabel = String(stRow.ten_sieu_thi).trim();
+        caiDat = doiTuong(safeJsonParse(stRow.cai_dat, {}));
+      }
+      if (funCmd.kind === "quesieuthi" && sieuThiId) {
+        const resDl = await docDuLieuNgay(env, userId, sieuThiId, "").catch(() => null);
+        if (resDl?.duLieu) duLieu = resDl.duLieu;
+      }
+    }
+  } catch {
+    // Không chặn lệnh giải trí nếu chưa gắn siêu thị
+  }
+
+  let senderName = "";
+  try {
+    const prof =
+      (lineUserId && groupId && (await getGroupMemberProfileOA(env.LINE_CHANNEL_ACCESS_TOKEN, groupId, lineUserId))) ||
+      (lineUserId && (await getLineUserProfile(env.LINE_CHANNEL_ACCESS_TOKEN, lineUserId))) ||
+      null;
+    senderName = String(prof?.displayName || "").trim();
+  } catch {}
+  if (!senderName) senderName = "chiến binh";
+
+  let text = "";
+  if (funCmd.kind === "quesieuthi") {
+    const vnHour = new Date(Date.now() + 7 * 3600 * 1000).getUTCHours();
+    const shiftKey = vnHour < 13 ? "morning" : "afternoon";
+    text = buildStoreShiftOpeningFortuneOA({
+      duLieu,
+      storeLabel,
+      shiftKey,
+      scopeKey: groupId || lineUserId || storeLabel,
+    });
+  } else {
+    const targetName = funCmd.targetRaw ? resolveColleagueDisplayNameOA(funCmd.targetRaw, caiDat) : "";
+    text = await generateFunGroupReplyOA(env, {
+      kind: funCmd.kind,
+      senderName,
+      targetName,
+      storeLabel,
+      caiDat,
+    });
+  }
+
+  await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, { text });
 }
 
 async function isAdminSenderForGroupOA(env, lineUserId, groupId) {
@@ -4365,6 +4698,16 @@ async function handleLineEvent(event, env) {
       // Nếu OA chưa Verified (403), nhường cho Bot VPS quét thành viên nhóm và đẩy qua /api/vps/push-staff-ids để Bot OA gửi riêng cho Admin.
       return;
     }
+  }
+
+  // Lệnh giải trí nhóm / DM 100% bảo mật (KHÔNG lộ KPI): boique [tên], nhavia [tên], quesieuthi
+  const funGroupCmd = parseFunGroupCommandOA(rawCommand);
+  if (funGroupCmd) {
+    if ((sourceType === "group" || sourceType === "room") && groupId) {
+      await autoPairOaGroupFromExistingVps(env, groupId, lineUserId).catch(() => null);
+    }
+    await handleFunGroupCommandOA(env, event, { funCmd: funGroupCmd, sourceType, groupId, lineUserId });
+    return;
   }
 
   // Chat riêng 1:1 với Bot OA: nếu không phải Admin đã liên kết (`dmx_line_lien_ket`), chạy chế độ Nhân viên cô lập tuyệt đối
@@ -4571,12 +4914,14 @@ async function handleLineEvent(event, env) {
       const pushed = await pushReport(env.LINE_CHANNEL_ACCESS_TOKEN, lineUserId, personalReport);
       const hasImage = Boolean(personalReport.imageUrl);
       console.log("GROUP_SK_PUSH", { groupId, maNV: resolvedMa, hasImage, pushed });
+      const baseConfirmLine = hasImage
+        ? `📩 Đã gửi ảnh Hồ sơ sức khỏe + Góc AI Truyền Lửa của ${labelNV} qua tin nhắn riêng (1:1 với Bot OA)!`
+        : `📩 Đã gửi kết quả Hồ sơ sức khỏe (dạng chữ) + Góc AI Truyền Lửa của ${labelNV} qua tin nhắn riêng (1:1 với Bot OA)!`;
+      const confirmWithTeaser = pushed
+        ? `${baseConfirmLine}\n${buildGroupPrivateSentTeaserLineOA(resolvedName || labelNV, groupId)}`
+        : `⚠️ Chưa gửi được qua tin nhắn riêng cho ${labelNV}. Hãy kiểm tra kết bạn với Bot OA rồi gõ lại lệnh nhé!`;
       await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
-        text: pushed
-          ? hasImage
-            ? `📩 Đã gửi ảnh Hồ sơ sức khỏe + Góc AI Truyền Lửa của ${labelNV} qua tin nhắn riêng (1:1 với Bot OA)!`
-            : `📩 Đã gửi kết quả Hồ sơ sức khỏe (dạng chữ) + Góc AI Truyền Lửa của ${labelNV} qua tin nhắn riêng (1:1 với Bot OA)!`
-          : `⚠️ Chưa gửi được qua tin nhắn riêng cho ${labelNV}. Hãy kiểm tra kết bạn với Bot OA rồi gõ lại lệnh nhé!`,
+        text: confirmWithTeaser,
       });
       return;
     }
@@ -5716,6 +6061,7 @@ function commandMenuReport() {
       "• Ảnh sức khỏe 1 NV: sk MÃ_NV (VD: sk 116719)",
       "• Chi tiết chữ + ảnh 1 NV: msnv MÃ_NV (VD: msnv 116719)",
       "• Gắn nhóm 1 lần cho cả Bot VPS & Bot OA: /gannhom MÃ_6_SỐ (lấy mã trong App)",
+      "• Giải trí khuấy động nhóm (100% bảo mật): boique [tên], nhavia [tên], quesieuthi",
     ].join("\n"),
     quickReply: {
       items: commands.map(([label, text]) => ({
