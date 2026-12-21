@@ -372,6 +372,9 @@
     } finally {
       hubState.loading = false;
       renderHubWorkspace();
+      if (hubState.mode === 'staff_personal' && hubState.personalData?.ai_pending) {
+        fetchPersonalLiveAiCheer({ maNV: hubState.personalData.ma_nv || '', vibe: hubState.personalAiVibe || '' });
+      }
       scheduleAutoSecretaryAiIfNeeded();
       loadMorningBriefing({ force: false, silent: true });
       if (hubState.activeTab === 'automation') loadAutomationConfigs();
@@ -1014,6 +1017,65 @@
 
   let personalAiReqSeq = 0;
 
+  function fetchPersonalLiveAiCheer({ maNV = '', vibe = '', isReroll = false } = {}) {
+    if (!hubState.personalData || !Array.isArray(hubState.personalData.stores) || !hubState.personalData.stores.length) {
+      return Promise.resolve();
+    }
+    const targetMa = maNV || hubState.personalData.ma_nv || hubState.personalData.stores[0]?.ma_nv || '';
+    const chosenVibe = vibe || '';
+    hubState.personalAiVibe = chosenVibe;
+    const reqSeq = ++personalAiReqSeq;
+    hubState.personalAiRerolling = true;
+
+    const textEl = document.querySelector('#hub-personal-ai-cheer-text-0');
+    const btnEl = document.querySelector('[data-reroll-personal-ai]');
+    if (isReroll && textEl) {
+      textEl.innerHTML = `${esc(hubState.personalData.stores[0].ai_cheer)} <span class="muted" style="font-size:0.82em">(⏳ đang pha trò câu mới...)</span>`;
+    }
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = '⏳ Đang tạo...';
+    }
+
+    const qs = new URLSearchParams();
+    if (targetMa) qs.set('ma_nv', targetMa);
+    if (hubState.ngay) qs.set('ngay', hubState.ngay);
+    qs.set('only_ai', '1');
+    if (chosenVibe) qs.set('vibe', chosenVibe);
+
+    return window
+      .apiFetch(`/api/hub/my-performance?${qs.toString()}`)
+      .then((aiRes) => {
+        if (reqSeq !== personalAiReqSeq) return;
+        hubState.personalAiRerolling = false;
+        if (hubState.personalData && Array.isArray(hubState.personalData.stores) && hubState.personalData.stores[0]) {
+          if (aiRes?.ai_cheer) {
+            hubState.personalData.stores[0].ai_cheer = aiRes.ai_cheer;
+          }
+          hubState.personalData.ai_pending = false;
+          const tEl = document.querySelector('#hub-personal-ai-cheer-text-0');
+          if (tEl) {
+            tEl.textContent = hubState.personalData.stores[0].ai_cheer;
+          }
+        }
+        const bEl = document.querySelector('[data-reroll-personal-ai]');
+        if (bEl) {
+          bEl.disabled = false;
+          bEl.textContent = '🔄 Đổi câu khác';
+        }
+      })
+      .catch(() => {
+        if (reqSeq !== personalAiReqSeq) return;
+        hubState.personalAiRerolling = false;
+        if (hubState.personalData) hubState.personalData.ai_pending = false;
+        const bEl = document.querySelector('[data-reroll-personal-ai]');
+        if (bEl) {
+          bEl.disabled = false;
+          bEl.textContent = '🔄 Đổi câu khác';
+        }
+      });
+  }
+
   async function loadPersonalPreviewForManager(maNVOverride = '') {
     try {
       const rk = window.DMXHubCore.computeEmployeeRanking(hubState.duLieu, hubState.caiDat, { realtime: false });
@@ -1034,27 +1096,7 @@
 
       // Bước 2: Nếu có Gemini Key, tải lời nhắn AI ngầm và tự cập nhật khi có kết quả
       if (data?.ai_pending && Array.isArray(data.stores) && data.stores.length > 0) {
-        window
-          .apiFetch(
-            `/api/hub/my-performance?ma_nv=${encodeURIComponent(targetMa)}&ngay=${encodeURIComponent(hubState.ngay)}&only_ai=1`
-          )
-          .then((aiRes) => {
-            if (reqSeq !== personalAiReqSeq) return;
-            if (hubState.personalData && Array.isArray(hubState.personalData.stores) && hubState.personalData.stores[0]) {
-              if (aiRes?.ai_cheer) {
-                hubState.personalData.stores[0].ai_cheer = aiRes.ai_cheer;
-              }
-              hubState.personalData.ai_pending = false;
-              const banner = document.querySelector('#hub-personal-ai-cheer-0');
-              if (banner) {
-                banner.innerHTML = `<strong>🤖 Góc AI Truyền Lửa:</strong> ${esc(hubState.personalData.stores[0].ai_cheer)}`;
-              }
-            }
-          })
-          .catch(() => {
-            if (reqSeq !== personalAiReqSeq) return;
-            if (hubState.personalData) hubState.personalData.ai_pending = false;
-          });
+        fetchPersonalLiveAiCheer({ maNV: targetMa, vibe: hubState.personalAiVibe || '' });
       }
     } catch (err) {
       hubState.personalLoading = false;
@@ -3144,11 +3186,29 @@
                 </div>
 
                 <div class="hub-ai-cheer-banner" id="hub-personal-ai-cheer-${idxSt}">
-                  <strong>🤖 Góc AI Truyền Lửa:</strong> ${
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+                    <strong>🎭 Góc AI Truyền Lửa:</strong>
+                    ${
+                      idxSt === 0
+                        ? `<div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">
+                            <select class="input" data-personal-ai-vibe style="padding:2px 6px;font-size:0.78rem;height:26px;width:auto">
+                              <option value="" ${!hubState.personalAiVibe ? 'selected' : ''}>🎲 Ngẫu nhiên</option>
+                              <option value="cakhia" ${hubState.personalAiVibe === 'cakhia' ? 'selected' : ''}>😈 Cà khịa vui</option>
+                              <option value="boique" ${hubState.personalAiVibe === 'boique' ? 'selected' : ''}>🔮 Gieo quẻ</option>
+                              <option value="tho" ${hubState.personalAiVibe === 'tho' ? 'selected' : ''}>📜 Thơ chế</option>
+                              <option value="nhiemvu" ${hubState.personalAiVibe === 'nhiemvu' ? 'selected' : ''}>🎯 Nhiệm vụ ca</option>
+                              <option value="amap" ${hubState.personalAiVibe === 'amap' ? 'selected' : ''}>💛 Động viên ấm áp</option>
+                            </select>
+                            <button type="button" class="btn btn-sm" data-reroll-personal-ai style="padding:2px 8px;font-size:0.78rem;height:26px">🔄 Đổi câu khác</button>
+                          </div>`
+                        : ''
+                    }
+                  </div>
+                  <div id="hub-personal-ai-cheer-text-${idxSt}" style="white-space:pre-line">${
                     idxSt === 0 && p.ai_pending
                       ? `${esc(st.ai_cheer)} <span class="muted" style="font-size:0.8em">(⏳ đang tải gợi ý AI...)</span>`
                       : esc(st.ai_cheer)
-                  }
+                  }</div>
                 </div>
 
                 <div class="hub-kpi-grid" style="margin-top:10px">
@@ -5282,6 +5342,21 @@
         const idxSt = Number(btn.dataset.exportPersonalSk);
         const st = hubState.personalData?.stores?.[idxSt];
         if (st) handleExportEmployeeHealthImage(st.ma_nv, st);
+      });
+    });
+
+    root.querySelectorAll('[data-personal-ai-vibe]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const vibe = sel.value || '';
+        hubState.personalAiVibe = vibe;
+        fetchPersonalLiveAiCheer({ vibe, isReroll: true });
+      });
+    });
+
+    root.querySelectorAll('[data-reroll-personal-ai]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        fetchPersonalLiveAiCheer({ vibe: hubState.personalAiVibe || '', isReroll: true });
       });
     });
 

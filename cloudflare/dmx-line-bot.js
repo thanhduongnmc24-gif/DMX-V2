@@ -3129,9 +3129,14 @@ function evaluateEmployeeStoreRankOA(duLieu, caiDat, ngay, tenSieuThi, employee)
   const mucSucKhoe = ownHealth ? ownHealth.muc : (diemSucKhoe >= 70 ? "KHỎE" : diemSucKhoe >= 45 ? "TRUNG BÌNH" : "YẾU");
   const soMonDat = ownHealth ? so(ownHealth.soMonDat) : 0;
   const tongMon = ownHealth ? so(ownHealth.tongMon) : 0;
-  const monYeuNhat = ownHealth && ownHealth.mon
-    ? Object.entries(ownHealth.mon).filter(([, v]) => so(v) < 80).sort((a, b) => so(a[1]) - so(b[1])).slice(0, 2).map(([k]) => k)
+  const monEntriesOA = ownHealth && ownHealth.mon && typeof ownHealth.mon === "object"
+    ? Object.entries(ownHealth.mon).map(([ten, v]) => ({ ten, pt: so(v) }))
     : [];
+  const monManhNhat = monEntriesOA.filter(e => e.pt >= 100).sort((a, b) => b.pt - a.pt).slice(0, 2);
+  const monGanDat = monEntriesOA.filter(e => e.pt >= 65 && e.pt < 100).sort((a, b) => b.pt - a.pt).slice(0, 2);
+  const ganDatSetOA = new Set(monGanDat.map(e => e.ten));
+  const monYeuChiTiet = monEntriesOA.filter(e => e.pt < 80 && !ganDatSetOA.has(e.ten)).sort((a, b) => a.pt - b.pt).slice(0, 2);
+  const monYeuNhat = (monYeuChiTiet.length ? monYeuChiTiet : monEntriesOA.filter(e => e.pt < 80).sort((a, b) => a.pt - b.pt).slice(0, 2)).map(e => e.ten);
 
   const ranksToTopLK = rankLK > tierInfoLK.topCutoff ? rankLK - tierInfoLK.topCutoff : 0;
   const topAnchorDTLK = sortedLK[Math.max(0, tierInfoLK.topCutoff - 1)]?.dtQDLK || 0;
@@ -3158,7 +3163,7 @@ function evaluateEmployeeStoreRankOA(duLieu, caiDat, ngay, tenSieuThi, employee)
     ranksToTopLK, approxGapToTopLK, ranksAboveBottomLK, ranksToEscapeBottomLK,
     rankRT, tierRT: tierInfoRT.tier, tierLabelRT: tierInfoRT.tierLabel,
     ranksToTopRT, ranksAboveBottomRT, ranksToEscapeBottomRT,
-    diemSucKhoe, mucSucKhoe, soMonDat, tongMon, monYeuNhat,
+    diemSucKhoe, mucSucKhoe, soMonDat, tongMon, monYeuNhat, monManhNhat, monGanDat, monYeuChiTiet,
   };
 }
 
@@ -3312,11 +3317,22 @@ const OA_CHEER_STYLE_LENSES = [
   "Huấn luyện viên Gym & Thể hình KPI (gánh tạ doanh số, lên cơ bắp quy đổi, đốt mỡ các môn còn yếu)",
   "Thuyền trưởng hải tặc săn kho báu Target (cưỡi sóng lớn ra khơi, tránh vùng xoáy nước Bottom)",
   "MC Rap Việt thả nhịp gieo vần nhẹ bắt tai, vừa hài hước vừa truyền lửa máu chiến cho dân sale ĐMX",
+  "Đạo diễn phim hành động bom tấn (nhiệm vụ bất khả thi trên sàn bán hàng, cắt dây bom doanh số đúng giờ vàng)",
   "Đầu bếp MasterChef Điện Máy Xanh (nêm gia vị trả góp, xào nấu đơn bán kèm thơm phức cả siêu thị)",
   "Trung tâm điều khiển tên lửa NASA (phóng tàu lên quỹ đạo Top đầu hay bị lực hút hố đen Bottom kéo tụt)",
   "Thầy phong thủy vui tính xem quẻ mở hàng (phán vận khí chốt đơn, chỉ hướng đón khách sộp tại siêu thị)",
   "Nhà leo núi chinh phục đỉnh Everest ĐMX (cắm cờ đỉnh Top đầu, cẩn thận sườn dốc trơn trượt về vùng Bottom)",
   "Cuộc thi Đường Lên Đỉnh Olympia (bấm chuông Vượt chướng ngại vật, Tăng tốc ngoạn mục về đích)",
+  "Phóng viên chiến trường trực tiếp tại quầy thu ngân ĐMX (tường thuật nóng không khí chốt bill từng giờ)",
+];
+
+const OA_CHEER_FORMATS = [
+  { key: "vanxuoi", instruction: "ĐỊNH DẠNG VĂN XUÔI TẤU HÀI: Viết 2-3 câu tự nhiên, duyên dáng, nhịp nhanh, pha trò cực mặn đúng chất dân sale ĐMX." },
+  { key: "tho", instruction: "ĐỊNH DẠNG THƠ CHẾ / LỤC BÁT HÀI HƯỚC: Viết đúng 4 dòng thơ ngắn (lục bát hoặc 4 câu 5-7 chữ gieo vần mượt, xuống dòng từng câu) lồng ghép tên, hạng và môn thi đua." },
+  { key: "boique", instruction: "ĐỊNH DẠNG GIEO QUẺ CHỐT ĐƠN HÔM NAY: Mở đầu bằng tên Quẻ vui (Quẻ Thượng Cát / Quẻ Nhấn Ga Vượt Đèo / Quẻ Lò Xo Bật Nóc), phán vận chốt đơn cực hài và chốt 1 'Môn hộ mệnh' cụ thể." },
+  { key: "breaking", instruction: "ĐỊNH DẠNG BREAKING NEWS / RADIO NỘI BỘ ĐMX: Giật tít nóng hổi kiểu thời sự trực tiếp tại quầy thu ngân rồi bình luận hài hước 1-2 câu sắc bén." },
+  { key: "nhiemvu", instruction: "ĐỊNH DẠNG NHIỆM VỤ MINI-QUEST TRONG CA: Giọng game nhập vai giao 1 nhiệm vụ cụ thể siêu thực tế (ưu tiên môn sắp cán đích hoặc khoảng cách bậc) kèm phần thưởng tinh thần hài hước." },
+  { key: "danhhieu", instruction: "ĐỊNH DẠNG PHONG DANH HIỆU & TRAO GIẢI VUI: Đặt 1 biệt danh hài hước gắn với môn tủ hoặc phong độ hiện tại rồi tung 1-2 câu truyền lửa cực chất." },
 ];
 
 const OA_CHEER_OPENINGS = [
@@ -3329,6 +3345,145 @@ const OA_CHEER_OPENINGS = [
 ];
 
 const oaRecentStaffCheerHistory = new Map();
+let oaCheerTableReady = false;
+
+function getVietnamTimeContextOA(now = new Date()) {
+  const vn = new Date(now.getTime() + 7 * 3600 * 1000);
+  const hour = vn.getUTCHours();
+  const day = vn.getUTCDate();
+  const dow = vn.getUTCDay();
+  const slot =
+    hour >= 5 && hour < 11
+      ? "Ca sáng mở hàng (nhả vía khai trương, săn bill đầu ngày)"
+      : hour >= 11 && hour < 17
+        ? "Ca trưa - chiều cao điểm (giữ nhiệt, đón sóng khách chiều)"
+        : hour >= 17 && hour < 23
+          ? "Ca tối phút bù giờ (khung giờ vàng nước rút chốt sổ)"
+          : "Khung giờ đêm khuya (cú đêm soi KPI chuẩn bị ca mai)";
+  const weekend = dow === 0 || dow === 6 ? "CUỐI TUẦN (khách đông, thời điểm vàng săn đơn lớn)" : "";
+  const monthPhase =
+    day <= 5
+      ? "Đầu tháng (chạy đà mở bát)"
+      : day >= 24
+        ? "Tuần nước rút CUỐI THÁNG (chung kết tháng, từng đơn đều quý như vàng)"
+        : "Giữa tháng (tăng tốc giữ nhịp & vá các môn thi đua)";
+  return [slot, weekend, monthPhase].filter(Boolean).join(" • ");
+}
+
+async function loadStaffCheerHistoryOA(env, maKey) {
+  const fallbackMem = () => {
+    let h = oaRecentStaffCheerHistory.get(maKey);
+    if (!h) {
+      h = { styles: [], formats: [], fb: [], texts: [], snapshots: {} };
+      oaRecentStaffCheerHistory.set(maKey, h);
+    }
+    if (!Array.isArray(h.formats)) h.formats = [];
+    if (!h.snapshots || typeof h.snapshots !== "object") h.snapshots = {};
+    return h;
+  };
+  if (!env?.DB || !maKey || maKey === "ANON") return fallbackMem();
+  try {
+    if (!oaCheerTableReady) {
+      await env.DB.prepare(
+        "CREATE TABLE IF NOT EXISTS dmx_ai_cheer_history (ma_nv TEXT PRIMARY KEY, state_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
+      ).run();
+      oaCheerTableReady = true;
+    }
+    const row = await env.DB.prepare("SELECT state_json FROM dmx_ai_cheer_history WHERE ma_nv = ?").bind(maKey).first();
+    if (row?.state_json) {
+      const parsed = JSON.parse(row.state_json);
+      const h = {
+        styles: Array.isArray(parsed?.styles) ? parsed.styles.slice(-10) : [],
+        formats: Array.isArray(parsed?.formats) ? parsed.formats.slice(-6) : [],
+        fb: Array.isArray(parsed?.fb) ? parsed.fb.slice(-8) : [],
+        texts: Array.isArray(parsed?.texts) ? parsed.texts.slice(-5) : [],
+        snapshots: parsed?.snapshots && typeof parsed.snapshots === "object" ? parsed.snapshots : {},
+      };
+      oaRecentStaffCheerHistory.set(maKey, h);
+      return h;
+    }
+  } catch {
+    // Bỏ qua lỗi D1 mock/schema và dùng bộ nhớ đệm
+  }
+  return fallbackMem();
+}
+
+async function saveStaffCheerHistoryOA(env, maKey, hist) {
+  oaRecentStaffCheerHistory.set(maKey, hist);
+  if (!env?.DB || !maKey || maKey === "ANON") return;
+  try {
+    if (!oaCheerTableReady) {
+      await env.DB.prepare(
+        "CREATE TABLE IF NOT EXISTS dmx_ai_cheer_history (ma_nv TEXT PRIMARY KEY, state_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
+      ).run();
+      oaCheerTableReady = true;
+    }
+    const payload = JSON.stringify({
+      styles: (hist.styles || []).slice(-10),
+      formats: (hist.formats || []).slice(-6),
+      fb: (hist.fb || []).slice(-8),
+      texts: (hist.texts || []).slice(-5),
+      snapshots: hist.snapshots || {},
+    });
+    await env.DB.prepare(
+      "INSERT INTO dmx_ai_cheer_history (ma_nv, state_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(ma_nv) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at"
+    )
+      .bind(maKey, payload, new Date().toISOString())
+      .run();
+  } catch {
+    // Bỏ qua lỗi D1 để không ảnh hưởng phản hồi bot
+  }
+}
+
+function computeDeltasOA(evals, hist, realtime = false) {
+  return evals.map(ev => {
+    const storeKey = ev.tenSieuThi || "DEFAULT";
+    const prev = hist.snapshots?.[storeKey] || null;
+    const useRT = realtime && ev.hasAnyRealtime;
+    const curRank = useRT ? ev.rankRT : ev.rankLK;
+    const curTier = useRT ? ev.tierRT : ev.tierLK;
+    const curDt = useRT ? ev.dtQDRT : ev.dtQDLK;
+    const curMon = Number(ev.soMonDat || 0);
+    const curNgay = String(ev.ngayStr || "");
+
+    let rankDelta = 0, dtDelta = 0, monDelta = 0, escapedBottom = false, enteredTop = false;
+    let topStreak = curTier === "top" ? 1 : 0;
+    if (prev) {
+      const prevRank = useRT ? Number(prev.rankRT || 0) : Number(prev.rankLK || 0);
+      const prevTier = useRT ? prev.tierRT : prev.tierLK;
+      const prevDt = useRT ? Number(prev.dtQDRT || 0) : Number(prev.dtQDLK || 0);
+      if (prevRank > 0 && curRank > 0) rankDelta = prevRank - curRank;
+      if (curDt > prevDt + 0.5) dtDelta = Math.round((curDt - prevDt) * 10) / 10;
+      if (!useRT && curMon > Number(prev.soMonDat || 0)) monDelta = curMon - Number(prev.soMonDat || 0);
+      escapedBottom = prevTier === "bottom" && curTier !== "bottom";
+      enteredTop = prevTier !== "top" && curTier === "top";
+      if (curTier === "top") {
+        const prevStreak = Number(prev.topStreak || 0);
+        topStreak = prev.ngay && curNgay && prev.ngay !== curNgay ? prevStreak + 1 : Math.max(1, prevStreak);
+      }
+    }
+    return { storeKey, rankDelta, dtDelta, monDelta, escapedBottom, enteredTop, topStreak };
+  });
+}
+
+function updateSnapshotsOA(hist, evals, deltas) {
+  if (!hist.snapshots) hist.snapshots = {};
+  evals.forEach((ev, idx) => {
+    const d = deltas[idx] || {};
+    const storeKey = ev.tenSieuThi || "DEFAULT";
+    hist.snapshots[storeKey] = {
+      rankLK: ev.rankLK,
+      rankRT: ev.rankRT,
+      tierLK: ev.tierLK,
+      tierRT: ev.tierRT,
+      dtQDLK: Math.round(Number(ev.dtQDLK || 0) * 100) / 100,
+      dtQDRT: Math.round(Number(ev.dtQDRT || 0) * 100) / 100,
+      soMonDat: Number(ev.soMonDat || 0),
+      ngay: String(ev.ngayStr || ""),
+      topStreak: Number(d.topStreak || 0),
+    };
+  });
+}
 
 function shortGivenNameOA(hoTen) {
   const parts = String(hoTen || "").trim().split(/\s+/).filter(Boolean);
@@ -3343,7 +3498,15 @@ function pickFreshIdxOA(total, used = []) {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
-function buildFallbackCheerOA(evals, realtime, hist) {
+function subjectHintOA(ev) {
+  const ganDat = Array.isArray(ev?.monGanDat) && ev.monGanDat[0];
+  if (ganDat) return ` (môn dễ ăn nhất là ${ganDat.ten} đang ${Math.round(ganDat.pt)}%, nhích nhẹ là cán đích 100%!)`;
+  const yeu = Array.isArray(ev?.monYeuNhat) && ev.monYeuNhat[0];
+  if (yeu) return ` (nhớ ghé đánh thức môn ${yeu} nha!)`;
+  return "";
+}
+
+function buildFallbackCheerOA(evals, realtime, hist, deltas = []) {
   const first = evals[0];
   const ten = shortGivenNameOA(first.hoTen);
   if (evals.length > 1) {
@@ -3364,11 +3527,13 @@ function buildFallbackCheerOA(evals, realtime, hist) {
     ];
     const idx = pickFreshIdxOA(templates.length, hist.fb);
     hist.fb.push(idx);
-    if (hist.fb.length > 5) hist.fb.shift();
+    if (hist.fb.length > 8) hist.fb.shift();
+    updateSnapshotsOA(hist, evals, deltas);
     return templates[idx];
   }
 
   const ev = first;
+  const d0 = deltas[0] || {};
   const useRT = realtime && ev.hasAnyRealtime;
   const rank = useRT ? ev.rankRT : ev.rankLK;
   const total = ev.totalStaff;
@@ -3377,40 +3542,46 @@ function buildFallbackCheerOA(evals, realtime, hist) {
   const aboveBot = useRT ? ev.ranksAboveBottomRT : ev.ranksAboveBottomLK;
   const escapeBot = Math.max(1, useRT ? ev.ranksToEscapeBottomRT : ev.ranksToEscapeBottomLK);
   const stLabel = ev.tenSieuThi ? ` tại ${ev.tenSieuThi}` : "";
+  const sHint = subjectHintOA(ev);
+  const dPrefix = d0.escapedBottom
+    ? `🎉 CHẤN ĐỘNG! ${ten} vừa thoát nhóm Bottom ngoạn mục! `
+    : d0.rankDelta >= 2
+      ? `🚀 Bứt tốc kinh hoàng: ${ten} vừa nhảy vọt +${d0.rankDelta} bậc! `
+      : "";
 
+  let bank;
   if (tier === "top") {
-    const bank = [
-      `Ối giồi ôi chiến thần ${ten} đang chễm chệ Hạng ${rank}/${total}${stLabel}! Đề nghị siêu thị kiểm tra xem lưng ${ten} gánh team có mỏi không, nhớ giữ chặt ngai vàng kẻo anh em phía sau đang mài dao phục kích nha! 👑😂`,
-      `Loa loa! Đỉnh bảng${stLabel} gọi tên "thánh chốt đơn" ${ten} ở Hạng ${rank}/${total}! Khách gặp ${ten} chắc chưa kịp hỏi giá đã gật đầu quẹt thẻ rồi, tiếp tục giữ lửa bá chủ bảng vàng nhé! 🔥🏆`,
-      `VAR xác nhận ${ten} đang bay cao ở Hạng ${rank}/${total}${stLabel} cực kỳ uy tín! Tivi, Tủ lạnh qua tay ${ten} cứ gọi là bay vèo vèo, nhớ đạp thêm ga bỏ xa đội bám đuổi phía sau luôn nha! ⚽🥳`,
+    bank = [
+      `${dPrefix}Ối giồi ôi chiến thần ${ten} đang chễm chệ Hạng ${rank}/${total}${stLabel}! Đề nghị siêu thị kiểm tra xem lưng ${ten} gánh team có mỏi không, nhớ giữ chặt ngai vàng kẻo anh em phía sau đang mài dao phục kích nha!${sHint} 👑😂`,
+      `🔮 Quẻ Thượng Cát gọi tên ${ten} (Hạng ${rank}/${total}${stLabel}): Vận chốt đơn đang đỏ rực như son! Khách gặp ${ten} là tự nguyện gật đầu quẹt thẻ, giữ vững phong độ đừng để đội sau lật kèo nhé! ✨🏆`,
+      `📜 Thơ tặng ${ten} (Hạng ${rank}/${total}${stLabel}):\nĐứng trên đỉnh bảng gió vi vu,\nChốt đơn tới tấp khách mê tít mù.\nGiữ vững ngai vàng đừng lơ là,\nCuối tháng đếm thưởng cười ha ha! 👑🔥`,
+      `${dPrefix}VAR xác nhận ${ten} đang bay cao ở Hạng ${rank}/${total}${stLabel} cực kỳ uy tín! Tivi, Tủ lạnh qua tay ${ten} cứ gọi là bay vèo vèo, nhớ đạp thêm ga bỏ xa đội bám đuổi phía sau luôn nha! ⚽🥳`,
+      `🎯 Nhiệm vụ VIP của ${ten} (Hạng ${rank}/${total}${stLabel}): Bảo vệ ngai vàng Top đầu và dọn nốt các môn thi đua${sHint} để lên hàng huyền thoại siêu thị nha! 🚀💰`,
       `Thần Tài ghé${stLabel} phải ngả mũ trước phong độ Hạng ${rank}/${total} của ${ten}! Giữ vững tay lái ở nhóm Top đầu đến hết tháng để đếm thưởng mỏi tay nhé idol! 💰✨`,
     ];
-    const idx = pickFreshIdxOA(bank.length, hist.fb);
-    hist.fb.push(idx);
-    if (hist.fb.length > 5) hist.fb.shift();
-    return bank[idx];
-  }
-  if (tier === "middle") {
-    const bank = [
-      `Báo động vui cho ${ten}: đứng Hạng ${rank}/${total}${stLabel} nhìn tưởng an toàn nhưng chỉ còn cách "hố tử thần Bottom" đúng ${aboveBot} bậc thôi đó! Thay vì hóng gió lưng chừng đèo dễ trượt vỏ chuối xuống đáy, nhích thêm ${toTop} bậc xông thẳng lên Top đầu ngồi cho sang nha! ⚡😂`,
-      `Nam Tào soi sổ báo ${ten} đang lơ lửng Hạng ${rank}/${total}${stLabel} — leo lên Top đầu chỉ cách ${toTop} bậc mà sẩy chân ${aboveBot} bậc là lọt ngay vào khóm Bottom cầm đèn đỏ! Bật DRS chốt liền 2 đơn ngon bay lên bục vinh quang ngay kẻo vùng áp thấp đuổi kịp nhé! 🏎️🔥`,
-      `Bác sĩ KPI bắt mạch ${ten} (Hạng ${rank}/${total}${stLabel}): đứng dạo mát giữa bảng nguy hiểm lắm vì nhóm Bottom đang phả hơi nóng cách gót chân có ${aboveBot} bậc! Kê đơn chốt gấp combo Tivi + trả góp vượt ${toTop} bậc gia nhập hội Top đầu ngay ca tới nha! 🩺😆`,
+  } else if (tier === "middle") {
+    bank = [
+      `${dPrefix}Báo động vui cho ${ten}: đứng Hạng ${rank}/${total}${stLabel} nhìn tưởng an toàn nhưng chỉ còn cách "hố tử thần Bottom" đúng ${aboveBot} bậc thôi đó! Nhích thêm ${toTop} bậc xông thẳng lên Top đầu ngồi cho sang nha!${sHint} ⚡😂`,
+      `🔮 Quẻ Nhấn Ga Vượt Đèo cho ${ten} (Hạng ${rank}/${total}${stLabel}): Phía trên cách Top đầu có ${toTop} bậc mà sau lưng vùng áp thấp Bottom chỉ cách ${aboveBot} bậc! Chốt ngay 1-2 đơn ngon${sHint} để bay lên ghế VIP! 🏎️🔥`,
+      `📜 Thơ cảnh báo vui gửi ${ten} (Hạng ${rank}/${total}${stLabel}):\nGiữa bảng lơ lửng tưởng là êm,\nSau lưng Bottom sát gót thêm ${aboveBot} bậc!\nNhích nhẹ ${toTop} bậc leo lên đỉnh,\nChốt bill rực rỡ hết phần thiên hạ! ⚡😆`,
+      `🎯 Mini-Quest ca này của ${ten} (Hạng ${rank}/${total}${stLabel}): Vượt ${toTop} bậc lên Top đầu trước khi nhóm Bottom (cách đúng ${aboveBot} bậc) kịp kéo áo!${sHint} Bật mode săn khách sộp thôi! 🎮🔥`,
+      `Bác sĩ KPI bắt mạch ${ten} (Hạng ${rank}/${total}${stLabel}): đứng dạo mát giữa bảng nguy hiểm lắm vì nhóm Bottom đang phả hơi nóng cách gót chân có ${aboveBot} bậc! Kê đơn chốt gấp combo trả góp vượt ${toTop} bậc gia nhập hội Top đầu nha! 🩺😆`,
       `Alo ${ten} ơi, đứng ở Hạng ${rank}/${total}${stLabel} giống như đứng trên thang cuốn trôi ngược vậy — đứng yên là tụt ${aboveBot} bậc xuống nhóm Bottom liền! Guồng chân chạy nước rút vượt ${toTop} bậc giành ghế VIP Top đầu ngay thôi! 🏃‍♂️💨`,
     ];
-    const idx = pickFreshIdxOA(bank.length, hist.fb);
-    hist.fb.push(idx);
-    if (hist.fb.length > 5) hist.fb.shift();
-    return bank[idx];
+  } else {
+    bank = [
+      `Đừng lo nha ${ten} ơi, Hạng ${rank}/${total}${stLabel} hiện tại chỉ là thế "lò xo nén sát đất chờ bật tung nóc" thôi! Chỉ cần vượt ${escapeBot} bậc là thoát ngay vùng đèn đỏ${sHint}, ra quầy nở nụ cười tỏa nắng lụm liền đơn mở màn lật kèo nào! 🌱🚀`,
+      `🔮 Quẻ Lò Xo Bật Nóc cho ${ten} (Hạng ${rank}/${total}${stLabel}): Đáy bảng hôm nay là bệ phóng ngày mai! Vượt nhẹ ${escapeBot} bậc là rời vùng đèn đỏ${sHint}, Thần Tài đang dẫn khách sộp tới quầy rồi đó! ✨🍀`,
+      `📜 Thơ tiếp sức cho ${ten} (Hạng ${rank}/${total}${stLabel}):\nNén đà một chút chẳng hề chi,\nLò xo bật mạnh sợ điều gì!\nVượt ${escapeBot} bậc thôi là thoát hiểm,\nMở bát đơn to sáng rực kỳ! 💪😄`,
+      `🎯 Nhiệm vụ Lật Kèo của ${ten} (Hạng ${rank}/${total}${stLabel}): Săn ngay 1-2 bill ngon${sHint} để nhảy vọt ${escapeBot} bậc chia tay nhóm cuối bảng! Phim hay luôn chờ cú comeback phút chót! ⚽🌟`,
+      `Bác sĩ tinh thần ĐMX gửi 1000 viên vitamin may mắn tới ${ten} (Hạng ${rank}/${total}${stLabel})! Chốt ngọt 1-2 bill hôm nay là bứt ${escapeBot} bậc chia tay khu vực Bottom cái rẹt, cố lên chiến binh! 🩺🔥`,
+      `Thần Tài nhắn riêng cho ${ten}${stLabel}: "Đang mang khách sộp tới quầy đây, đừng nản!". Hạng ${rank}/${total} hôm nay chỉ là bước lấy đà để tung cú comeback chấn động vượt ${escapeBot} bậc thoát hiểm ngoạn mục nha! ✨🍀`,
+    ];
   }
-  const bank = [
-    `Đừng lo nha ${ten} ơi, Hạng ${rank}/${total}${stLabel} hiện tại chỉ là thế "lò xo nén sát đất chờ bật tung nóc" thôi! Chỉ cần vượt ${escapeBot} bậc là thoát ngay vùng đèn đỏ, ra quầy nở nụ cười tỏa nắng lụm liền đơn mở màn lật kèo cho cả siêu thị trầm trồ nào! 🌱🚀`,
-    `Phim hay luôn chờ cú lội ngược dòng phút chót đó ${ten}! Tạm đứng Hạng ${rank}/${total}${stLabel} nghĩa là phía trước toàn mục tiêu để vượt mặt — săn ngay một combo trả góp phóng vọt ${escapeBot} bậc rời khỏi nhóm cuối bảng nhé! 💪😄`,
-    `Bác sĩ tinh thần ĐMX gửi 1000 viên vitamin may mắn tới ${ten} (Hạng ${rank}/${total}${stLabel})! Chốt ngọt 1-2 bill hôm nay là bứt ${escapeBot} bậc chia tay khu vực Bottom cái rẹt, cố lên chiến binh! 🩺🔥`,
-    `Thần Tài nhắn riêng cho ${ten}${stLabel}: "Đang mang khách sộp tới quầy đây, đừng nản!". Hạng ${rank}/${total} hôm nay chỉ là bước lấy đà để tung cú comeback chấn động vượt ${escapeBot} bậc thoát hiểm ngoạn mục nha! ✨🍀`,
-  ];
   const idx = pickFreshIdxOA(bank.length, hist.fb);
   hist.fb.push(idx);
-  if (hist.fb.length > 5) hist.fb.shift();
+  if (hist.fb.length > 8) hist.fb.shift();
+  updateSnapshotsOA(hist, evals, deltas);
   return bank[idx];
 }
 
@@ -3420,11 +3591,8 @@ async function generateStaffRankCheerOA(env, storeContexts = [], commandKey = "d
   const first = evals[0];
   const realtime = commandKey === "rt" || commandKey === "nvrealtime";
   const maKey = first.maTarget || "ANON";
-  let hist = oaRecentStaffCheerHistory.get(maKey);
-  if (!hist) {
-    hist = { styles: [], fb: [], texts: [] };
-    oaRecentStaffCheerHistory.set(maKey, hist);
-  }
+  const hist = await loadStaffCheerHistoryOA(env, maKey);
+  const deltas = computeDeltasOA(evals, hist, realtime);
 
   const ownerIds = [...new Set(storeContexts.map(c => c.nguoiDungId).filter(Boolean))];
   const geminiKeys = [];
@@ -3433,25 +3601,30 @@ async function generateStaffRankCheerOA(env, storeContexts = [], commandKey = "d
     for (const k of ks) if (!geminiKeys.includes(k)) geminiKeys.push(k);
   }
   if (!geminiKeys.length) {
-    return buildFallbackCheerOA(evals, realtime, hist);
+    const fb = buildFallbackCheerOA(evals, realtime, hist, deltas);
+    await saveStaffCheerHistoryOA(env, maKey, hist);
+    return fb;
   }
 
   const styleIdx = pickFreshIdxOA(OA_CHEER_STYLE_LENSES.length, hist.styles);
+  const formatIdx = pickFreshIdxOA(OA_CHEER_FORMATS.length, hist.formats);
   const hookIdx = Math.floor(Math.random() * OA_CHEER_OPENINGS.length);
   const tenGoi = shortGivenNameOA(first.hoTen);
 
   const systemInstruction = [
-    `Bạn là "Trợ lý AI Truyền Lửa & Tấu Hài" cực duyên dáng của nội bộ siêu thị Điện Máy Xanh (ĐMX).`,
-    `Nhiệm vụ: Dựa vào vị trí xếp hạng & sức khỏe của CHÍNH nhân viên vừa tra cứu, hãy viết ĐÚNG MỘT lời nhắn ngắn gọn (2-3 câu, khoảng 45-95 từ, tối đa 420 ký tự), tiếng Việt tự nhiên, hài hước mặn mà chất dân sale Điện Máy Xanh, có 2-4 emoji sinh động.`,
+    `Bạn là "Trợ lý AI Truyền Lửa & Tấu Hài" cực duyên dáng, mặn mà và thông minh của nội bộ siêu thị Điện Máy Xanh (ĐMX).`,
+    `Nhiệm vụ: Dựa vào vị trí xếp hạng, biến động gần đây và chi tiết các môn thi đua của CHÍNH nhân viên vừa tra cứu, hãy viết ĐÚNG MỘT lời nhắn ngắn gọn (45-105 từ, tối đa 460 ký tự), tiếng Việt tự nhiên, cực hài hước chất dân sale Điện Máy Xanh, có 2-4 emoji sinh động.`,
     `QUY TẮC BẮT BUỘC THEO VỊ TRÍ XẾP HẠNG:`,
     `1. Nếu thuộc NHÓM TOP ĐẦU (TOP): Phải BIỂU DƯƠNG nồng nhiệt, khen ngợi cực hài hước đẳng cấp chiến thần chốt đơn, nhắc vui giữ vững ngôi cao kẻo đồng đội phía sau soán ngôi.`,
-    `2. Nếu thuộc NHÓM Ở GIỮA (MIDDLE): BẮT BUỘC có đủ CẢ 2 VẾ hài hước: (a) Khuyên nhủ & xúi bứt tốc vươn lên Top đầu (nêu rõ số bậc/doanh thu cần vượt), VÀ (b) CẢNH BÁO hài hước nhưng giật mình rằng họ đang đứng chênh vênh sát mép vực, sắp trượt chân rơi vào nhóm Bottom tới nơi rồi (dựa vào số bậc ít ỏi cách nhóm Bottom)!`,
-    `3. Nếu thuộc NHÓM CUỐI BẢNG (BOTTOM): Phải KHÍCH LỆ, động viên ấm áp mà hài hước, truyền lửa tích cực để họ "bật lò xo lật kèo thoát Bottom" (TUYỆT ĐỐI không chê bai nặng lời hay làm nản lòng).`,
-    `4. Nếu đóng góp ở NHIỀU SIÊU THỊ: Nhận xét hài hước kết hợp vị thế của nhân viên ở từng siêu thị.`,
-    `5. Không dùng Markdown (**), trả về trực tiếp lời nhắn.`,
+    `2. Nếu thuộc NHÓM Ở GIỮA (MIDDLE): BẮT BUỘC có đủ CẢ 2 VẾ hài hước: (a) Khuyên nhủ & xúi bứt tốc vươn lên Top đầu (nêu số bậc/doanh thu hoặc môn sắp cán đích), VÀ (b) CẢNH BÁO hài hước nhưng giật mình rằng họ đang đứng chênh vênh sát mép vực, sắp trượt chân rơi vào nhóm Bottom tới nơi rồi (dựa vào số bậc ít ỏi cách nhóm Bottom)!`,
+    `3. Nếu thuộc NHÓM CUỐI BẢNG (BOTTOM): Phải KHÍCH LỆ, động viên ấm áp mà cực hài hước, truyền lửa tích cực để họ "bật lò xo lật kèo thoát Bottom" (TUYỆT ĐỐI không chê bai nặng lời hay làm nản lòng).`,
+    `4. TẬN DỤNG DỮ LIỆU THI ĐUA MÔN & BIẾN ĐỘNG: Có biến động tăng/tụt bậc hay chuỗi Top thì chọc/khen ngay. Có "Môn sắp cán đích (65%-99%)" thì ưu tiên gợi ý đẩy môn đó vì dễ ăn nhất; có "Môn tủ (>=100%)" thì khen trúng phóc; có "Môn đang ngủ quên" thì nhắc vui nhẹ.`,
+    `5. Nếu đóng góp ở NHIỀU SIÊU THỊ: Nhận xét hài hước kết hợp vị thế của nhân viên ở từng siêu thị.`,
+    `6. Không dùng dấu ** Markdown hay tiêu đề thừa, trả về trực tiếp lời nhắn (được phép xuống dòng nếu viết thơ 4 câu).`,
   ].join("\n");
 
   const storeDesc = evals.map((ev, idx) => {
+    const d = deltas[idx] || {};
     const useRT = realtime && ev.hasAnyRealtime;
     const rank = useRT ? ev.rankRT : ev.rankLK;
     const tier = useRT ? ev.tierRT : ev.tierLK;
@@ -3462,8 +3635,27 @@ async function generateStaffRankCheerOA(env, storeContexts = [], commandKey = "d
       `- Siêu thị ${idx + 1}: ${ev.tenSieuThi || `Siêu thị #${idx + 1}`}`,
       `  + Chế độ: ${useRT ? "Realtime hôm nay" : "Lũy kế tháng"} (${commandKey})`,
       `  + Hạng: ${rank}/${ev.totalStaff} -> ${tier === "top" ? "TOP ĐẦU (BIỂU DƯƠNG)" : tier === "middle" ? "TOP GIỮA (KHUYÊN VƯƠN LÊN TOP ĐẦU + CẢNH BÁO SẮP RƠI VÀO BOTTOM)" : "TOP CUỐI / BOTTOM (KHÍCH LỆ)"}`,
-      `  + DT Quy đổi: ${dinhDangSo(useRT ? ev.dtQDRT : ev.dtQDLK)} tr${!useRT && ev.ptHTLK > 0 ? ` (${dinhDangPhanTram(ev.ptHTLK)} target)` : ""}, Điểm SK: ${dinhDangPhanTram(ev.diemSucKhoe)} (${ev.mucSucKhoe})${ev.tongMon > 0 ? `, đạt ${ev.soMonDat}/${ev.tongMon} môn` : ""}`,
+      `  + DT Quy đổi: ${dinhDangSo(useRT ? ev.dtQDRT : ev.dtQDLK)} tr${!useRT && ev.ptHTLK > 0 ? ` (${dinhDangPhanTram(ev.ptHTLK)} target)` : ""}${ev.ptTraGop > 0 ? `, Trả góp: ${dinhDangPhanTram(ev.ptTraGop)}` : ""}, Điểm SK: ${dinhDangPhanTram(ev.diemSucKhoe)} (${ev.mucSucKhoe})${ev.tongMon > 0 ? `, đạt ${ev.soMonDat}/${ev.tongMon} môn` : ""}`,
     ];
+    if (Array.isArray(ev.monManhNhat) && ev.monManhNhat.length) {
+      rows.push(`  + Môn tủ / Sở trường (>=100%): ${ev.monManhNhat.map(m => `${m.ten} (${Math.round(m.pt)}%)`).join(", ")}`);
+    }
+    if (Array.isArray(ev.monGanDat) && ev.monGanDat.length) {
+      rows.push(`  + Môn SẮP CÁN ĐÍCH (kèo dễ ăn nhất, ưu tiên gợi ý đẩy): ${ev.monGanDat.map(m => `${m.ten} (${Math.round(m.pt)}%)`).join(", ")}`);
+    }
+    if (Array.isArray(ev.monYeuChiTiet) && ev.monYeuChiTiet.length) {
+      rows.push(`  + Môn đang ngủ quên / còn yếu: ${ev.monYeuChiTiet.map(m => `${m.ten} (${Math.round(m.pt)}%)`).join(", ")}`);
+    }
+    const deltaNotes = [];
+    if (d.escapedBottom) deltaNotes.push("VỪA THOÁT NHÓM BOTTOM ngoạn mục!");
+    if (d.enteredTop) deltaNotes.push("VỪA LỌT TOP ĐẦU!");
+    if (d.rankDelta > 0) deltaNotes.push(`vừa nhảy +${d.rankDelta} bậc`);
+    else if (d.rankDelta < 0) deltaNotes.push(`vừa tụt ${Math.abs(d.rankDelta)} bậc`);
+    if (d.dtDelta > 0) deltaNotes.push(`vừa chốt thêm +${d.dtDelta} tr QĐ`);
+    if (d.monDelta > 0) deltaNotes.push(`vừa cán đích thêm +${d.monDelta} môn`);
+    if (d.topStreak >= 2) deltaNotes.push(`đang giữ chuỗi ${d.topStreak} ngày Top đầu`);
+    if (deltaNotes.length) rows.push(`  + Diễn biến nóng: ${deltaNotes.join("; ")}`);
+
     if (tier === "middle") {
       rows.push(`  + Cách Top đầu ${toTop} bậc${!useRT && ev.approxGapToTopLK > 0 ? ` (~${ev.approxGapToTopLK} tr QĐ)` : ""}; chỉ còn cách nhóm Bottom đúng ${aboveBot} bậc!`);
     } else if (tier === "bottom") {
@@ -3474,14 +3666,16 @@ async function generateStaffRankCheerOA(env, storeContexts = [], commandKey = "d
 
   const promptLines = [
     `Nhân viên: ${first.hoTen} (gọi thân mật là "${tenGoi}").`,
+    `Bối cảnh thời điểm: ${getVietnamTimeContextOA()}.`,
     ...storeDesc,
     `Phong cách hài hước bắt buộc lần này (#${Math.floor(100000 + Math.random() * 900000)}): ${OA_CHEER_STYLE_LENSES[styleIdx]}.`,
+    `${OA_CHEER_FORMATS[formatIdx].instruction}`,
     `Cách mở đầu: ${OA_CHEER_OPENINGS[hookIdx]}.`,
   ];
   if (hist.texts.length > 0) {
     promptLines.push(
       `CÁC CÂU ĐÃ GỬI TRƯỚC ĐÓ (CẤM LẶP LẠI Ý TƯỞNG, VÍ VON HAY CÂU CHỮ):`,
-      ...hist.texts.slice(-3).map((t, i) => `[${i + 1}] "${t}"`)
+      ...hist.texts.slice(-4).map((t, i) => `[${i + 1}] "${t}"`)
     );
   }
 
@@ -3500,7 +3694,7 @@ async function generateStaffRankCheerOA(env, storeContexts = [], commandKey = "d
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: systemInstruction }] },
               contents: [{ role: "user", parts: [{ text: promptLines.join("\n") }] }],
-              generationConfig: { temperature: 1.0, topP: 0.95, maxOutputTokens: 360, thinkingConfig: thinking },
+              generationConfig: { temperature: 1.0, topP: 0.95, maxOutputTokens: 380, thinkingConfig: thinking },
             }),
             signal: controller.signal,
           }
@@ -3518,14 +3712,19 @@ async function generateStaffRankCheerOA(env, storeContexts = [], commandKey = "d
           .join(" ")
           .replace(/\*\*/g, "")
           .replace(/^["'“”]+|["'“”]+$/g, "")
-          .replace(/\s+/g, " ")
+          .replace(/[ \t]+/g, " ")
+          .replace(/\n{3,}/g, "\n\n")
           .trim();
         if (reply && reply.length >= 20) {
-          const clipped = reply.slice(0, 650);
+          const clipped = reply.slice(0, 680);
           hist.styles.push(styleIdx);
-          if (hist.styles.length > 8) hist.styles.shift();
+          if (hist.styles.length > 10) hist.styles.shift();
+          hist.formats.push(formatIdx);
+          if (hist.formats.length > 6) hist.formats.shift();
           hist.texts.push(clipped);
           if (hist.texts.length > 5) hist.texts.shift();
+          updateSnapshotsOA(hist, evals, deltas);
+          await saveStaffCheerHistoryOA(env, maKey, hist);
           return clipped;
         }
       } catch {
@@ -3535,7 +3734,9 @@ async function generateStaffRankCheerOA(env, storeContexts = [], commandKey = "d
     }
   }
 
-  return buildFallbackCheerOA(evals, realtime, hist);
+  const fb = buildFallbackCheerOA(evals, realtime, hist, deltas);
+  await saveStaffCheerHistoryOA(env, maKey, hist);
+  return fb;
 }
 
 const ALL_STAFF_COMMANDS_OA = [

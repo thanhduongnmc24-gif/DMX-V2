@@ -1099,3 +1099,122 @@ test("end-to-end multi-supermarket lookup on Bot VPS returns ALL stores data & h
     if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
   }
 });
+
+test("VPS AI Truyền Lửa persists JSON anti-repeat history to disk, detects rank/subject deltas, and passes subject tiers to prompt", async () => {
+  const { mkdtempSync, readFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const {
+    generateStaffRankCheerMessage,
+    evaluateEmployeeStoreRank,
+    resetCheerHistoryCacheForTest,
+  } = await import("./staff-commands.mjs");
+
+  const tmpDir = mkdtempSync(join(tmpdir(), "dmx-cheer-test-"));
+  const histFile = join(tmpDir, "staff-cheer-history.json");
+  const prevEnv = process.env.DMX_CHEER_HISTORY_PATH;
+  process.env.DMX_CHEER_HISTORY_PATH = histFile;
+  resetCheerHistoryCacheForTest();
+
+  try {
+    const makeDataset = (dtTarget, ngay, giaDungTH) => ({
+      ngay,
+      tenSieuThi: "ĐMX 275 Quảng Ngãi",
+      caiDat: {
+        danhSachNhanVien: [
+          { maNV: "101", hoTen: "Trần A" },
+          { maNV: "102", hoTen: "Trần B" },
+          { maNV: "103", hoTen: "Trần C" },
+          { maNV: "104", hoTen: "Trần D" },
+          { maNV: "105", hoTen: "Trần E" },
+          { maNV: "106", hoTen: "Trần F" },
+          { maNV: "107", hoTen: "Trần G" },
+          { maNV: "108", hoTen: "Nguyễn Văn Minh" },
+        ],
+      },
+      duLieu: {
+        doanhThuNhanVien: [
+          { maNV: "101", hoTen: "Trần A", doanhThuQD: 200, soLuong: 20 },
+          { maNV: "102", hoTen: "Trần B", doanhThuQD: 180, soLuong: 18 },
+          { maNV: "103", hoTen: "Trần C", doanhThuQD: 160, soLuong: 16 },
+          { maNV: "104", hoTen: "Trần D", doanhThuQD: 140, soLuong: 14 },
+          { maNV: "105", hoTen: "Trần E", doanhThuQD: 120, soLuong: 12 },
+          { maNV: "106", hoTen: "Trần F", doanhThuQD: 100, soLuong: 10 },
+          { maNV: "107", hoTen: "Trần G", doanhThuQD: 80, soLuong: 8 },
+          { maNV: "108", hoTen: "Nguyễn Văn Minh", doanhThuQD: dtTarget, soLuong: 15 },
+        ],
+        danhSachThiDua: [
+          { tenNganhHang: "Máy lạnh", target: 80, loaiChiTieu: "DT" },
+          { tenNganhHang: "Gia dụng", target: 80, loaiChiTieu: "DT" },
+          { tenNganhHang: "Máy lọc nước", target: 80, loaiChiTieu: "DT" },
+        ],
+        thiDuaNhanVien: {
+          "Máy lạnh": { "108": 14 },
+          "Gia dụng": { "108": giaDungTH },
+          "Máy lọc nước": { "108": 2 },
+        },
+      },
+    });
+
+    const emp = { maNV: "108", hoTen: "Nguyễn Văn Minh" };
+    // Lần 1: đang ở Bottom (hạng 8/8, DT 50tr, Gia dụng 8.8/10 = 88% sắp cán đích)
+    const ds1 = makeDataset(50, "2026-12-20", 8.8);
+    const ev1 = evaluateEmployeeStoreRank(ds1, emp);
+    assert.equal(ev1.monManhNhat[0]?.ten, "Máy lạnh");
+    assert.equal(ev1.monGanDat[0]?.ten, "Gia dụng");
+    assert.equal(ev1.monYeuChiTiet[0]?.ten, "Máy lọc nước");
+
+    const capturedPrompts = [];
+    const mockFetch = async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      capturedPrompts.push(body.contents[0].parts[0].text);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: `Câu truyền lửa độc bản lần ${capturedPrompts.length} dành cho Minh cực hài hước! 🔥🚀` }],
+              },
+            },
+          ],
+        }),
+      };
+    };
+
+    const msg1 = await generateStaffRankCheerMessage({
+      employee: emp,
+      storeEntries: [{ dataset: ds1, employee: emp }],
+      geminiKeys: ["AIzaSyTestKey12345678901234567890"],
+      fetchImpl: mockFetch,
+    });
+    assert.match(msg1, /lần 1/);
+    assert.match(capturedPrompts[0], /Môn tủ \/ Sở trường.*Máy lạnh \(140%\)/);
+    assert.match(capturedPrompts[0], /Môn SẮP CÁN ĐÍCH.*Gia dụng \(88%/);
+    assert.match(capturedPrompts[0], /Môn đang ngủ quên.*Máy lọc nước \(20%\)/);
+
+    // Giả lập restart VPS: xóa cache RAM -> nạp lại từ file JSON trên đĩa
+    resetCheerHistoryCacheForTest();
+    const rawSaved = JSON.parse(readFileSync(histFile, "utf8"));
+    assert.ok(rawSaved.employees["108"], "Phải lưu lịch sử nhân viên 108 ra đĩa JSON");
+
+    // Lần 2: Minh nhảy vọt từ hạng 8 -> hạng 4 (thoát Bottom +4 bậc, Gia dụng đạt 100%)
+    const ds2 = makeDataset(150, "2026-12-21", 10.5);
+    const msg2 = await generateStaffRankCheerMessage({
+      employee: emp,
+      storeEntries: [{ dataset: ds2, employee: emp }],
+      geminiKeys: ["AIzaSyTestKey12345678901234567890"],
+      fetchImpl: mockFetch,
+    });
+    assert.match(msg2, /lần 2/);
+    assert.match(capturedPrompts[1], /VỪA THOÁT KHỎI NHÓM BOTTOM/);
+    assert.match(capturedPrompts[1], /\+4 bậc/);
+    assert.match(capturedPrompts[1], /CÁC CÂU ĐÃ GỬI TRƯỚC ĐÓ/);
+  } finally {
+    if (prevEnv === undefined) delete process.env.DMX_CHEER_HISTORY_PATH;
+    else process.env.DMX_CHEER_HISTORY_PATH = prevEnv;
+    resetCheerHistoryCacheForTest();
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

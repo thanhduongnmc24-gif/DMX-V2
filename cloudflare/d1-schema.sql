@@ -489,3 +489,10 @@ CREATE INDEX IF NOT EXISTS idx_orders_tenant_created ON order_requests(tenant_id
 CREATE INDEX IF NOT EXISTS idx_orders_tenant_assignee ON order_requests(tenant_id, assignee_id, status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_dmx_catalog_norm ON dmx_product_catalog(search_norm);
 CREATE INDEX IF NOT EXISTS idx_dmx_catalog_cat ON dmx_product_catalog(category_id);
+
+-- Lịch sử chống lặp & theo dõi biến động hạng/chuỗi phong độ cho Góc AI Truyền Lửa (dùng chung LINE Bot OA & Web PWA)
+CREATE TABLE IF NOT EXISTS dmx_ai_cheer_history (
+  ma_nv TEXT PRIMARY KEY,
+  state_json TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT NOT NULL
+);
