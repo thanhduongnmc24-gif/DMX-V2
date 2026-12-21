@@ -1218,3 +1218,117 @@ test("VPS AI Truyền Lửa persists JSON anti-repeat history to disk, detects r
     rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("VPS AI Truyền Lửa cycles all 18 personas with ZERO repeats in 18 turns AND serves pre-warmed cheers instantly (0 fetch calls)", async () => {
+  const { mkdtempSync, readFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const {
+    generateStaffRankCheerMessage,
+    prewarmStoreStaffCheers,
+    resetCheerHistoryCacheForTest,
+  } = await import("./staff-commands.mjs");
+
+  const tmpDir = mkdtempSync(join(tmpdir(), "dmx-cheer-18-"));
+  const histFile = join(tmpDir, "staff-cheer-history.json");
+  const prevEnv = process.env.DMX_CHEER_HISTORY_PATH;
+  process.env.DMX_CHEER_HISTORY_PATH = histFile;
+  resetCheerHistoryCacheForTest();
+
+  try {
+    const ds = {
+      ngay: "2026-12-22",
+      tenSieuThi: "ĐMX 275 Quảng Ngãi",
+      caiDat: {
+        geminiApiKey: "AIzaSyTestKey12345678901234567890",
+        danhSachNhanVien: [
+          { maNV: "201", hoTen: "Lê Quốc Bảo" },
+          { maNV: "202", hoTen: "Phạm Thị Lan" },
+        ],
+      },
+      duLieu: {
+        doanhThuNhanVien: [
+          { maNV: "201", hoTen: "Lê Quốc Bảo", doanhThuQD: 210, soLuong: 18 },
+          { maNV: "202", hoTen: "Phạm Thị Lan", doanhThuQD: 120, soLuong: 11 },
+        ],
+      },
+    };
+    const emp = { maNV: "201", hoTen: "Lê Quốc Bảo" };
+
+    // 1. Test 18 lần gọi liên tiếp -> đủ 18 nhân vật khác nhau 100%, không lặp dù chỉ 1 lần
+    const seenStyles = [];
+    let callCount = 0;
+    const mockFetch = async (_url, opts) => {
+      callCount++;
+      const prompt = JSON.parse(opts.body).contents[0].parts[0].text;
+      const m = prompt.match(/Hóa thân theo phong cách hài hước:\s*(.+)/);
+      if (m) seenStyles.push(m[1].trim());
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: `Lời truyền lửa số ${callCount} siêu mặn cho Bảo! 🔥🚀` }] } }],
+        }),
+      };
+    };
+
+    for (let i = 0; i < 18; i++) {
+      await generateStaffRankCheerMessage({
+        employee: emp,
+        storeEntries: [{ dataset: ds, employee: emp }],
+        geminiKeys: ["AIzaSyTestKey12345678901234567890"],
+        fetchImpl: mockFetch,
+        usePreparedCache: false,
+        backgroundRefill: false,
+      });
+    }
+    assert.equal(seenStyles.length, 18);
+    assert.equal(new Set(seenStyles).size, 18, "18 lần liên tiếp phải ra đủ 18 phong cách nhân vật khác nhau");
+
+    // Lần 19: sang vòng mới, không được lặp ngay phong cách của lần 18
+    await generateStaffRankCheerMessage({
+      employee: emp,
+      storeEntries: [{ dataset: ds, employee: emp }],
+      geminiKeys: ["AIzaSyTestKey12345678901234567890"],
+      fetchImpl: mockFetch,
+      usePreparedCache: false,
+      backgroundRefill: false,
+    });
+    assert.notEqual(seenStyles[18], seenStyles[17], "Lần 19 không được lặp phong cách lần 18");
+
+    // 2. Test tiền sinh (prewarmStoreStaffCheers) -> khi NV gõ lệnh trả NGAY lập tức (0 lần gọi fetch)
+    const syncedBatches = [];
+    const preRes = await prewarmStoreStaffCheers({
+      dataset: ds,
+      delayMs: 0,
+      fetchImpl: mockFetch,
+      onBatchReady: async (b) => syncedBatches.push(...b),
+    });
+    assert.equal(preRes.preparedCount, 2, "Phải tiền sinh sẵn cho cả 2 NV");
+    assert.equal(syncedBatches.length, 2, "Phải xuất batch đồng bộ sang D1");
+
+    let liveFetchCalled = 0;
+    const guardFetch = async () => {
+      liveFetchCalled++;
+      throw new Error("Không được gọi live fetch khi đã có cache tiền sinh!");
+    };
+    const instantReply = await generateStaffRankCheerMessage({
+      employee: { maNV: "202", hoTen: "Phạm Thị Lan" },
+      storeEntries: [{ dataset: ds, employee: { maNV: "202", hoTen: "Phạm Thị Lan" } }],
+      geminiKeys: ["AIzaSyTestKey12345678901234567890"],
+      fetchImpl: guardFetch,
+      backgroundRefill: false,
+    });
+    assert.equal(liveFetchCalled, 0, "Phải trả ngay từ cache tiền sinh mà không gọi Gemini");
+    assert.match(instantReply, /Lời truyền lửa số/);
+
+    // Kiểm tra file JSON lưu đầy đủ styleIndices
+    const saved = JSON.parse(readFileSync(histFile, "utf8"));
+    assert.ok(saved.employees["202"]?.texts?.length >= 1);
+  } finally {
+    if (prevEnv === undefined) delete process.env.DMX_CHEER_HISTORY_PATH;
+    else process.env.DMX_CHEER_HISTORY_PATH = prevEnv;
+    resetCheerHistoryCacheForTest();
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

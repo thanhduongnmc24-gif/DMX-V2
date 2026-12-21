@@ -3374,11 +3374,13 @@ async function loadStaffCheerHistoryOA(env, maKey) {
   const fallbackMem = () => {
     let h = oaRecentStaffCheerHistory.get(maKey);
     if (!h) {
-      h = { styles: [], formats: [], fb: [], texts: [], snapshots: {} };
+      h = { styles: [], formats: [], hooks: [], fb: [], texts: [], snapshots: {}, prepared: {} };
       oaRecentStaffCheerHistory.set(maKey, h);
     }
     if (!Array.isArray(h.formats)) h.formats = [];
+    if (!Array.isArray(h.hooks)) h.hooks = [];
     if (!h.snapshots || typeof h.snapshots !== "object") h.snapshots = {};
+    if (!h.prepared || typeof h.prepared !== "object") h.prepared = {};
     return h;
   };
   if (!env?.DB || !maKey || maKey === "ANON") return fallbackMem();
@@ -3393,11 +3395,13 @@ async function loadStaffCheerHistoryOA(env, maKey) {
     if (row?.state_json) {
       const parsed = JSON.parse(row.state_json);
       const h = {
-        styles: Array.isArray(parsed?.styles) ? parsed.styles.slice(-10) : [],
+        styles: Array.isArray(parsed?.styles) ? parsed.styles.slice(-18) : [],
         formats: Array.isArray(parsed?.formats) ? parsed.formats.slice(-6) : [],
+        hooks: Array.isArray(parsed?.hooks) ? parsed.hooks.slice(-6) : [],
         fb: Array.isArray(parsed?.fb) ? parsed.fb.slice(-8) : [],
-        texts: Array.isArray(parsed?.texts) ? parsed.texts.slice(-5) : [],
+        texts: Array.isArray(parsed?.texts) ? parsed.texts.slice(-6) : [],
         snapshots: parsed?.snapshots && typeof parsed.snapshots === "object" ? parsed.snapshots : {},
+        prepared: parsed?.prepared && typeof parsed.prepared === "object" ? parsed.prepared : {},
       };
       oaRecentStaffCheerHistory.set(maKey, h);
       return h;
@@ -3419,11 +3423,13 @@ async function saveStaffCheerHistoryOA(env, maKey, hist) {
       oaCheerTableReady = true;
     }
     const payload = JSON.stringify({
-      styles: (hist.styles || []).slice(-10),
+      styles: (hist.styles || []).slice(-18),
       formats: (hist.formats || []).slice(-6),
+      hooks: (hist.hooks || []).slice(-6),
       fb: (hist.fb || []).slice(-8),
-      texts: (hist.texts || []).slice(-5),
+      texts: (hist.texts || []).slice(-6),
       snapshots: hist.snapshots || {},
+      prepared: hist.prepared && typeof hist.prepared === "object" ? hist.prepared : {},
     });
     await env.DB.prepare(
       "INSERT INTO dmx_ai_cheer_history (ma_nv, state_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(ma_nv) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at"
@@ -3494,8 +3500,17 @@ function pickFreshIdxOA(total, used = []) {
   const usedSet = new Set(used);
   const avail = [];
   for (let i = 0; i < total; i++) if (!usedSet.has(i)) avail.push(i);
-  const pool = avail.length ? avail : Array.from({ length: total }, (_, i) => i);
-  return pool[Math.floor(Math.random() * pool.length)];
+  if (avail.length) return avail[Math.floor(Math.random() * avail.length)];
+  const lastUsed = used.length ? used[used.length - 1] : -1;
+  const fresh = [];
+  for (let i = 0; i < total; i++) if (i !== lastUsed || total <= 1) fresh.push(i);
+  return fresh[Math.floor(Math.random() * fresh.length)];
+}
+
+function pushCycleOA(arr, idx, cycleSize) {
+  const list = Array.isArray(arr) ? arr : [];
+  if (list.length >= cycleSize || list.includes(idx)) return [idx];
+  return [...list, idx];
 }
 
 function subjectHintOA(ev) {
@@ -3591,8 +3606,22 @@ async function generateStaffRankCheerOA(env, storeContexts = [], commandKey = "d
   const first = evals[0];
   const realtime = commandKey === "rt" || commandKey === "nvrealtime";
   const maKey = first.maTarget || "ANON";
+  const mode = realtime ? "rt" : "lk";
   const hist = await loadStaffCheerHistoryOA(env, maKey);
   const deltas = computeDeltasOA(evals, hist, realtime);
+
+  // Ưu tiên trả NGAY từ câu VPS đã tiền sinh sẵn trong D1 (không phải chờ Gemini)
+  const prep = hist.prepared?.[mode];
+  if (prep?.text && Date.now() - Number(prep.createdAt || 0) < 12 * 3600 * 1000) {
+    delete hist.prepared[mode];
+    if (Number.isInteger(prep.styleIdx)) hist.styles = pushCycleOA(hist.styles, prep.styleIdx, OA_CHEER_STYLE_LENSES.length);
+    if (Number.isInteger(prep.formatIdx)) hist.formats = pushCycleOA(hist.formats, prep.formatIdx, OA_CHEER_FORMATS.length);
+    if (Number.isInteger(prep.hookIdx)) hist.hooks = pushCycleOA(hist.hooks, prep.hookIdx, OA_CHEER_OPENINGS.length);
+    hist.texts = [...(hist.texts || []), prep.text].slice(-6);
+    updateSnapshotsOA(hist, evals, deltas);
+    await saveStaffCheerHistoryOA(env, maKey, hist);
+    return prep.text;
+  }
 
   const ownerIds = [...new Set(storeContexts.map(c => c.nguoiDungId).filter(Boolean))];
   const geminiKeys = [];
@@ -3608,7 +3637,7 @@ async function generateStaffRankCheerOA(env, storeContexts = [], commandKey = "d
 
   const styleIdx = pickFreshIdxOA(OA_CHEER_STYLE_LENSES.length, hist.styles);
   const formatIdx = pickFreshIdxOA(OA_CHEER_FORMATS.length, hist.formats);
-  const hookIdx = Math.floor(Math.random() * OA_CHEER_OPENINGS.length);
+  const hookIdx = pickFreshIdxOA(OA_CHEER_OPENINGS.length, hist.hooks);
   const tenGoi = shortGivenNameOA(first.hoTen);
 
   const systemInstruction = [
@@ -3717,12 +3746,10 @@ async function generateStaffRankCheerOA(env, storeContexts = [], commandKey = "d
           .trim();
         if (reply && reply.length >= 20) {
           const clipped = reply.slice(0, 680);
-          hist.styles.push(styleIdx);
-          if (hist.styles.length > 10) hist.styles.shift();
-          hist.formats.push(formatIdx);
-          if (hist.formats.length > 6) hist.formats.shift();
-          hist.texts.push(clipped);
-          if (hist.texts.length > 5) hist.texts.shift();
+          hist.styles = pushCycleOA(hist.styles, styleIdx, OA_CHEER_STYLE_LENSES.length);
+          hist.formats = pushCycleOA(hist.formats, formatIdx, OA_CHEER_FORMATS.length);
+          hist.hooks = pushCycleOA(hist.hooks, hookIdx, OA_CHEER_OPENINGS.length);
+          hist.texts = [...(hist.texts || []), clipped].slice(-6);
           updateSnapshotsOA(hist, evals, deltas);
           await saveStaffCheerHistoryOA(env, maKey, hist);
           return clipped;
@@ -6098,6 +6125,41 @@ async function handleVpsApi(request, env, url) {
   const method = request.method.toUpperCase();
 
   try {
+    if (method === "POST" && path === "/api/vps/cheer-cache") {
+      const body = await request.json().catch(() => null);
+      const items = Array.isArray(body?.items) ? body.items.slice(0, 50) : [];
+      let saved = 0;
+      if (env?.DB && items.length > 0) {
+        if (!oaCheerTableReady) {
+          await env.DB.prepare(
+            "CREATE TABLE IF NOT EXISTS dmx_ai_cheer_history (ma_nv TEXT PRIMARY KEY, state_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
+          ).run();
+          oaCheerTableReady = true;
+        }
+        const nowIso = new Date().toISOString();
+        for (const it of items) {
+          const ma = normalizeMaNVOA(it?.ma_nv);
+          if (!ma || !it?.state || typeof it.state !== "object") continue;
+          const payload = JSON.stringify({
+            styles: Array.isArray(it.state.styles) ? it.state.styles.slice(-18) : [],
+            formats: Array.isArray(it.state.formats) ? it.state.formats.slice(-6) : [],
+            hooks: Array.isArray(it.state.hooks) ? it.state.hooks.slice(-6) : [],
+            fb: Array.isArray(it.state.fb) ? it.state.fb.slice(-8) : [],
+            texts: Array.isArray(it.state.texts) ? it.state.texts.slice(-6) : [],
+            snapshots: it.state.snapshots && typeof it.state.snapshots === "object" ? it.state.snapshots : {},
+            prepared: it.state.prepared && typeof it.state.prepared === "object" ? it.state.prepared : {},
+          });
+          await env.DB.prepare(
+            "INSERT INTO dmx_ai_cheer_history (ma_nv, state_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(ma_nv) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at"
+          )
+            .bind(ma, payload, nowIso)
+            .run();
+          saved++;
+        }
+      }
+      return jsonRes({ ok: true, saved });
+    }
+
     if (method === "POST" && path === "/api/vps/r2-upload") {
       if (!env.R2_IMAGES) {
         return jsonResponse({ loi: "Worker chưa gắn R2 bucket (R2_IMAGES)." }, 503);

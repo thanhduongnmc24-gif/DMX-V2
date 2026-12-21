@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import * as vpsApi from "./api.mjs";
 const {
   isVpsR2UploadConfigured,
+  vpsSyncCheerCache,
   uploadRenderedImageToR2,
   vpsBindGroup,
   vpsCheckScheduleActive,
@@ -66,6 +67,7 @@ import {
   formatStaffHelpText,
   formatUnlinkedEmployeeMessage,
   generateStaffRankCheerMessage,
+  prewarmStoreStaffCheers,
   getAllowedStaffCommands,
   getUnionAllowedStaffCommands,
   isArgForbiddenForEmployee,
@@ -550,6 +552,7 @@ async function syncUpdatedStoresToR2(preloadedRows = null) {
         state.renderedVersions[storeKey] = quickStamp;
         await saveBotState(state).catch(() => {});
         console.log(`VPS_RENDER_SYNCED_R2=${storeKey} count=${uploaded}/${total} ngay=${dataset.ngay}`);
+        enqueueStoreCheerPrewarm({ storeKey, dataset, quickStamp });
       } else if (uploaded > 0) {
         console.warn(`VPS_RENDER_PARTIAL_R2=${storeKey} uploaded=${uploaded}/${total} failed=${failed}`);
       }
@@ -559,6 +562,51 @@ async function syncUpdatedStoresToR2(preloadedRows = null) {
     }
   }
   return { hadErrors };
+}
+
+const pendingCheerPrewarmMap = new Map();
+let cheerPrewarmInFlight = false;
+
+function enqueueStoreCheerPrewarm({ storeKey, dataset, quickStamp }) {
+  if (!storeKey || !dataset || dataset.empty) return;
+  pendingCheerPrewarmMap.set(storeKey, { storeKey, dataset, quickStamp });
+  drainCheerPrewarmQueue().catch(() => {});
+}
+
+async function drainCheerPrewarmQueue() {
+  if (cheerPrewarmInFlight) return;
+  cheerPrewarmInFlight = true;
+  try {
+    while (pendingCheerPrewarmMap.size > 0) {
+      const [firstKey, job] = pendingCheerPrewarmMap.entries().next().value;
+      pendingCheerPrewarmMap.delete(firstKey);
+      try {
+        const geminiKeys = extractGeminiKeysFromStores([{ dataset: job.dataset }]);
+        if (!geminiKeys.length) continue;
+        const preferredModel = job.dataset?.caiDat?.geminiModel || "auto";
+        const storeLabel = String(job.dataset?.tenSieuThi || job.dataset?.donVi || "").trim();
+        const res = await prewarmStoreStaffCheers({
+          dataset: job.dataset,
+          storeLabel,
+          geminiKeys,
+          preferredModel,
+          delayMs: 1200,
+          onBatchReady: async (batch) => {
+            if (isVpsR2UploadConfigured()) {
+              await vpsSyncCheerCache(batch).catch(() => {});
+            }
+          },
+        });
+        if (res.preparedCount > 0) {
+          console.log(`VPS_CHEER_PREWARM_DONE=${job.storeKey} prepared=${res.preparedCount} skipped=${res.skippedCount}`);
+        }
+      } catch (err) {
+        console.warn(`VPS_CHEER_PREWARM_ERROR=${job.storeKey}`, err?.message || err);
+      }
+    }
+  } finally {
+    cheerPrewarmInFlight = false;
+  }
 }
 
 async function drainR2SyncQueue() {

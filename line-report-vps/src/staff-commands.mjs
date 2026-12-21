@@ -1384,11 +1384,13 @@ function ensureCheerHistoryLoaded() {
       for (const [k, v] of Object.entries(items)) {
         if (!v || typeof v !== "object") continue;
         recentStaffCheerHistory.set(k, {
-          styleIndices: Array.isArray(v.styleIndices) ? v.styleIndices.slice(-10) : [],
+          styleIndices: Array.isArray(v.styleIndices) ? v.styleIndices.slice(-18) : [],
           formatIndices: Array.isArray(v.formatIndices) ? v.formatIndices.slice(-6) : [],
+          hookIndices: Array.isArray(v.hookIndices) ? v.hookIndices.slice(-6) : [],
           fallbackIndices: Array.isArray(v.fallbackIndices) ? v.fallbackIndices.slice(-8) : [],
-          texts: Array.isArray(v.texts) ? v.texts.slice(-5) : [],
+          texts: Array.isArray(v.texts) ? v.texts.slice(-6) : [],
           snapshots: v.snapshots && typeof v.snapshots === "object" ? v.snapshots : {},
+          prepared: v.prepared && typeof v.prepared === "object" ? v.prepared : {},
           updatedAt: Number(v.updatedAt || Date.now()),
         });
       }
@@ -1413,11 +1415,13 @@ function persistCheerHistoryToDisk() {
     const employees = {};
     for (const [k, v] of recentStaffCheerHistory.entries()) {
       employees[k] = {
-        styleIndices: (v.styleIndices || []).slice(-10),
+        styleIndices: (v.styleIndices || []).slice(-18),
         formatIndices: (v.formatIndices || []).slice(-6),
+        hookIndices: (v.hookIndices || []).slice(-6),
         fallbackIndices: (v.fallbackIndices || []).slice(-8),
-        texts: (v.texts || []).slice(-5),
+        texts: (v.texts || []).slice(-6),
         snapshots: v.snapshots || {},
+        prepared: v.prepared && typeof v.prepared === "object" ? v.prepared : {},
         updatedAt: Number(v.updatedAt || Date.now()),
       };
     }
@@ -1543,9 +1547,35 @@ function pickFreshIndex(total, usedIndices = []) {
   for (let i = 0; i < total; i++) {
     if (!used.has(i)) candidates.push(i);
   }
-  const pool = candidates.length > 0 ? candidates : Array.from({ length: total }, (_, i) => i);
-  const rand = Math.floor(Math.random() * pool.length);
-  return pool[rand];
+  if (candidates.length > 0) {
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+  // Đã đi hết trọn vòng (vd đủ cả 18 nhân vật) -> mở vòng mới, vẫn tránh lặp ngay phần tử cuối cùng vừa dùng
+  const lastUsed = usedIndices.length > 0 ? usedIndices[usedIndices.length - 1] : -1;
+  const freshCycle = [];
+  for (let i = 0; i < total; i++) {
+    if (i !== lastUsed || total <= 1) freshCycle.push(i);
+  }
+  return freshCycle[Math.floor(Math.random() * freshCycle.length)];
+}
+
+function pushCycleIndex(arr, idx, cycleSize) {
+  const list = Array.isArray(arr) ? arr : [];
+  if (list.length >= cycleSize || list.includes(idx)) {
+    return [idx];
+  }
+  return [...list, idx];
+}
+
+function computeCheerDataStamp(evals, realtime = false) {
+  return (Array.isArray(evals) ? evals : [])
+    .map((ev) => {
+      const useRT = realtime && ev.hasAnyRealtime;
+      const r = useRT ? ev.rankRT : ev.rankLK;
+      const dt = Math.round(Number(useRT ? ev.dtQDRT : ev.dtQDLK || 0) * 10) / 10;
+      return `${ev.tenSieuThi || ""}|${ev.ngayRaw || ev.ngayStr || ""}|${useRT ? "rt" : "lk"}|${r}|${dt}|${ev.soMonDat || 0}`;
+    })
+    .join(";");
 }
 
 function getEmployeeHistoryState(maKey) {
@@ -1553,11 +1583,25 @@ function getEmployeeHistoryState(maKey) {
   const key = maKey || "ANON";
   let st = recentStaffCheerHistory.get(key);
   if (!st) {
-    st = { styleIndices: [], formatIndices: [], fallbackIndices: [], texts: [], snapshots: {}, updatedAt: Date.now() };
+    st = {
+      styleIndices: [],
+      formatIndices: [],
+      hookIndices: [],
+      fallbackIndices: [],
+      texts: [],
+      snapshots: {},
+      prepared: {},
+      updatedAt: Date.now(),
+    };
     recentStaffCheerHistory.set(key, st);
   }
+  if (!Array.isArray(st.styleIndices)) st.styleIndices = [];
   if (!Array.isArray(st.formatIndices)) st.formatIndices = [];
+  if (!Array.isArray(st.hookIndices)) st.hookIndices = [];
+  if (!Array.isArray(st.fallbackIndices)) st.fallbackIndices = [];
+  if (!Array.isArray(st.texts)) st.texts = [];
   if (!st.snapshots || typeof st.snapshots !== "object") st.snapshots = {};
+  if (!st.prepared || typeof st.prepared !== "object") st.prepared = {};
   return st;
 }
 
@@ -1620,24 +1664,27 @@ function updateSnapshotsInHistory(historyState, evals, deltas) {
   });
 }
 
-function recordEmployeeCheerHistory(maKey, { styleIdx = -1, formatIdx = -1, fallbackIdx = -1, text = "", evals = null, deltas = null }) {
+function recordEmployeeCheerHistory(
+  maKey,
+  { styleIdx = -1, formatIdx = -1, hookIdx = -1, fallbackIdx = -1, text = "", evals = null, deltas = null }
+) {
   const st = getEmployeeHistoryState(maKey);
   if (styleIdx >= 0) {
-    st.styleIndices.push(styleIdx);
-    if (st.styleIndices.length > 10) st.styleIndices.shift();
+    st.styleIndices = pushCycleIndex(st.styleIndices, styleIdx, COMEDY_STYLE_LENSES.length);
   }
   if (formatIdx >= 0) {
-    st.formatIndices.push(formatIdx);
-    if (st.formatIndices.length > 6) st.formatIndices.shift();
+    st.formatIndices = pushCycleIndex(st.formatIndices, formatIdx, CHEER_FORMAT_STYLES.length);
+  }
+  if (hookIdx >= 0) {
+    st.hookIndices = pushCycleIndex(st.hookIndices, hookIdx, OPENING_HOOK_STYLES.length);
   }
   if (fallbackIdx >= 0) {
-    st.fallbackIndices.push(fallbackIdx);
-    if (st.fallbackIndices.length > 8) st.fallbackIndices.shift();
+    st.fallbackIndices = pushCycleIndex(st.fallbackIndices, fallbackIdx, 8);
   }
   const clean = String(text || "").trim();
   if (clean) {
     st.texts.push(clean);
-    if (st.texts.length > 5) st.texts.shift();
+    if (st.texts.length > 6) st.texts.shift();
   }
   if (Array.isArray(evals) && Array.isArray(deltas)) {
     updateSnapshotsInHistory(st, evals, deltas);
@@ -1884,40 +1931,22 @@ function buildStaffCheerPrompts(
  * Sinh câu trả lời hài hước bằng Gemini dựa trên vị trí xếp hạng (Top đầu / Top giữa / Top cuối),
  * chi tiết các môn thi đua, biến động hạng & bối cảnh thời gian, lưu lịch sử JSON trên VPS chống lặp.
  */
-export async function generateStaffRankCheerMessage({
-  employee,
-  storeEntries = [],
-  storeEvaluations = null,
-  commandKey = "dt",
-  geminiKeys = [],
+const PREPARED_CHEER_TTL_MS = 12 * 3600 * 1000;
+const cheerRefillInFlight = new Set();
+
+async function callGeminiForCheer({
+  evals,
+  commandKey,
+  realtime,
+  historyState,
+  deltas,
+  keys,
   preferredModel = "auto",
   fetchImpl = globalThis.fetch,
-} = {}) {
-  const realtime = commandKey === "rt" || commandKey === "nvrealtime";
-  const evals = Array.isArray(storeEvaluations) && storeEvaluations.length > 0
-    ? storeEvaluations
-    : (Array.isArray(storeEntries) ? storeEntries : []).map((m, idx) => {
-        const ev = evaluateEmployeeStoreRank(m.dataset, m.employee || employee);
-        if (!ev.tenSieuThi) ev.tenSieuThi = getStoreLabelFromEntry(m) || `Siêu thị ${idx + 1}`;
-        return ev;
-      });
-
-  if (evals.length === 0) return "";
-
-  const maKey = evals[0].maTarget || normalizeMaNV(employee?.maNV);
-  const historyState = getEmployeeHistoryState(maKey);
-  const deltas = computeStoreDeltas(evals, historyState, realtime);
-  const keys = Array.isArray(geminiKeys) && geminiKeys.length > 0
-    ? geminiKeys
-    : extractGeminiKeysFromStores(storeEntries);
-
-  if (keys.length === 0 || typeof fetchImpl !== "function") {
-    return buildFallbackHumorousCheer(evals, { realtime, historyState, deltas });
-  }
-
+}) {
   const styleIdx = pickFreshIndex(COMEDY_STYLE_LENSES.length, historyState.styleIndices);
   const formatIdx = pickFreshIndex(CHEER_FORMAT_STYLES.length, historyState.formatIndices);
-  const hookIdx = Math.floor(Math.random() * OPENING_HOOK_STYLES.length);
+  const hookIdx = pickFreshIndex(OPENING_HOOK_STYLES.length, historyState.hookIndices);
   const { systemInstruction, userPrompt } = buildStaffCheerPrompts(evals, {
     commandKey,
     realtime,
@@ -1969,7 +1998,7 @@ export async function generateStaffRankCheerMessage({
               generationConfig: {
                 temperature: 1.0,
                 topP: 0.95,
-                maxOutputTokens: 360,
+                maxOutputTokens: 380,
                 thinkingConfig: thinking,
               },
             }),
@@ -1999,9 +2028,7 @@ export async function generateStaffRankCheerMessage({
           .trim();
 
         if (reply && reply.length >= 20) {
-          const clipped = reply.slice(0, 680);
-          recordEmployeeCheerHistory(maKey, { styleIdx, formatIdx, text: clipped, evals, deltas });
-          return clipped;
+          return { text: reply.slice(0, 680), styleIdx, formatIdx, hookIdx };
         }
       } catch {
         clearTimeout(timer);
@@ -2009,6 +2036,245 @@ export async function generateStaffRankCheerMessage({
       }
     }
   }
+  return null;
+}
+
+function scheduleBackgroundCheerRefill({ maKey, mode, evals, commandKey, realtime, keys, preferredModel, dataStamp }) {
+  const lockKey = `${maKey}|${mode}`;
+  if (cheerRefillInFlight.has(lockKey) || !keys.length) return;
+  cheerRefillInFlight.add(lockKey);
+  Promise.resolve()
+    .then(async () => {
+      const st = getEmployeeHistoryState(maKey);
+      const deltas = computeStoreDeltas(evals, st, realtime);
+      const res = await callGeminiForCheer({
+        evals,
+        commandKey,
+        realtime,
+        historyState: st,
+        deltas,
+        keys,
+        preferredModel,
+        fetchImpl: globalThis.fetch,
+      });
+      if (res?.text) {
+        st.prepared[mode] = {
+          text: res.text,
+          styleIdx: res.styleIdx,
+          formatIdx: res.formatIdx,
+          hookIdx: res.hookIdx,
+          dataStamp,
+          createdAt: Date.now(),
+        };
+        st.updatedAt = Date.now();
+        persistCheerHistoryToDisk();
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      cheerRefillInFlight.delete(lockKey);
+    });
+}
+
+export async function generateStaffRankCheerMessage({
+  employee,
+  storeEntries = [],
+  storeEvaluations = null,
+  commandKey = "dt",
+  geminiKeys = [],
+  preferredModel = "auto",
+  fetchImpl = globalThis.fetch,
+  usePreparedCache = true,
+  backgroundRefill = true,
+} = {}) {
+  const realtime = commandKey === "rt" || commandKey === "nvrealtime";
+  const mode = realtime ? "rt" : "lk";
+  const evals = Array.isArray(storeEvaluations) && storeEvaluations.length > 0
+    ? storeEvaluations
+    : (Array.isArray(storeEntries) ? storeEntries : []).map((m, idx) => {
+        const ev = evaluateEmployeeStoreRank(m.dataset, m.employee || employee);
+        if (!ev.tenSieuThi) ev.tenSieuThi = getStoreLabelFromEntry(m) || `Siêu thị ${idx + 1}`;
+        return ev;
+      });
+
+  if (evals.length === 0) return "";
+
+  const maKey = evals[0].maTarget || normalizeMaNV(employee?.maNV);
+  const historyState = getEmployeeHistoryState(maKey);
+  const deltas = computeStoreDeltas(evals, historyState, realtime);
+  const dataStamp = computeCheerDataStamp(evals, realtime);
+  const keys = Array.isArray(geminiKeys) && geminiKeys.length > 0
+    ? geminiKeys
+    : extractGeminiKeysFromStores(storeEntries);
+
+  // 1. Ưu tiên trả NGAY (~0ms) từ câu đã sinh sẵn khi có dữ liệu mới
+  if (usePreparedCache && historyState.prepared?.[mode]?.text) {
+    const prep = historyState.prepared[mode];
+    const ageMs = Date.now() - Number(prep.createdAt || 0);
+    const stampOk = !prep.dataStamp || prep.dataStamp === dataStamp;
+    if (stampOk && ageMs >= 0 && ageMs < PREPARED_CHEER_TTL_MS) {
+      delete historyState.prepared[mode];
+      recordEmployeeCheerHistory(maKey, {
+        styleIdx: Number.isInteger(prep.styleIdx) ? prep.styleIdx : -1,
+        formatIdx: Number.isInteger(prep.formatIdx) ? prep.formatIdx : -1,
+        hookIdx: Number.isInteger(prep.hookIdx) ? prep.hookIdx : -1,
+        text: prep.text,
+        evals,
+        deltas,
+      });
+      // Âm thầm nạp sẵn câu mới cho lần tra kế tiếp (chỉ chạy khi dùng fetch thật)
+      if (backgroundRefill && keys.length > 0 && fetchImpl === globalThis.fetch) {
+        scheduleBackgroundCheerRefill({ maKey, mode, evals, commandKey, realtime, keys, preferredModel, dataStamp });
+      }
+      return prep.text;
+    }
+  }
+
+  if (keys.length === 0 || typeof fetchImpl !== "function") {
+    return buildFallbackHumorousCheer(evals, { realtime, historyState, deltas });
+  }
+
+  const generated = await callGeminiForCheer({
+    evals,
+    commandKey,
+    realtime,
+    historyState,
+    deltas,
+    keys,
+    preferredModel,
+    fetchImpl,
+  });
+
+  if (generated?.text) {
+    recordEmployeeCheerHistory(maKey, {
+      styleIdx: generated.styleIdx,
+      formatIdx: generated.formatIdx,
+      hookIdx: generated.hookIdx,
+      text: generated.text,
+      evals,
+      deltas,
+    });
+    if (backgroundRefill && fetchImpl === globalThis.fetch) {
+      scheduleBackgroundCheerRefill({ maKey, mode, evals, commandKey, realtime, keys, preferredModel, dataStamp });
+    }
+    return generated.text;
+  }
 
   return buildFallbackHumorousCheer(evals, { realtime, historyState, deltas });
+}
+
+/**
+ * Tiền sinh (pre-warm) sẵn lời AI Truyền Lửa cho toàn bộ nhân viên trong siêu thị
+ * ngay khi phát hiện có dữ liệu mới, chạy chậm rãi từng người (tránh 429) để khi NV gõ lệnh trả lời ~0ms.
+ */
+export async function prewarmStoreStaffCheers({
+  dataset,
+  storeLabel = "",
+  geminiKeys = [],
+  preferredModel = "auto",
+  delayMs = 1200,
+  fetchImpl = globalThis.fetch,
+  onBatchReady = null,
+} = {}) {
+  const keys = Array.isArray(geminiKeys) && geminiKeys.length > 0
+    ? geminiKeys
+    : extractGeminiKeysFromStores([{ dataset }]);
+  if (!dataset || dataset.empty || keys.length === 0 || typeof fetchImpl !== "function") {
+    return { preparedCount: 0, skippedCount: 0, syncedItems: [] };
+  }
+
+  const dl = dataset?.duLieu && typeof dataset.duLieu === "object" ? dataset.duLieu : {};
+  const cd = dataset?.caiDat && typeof dataset.caiDat === "object" ? dataset.caiDat : {};
+  const rosterMap = new Map();
+  const addEmp = (rawMa, rawName) => {
+    const ma = normalizeMaNV(rawMa);
+    if (!ma || rosterMap.has(ma)) return;
+    rosterMap.set(ma, { maNV: String(rawMa || ma).trim(), hoTen: String(rawName || `NV ${ma}`).trim() });
+  };
+  for (const nv of Array.isArray(cd.danhSachNhanVien) ? cd.danhSachNhanVien : []) addEmp(nv?.maNV, nv?.hoTen);
+  for (const r of Array.isArray(dl.doanhThuNhanVien) ? dl.doanhThuNhanVien : []) addEmp(r?.maNV, r?.hoTen);
+  for (const r of Array.isArray(dl.doanhThuNhanVienRealtime) ? dl.doanhThuNhanVienRealtime : []) addEmp(r?.maNV, r?.hoTen);
+
+  const staffList = [...rosterMap.values()];
+  let preparedCount = 0;
+  let skippedCount = 0;
+  const syncedItems = [];
+
+  for (const emp of staffList) {
+    const ev = evaluateEmployeeStoreRank(dataset, emp);
+    if (!ev.tenSieuThi) ev.tenSieuThi = storeLabel || String(dataset?.tenSieuThi || dataset?.donVi || "").trim();
+    const maKey = ev.maTarget || normalizeMaNV(emp.maNV);
+    if (!maKey) continue;
+
+    const st = getEmployeeHistoryState(maKey);
+    const modes = ev.hasAnyRealtime ? ["lk", "rt"] : ["lk"];
+    let empUpdated = false;
+
+    for (const mode of modes) {
+      const realtime = mode === "rt";
+      const dataStamp = computeCheerDataStamp([ev], realtime);
+      const existing = st.prepared?.[mode];
+      if (existing?.text && existing.dataStamp === dataStamp && Date.now() - Number(existing.createdAt || 0) < PREPARED_CHEER_TTL_MS) {
+        skippedCount++;
+        continue;
+      }
+
+      const deltas = computeStoreDeltas([ev], st, realtime);
+      const generated = await callGeminiForCheer({
+        evals: [ev],
+        commandKey: realtime ? "rt" : "dt",
+        realtime,
+        historyState: st,
+        deltas,
+        keys,
+        preferredModel,
+        fetchImpl,
+      });
+
+      if (generated?.text) {
+        st.prepared[mode] = {
+          text: generated.text,
+          styleIdx: generated.styleIdx,
+          formatIdx: generated.formatIdx,
+          hookIdx: generated.hookIdx,
+          dataStamp,
+          createdAt: Date.now(),
+        };
+        st.updatedAt = Date.now();
+        preparedCount++;
+        empUpdated = true;
+      }
+
+      if (delayMs > 0) {
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+    }
+
+    if (empUpdated) {
+      persistCheerHistoryToDisk();
+      syncedItems.push({
+        ma_nv: maKey,
+        state: {
+          styles: (st.styleIndices || []).slice(-18),
+          formats: (st.formatIndices || []).slice(-6),
+          hooks: (st.hookIndices || []).slice(-6),
+          fb: (st.fallbackIndices || []).slice(-8),
+          texts: (st.texts || []).slice(-6),
+          snapshots: st.snapshots || {},
+          prepared: st.prepared || {},
+        },
+      });
+      if (typeof onBatchReady === "function" && syncedItems.length >= 10) {
+        const batch = syncedItems.splice(0, syncedItems.length);
+        await onBatchReady(batch).catch(() => {});
+      }
+    }
+  }
+
+  if (typeof onBatchReady === "function" && syncedItems.length > 0) {
+    const batch = syncedItems.splice(0, syncedItems.length);
+    await onBatchReady(batch).catch(() => {});
+  }
+
+  return { preparedCount, skippedCount, syncedItems };
 }

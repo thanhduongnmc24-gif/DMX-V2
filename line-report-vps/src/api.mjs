@@ -262,3 +262,11 @@ export async function vpsPushStaffIdsToAdminOA({ lineGroupId, nguoiDungId, sieuT
   });
   return { pushed: Boolean(data?.pushed), reason: String(data?.reason || "") };
 }
+
+export async function vpsSyncCheerCache(items = []) {
+  if (!Array.isArray(items) || items.length === 0) return { ok: true, count: 0 };
+  return vpsJsonRequest("/api/vps/cheer-cache", {
+    method: "POST",
+    body: { items },
+  });
+}

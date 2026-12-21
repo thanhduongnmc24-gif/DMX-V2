@@ -1668,8 +1668,17 @@ function pickFreshIdxWeb(total, used = []) {
   const usedSet = new Set(used);
   const avail = [];
   for (let i = 0; i < total; i++) if (!usedSet.has(i)) avail.push(i);
-  const pool = avail.length ? avail : Array.from({ length: total }, (_, i) => i);
-  return pool[Math.floor(Math.random() * pool.length)];
+  if (avail.length) return avail[Math.floor(Math.random() * avail.length)];
+  const lastUsed = used.length ? used[used.length - 1] : -1;
+  const fresh = [];
+  for (let i = 0; i < total; i++) if (i !== lastUsed || total <= 1) fresh.push(i);
+  return fresh[Math.floor(Math.random() * fresh.length)];
+}
+
+function pushCycleWeb(arr, idx, cycleSize) {
+  const list = Array.isArray(arr) ? arr : [];
+  if (list.length >= cycleSize || list.includes(idx)) return [idx];
+  return [...list, idx];
 }
 
 async function loadStaffCheerHistoryWeb(env, maKey) {
@@ -1693,11 +1702,12 @@ async function loadStaffCheerHistoryWeb(env, maKey) {
     if (row?.state_json) {
       const parsed = JSON.parse(row.state_json);
       const h = {
-        styles: Array.isArray(parsed?.styles) ? parsed.styles.slice(-10) : [],
+        styles: Array.isArray(parsed?.styles) ? parsed.styles.slice(-18) : [],
         formats: Array.isArray(parsed?.formats) ? parsed.formats.slice(-6) : [],
         fb: Array.isArray(parsed?.fb) ? parsed.fb.slice(-8) : [],
-        texts: Array.isArray(parsed?.texts) ? parsed.texts.slice(-5) : [],
+        texts: Array.isArray(parsed?.texts) ? parsed.texts.slice(-6) : [],
         snapshots: parsed?.snapshots && typeof parsed.snapshots === 'object' ? parsed.snapshots : {},
+        prepared: parsed?.prepared && typeof parsed.prepared === 'object' ? parsed.prepared : {},
       };
       webCheerMemHistory.set(maKey, h);
       return h;
@@ -1717,11 +1727,12 @@ async function saveStaffCheerHistoryWeb(env, maKey, hist) {
       webCheerTableReady = true;
     }
     const payload = JSON.stringify({
-      styles: (hist.styles || []).slice(-10),
+      styles: (hist.styles || []).slice(-18),
       formats: (hist.formats || []).slice(-6),
       fb: (hist.fb || []).slice(-8),
-      texts: (hist.texts || []).slice(-5),
+      texts: (hist.texts || []).slice(-6),
       snapshots: hist.snapshots || {},
+      prepared: hist.prepared && typeof hist.prepared === 'object' ? hist.prepared : {},
     });
     await env.DB.prepare(
       'INSERT INTO dmx_ai_cheer_history (ma_nv, state_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(ma_nv) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at'
@@ -2138,18 +2149,31 @@ export async function getStaffPersonalPerformance(env, user, requestedDate = '',
     };
   }
 
-  // Mặc định trả số liệu ngay lập tức (không chờ Gemini), chỉ gọi AI đồng bộ nếu includeAi=true
+  // Mặc định trả số liệu ngay lập tức: ưu tiên lấy câu AI đã tiền sinh sẵn trong D1 (0ms!), chưa có mới để ai_pending=true
   let hasGeminiKey = false;
+  let usedPreparedCheer = false;
   if (matchedStores.length > 0) {
-    const firstStoreRaw = storesList.find((s) => String(s.id) === matchedStores[0].store_id);
-    const firstCaiDat = safeJsonParse(firstStoreRaw?.cai_dat, {}) || {};
-    const keys = await resolveGeminiApiKeys(env, firstCaiDat, ctx.owner.id);
-    hasGeminiKey = keys.length > 0;
-    if (includeAi && hasGeminiKey && typeof fetch === 'function') {
-      const hist = await loadStaffCheerHistoryWeb(env, targetMaNV);
-      const liveCheer = await tryGenerateGeminiPersonalCheer(keys, matchedStores, { env, maNV: targetMaNV, hist, vibe }).catch(() => '');
-      if (liveCheer) {
-        matchedStores[0].ai_cheer = liveCheer;
+    const hist = await loadStaffCheerHistoryWeb(env, targetMaNV);
+    const prep = !vibe ? hist?.prepared?.lk : null;
+    if (prep?.text && Date.now() - Number(prep.createdAt || 0) < 12 * 3600 * 1000) {
+      matchedStores[0].ai_cheer = prep.text;
+      usedPreparedCheer = true;
+      delete hist.prepared.lk;
+      if (Number.isInteger(prep.styleIdx)) hist.styles = pushCycleWeb(hist.styles, prep.styleIdx, WEB_CHEER_STYLE_LENSES.length);
+      if (Number.isInteger(prep.formatIdx)) hist.formats = pushCycleWeb(hist.formats, prep.formatIdx, WEB_CHEER_FORMATS.length);
+      hist.texts = [...(hist.texts || []), prep.text].slice(-6);
+      await saveStaffCheerHistoryWeb(env, targetMaNV, hist);
+    } else {
+      const firstStoreRaw = storesList.find((s) => String(s.id) === matchedStores[0].store_id);
+      const firstCaiDat = safeJsonParse(firstStoreRaw?.cai_dat, {}) || {};
+      const keys = await resolveGeminiApiKeys(env, firstCaiDat, ctx.owner.id);
+      hasGeminiKey = keys.length > 0;
+      if (includeAi && hasGeminiKey && typeof fetch === 'function') {
+        const liveCheer = await tryGenerateGeminiPersonalCheer(keys, matchedStores, { env, maNV: targetMaNV, hist, vibe }).catch(() => '');
+        if (liveCheer) {
+          matchedStores[0].ai_cheer = liveCheer;
+          usedPreparedCheer = true;
+        }
       }
     }
   }
@@ -2164,7 +2188,7 @@ export async function getStaffPersonalPerformance(env, user, requestedDate = '',
       store_count: matchedStores.length,
       tong_doanh_thu_luy_ke: Math.round(tongDTLK * 100) / 100,
       tong_doanh_thu_realtime: Math.round(tongDTRT * 100) / 100,
-      ai_pending: hasGeminiKey && !includeAi,
+      ai_pending: hasGeminiKey && !includeAi && !usedPreparedCheer,
       stores: matchedStores,
     },
   };
@@ -2349,9 +2373,9 @@ async function tryGenerateGeminiPersonalCheer(apiKeysInput, cards, { env = null,
           .trim();
         if (text && text.length >= 20) {
           const clipped = text.slice(0, 680);
-          h.styles = [...(h.styles || []), styleIdx].slice(-10);
-          h.formats = [...(h.formats || []), formatIdx].slice(-6);
-          h.texts = [...(h.texts || []), clipped].slice(-5);
+          h.styles = pushCycleWeb(h.styles, styleIdx, WEB_CHEER_STYLE_LENSES.length);
+          h.formats = pushCycleWeb(h.formats, formatIdx, WEB_CHEER_FORMATS.length);
+          h.texts = [...(h.texts || []), clipped].slice(-6);
           if (!h.snapshots) h.snapshots = {};
           for (const c of cards) {
             h.snapshots[c.ten_sieu_thi] = {
