@@ -2565,56 +2565,24 @@ export function buildStoreShiftOpeningFortune({ dataset, storeLabel = "", shiftK
 }
 
 /**
- * Phát hiện các cột mốc tập thể (50%/80%/100% target ngày) & biến động ẩn danh gây tò mò
- * (TUYỆT ĐỐI không nêu tên, MSNV hay số tiền cá nhân).
+ * Phát hiện biến động ẩn danh gây tò mò trong giờ mở cửa (08:00-22:30 giờ VN)
+ * (Đã bỏ hoàn toàn phần báo mốc target ngày; TUYỆT ĐỐI không nêu tên, MSNV hay số tiền cá nhân).
  */
-export function detectAnonymousGroupBuzz({ dataset, storeKey = "", storeLabel = "", buzzState = {} } = {}) {
+export function detectAnonymousGroupBuzz({ dataset, storeKey = "", storeLabel = "", buzzState = {}, now = new Date() } = {}) {
   if (!dataset || dataset.empty) return [];
-  const dl = dataset?.duLieu && typeof dataset.duLieu === "object" ? dataset.duLieu : {};
+  const vnNow = new Date(now.getTime() + 7 * 3600 * 1000);
+  const vnMins = vnNow.getUTCHours() * 60 + vnNow.getUTCMinutes();
+  // Chỉ bắn biến động ẩn danh trong khung giờ siêu thị đang mở cửa (08:00 - 22:30 giờ VN)
+  if (vnMins < 8 * 60 || vnMins > 22 * 60 + 30) return [];
+
   const cd = dataset?.caiDat && typeof dataset.caiDat === "object" ? dataset.caiDat : {};
   const tenST = storeLabel || String(dataset?.tenSieuThi || dataset?.donVi || "Siêu thị ĐMX").trim();
-  const ngay = String(dataset?.ngay || "").trim() || new Date().toISOString().slice(0, 10);
   const messages = [];
 
   if (!buzzState[storeKey]) buzzState[storeKey] = {};
   const sb = buzzState[storeKey];
 
-  // 1. Cột mốc doanh thu tập thể Realtime hôm nay (50%, 80%, 100%)
-  const rt = dl.doanhThuRealtime && typeof dl.doanhThuRealtime === "object" ? dl.doanhThuRealtime : {};
-  const rtQD = num(rt.doanhThuQuyDoi) || num(rt.doanhThuThuc);
-  const rtTarget = num(rt.targetQuyDoi) || num(rt.targetThuc);
-  const rtPct = rtTarget > 0 ? (rtQD / rtTarget) * 100 : num(rt.phanTramHTQuyDoi) || num(rt.phanTramHTThuc);
-
-  const milestones = [
-    {
-      pct: 100,
-      key: `ms100:${ngay}`,
-      text: `🏆 PHÁ ĐẢO MỤC TIÊU NGÀY tại ${tenST}! Cả siêu thị vừa chính thức cán mốc 100% target hôm nay! Xin gửi ngàn tràng pháo tay cho toàn thể anh em, tiếp đà lập kỷ lục mới luôn nào! 🎉🔥`,
-    },
-    {
-      pct: 80,
-      key: `ms80:${ngay}`,
-      text: `🚨 BREAKING NEWS tại ${tenST}: Siêu thị mình vừa vượt mốc 80% mục tiêu hôm nay! Chỉ còn một cú hích cuối cùng là về đích 100%, anh em bung lụa hết ga nhé! 🚀🔥`,
-    },
-    {
-      pct: 50,
-      key: `ms50:${ngay}`,
-      text: `⚡ TING TING! ${tenST} vừa vượt qua mốc 50% chặng đường mục tiêu hôm nay! Nhịp chốt đơn đang cực mượt, giữ vững phong độ tiến thẳng về đích nha cả nhà! 💪✨`,
-    },
-  ];
-  for (const ms of milestones) {
-    if (rtPct >= ms.pct && !sb[ms.key]) {
-      sb[ms.key] = Date.now();
-      // Đánh dấu luôn các mốc thấp hơn để không bắn chồng nếu nhảy thẳng lên 100%
-      for (const lower of milestones) {
-        if (lower.pct < ms.pct) sb[lower.key] = sb[lower.key] || Date.now();
-      }
-      messages.push(maybeAppendFunCommandHint(ms.text, storeKey, { probability: 0.3 }));
-      break;
-    }
-  }
-
-  // 2. Biến động ẩn danh gây tò mò (so với snapshot trước đó trong VPS JSON, cooldown 90 phút/siêu thị)
+  // Biến động ẩn danh gây tò mò (so với snapshot trước đó trong VPS JSON, cooldown 90 phút/siêu thị)
   const lastAnonTs = Number(sb.lastAnonBuzzAt || 0);
   if (Date.now() - lastAnonTs >= 90 * 60 * 1000) {
     ensureCheerHistoryLoaded();

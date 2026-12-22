@@ -1423,12 +1423,12 @@ test("Turn 6: parseFunGroupCommand, colleague targeting (Tuấn -> Ánh), promo 
   assert.match(shiftMsg, /Máy lạnh \(72%\)/);
   assert.doesNotMatch(shiftMsg, /Tuấn|Ánh|1001|1002/);
 
-  // 7. Anonymous buzz fires 80% milestone once & deduplicates on repeat
+  // 7. Anonymous buzz NEVER fires target milestones (removed) and stays silent before 08:00 VN
   const buzzState = {};
-  const buzz1 = detectAnonymousGroupBuzz({ dataset: mockDataset, storeKey: "u1:s1", storeLabel: "ĐMX 275", buzzState });
-  assert.equal(buzz1.length, 1);
-  assert.match(buzz1[0], /80%/);
-  assert.doesNotMatch(buzz1[0], /Tuấn|Ánh|1001|1002/);
-  const buzz2 = detectAnonymousGroupBuzz({ dataset: mockDataset, storeKey: "u1:s1", storeLabel: "ĐMX 275", buzzState });
-  assert.equal(buzz2.length, 0, "80% milestone must not fire twice on the same day");
+  const earlyMorning = new Date("2026-12-22T00:07:00Z"); // 07:07 giờ VN
+  const openHours = new Date("2026-12-22T03:00:00Z"); // 10:00 giờ VN
+  const buzzEarly = detectAnonymousGroupBuzz({ dataset: mockDataset, storeKey: "u1:s1", storeLabel: "ĐMX 275", buzzState, now: earlyMorning });
+  assert.equal(buzzEarly.length, 0, "must not fire before 08:00 VN");
+  const buzzNoTarget = detectAnonymousGroupBuzz({ dataset: mockDataset, storeKey: "u1:s1", storeLabel: "ĐMX 275", buzzState, now: openHours });
+  assert.equal(buzzNoTarget.length, 0, "target milestones removed — must not fire 50%/80%/100% target messages");
 });
