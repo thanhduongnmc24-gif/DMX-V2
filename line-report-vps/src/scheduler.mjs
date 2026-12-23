@@ -1141,9 +1141,7 @@ async function handleFunGroupCommand({ chat, senderMid, funCmd, groupStoreInfo, 
 
     let replyText = "";
     if (funCmd.kind === "quesieuthi") {
-      const vnHour = new Date(Date.now() + 7 * 3600 * 1000).getUTCHours();
-      const shiftKey = vnHour < 13 ? "morning" : "afternoon";
-      replyText = buildStoreShiftOpeningFortune({ dataset, storeLabel, shiftKey, scopeKey });
+      replyText = buildStoreShiftOpeningFortune({ dataset, storeLabel, scopeKey });
     } else {
       const targetName = funCmd.targetRaw ? resolveColleagueDisplayName(funCmd.targetRaw, dataset) : "";
       const geminiKeys = dataset ? extractGeminiKeysFromStores([{ dataset }]) : [];
@@ -1176,12 +1174,8 @@ async function checkAndSendShiftOpeningFortunes(groupStoreMap, chatByMid, stateC
   const vnMin = vnNow.getUTCMinutes();
   const totalMins = vnHour * 60 + vnMin;
 
-  let shiftKey = "";
-  if (totalMins >= 8 * 60 + 15 && totalMins <= 9 * 60 + 30) {
-    shiftKey = "morning";
-  } else if (totalMins >= 13 * 60 + 30 && totalMins <= 14 * 60 + 30) {
-    shiftKey = "afternoon";
-  } else {
+  // Mỗi ngày chỉ gieo quẻ mở hàng 1 lần duy nhất vào buổi sáng (08:15 - 09:30 giờ VN)
+  if (totalMins < 8 * 60 + 15 || totalMins > 9 * 60 + 30) {
     return;
   }
 
@@ -1203,25 +1197,21 @@ async function checkAndSendShiftOpeningFortunes(groupStoreMap, chatByMid, stateC
     if (!info?.nguoiDungId || !info?.sieuThiId) continue;
     const chat = chatByMid.get(groupKeyLower);
     if (!chat) continue;
-    const dedupeKey = `${groupKeyLower}|${vnDateKey}|${shiftKey}`;
+    const dedupeKey = `${groupKeyLower}|${vnDateKey}`;
     if (state.groupShiftFortuneSent[dedupeKey]) continue;
 
     try {
-      const dataset = await loadDatasetForStaffCommand(info.nguoiDungId, info.sieuThiId).catch(() => null);
-      if (!dataset || dataset.empty) continue;
-      const storeLabel = String(dataset?.tenSieuThi || dataset?.donVi || info?.tenNhom || "").trim();
+      const storeLabel = String(info?.tenNhom || chat.name || "Siêu thị ĐMX").trim();
       const fortuneMsg = buildStoreShiftOpeningFortune({
-        dataset,
         storeLabel,
-        shiftKey,
         scopeKey: chat.mid,
       });
       await sendGroupTextWithMentions(chat, fortuneMsg);
       state.groupShiftFortuneSent[dedupeKey] = Date.now();
       stateChangedRef.dirty = true;
-      console.log(`VPS_SHIFT_FORTUNE_SENT=${chat.mid} shift=${shiftKey} date=${vnDateKey}`);
+      console.log(`VPS_DAILY_FORTUNE_SENT=${chat.mid} date=${vnDateKey}`);
     } catch (err) {
-      console.warn(`VPS_SHIFT_FORTUNE_ERROR=${chat.mid} shift=${shiftKey}`, err?.message || err);
+      console.warn(`VPS_DAILY_FORTUNE_ERROR=${chat.mid}`, err?.message || err);
     }
   }
 }

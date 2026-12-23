@@ -2525,43 +2525,59 @@ export async function generateFunGroupReply({
   return buildFallbackFunReply({ kind, senderName: sender, targetName: target, storeLabel });
 }
 
+const STORE_DAILY_FORTUNE_18_STYLES = [
+  (ten) => `⚽ BLV BÓNG ĐÁ GIEO QUẺ — ${ten}: Quẻ "Hattrick Mở Bát"! Hôm nay đội hình ra sân với sơ đồ 4-3-3 tấn công tổng lực: 4 nụ cười tươi, 3 câu tư vấn ngọt, 3 phát chốt combo gọn ơ! Còi khai cuộc vang lên, bung lụa thôi anh em! 🔥`,
+  (ten) => `🐉 TÁO QUÂN BÁO MỘNG — ${ten}: Táo Điện Máy vừa cưỡi cá chép xuống truyền Quẻ "Thượng Cát Đỏ Rực"! Hôm nay vía khách sộp bay rợp trời, ai mở miệng mời khéo là khách gật đầu rụp rụp, quầy thu ngân cứ gọi là nổ bill liên thanh! ✨`,
+  (ten) => `⚔️ KIẾM HIỆP CHỐT ĐƠN — ${ten}: Quẻ "Độc Cô Cầu Bại"! Toàn bộ cao thủ môn phái ${ten} hôm nay nội công sung mãn, xuất chiêu Tư Vấn Nhẹ Nhàng là thu phục mọi khách hàng khó tính nhất trong vòng 3 nốt nhạc! 🥋🔥`,
+  (ten) => `🔮 THẦY PHONG THỦY PHÁN QUẺ — ${ten}: Quẻ "Thần Tài Gõ Cửa"! Hôm nay hướng tốt nhất là hướng về phía cửa đón khách, vật phẩm hộ mệnh là nụ cười 10 điểm và câu chào thật giòn — đảm bảo khách bước vào là tự động muốn sắm đồ mới! 💰✨`,
+  (ten) => `👨‍🍳 MASTERCHEF ĐIỆN MÁY — ${ten}: Quẻ "Combo Thơm Phức"! Hôm nay bếp trưởng ${ten} nêm nếm cực chuẩn: 1 phần tư vấn có tâm + 2 muỗng hài hước + chút gia vị trả góp 0%, ra lò toàn siêu phẩm đơn to làm khách mê tít! 🍳🚀`,
+  (ten) => `🚀 TRẠM NASA PHÓNG TÊN LỬA — ${ten}: Quẻ "Cất Cánh Thẳng Đứng"! Hệ thống tên lửa ${ten} đã nạp đầy nhiên liệu năng lượng tích cực, đếm ngược 3-2-1 phóng thẳng lên quỹ đạo chốt đơn không phanh! 🌌🔥`,
+  (ten) => `🦈 SHARK TANK THƯƠNG VỤ — ${ten}: Quẻ "Chốt Deal Triệu Đô"! Hôm nay khách ghé ${ten} toàn các "cá mập" dễ thương, chỉ cần anh em trình bày mượt là khách rút thẻ đầu tư ngay combo xịn sò không cần suy nghĩ! 💼✨`,
+  (ten) => `🎤 MC GAMESHOW KHAI MÀN — ${ten}: Quẻ "Vòng Quay May Mắn"! Xin chào đại gia đình ${ten}, hôm nay ô may mắn quay trúng ngay giải "Khách Đông – Đơn Mượt – Cười Hết Cỡ"! Chơi hết mình nhận lộc đầy tay nhé cả nhà! 🎉😆`,
+  (ten) => `📖 CỔ TÍCH THỜI HIỆN ĐẠI — ${ten}: Quẻ "Ông Bụt Ghé Thăm"! Hôm nay ở xứ sở ${ten}, cứ mỗi lần anh em nở nụ cười tiếp khách là phép màu xuất hiện: khách hỏi 1 món lại hứng lên chốt luôn 2 món cho có đôi có cặp! 🌟✨`,
+  (ten) => `🎙️ PHÓNG VIÊN CHIẾN TRƯỜNG — ${ten}: Quẻ "Sóng Thần Chốt Bill"! Tin nóng trực tiếp từ ${ten}: bầu không khí đang hừng hực khí thế, dự báo hôm nay quầy thanh toán sẽ hoạt động hết công suất từ sáng tới tối! 📡🔥`,
+  (ten) => `🌤️ DỰ BÁO THỜI TIẾT NỘI BỘ — ${ten}: Quẻ "Gió Đông Thổi Lộc"! Bản tin dự báo tại ${ten} hôm nay: nắng đẹp rực rỡ, có mưa rào khách sộp rải rác khắp các quầy hàng, đề nghị anh em chuẩn bị sẵn tinh thần hốt lộc! ☀️💰`,
+  (ten) => `🔔 ĐƯỜNG LÊN ĐỈNH OLYMPIA — ${ten}: Quẻ "Tăng Tốc Ngoạn Mục"! Cả đội ${ten} bước vào vòng Khởi Động cực mượt, sẵn sàng bấm chuông Vượt Chướng Ngại Vật và Về Đích với nụ cười rạng rỡ nhất! 🏆⚡`,
+  (ten) => `⚡ ANIME SIÊU ANH HÙNG — ${ten}: Quẻ "Bật Mode Siêu Xayda"! Hào quang chốt đơn của toàn đội ${ten} hôm nay sáng chói lòa, độ thân thiện max cấp 100, khách đi ngang lỡ nhìn vào là muốn ghé liền! 💥😄`,
+  (ten) => `🎵 RAPPER BẮN FLOW — ${ten}: Quẻ "Nhịp Điệu Nổ Đơn"! Yo yo anh em ${ten} ơi — sáng ra cười tươi đón khách tới chơi, tư vấn mượt mà đơn bay phấp phới, cuối ngày đếm lộc vui quên lối về luôn nha! 🎧🔥`,
+  (ten) => `🩺 BÁC SĨ BẮT MẠCH VẬN KHÍ — ${ten}: Quẻ "Mạch Đập Cực Sung"! Bác sĩ vừa đo nhịp tim cả nhà ${ten}: huyết áp chốt đơn cực ổn định, năng lượng dồi dào 200%, kê đơn duy nhất hôm nay là "cười nhiều + tư vấn thật nhiệt"! 💊✨`,
+  (ten) => `🕵️ THÁM TỬ SHERLOCK PHÁ ÁN — ${ten}: Quẻ "Manh Mối Khách VIP"! Sherlock soi kính lúp thấy rõ dấu vết của những vị khách cực dễ tính đang tiến thẳng về phía ${ten}, anh em chỉ việc đón tiếp thật chu đáo là phá án chốt bill ngọt xớt! 🔍🎯`,
+  (ten) => `🏛️ ĐẤU TRƯỜNG LA MÃ — ${ten}: Quẻ "Chiến Binh Bất Bại"! Cổng đấu trường ${ten} đã mở, các chiến binh áo xanh bước ra với khiên Nhiệt Tình và kiếm Chuyên Nghiệp — hôm nay chắc chắn thắng lớn rực rỡ! 🛡️🔥`,
+  (ten) => `🏎️ ĐƯỜNG ĐUA CÔNG THỨC 1 — ${ten}: Quẻ "Đạp Ga Về Đích"! Đèn xanh đã bật tại đường đua ${ten}, cả đội vào cua cực ngọt, giữ tốc độ ổn định và tăng tốc ngoạn mục đón những đơn hàng chất lượng nhất trong ngày! 🏁🚀`,
+];
+
 /**
- * Gieo quẻ mở hàng & Mục tiêu chung đầu ca cho cả siêu thị (CHỈ dùng dữ liệu tập thể, KHÔNG đụng cá nhân).
+ * Gieo quẻ mở hàng 1 lần/ngày cho cả siêu thị:
+ * - TUYỆT ĐỐI không chứa bất kỳ số liệu/target/ngành hàng nào của siêu thị.
+ * - Xoay vòng đủ 18 kiểu (18 nhân vật) không lặp lại trong 18 ngày liên tiếp (lưu trên VPS JSON).
+ * - Mỗi ngày chỉ gieo đúng 1 quẻ cố định cho mỗi siêu thị/nhóm (gọi lại trong cùng ngày trả đúng quẻ hôm nay).
  */
-export function buildStoreShiftOpeningFortune({ dataset, storeLabel = "", shiftKey = "morning", scopeKey = "" } = {}) {
-  const dl = dataset?.duLieu && typeof dataset.duLieu === "object" ? dataset.duLieu : {};
-  const tenST = storeLabel || String(dataset?.tenSieuThi || dataset?.donVi || "Siêu thị ĐMX").trim();
-  const dsTD = Array.isArray(dl.danhSachThiDua) ? dl.danhSachThiDua : [];
+export function buildStoreShiftOpeningFortune({ dataset = null, storeLabel = "", scopeKey = "", now = new Date() } = {}) {
+  const tenST = (storeLabel || String(dataset?.tenSieuThi || dataset?.donVi || "Siêu thị ĐMX").trim()).toUpperCase();
+  const vnNow = new Date(now.getTime() + 7 * 3600 * 1000);
+  const vnDateKey = vnNow.toISOString().slice(0, 10);
+  const histKey = `__STORE_FORTUNE__:${String(scopeKey || tenST).trim().toLowerCase()}`;
+  const st = getEmployeeHistoryState(histKey);
 
-  const nearSubjects = dsTD
-    .map((m) => {
-      const target = num(m?.target);
-      const th = num(m?.thucHien);
-      const pt = target > 0 ? (th / target) * 100 : num(m?.phanTramHT);
-      return {
-        ten: String(m?.tenNganhHang || m?.tenNganhHangGoc || "").trim(),
-        pt,
-      };
-    })
-    .filter((m) => m.ten && m.pt >= 60 && m.pt < 100)
-    .sort((a, b) => b.pt - a.pt)
-    .slice(0, 2);
+  // Mỗi ngày chỉ gieo đúng 1 quẻ cho mỗi siêu thị/nhóm
+  if (st.prepared?.dailyFortune?.date === vnDateKey && st.prepared?.dailyFortune?.text) {
+    return st.prepared.dailyFortune.text;
+  }
 
-  const isMorning = shiftKey === "morning";
-  const header = isMorning
-    ? `☀️ QUẺ MỞ HÀNG CA SÁNG — ${tenST.toUpperCase()}`
-    : `⚡ QUẺ TĂNG TỐC CA CHIỀU — ${tenST.toUpperCase()}`;
+  const styleIdx = pickFreshIndex(STORE_DAILY_FORTUNE_18_STYLES.length, st.styleIndices);
+  st.styleIndices = pushCycleIndex(st.styleIndices, styleIdx, STORE_DAILY_FORTUNE_18_STYLES.length);
 
-  const fortuneBody = isMorning
-    ? "🔮 Quẻ tập thể sáng nay: ĐẠI CÁT MỞ BÁT! Năng lượng đón khách cực vượng, anh em ra quầy giữ nụ cười tươi hết cỡ, tư vấn nhiệt tình là vía đơn to nối đuôi nhau ghé cửa!"
-    : "🔮 Quẻ tập thể chiều nay: GIÓ ĐÔNG TĂNG TỐC! Khung giờ vàng đón sóng khách chiều sắp tới, cả đội cùng bật chế độ săn combo trả góp + bán kèm đẩy doanh số siêu thị bay cao nhé!";
+  const dmy = `${String(vnNow.getUTCDate()).padStart(2, "0")}/${String(vnNow.getUTCMonth() + 1).padStart(2, "0")}`;
+  const body = STORE_DAILY_FORTUNE_18_STYLES[styleIdx](tenST);
+  const msg = maybeAppendFunCommandHint(`☀️ QUẺ MỞ HÀNG NGÀY ${dmy} — ${tenST}
+${body}`, scopeKey || tenST, {
+    probability: 0.35,
+  });
 
-  const focusLine = nearSubjects.length > 0
-    ? `🎯 Môn hộ mệnh chung của siêu thị (sắp cán đích 100%): ${nearSubjects.map((m) => `${m.ten} (${Math.round(m.pt)}%)`).join(" • ")} — cả nhà cùng dồn lực hốt trọn hôm nay nha! 🔥`
-    : "🎯 Mục tiêu chung ca này: Đẩy mạnh tư vấn Trả góp 0% & Bán kèm Gia dụng để cả siêu thị bứt tốc rực rỡ! 🚀";
-
-  const msg = `${header}\n${fortuneBody}\n${focusLine}`;
-  return maybeAppendFunCommandHint(msg, scopeKey || tenST, { probability: 0.35 });
+  st.prepared.dailyFortune = { date: vnDateKey, styleIdx, text: msg };
+  st.updatedAt = Date.now();
+  persistCheerHistoryToDisk();
+  return msg;
 }
 
 /**
