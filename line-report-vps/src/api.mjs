@@ -270,3 +270,12 @@ export async function vpsSyncCheerCache(items = []) {
     body: { items },
   });
 }
+
+export async function vpsRecordSkLookup(items = []) {
+  const list = Array.isArray(items) ? items : items ? [items] : [];
+  if (list.length === 0) return { ok: true, recorded: 0 };
+  return vpsJsonRequest("/api/vps/sk-lookup-log", {
+    method: "POST",
+    body: { items: list },
+  });
+}

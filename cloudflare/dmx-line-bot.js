@@ -1314,6 +1314,11 @@ export default {
       );
       return;
     }
+    if (cronExpr === "30 1 * * *") {
+      // 08:30 sáng giờ VN: tổng kết danh sách nhân viên đã/chưa tra SK ngày hôm qua gửi về toàn bộ tài khoản đã liên kết Bot OA
+      ctx.waitUntil(dispatchDailyYesterdaySkLookupDigestOA(env));
+      return;
+    }
     // Bot OA chỉ trả lời lệnh tương tác; gửi ảnh theo lịch, văn bản theo lịch và nhắc @tag chưa trả lời do Bot VPS đảm nhiệm.
     ctx.waitUntil(donDuLieuTamHetHan(env));
   },
@@ -2596,6 +2601,264 @@ async function layBanTinSangHienTai(env, options = {}) {
   };
 }
 
+const skLookupTableReadyDbs = new WeakSet();
+
+function getVnDateYmdOffsetOA(offsetDays = 0, now = new Date()) {
+  const vn = new Date(now.getTime() + (7 * 3600 + offsetDays * 86400) * 1000);
+  const y = vn.getUTCFullYear();
+  const m = String(vn.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(vn.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function getVnTimeHHMMOA(now = new Date()) {
+  const vn = new Date(now.getTime() + 7 * 3600 * 1000);
+  return `${String(vn.getUTCHours()).padStart(2, "0")}:${String(vn.getUTCMinutes()).padStart(2, "0")}`;
+}
+
+function formatYmdToDmyOA(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || "").trim());
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(ymd || "");
+}
+
+function parseKiemTraSkDateArgOA(rawArg) {
+  const s = stripVietnameseTonesFunOA(rawArg || "");
+  if (!s || s === "homnay" || s === "hom nay" || s === "today") {
+    return { ymd: getVnDateYmdOffsetOA(0), label: "HÔM NAY" };
+  }
+  if (s === "homqua" || s === "hom qua" || s === "yesterday" || s === "hq") {
+    return { ymd: getVnDateYmdOffsetOA(-1), label: "HÔM QUA" };
+  }
+  const mYmd = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
+  if (mYmd) {
+    const ymd = `${mYmd[1]}-${mYmd[2].padStart(2, "0")}-${mYmd[3].padStart(2, "0")}`;
+    return { ymd, label: `NGÀY ${formatYmdToDmyOA(ymd)}` };
+  }
+  const mDmy = /^(\d{1,2})[\/-](\d{1,2})(?:[\/-](\d{2,4}))?$/.exec(s);
+  if (mDmy) {
+    const nowVn = new Date(Date.now() + 7 * 3600 * 1000);
+    let yr = mDmy[3] ? Number(mDmy[3]) : nowVn.getUTCFullYear();
+    if (yr < 100) yr += 2000;
+    const ymd = `${yr}-${mDmy[2].padStart(2, "0")}-${mDmy[1].padStart(2, "0")}`;
+    return { ymd, label: `NGÀY ${formatYmdToDmyOA(ymd)}` };
+  }
+  return { ymd: getVnDateYmdOffsetOA(0), label: "HÔM NAY" };
+}
+
+async function ensureSkLookupLogsTableOA(db) {
+  if (!db || skLookupTableReadyDbs.has(db)) return;
+  await db.batch([
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS dmx_sk_lookup_logs (
+        nguoi_dung_id TEXT NOT NULL,
+        sieu_thi_id TEXT NOT NULL,
+        ngay TEXT NOT NULL,
+        ma_nv TEXT NOT NULL,
+        ho_ten TEXT NOT NULL DEFAULT '',
+        nguon TEXT NOT NULL DEFAULT 'oa',
+        so_lan INTEGER NOT NULL DEFAULT 1,
+        lan_dau TEXT NOT NULL DEFAULT '',
+        lan_cuoi TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (nguoi_dung_id, sieu_thi_id, ngay, ma_nv)
+      )`
+    ),
+    db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_dmx_sk_lookup_logs_user_date ON dmx_sk_lookup_logs (nguoi_dung_id, ngay)`
+    ),
+  ]);
+  skLookupTableReadyDbs.add(db);
+}
+
+async function recordSkLookupLogOA(env, { nguoiDungId, sieuThiId, maNV, hoTen = "", nguon = "oa" } = {}) {
+  try {
+    const uid = String(nguoiDungId || "").trim();
+    const sid = String(sieuThiId || "").trim();
+    const ma = normalizeMaNVOA(maNV);
+    if (!env?.DB || !uid || !sid || !ma) return;
+    const db = getDb(env);
+    await ensureSkLookupLogsTableOA(db);
+    const ngay = getVnDateYmdOffsetOA(0);
+    const hhmm = getVnTimeHHMMOA();
+    const cleanName = String(hoTen || "").trim().slice(0, 120);
+    const cleanSrc = String(nguon || "oa").trim().slice(0, 24);
+    await db
+      .prepare(
+        `INSERT INTO dmx_sk_lookup_logs (nguoi_dung_id, sieu_thi_id, ngay, ma_nv, ho_ten, nguon, so_lan, lan_dau, lan_cuoi)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
+         ON CONFLICT(nguoi_dung_id, sieu_thi_id, ngay, ma_nv) DO UPDATE SET
+           so_lan = dmx_sk_lookup_logs.so_lan + 1,
+           lan_cuoi = excluded.lan_cuoi,
+           nguon = excluded.nguon,
+           ho_ten = CASE WHEN excluded.ho_ten != '' THEN excluded.ho_ten ELSE dmx_sk_lookup_logs.ho_ten END`
+      )
+      .bind(uid, sid, ngay, ma, cleanName, cleanSrc, hhmm, hhmm)
+      .run();
+  } catch (err) {
+    console.warn("RECORD_SK_LOOKUP_LOG_ERROR", err?.message || err);
+  }
+}
+
+async function buildAdminSkLookupReportOA(env, nguoiDungId, targetDateYmd, { titlePrefix = "", isYesterdayDigest = false } = {}) {
+  const db = getDb(env);
+  await ensureSkLookupLogsTableOA(db);
+  const uid = String(nguoiDungId || "").trim();
+  const ymd = String(targetDateYmd || getVnDateYmdOffsetOA(-1)).trim();
+  const dmy = formatYmdToDmyOA(ymd);
+
+  const [storesRes, logsRes] = await Promise.all([
+    db
+      .prepare("SELECT id, ten_sieu_thi, cai_dat FROM dmx_sieu_thi WHERE nguoi_dung_id = ? ORDER BY ten_sieu_thi ASC")
+      .bind(uid)
+      .all(),
+    db
+      .prepare(
+        `SELECT sieu_thi_id, ma_nv, ho_ten, nguon, so_lan, lan_dau, lan_cuoi
+         FROM dmx_sk_lookup_logs
+         WHERE nguoi_dung_id = ? AND ngay = ?
+         ORDER BY lan_cuoi DESC`
+      )
+      .bind(uid, ymd)
+      .all(),
+  ]);
+
+  const stores = Array.isArray(storesRes?.results) ? storesRes.results : [];
+  const logs = Array.isArray(logsRes?.results) ? logsRes.results : [];
+  const logsByStore = new Map();
+  for (const row of logs) {
+    const sid = String(row.sieu_thi_id || "");
+    if (!logsByStore.has(sid)) logsByStore.set(sid, new Map());
+    logsByStore.get(sid).set(normalizeMaNVOA(row.ma_nv), row);
+  }
+
+  const headerTitle = titlePrefix
+    ? `${titlePrefix} — ĐIỂM DANH TRA CỨU SK (${dmy})`
+    : `📊 ĐIỂM DANH TRA CỨU SK — NGÀY ${dmy}`;
+
+  if (stores.length === 0) {
+    return `${headerTitle}\nℹ️ Tài khoản chưa có siêu thị nào trên hệ thống.`;
+  }
+
+  const sections = [headerTitle];
+  for (const st of stores) {
+    const sid = String(st.id || "");
+    const tenST = String(st.ten_sieu_thi || "Siêu thị ĐMX").trim();
+    const caiDat = doiTuong(safeJsonParse(st.cai_dat, {}));
+    const rosterRaw = Array.isArray(caiDat?.danhSachNhanVien) ? caiDat.danhSachNhanVien : [];
+    const storeLogMap = logsByStore.get(sid) || new Map();
+
+    const rosterMap = new Map();
+    for (const nv of rosterRaw) {
+      const ma = normalizeMaNVOA(nv?.maNV);
+      if (!ma || rosterMap.has(ma)) continue;
+      rosterMap.set(ma, String(nv?.hoTen || ma).trim());
+    }
+
+    const checked = [];
+    const unchecked = [];
+    const seenMa = new Set();
+
+    for (const [ma, hoTen] of rosterMap.entries()) {
+      seenMa.add(ma);
+      const log = storeLogMap.get(ma);
+      if (log) {
+        checked.push({
+          ma,
+          hoTen: hoTen || String(log.ho_ten || ma),
+          soLan: Number(log.so_lan || 1),
+          lanCuoi: String(log.lan_cuoi || ""),
+        });
+      } else {
+        unchecked.push({ ma, hoTen });
+      }
+    }
+    // Bổ sung trường hợp nhân viên đã tra SK nhưng chưa có trong danhSachNhanVien
+    for (const [ma, log] of storeLogMap.entries()) {
+      if (seenMa.has(ma)) continue;
+      checked.push({
+        ma,
+        hoTen: String(log.ho_ten || ma).trim(),
+        soLan: Number(log.so_lan || 1),
+        lanCuoi: String(log.lan_cuoi || ""),
+      });
+    }
+
+    checked.sort((a, b) => String(a.lanCuoi).localeCompare(String(b.lanCuoi)));
+    const total = checked.length + unchecked.length;
+    const pct = total > 0 ? Math.round((checked.length / total) * 100) : 0;
+
+    const lines = [`\n🏪 ${tenST} (${checked.length}/${total} NV đã tra • ${pct}%)`];
+    if (checked.length > 0) {
+      lines.push("✅ Đã tra SK:");
+      for (const item of checked) {
+        const countPart = item.soLan > 1 ? ` (${item.soLan} lần)` : "";
+        const timePart = item.lanCuoi ? ` • ${item.lanCuoi}` : "";
+        lines.push(`  • ${item.hoTen} (${item.ma})${timePart}${countPart}`);
+      }
+    } else {
+      lines.push("✅ Đã tra SK: Chưa có ai tra cứu.");
+    }
+
+    if (unchecked.length > 0) {
+      const maxShow = 25;
+      const shown = unchecked.slice(0, maxShow).map(u => `${u.hoTen} (${u.ma})`);
+      const more = unchecked.length > maxShow ? ` và ${unchecked.length - maxShow} NV khác` : "";
+      lines.push(`⏳ Chưa tra (${unchecked.length} NV): ${shown.join(", ")}${more}`);
+    } else if (total > 0) {
+      lines.push("🎉 Tuyệt vời! 100% nhân viên siêu thị đã tra SK!");
+    }
+
+    sections.push(lines.join("\n"));
+  }
+
+  sections.push(
+    isYesterdayDigest
+      ? "\n💡 Quản lý có thể gõ /kiemtrask bất cứ lúc nào để xem ai đã tra SK hôm nay (hoặc /kiemtrask homqua để xem lại hôm qua)."
+      : "\n💡 Gõ /kiemtrask homqua để xem tổng kết ngày hôm qua, hoặc /kiemtrask DD/MM/YYYY để xem ngày bất kỳ."
+  );
+
+  return sections.join("\n").slice(0, 4850);
+}
+
+async function dispatchDailyYesterdaySkLookupDigestOA(env) {
+  if (!env?.DB || !env?.LINE_CHANNEL_ACCESS_TOKEN) return;
+  try {
+    const db = getDb(env);
+    await ensureSkLookupLogsTableOA(db);
+    const yesterdayYmd = getVnDateYmdOffsetOA(-1);
+    const { results } = await db
+      .prepare(
+        `SELECT l.nguoi_dung_id, l.line_user_id, u.username
+         FROM dmx_line_lien_ket l
+         INNER JOIN dmx_users u ON u.id = l.nguoi_dung_id
+         WHERE u.is_active = 1
+           AND l.line_user_id IS NOT NULL
+           AND TRIM(l.line_user_id) != ''`
+      )
+      .all();
+    const recipients = Array.isArray(results) ? results : [];
+    const seen = new Set();
+    let sentCount = 0;
+    for (const rec of recipients) {
+      const key = `${rec.nguoi_dung_id}|${rec.line_user_id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      try {
+        const text = await buildAdminSkLookupReportOA(env, rec.nguoi_dung_id, yesterdayYmd, {
+          titlePrefix: "☀️ TỔNG KẾT 08:30 SÁNG",
+          isYesterdayDigest: true,
+        });
+        const ok = await pushReport(env.LINE_CHANNEL_ACCESS_TOKEN, rec.line_user_id, { text });
+        if (ok) sentCount += 1;
+      } catch (err) {
+        console.warn("DAILY_SK_DIGEST_USER_ERROR", rec.username, err?.message || err);
+      }
+    }
+    console.log("DAILY_SK_DIGEST_SENT", { yesterdayYmd, total: seen.size, sentCount });
+  } catch (err) {
+    console.error("DAILY_SK_DIGEST_ERROR", err);
+  }
+}
+
 async function donDuLieuTamHetHan(env) {
   if (!env.DB) return;
   try {
@@ -2608,6 +2871,11 @@ async function donDuLieuTamHetHan(env) {
       env.DB.prepare("DELETE FROM dmx_login_attempts WHERE window_start < ? AND locked_until < ?").bind(expiredWindow, Date.now()),
       env.DB.prepare("DELETE FROM dmx_fb_messenger_threads WHERE ngay_cap_nhat < ?").bind(fbThreadCutoff),
     ]);
+    await env.DB
+      .prepare("DELETE FROM dmx_sk_lookup_logs WHERE ngay < ?")
+      .bind(getVnDateYmdOffsetOA(-14))
+      .run()
+      .catch(() => null);
   } catch (error) {
     console.error("Clean expired D1 temp rows error", error);
   }
@@ -3999,6 +4267,17 @@ async function handleStaffDirectMessageOA(env, rawCommand, lineUserId) {
     if (!loadedContexts.length) {
       return { text: "⚠️ Các siêu thị của bạn hiện chưa đồng bộ dữ liệu báo cáo lên hệ thống." };
     }
+    await Promise.all(
+      loadedContexts.map(c =>
+        recordSkLookupLogOA(env, {
+          nguoiDungId: c.nguoiDungId,
+          sieuThiId: c.sieuThiId,
+          maNV: c.employee?.maNV || emp?.maNV,
+          hoTen: c.employee?.hoTen || emp?.hoTen,
+          nguon: "oa_dm",
+        })
+      )
+    );
     const [anhList, cheerText] = await Promise.all([
       Promise.all(
         loadedContexts.map(c =>
@@ -4730,6 +5009,18 @@ async function handleLineEvent(event, env) {
       return;
     }
 
+    // Lệnh Admin kiểm tra danh sách nhân viên đã/chưa tra SK bất cứ lúc nào: `/kiemtrask [homnay|homqua|DD/MM/YYYY]`
+    const matchKiemTraSk = /^\/?kiemtrask(?:\s+(.+))?$/i.exec(rawCommand);
+    if (matchKiemTraSk) {
+      const parsedDate = parseKiemTraSkDateArgOA(matchKiemTraSk[1] || "");
+      const reportText = await buildAdminSkLookupReportOA(env, String(adminLink.nguoi_dung_id), parsedDate.ymd, {
+        titlePrefix: `📋 KIỂM TRA SK (${parsedDate.label})`,
+        isYesterdayDigest: parsedDate.ymd === getVnDateYmdOffsetOA(-1),
+      });
+      await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, { text: reportText });
+      return;
+    }
+
     // Lệnh Admin mở khóa chính chủ nhân viên trong chat riêng 1:1 với Bot OA: `/mokhoanv <MSNV>` & `/dskhoanv`
     const matchDmUnlock = /^\/?(?:mokhoanv|mokhoa)\s+(\S+)$/i.exec(rawCommand);
     if (matchDmUnlock) {
@@ -4788,9 +5079,11 @@ async function handleLineEvent(event, env) {
   }
 
   const isSkOrMsnvCmd = /^(?:\/)?(?:sk|msnv)(?:\s+\S+)?$/i.test(rawCommand);
+  const isKiemTraSkCmd = /^\/?kiemtrask(?:\s+.+)?$/i.test(rawCommand);
   const isKnownGroupCmd =
     rawCommand === "/" ||
     isSkOrMsnvCmd ||
+    isKiemTraSkCmd ||
     [
       "menu", "help", "trogiup", "lenh", "ping", "id", "groupid",
       "lienket", "taikhoan", "huyketnoi",
@@ -4803,6 +5096,32 @@ async function handleLineEvent(event, env) {
   // Tự động ghép Bot OA cho các nhóm CŨ đã gắn Bot VPS trước đó (không cần gắn lại, không làm xáo trộn)
   if ((sourceType === "group" || sourceType === "room") && groupId) {
     await autoPairOaGroupFromExistingVps(env, groupId, lineUserId).catch(() => null);
+  }
+
+  // Trong nhóm LINE: Admin gõ `/kiemtrask [homqua]` -> gửi riêng báo cáo điểm danh SK qua DM cho Admin
+  if ((sourceType === "group" || sourceType === "room") && groupId && isKiemTraSkCmd) {
+    const isAdminInGroup = await isAdminSenderForGroupOA(env, lineUserId, groupId);
+    if (!isAdminInGroup) return;
+    const db = getDb(env);
+    const adminRow = await db
+      .prepare("SELECT nguoi_dung_id FROM dmx_line_lien_ket WHERE line_user_id = ? LIMIT 1")
+      .bind(lineUserId)
+      .first()
+      .catch(() => null);
+    if (!adminRow?.nguoi_dung_id) return;
+    const argStr = rawCommand.replace(/^\/?kiemtrask\s*/i, "").trim();
+    const parsedDate = parseKiemTraSkDateArgOA(argStr);
+    const reportText = await buildAdminSkLookupReportOA(env, String(adminRow.nguoi_dung_id), parsedDate.ymd, {
+      titlePrefix: `📋 KIỂM TRA SK (${parsedDate.label})`,
+      isYesterdayDigest: parsedDate.ymd === getVnDateYmdOffsetOA(-1),
+    });
+    const pushed = await pushReport(env.LINE_CHANNEL_ACCESS_TOKEN, lineUserId, { text: reportText });
+    await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
+      text: pushed
+        ? `📩 Đã gửi bảng điểm danh tra cứu SK (${formatYmdToDmyOA(parsedDate.ymd)}) qua tin nhắn riêng cho Quản lý!`
+        : "⚠️ Chưa gửi riêng được cho Quản lý. Hãy nhắn trực tiếp lệnh /kiemtrask trong chat riêng 1:1 với Bot OA nhé!",
+    });
+    return;
   }
 
   // Trong nhóm LINE: Nhân viên gõ `sk` / `sk xxx` / `msnv xxx` -> gửi kết quả QUA TIN NHẮN RIÊNG (DM)
@@ -4912,6 +5231,15 @@ async function handleLineEvent(event, env) {
 
       await appendAiCheerToGroupPersonalReportOA(env, personalReport, { cmdKind }).catch(() => null);
       const pushed = await pushReport(env.LINE_CHANNEL_ACCESS_TOKEN, lineUserId, personalReport);
+      if (pushed && personalReport.userId && personalReport.sieuThiId && resolvedMa) {
+        await recordSkLookupLogOA(env, {
+          nguoiDungId: personalReport.userId,
+          sieuThiId: personalReport.sieuThiId,
+          maNV: resolvedMa,
+          hoTen: resolvedName,
+          nguon: "oa_group",
+        });
+      }
       const hasImage = Boolean(personalReport.imageUrl);
       console.log("GROUP_SK_PUSH", { groupId, maNV: resolvedMa, hasImage, pushed });
       const baseConfirmLine = hasImage
@@ -6062,6 +6390,7 @@ function commandMenuReport() {
       "• Chi tiết chữ + ảnh 1 NV: msnv MÃ_NV (VD: msnv 116719)",
       "• Gắn nhóm 1 lần cho cả Bot VPS & Bot OA: /gannhom MÃ_6_SỐ (lấy mã trong App)",
       "• Giải trí khuấy động nhóm (100% bảo mật): boique [tên], nhavia [tên], quesieuthi",
+      "• Admin điểm danh nhân viên tra SK: /kiemtrask (hôm nay) hoặc /kiemtrask homqua (hôm qua)",
     ].join("\n"),
     quickReply: {
       items: commands.map(([label, text]) => ({
@@ -6471,6 +6800,26 @@ async function handleVpsApi(request, env, url) {
   const method = request.method.toUpperCase();
 
   try {
+    if (method === "POST" && path === "/api/vps/sk-lookup-log") {
+      const authError = requireVpsUploadSecret(request, env);
+      if (authError) return authError;
+      const body = await readJson(request);
+      const items = Array.isArray(body?.items) ? body.items : body?.maNV ? [body] : [];
+      let recorded = 0;
+      for (const item of items) {
+        if (!item?.nguoiDungId || !item?.sieuThiId || !item?.maNV) continue;
+        await recordSkLookupLogOA(env, {
+          nguoiDungId: item.nguoiDungId,
+          sieuThiId: item.sieuThiId,
+          maNV: item.maNV,
+          hoTen: item.hoTen || "",
+          nguon: item.nguon || "vps",
+        });
+        recorded += 1;
+      }
+      return json({ ok: true, recorded });
+    }
+
     if (method === "POST" && path === "/api/vps/cheer-cache") {
       const body = await request.json().catch(() => null);
       const items = Array.isArray(body?.items) ? body.items.slice(0, 50) : [];

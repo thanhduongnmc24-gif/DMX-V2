@@ -496,3 +496,18 @@ CREATE TABLE IF NOT EXISTS dmx_ai_cheer_history (
   state_json TEXT NOT NULL DEFAULT '{}',
   updated_at TEXT NOT NULL
 );
+
+-- Nhật ký điểm danh nhân viên tra cứu SK (phục vụ báo cáo 08:30 sáng ngày hôm qua & lệnh /kiemtrask)
+CREATE TABLE IF NOT EXISTS dmx_sk_lookup_logs (
+  nguoi_dung_id TEXT NOT NULL,
+  sieu_thi_id TEXT NOT NULL,
+  ngay TEXT NOT NULL,
+  ma_nv TEXT NOT NULL,
+  ho_ten TEXT NOT NULL DEFAULT '',
+  nguon TEXT NOT NULL DEFAULT 'oa',
+  so_lan INTEGER NOT NULL DEFAULT 1,
+  lan_dau TEXT NOT NULL DEFAULT '',
+  lan_cuoi TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (nguoi_dung_id, sieu_thi_id, ngay, ma_nv)
+);
+CREATE INDEX IF NOT EXISTS idx_dmx_sk_lookup_logs_user_date ON dmx_sk_lookup_logs (nguoi_dung_id, ngay);

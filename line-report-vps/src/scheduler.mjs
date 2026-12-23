@@ -1523,6 +1523,15 @@ async function handleStaffInteractiveCommand({
         sentOk = await sendPrivateOrHint(fallbackText);
         console.log(`STAFF_CMD_SENT_SK_TEXT_FALLBACK=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${replyTarget}`);
       }
+      if (sentOk && isVpsR2UploadConfigured() && typeof vpsApi.vpsRecordSkLookup === "function") {
+        vpsApi.vpsRecordSkLookup([{
+          nguoiDungId: validStores[0]?.info?.nguoiDungId,
+          sieuThiId: validStores[0]?.info?.sieuThiId,
+          maNV: employee.maNV,
+          hoTen: employee.hoTen,
+          nguon: chat ? "vps_group" : "vps_dm",
+        }]).catch(() => {});
+      }
       if (sentOk && chat && replyTarget !== chat.mid) {
         const teaser = buildGroupPrivateSentTeaser(employee.hoTen, { scopeKey: chat.mid });
         await sendGroupTextWithMentions(chat, teaser).catch(() => {});
@@ -1540,6 +1549,17 @@ async function handleStaffInteractiveCommand({
         const sent = await sendPrivateOrHint(textAfter, item.rendered.buffer, `${item.reportKey}_${i + 1}.jpg`);
         if (!sent) break;
         anySent = true;
+      }
+      if (anySent && isVpsR2UploadConfigured() && typeof vpsApi.vpsRecordSkLookup === "function") {
+        vpsApi.vpsRecordSkLookup(
+          validStores.map((m) => ({
+            nguoiDungId: m?.info?.nguoiDungId,
+            sieuThiId: m?.info?.sieuThiId,
+            maNV: (m.employee || employee).maNV,
+            hoTen: (m.employee || employee).hoTen,
+            nguon: chat ? "vps_group" : "vps_dm",
+          }))
+        ).catch(() => {});
       }
       if (anySent && chat && replyTarget !== chat.mid) {
         const teaser = buildGroupPrivateSentTeaser(employee.hoTen, { scopeKey: chat.mid });
