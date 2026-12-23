@@ -1120,7 +1120,7 @@ async function handleFunGroupCommand({ chat, senderMid, funCmd, groupStoreInfo, 
 
     let dataset = null;
     if (groupStoreInfo?.nguoiDungId && groupStoreInfo?.sieuThiId) {
-      dataset = await loadDatasetForCommand(groupStoreInfo).catch(() => null);
+      dataset = await loadDatasetForStaffCommand(groupStoreInfo.nguoiDungId, groupStoreInfo.sieuThiId).catch(() => null);
     } else if (Array.isArray(allLoadedStores) && allLoadedStores.length > 0) {
       dataset = allLoadedStores[0]?.dataset || null;
     }
@@ -1207,7 +1207,7 @@ async function checkAndSendShiftOpeningFortunes(groupStoreMap, chatByMid, stateC
     if (state.groupShiftFortuneSent[dedupeKey]) continue;
 
     try {
-      const dataset = await loadDatasetForCommand(info).catch(() => null);
+      const dataset = await loadDatasetForStaffCommand(info.nguoiDungId, info.sieuThiId).catch(() => null);
       if (!dataset || dataset.empty) continue;
       const storeLabel = String(dataset?.tenSieuThi || dataset?.donVi || info?.tenNhom || "").trim();
       const fortuneMsg = buildStoreShiftOpeningFortune({
@@ -2388,11 +2388,13 @@ async function runSingleTick() {
     }
   }
 
-  // 3b. Quẻ mở hàng đầu ca sáng (08:15-09:30) & chiều (13:30-14:30) cho nhóm — chỉ dữ liệu tập thể, 100% bảo mật
-  try {
-    await checkAndSendShiftOpeningFortunes(groupStoreMap, chatByMid, stateChangedRef);
-  } catch (err) {
-    console.warn("VPS_SHIFT_FORTUNE_TICK_ERROR", err?.message || err);
+  // 3b. Quẻ mở hàng đầu ca sáng (08:15-09:30) & chiều (13:30-14:30) cho nhóm — chỉ chạy ở chế độ daemon, chỉ dữ liệu tập thể, 100% bảo mật
+  if (DAEMON_MODE || process.env.DMX_ENABLE_SHIFT_FORTUNE === "1") {
+    try {
+      await checkAndSendShiftOpeningFortunes(groupStoreMap, chatByMid, stateChangedRef);
+    } catch (err) {
+      console.warn("VPS_SHIFT_FORTUNE_TICK_ERROR", err?.message || err);
+    }
   }
 
   // 4. Tự động dựng & cập nhật ảnh mới nhất lên Cloudflare R2 cho Bot OA (chỉ chạy khi data_ver đổi -> 0 tốn D1 read lúc rảnh)
