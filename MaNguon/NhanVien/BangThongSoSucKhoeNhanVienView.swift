@@ -253,6 +253,15 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             nganChinh.addArrangedSubview(khungNangSuat3Muc)
         }
 
+        // ==================== 1D. DOANH THU QUY ĐỔI TỪNG THÁNG (DƯỚI MỤC GIỜ CÔNG) ====================
+        if cheDo == .luyKe {
+            let dsThangDTQD = kho.doanhThuQDTungThangCuaNhanVien(maNV: tongHop.nhanVien.maNV, denNgay: ngay, soThang: 6)
+            if !dsThangDTQD.isEmpty {
+                let khungDTThang = taoKhungDoanhThuQDTungThang(dsThang: dsThangDTQD)
+                nganChinh.addArrangedSubview(khungDTThang)
+            }
+        }
+
         // ==================== 2. TỔNG HỢP NHANH KẾT QUẢ THI ĐUA CÁ NHÂN ====================
         let tongMon = tongHop.tongMonGiao
         let soMonDat = tongHop.soMonDat
@@ -926,6 +935,101 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         return khung
     }
 
+    private func taoKhungDoanhThuQDTungThang(dsThang: [DoanhThuQDTungThangNV]) -> UIView {
+        let khung = UIView()
+        khung.backgroundColor = BangMauBCTD.nenThe
+        khung.layer.cornerRadius = 12
+        khung.layer.borderWidth = 1
+        khung.layer.borderColor = UIColor(red: 0.85, green: 0.90, blue: 0.98, alpha: 1).cgColor
+
+        let hangTieuDe = UIStackView()
+        hangTieuDe.axis = .horizontal
+        hangTieuDe.alignment = .center
+        hangTieuDe.distribution = .equalSpacing
+        hangTieuDe.translatesAutoresizingMaskIntoConstraints = false
+
+        let lbTieuDe = UILabel()
+        lbTieuDe.text = "📊 DOANH THU QĐ TỪNG THÁNG"
+        lbTieuDe.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        lbTieuDe.textColor = UIColor(red: 0.12, green: 0.25, blue: 0.68, alpha: 1)
+
+        let lbDonVi = UILabel()
+        lbDonVi.text = "Đơn vị: triệu đồng"
+        lbDonVi.font = .systemFont(ofSize: 10.5, weight: .medium)
+        lbDonVi.textColor = BangMauBCTD.chuPhu
+
+        hangTieuDe.addArrangedSubview(lbTieuDe)
+        hangTieuDe.addArrangedSubview(lbDonVi)
+        khung.addSubview(hangTieuDe)
+
+        let hangCot = UIStackView()
+        hangCot.axis = .horizontal
+        hangCot.alignment = .bottom
+        hangCot.distribution = .fillEqually
+        hangCot.spacing = 8
+        hangCot.translatesAutoresizingMaskIntoConstraints = false
+        khung.addSubview(hangCot)
+
+        let maxVal = max(1.0, dsThang.map(\.doanhThuQD).max() ?? 1.0)
+        let maxBarH: CGFloat = 68
+
+        for (idx, item) in dsThang.enumerated() {
+            let col = UIStackView()
+            col.axis = .vertical
+            col.alignment = .center
+            col.spacing = 4
+
+            let lbVal = UILabel()
+            lbVal.text = item.doanhThuQD.chuoiSoMotLeVN
+            lbVal.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .bold)
+            lbVal.textColor = BangMauBCTD.chuChinh
+            lbVal.textAlignment = .center
+            lbVal.adjustsFontSizeToFitWidth = true
+            lbVal.minimumScaleFactor = 0.75
+
+            let barH = max(10, CGFloat(item.doanhThuQD / maxVal) * maxBarH)
+            let bar = UIView()
+            let laThangCuoi = (idx == dsThang.count - 1)
+            bar.backgroundColor = laThangCuoi
+                ? UIColor(red: 0.11, green: 0.39, blue: 0.93, alpha: 1)
+                : UIColor(red: 0.20, green: 0.46, blue: 0.96, alpha: 0.85)
+            bar.layer.cornerRadius = 5
+            bar.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+            bar.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                bar.widthAnchor.constraint(equalToConstant: laCheDoXuatAnhRong ? 38 : 30),
+                bar.heightAnchor.constraint(equalToConstant: barH),
+            ])
+
+            let lbThang = UILabel()
+            lbThang.text = item.nhanThang
+            lbThang.font = .monospacedDigitSystemFont(ofSize: 9.5, weight: laThangCuoi ? .bold : .medium)
+            lbThang.textColor = laThangCuoi ? UIColor(red: 0.12, green: 0.25, blue: 0.68, alpha: 1) : BangMauBCTD.chuPhu
+            lbThang.textAlignment = .center
+            lbThang.adjustsFontSizeToFitWidth = true
+            lbThang.minimumScaleFactor = 0.75
+
+            col.addArrangedSubview(lbVal)
+            col.addArrangedSubview(bar)
+            col.addArrangedSubview(lbThang)
+            hangCot.addArrangedSubview(col)
+        }
+
+        NSLayoutConstraint.activate([
+            hangTieuDe.topAnchor.constraint(equalTo: khung.topAnchor, constant: 10),
+            hangTieuDe.leadingAnchor.constraint(equalTo: khung.leadingAnchor, constant: 12),
+            hangTieuDe.trailingAnchor.constraint(equalTo: khung.trailingAnchor, constant: -12),
+
+            hangCot.topAnchor.constraint(equalTo: hangTieuDe.bottomAnchor, constant: 10),
+            hangCot.leadingAnchor.constraint(equalTo: khung.leadingAnchor, constant: 10),
+            hangCot.trailingAnchor.constraint(equalTo: khung.trailingAnchor, constant: -10),
+            hangCot.bottomAnchor.constraint(equalTo: khung.bottomAnchor, constant: -10),
+            hangCot.heightAnchor.constraint(greaterThanOrEqualToConstant: maxBarH + 38),
+        ])
+
+        return khung
+    }
+
     private func taoKhungNangSuat3Muc(sk: DuLieuSucKhoeBoSungNV?) -> UIView {
         let khung = UIView()
         khung.backgroundColor = laCheDoXuatAnhRong ? UIColor(red: 0.93, green: 0.98, blue: 0.96, alpha: 1) : BangMauBCTD.nenThePhu
@@ -1159,6 +1263,10 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         let tongCaoBang = caoHeaderBang + cacCaoDong.reduce(0, +)
 
         let hienKhungGioCong = (cheDo == .luyKe || tongHop.gioCongTaiST > 0.001 || tongHop.gioCongHoTro > 0.001)
+        let dsThangDTQDExport: [DoanhThuQDTungThangNV] = (cheDo == .luyKe)
+            ? kho.doanhThuQDTungThangCuaNhanVien(maNV: tongHop.nhanVien.maNV, denNgay: ngay, soThang: 6)
+            : []
+        let caoKhungDTThang: CGFloat = !dsThangDTQDExport.isEmpty ? 148 : 0
         let caoHeader: CGFloat = 44
         let caoTienDo: CGFloat = 40
         let caoKhungDT: CGFloat = 138
@@ -1166,7 +1274,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         let caoHangKPI: CGFloat = 68
         let khoangCach: CGFloat = 8
 
-        let caoAnh = le + caoHeader + khoangCach + caoTienDo + khoangCach + caoKhungDT + khoangCach + caoHangGCNS + khoangCach + caoHangKPI + khoangCach + tongCaoBang + le
+        let caoAnh = le + caoHeader + khoangCach + caoTienDo + khoangCach + caoKhungDT + khoangCach + caoHangGCNS + khoangCach + (caoKhungDTThang > 0 ? caoKhungDTThang + khoangCach : 0) + caoHangKPI + khoangCach + tongCaoBang + le
 
         let pLeft = NSMutableParagraphStyle()
         pLeft.alignment = .left
@@ -1778,6 +1886,81 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             }
 
             y += caoHangGCNS + khoangCach
+
+            // ==================== 1D. DOANH THU QĐ TỪNG THÁNG (DƯỚI MỤC GIỜ CÔNG) ====================
+            if caoKhungDTThang > 0 && !dsThangDTQDExport.isEmpty {
+                let rDTThang = CGRect(x: le, y: y, width: rongNoiDung, height: caoKhungDTThang)
+                let pathDTThang = UIBezierPath(roundedRect: rDTThang, cornerRadius: 10)
+                UIColor(red: 0.97, green: 0.985, blue: 1.0, alpha: 1).setFill()
+                pathDTThang.fill()
+                UIColor(red: 0.82, green: 0.88, blue: 0.97, alpha: 1).setStroke()
+                pathDTThang.lineWidth = 1
+                pathDTThang.stroke()
+
+                ("DOANH THU QĐ TỪNG THÁNG" as NSString).draw(
+                    in: CGRect(x: rDTThang.minX + 12, y: rDTThang.minY + 10, width: 260, height: 16),
+                    withAttributes: [
+                        .font: UIFont.systemFont(ofSize: 11.5, weight: .heavy),
+                        .foregroundColor: UIColor(red: 0.12, green: 0.25, blue: 0.68, alpha: 1),
+                        .paragraphStyle: pLeft
+                    ]
+                )
+                ("Đơn vị: triệu đồng" as NSString).draw(
+                    in: CGRect(x: rDTThang.maxX - 150, y: rDTThang.minY + 10, width: 138, height: 16),
+                    withAttributes: [
+                        .font: UIFont.systemFont(ofSize: 10.5, weight: .medium),
+                        .foregroundColor: UIColor(red: 0.42, green: 0.47, blue: 0.56, alpha: 1),
+                        .paragraphStyle: pRight
+                    ]
+                )
+
+                let maxBarVal = max(1.0, dsThangDTQDExport.map(\.doanhThuQD).max() ?? 1.0)
+                let countBars = CGFloat(dsThangDTQDExport.count)
+                let chartLeft = rDTThang.minX + 16
+                let chartW = rDTThang.width - 32
+                let slotW = chartW / max(1, countBars)
+                let barW = min(58, max(28, slotW * 0.46))
+                let barBaseY = rDTThang.maxY - 26
+                let maxBarH: CGFloat = 72
+
+                for (idx, item) in dsThangDTQDExport.enumerated() {
+                    let cx = chartLeft + slotW * (CGFloat(idx) + 0.5)
+                    let bh = max(8, CGFloat(item.doanhThuQD / maxBarVal) * maxBarH)
+                    let rBar = CGRect(x: cx - barW / 2, y: barBaseY - bh, width: barW, height: bh)
+                    let laCuoi = (idx == dsThangDTQDExport.count - 1)
+                    let barPath = UIBezierPath(
+                        roundedRect: rBar,
+                        byRoundingCorners: [.topLeft, .topRight],
+                        cornerRadii: CGSize(width: 6, height: 6)
+                    )
+                    (laCuoi
+                        ? UIColor(red: 0.11, green: 0.39, blue: 0.93, alpha: 1)
+                        : UIColor(red: 0.20, green: 0.47, blue: 0.96, alpha: 0.88)
+                    ).setFill()
+                    barPath.fill()
+
+                    (item.doanhThuQD.chuoiSoMotLeVN as NSString).draw(
+                        in: CGRect(x: cx - slotW / 2, y: rBar.minY - 17, width: slotW, height: 15),
+                        withAttributes: [
+                            .font: UIFont.monospacedDigitSystemFont(ofSize: 11.0, weight: .bold),
+                            .foregroundColor: UIColor(red: 0.08, green: 0.12, blue: 0.20, alpha: 1),
+                            .paragraphStyle: pCenter
+                        ]
+                    )
+                    (item.nhanThang as NSString).draw(
+                        in: CGRect(x: cx - slotW / 2, y: barBaseY + 5, width: slotW, height: 15),
+                        withAttributes: [
+                            .font: UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: laCuoi ? .bold : .medium),
+                            .foregroundColor: laCuoi
+                                ? UIColor(red: 0.12, green: 0.25, blue: 0.68, alpha: 1)
+                                : UIColor(red: 0.45, green: 0.50, blue: 0.58, alpha: 1),
+                            .paragraphStyle: pCenter
+                        ]
+                    )
+                }
+
+                y += caoKhungDTThang + khoangCach
+            }
 
             // ==================== 2. HAI THẺ KPI THI ĐUA ====================
             let tongMon = tongHop.tongMonGiao

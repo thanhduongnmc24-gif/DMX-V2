@@ -452,7 +452,8 @@ final class CumChiSoChinhView: UIControl {
         tongSoNganh: Int,
         ngay: Date = Date(),
         cheDo: LoaiCheDoDoanhThu = .luyKe,
-        dangXemBieuDo: Bool = false
+        dangXemBieuDo: Bool = false,
+        soNganhDatDuKien: Int? = nil
     ) {
         self.cheDoDoanhThu = cheDo
         self.dangXemBieuDo = dangXemBieuDo
@@ -506,11 +507,20 @@ final class CumChiSoChinhView: UIControl {
         )
 
         let tyLeTD = tongSoNganh > 0 ? Int(round(Double(soNganhDat) / Double(tongSoNganh) * 100.0)) : 0
-        theThiDuaHT.capNhatNoiDung(
-            chinh: "\(soNganhDat)/\(tongSoNganh)",
-            phu: "TỶ LỆ: \(tyLeTD)%",
-            coLon: coLon
-        )
+        if let soDK = soNganhDatDuKien, cheDo == .luyKe {
+            let tyLeDK = tongSoNganh > 0 ? Int(round(Double(soDK) / Double(tongSoNganh) * 100.0)) : 0
+            theThiDuaHT.capNhatNoiDung(
+                chinh: "\(soNganhDat)/\(tongSoNganh) - \(tyLeTD)%",
+                phu: "DỰ KIẾN: \(soDK)/\(tongSoNganh) - \(tyLeDK)%",
+                coLon: coLon
+            )
+        } else {
+            theThiDuaHT.capNhatNoiDung(
+                chinh: "\(soNganhDat)/\(tongSoNganh)",
+                phu: "TỶ LỆ: \(tyLeTD)%",
+                coLon: coLon
+            )
+        }
 
         let dauTG = dt.tangGiamCungKy > 0 ? "+" : ""
         let phuTG = dt.tb3Thang > 0 ? "TB3T: \(dt.tb3Thang.chuoiSoGonVN)" : "TB3T: 0"

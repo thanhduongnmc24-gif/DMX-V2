@@ -387,7 +387,7 @@ async function danhDauAnhDaGui(lineGroupId, nguoiDungId, sieuThiId, loai, phienB
 }
 
 async function loadStoreDataset(userId, sieuThiId) {
-  const { store: storeRow, days: dayRows } = await vpsLoadStoreDataset(userId, sieuThiId);
+  const { store: storeRow, days: dayRows, monthlyStaffDTQD } = await vpsLoadStoreDataset(userId, sieuThiId);
   const todayVN = layGioVietNam().ngay;
   const dataset = mergeMonthDataset(dayRows, storeRow || {}, {
     targetMonth: todayVN.slice(0, 7),
@@ -396,10 +396,11 @@ async function loadStoreDataset(userId, sieuThiId) {
   dataset.storeUpdatedAt = String(storeRow?.ngay_cap_nhat || "");
   dataset.tenSieuThi = String(dataset.tenSieuThi || storeRow?.ten_sieu_thi || dataset.donVi || "").trim();
   dataset.maSieuThi = String(storeRow?.ma_sieu_thi || dataset.maSieuThi || "").trim();
+  dataset.monthlyStaffDTQD = Array.isArray(monthlyStaffDTQD) ? monthlyStaffDTQD : [];
   return dataset;
 }
 
-const RENDERER_VERSION = "v9";
+const RENDERER_VERSION = "v10";
 const R2_UPLOAD_CONCURRENCY = 4;
 
 function buildDatasetFingerprint(dataset) {

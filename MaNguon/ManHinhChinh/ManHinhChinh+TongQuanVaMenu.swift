@@ -2494,16 +2494,18 @@ extension ManHinhChinh {
             let khoaCum = "\(dl.khoaNgay)|\(kho.phienBanDuLieu)|\(cheDoDoanhThu.rawValue)|\(xemDK)"
             if khoaCumChiSoDaNapUI != khoaCum {
                 khoaCumChiSoDaNapUI = khoaCum
-                let soDat = dsThiDuaDangChon.filter { xemDK ? $0.daHoanThanhDuBao : $0.daDat }.count
+                let soDatThucTe = dsThiDuaDangChon.filter { $0.daDat }.count
+                let soDatDuKien = dsThiDuaDangChon.filter { $0.daHoanThanhDuBao }.count
                 let dtGoc = (cheDoDoanhThu == .luyKe) ? dl.doanhThu : dl.doanhThuRealtime
                 let dtDangChon = doanhThuHienThi(dtGoc, cheDo: cheDoDoanhThu)
                 cumChiSoChinh.capNhat(
                     doanhThu: dtDangChon,
-                    soNganhDat: soDat,
+                    soNganhDat: soDatThucTe,
                     tongSoNganh: dsThiDuaDangChon.count,
                     ngay: ngayHienTai,
                     cheDo: cheDoDoanhThu,
-                    dangXemBieuDo: false
+                    dangXemBieuDo: false,
+                    soNganhDatDuKien: cheDoDoanhThu == .luyKe ? soDatDuKien : nil
                 )
             }
         }

@@ -987,7 +987,7 @@ function drawAppMetricCard({
 /**
  * Cụm 7 thẻ KPI "Chỉ Số Chính" giống 100% `CumChiSoChinhView` trên App iOS (Hàng 1: 3 thẻ, Hàng 2: 4 thẻ).
  */
-function drawAppCumChiSoChinh({ x, y, w, rev, scaleTarget, soDat, tongMon, realtime = false }) {
+function drawAppCumChiSoChinh({ x, y, w, rev, scaleTarget, soDat, soDatDuKien = null, tongMon, realtime = false }) {
   const gap = 10;
   const rowH = 100;
   const dtThuc = num(rev.doanhThuThuc);
@@ -1053,8 +1053,10 @@ function drawAppCumChiSoChinh({ x, y, w, rev, scaleTarget, soDat, tongMon, realt
     w: w1,
     h: rowH,
     label: "THI ĐUA HOÀN THÀNH",
-    mainVal: `${soDat}/${tongMon}`,
-    subVal: `TỶ LỆ: ${tyLeTD}%`,
+    mainVal: !realtime && soDatDuKien !== null ? `${soDat}/${tongMon} - ${tyLeTD}%` : `${soDat}/${tongMon}`,
+    subVal: !realtime && soDatDuKien !== null
+      ? `DỰ KIẾN: ${soDatDuKien}/${tongMon} - ${tongMon > 0 ? Math.round((soDatDuKien / tongMon) * 100) : 0}%`
+      : `TỶ LỆ: ${tyLeTD}%`,
     accentColor: "#17A34A",
     headerTint: "#E8F7EE",
     mainColor: "#0F172A",
@@ -1438,13 +1440,16 @@ function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }
   let body = hdr.svg;
   let y = hdr.height + 14;
 
+  const soDatThucTe = items.filter((d) => d.daDat).length;
+  const soDatDuKienCount = items.filter((d) => d.daHoanThanhDuBao).length;
   const kpi = drawAppCumChiSoChinh({
     x: PAD,
     y,
     w: CW,
     rev,
     scaleTarget,
-    soDat,
+    soDat: soDatThucTe,
+    soDatDuKien: realtime ? null : soDatDuKienCount,
     tongMon: items.length,
     realtime,
   });
@@ -1662,13 +1667,16 @@ function renderThiDuaBang8Cot(dataset, items, groups, { realtime, duKien }, font
   let body = hdr.svg;
   let y = hdr.height + 14;
 
+  const soDatThucTe = items.filter((d) => d.daDat).length;
+  const soDatDuKienCount = items.filter((d) => d.daHoanThanhDuBao).length;
   const kpi = drawAppCumChiSoChinh({
     x: PAD,
     y,
     w: CW,
     rev,
     scaleTarget,
-    soDat,
+    soDat: soDatThucTe,
+    soDatDuKien: realtime ? null : soDatDuKienCount,
     tongMon: items.length,
     realtime,
   });
@@ -2017,13 +2025,16 @@ function renderThiDuaTheGon(dataset, items, groups, { realtime, duKien }, fontFa
   let body = hdr.svg;
   let y = hdr.height + 14;
 
+  const soDatThucTe = items.filter((d) => d.daDat).length;
+  const soDatDuKienCount = items.filter((d) => d.daHoanThanhDuBao).length;
   const kpi = drawAppCumChiSoChinh({
     x: PAD,
     y,
     w: CW,
     rev,
     scaleTarget,
-    soDat,
+    soDat: soDatThucTe,
+    soDatDuKien: realtime ? null : soDatDuKienCount,
     tongMon: items.length,
     realtime,
   });
@@ -3214,6 +3225,58 @@ function renderSingleEmployeeHealth(dataset, maNVTarget, fontFamily) {
     });
   });
   y += gcNsH + 10;
+
+  // ==================== 1D. DOANH THU QĐ TỪNG THÁNG (DƯỚI MỤC GIỜ CÔNG) ====================
+  const normMaNVChart = String(nv.maNV || "").trim().toUpperCase().replace(/^0+(?=\d)/, "");
+  const curMonthKey = String(dataset.ngay || "").slice(0, 7);
+  const monthlyMap = new Map();
+  if (Array.isArray(dataset.monthlyStaffDTQD)) {
+    for (const m of dataset.monthlyStaffDTQD) {
+      const mk = String(m?.maThang || "").trim();
+      if (!mk) continue;
+      const nvMap = m?.nhanVien && typeof m.nhanVien === "object" ? m.nhanVien : {};
+      const val = Number(nvMap[normMaNVChart] || nvMap[String(nv.maNV || "").trim()] || 0);
+      if (val > 0.0001) {
+        monthlyMap.set(mk, { maThang: mk, nhanThang: String(m.nhanThang || mk), dtQD: val });
+      }
+    }
+  }
+  if (curMonthKey && nv.dtQD > 0.0001) {
+    const pCur = curMonthKey.split("-");
+    const curLabel = pCur.length === 2 ? `${pCur[1]}/${pCur[0]}` : curMonthKey;
+    monthlyMap.set(curMonthKey, { maThang: curMonthKey, nhanThang: curLabel, dtQD: nv.dtQD });
+  }
+  const monthlyPoints = Array.from(monthlyMap.values())
+    .sort((a, b) => a.maThang.localeCompare(b.maThang))
+    .slice(-6);
+
+  if (monthlyPoints.length > 0) {
+    const dtMonthH = 152;
+    body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${dtMonthH}" rx="12" fill="#F8FAFF" stroke="#CFE0FA"/>`;
+    body += `<text x="${PAD + 14}" y="${y + 22}" font-size="12" font-weight="800" fill="#1D4ED8">DOANH THU QĐ TỪNG THÁNG</text>`;
+    body += `<text x="${PAD + CW - 14}" y="${y + 22}" text-anchor="end" font-size="11" font-weight="600" fill="#64748B">Đơn vị: triệu đồng</text>`;
+
+    const maxDT = Math.max(1, ...monthlyPoints.map((pt) => pt.dtQD));
+    const chartLeft = PAD + 18;
+    const chartW = CW - 36;
+    const slotW = chartW / monthlyPoints.length;
+    const barW = Math.min(62, Math.max(30, Math.round(slotW * 0.44)));
+    const barBaseY = y + dtMonthH - 26;
+    const maxBarH = 74;
+
+    monthlyPoints.forEach((pt, idx) => {
+      const cx = chartLeft + slotW * (idx + 0.5);
+      const bh = Math.max(10, Math.round((pt.dtQD / maxDT) * maxBarH));
+      const bx = Math.round(cx - barW / 2);
+      const by = barBaseY - bh;
+      const isLast = idx === monthlyPoints.length - 1;
+      const fillCol = isLast ? "#1D63ED" : "#3B82F6";
+      body += `<rect x="${bx}" y="${by}" width="${barW}" height="${bh}" rx="6" fill="${fillCol}"/>`;
+      body += `<text x="${cx}" y="${by - 6}" text-anchor="middle" font-size="12" font-weight="800" fill="#0F172A">${esc(fmtFixed(pt.dtQD, 1))}</text>`;
+      body += `<text x="${cx}" y="${barBaseY + 16}" text-anchor="middle" font-size="11" font-weight="${isLast ? "800" : "600"}" fill="${isLast ? "#1D4ED8" : "#64748B"}">${esc(pt.nhanThang)}</text>`;
+    });
+    y += dtMonthH + 10;
+  }
 
   // ==================== 2. HAI THẺ KPI THI ĐUA GRADIENT ====================
   const kpiH = 74;

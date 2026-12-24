@@ -6966,7 +6966,7 @@ async function handleVpsApi(request, env, url) {
       if (!/^[0-9a-f-]{36}$/i.test(userId) || !/^[0-9a-f-]{36}$/i.test(sieuThiId)) {
         return jsonResponse({ loi: "uid hoặc sid không hợp lệ." }, 400);
       }
-      const [storeRow, daysRes] = await Promise.all([
+      const [storeRow, daysRes, monthlyRes] = await Promise.all([
         db
           .prepare("SELECT id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_cap_nhat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1")
           .bind(sieuThiId, userId)
@@ -6975,6 +6975,24 @@ async function handleVpsApi(request, env, url) {
           .prepare("SELECT ngay, du_lieu, ngay_cap_nhat FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ? AND sieu_thi_id = ? ORDER BY ngay DESC LIMIT 31")
           .bind(userId, sieuThiId)
           .all(),
+        db
+          .prepare(
+            `SELECT d.ngay, d.du_lieu
+             FROM dmx_du_lieu_ngay d
+             INNER JOIN (
+               SELECT MAX(ngay) AS max_ngay
+               FROM dmx_du_lieu_ngay
+               WHERE nguoi_dung_id = ? AND sieu_thi_id = ?
+               GROUP BY SUBSTR(ngay, 1, 7)
+               ORDER BY SUBSTR(ngay, 1, 7) DESC
+               LIMIT 6
+             ) m ON d.ngay = m.max_ngay
+             WHERE d.nguoi_dung_id = ? AND d.sieu_thi_id = ?
+             ORDER BY d.ngay ASC`
+          )
+          .bind(userId, sieuThiId, userId, sieuThiId)
+          .all()
+          .catch(() => ({ results: [] })),
       ]);
       const store = storeRow
         ? { ...storeRow, cai_dat: safeJsonParse(storeRow.cai_dat, {}) }
@@ -6990,7 +7008,22 @@ async function handleVpsApi(request, env, url) {
         du_lieu: safeJsonParse(r.du_lieu, {}),
         ngay_cap_nhat: r.ngay_cap_nhat,
       }));
-      return jsonResponse({ store, days });
+      const monthlyStaffDTQD = (monthlyRes?.results || []).map(r => {
+        const ngayStr = String(r.ngay || "");
+        const maThang = ngayStr.slice(0, 7);
+        const parts = maThang.split("-");
+        const nhanThang = parts.length === 2 ? `${parts[1]}/${parts[0]}` : maThang;
+        const dl = safeJsonParse(r.du_lieu, {});
+        const dsNV = Array.isArray(dl?.doanhThuNhanVien) ? dl.doanhThuNhanVien : [];
+        const mapNV = {};
+        for (const nv of dsNV) {
+          const ma = normalizeMaNVOA(nv?.maNV);
+          const val = Number(nv?.doanhThuQD || 0);
+          if (ma && val > 0.0001) mapNV[ma] = val;
+        }
+        return { maThang, nhanThang, nhanVien: mapNV };
+      }).filter(m => m.maThang && Object.keys(m.nhanVien).length > 0);
+      return jsonResponse({ store, days, monthlyStaffDTQD });
     }
 
     // 3. Lấy lịch gửi đang hoạt động + cấu hình nhắc @tag trong 1 call (hỗ trợ ?ver= để bỏ qua khi chưa đổi)
