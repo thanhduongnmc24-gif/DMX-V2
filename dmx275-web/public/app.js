@@ -2065,10 +2065,12 @@ $('login-form').addEventListener('submit', async (e) => {
       } catch {}
     }
     $('login-password').value = '';
+    if (window.DMXLoginFX) window.DMXLoginFX.triggerSuccess();
     enterApp();
   } catch (err) {
     errEl.textContent = err.message;
     errEl.classList.remove('hidden');
+    if (window.DMXLoginFX) window.DMXLoginFX.triggerError(err.message);
     if (err.message && err.message.includes('Mã cụm')) {
       $('login-workspace')?.focus();
     }

@@ -1,8 +1,9 @@
-const CACHE_NAME = 'dmx275-pwa-v111-display-check-5s-warn';
+const CACHE_NAME = 'dmx275-pwa-v112-login-fx-mascot';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/styles.css',
+  '/login-fx.css',
   '/vendor/leaflet.css',
   '/vendor/leaflet.js',
   '/vendor/JsBarcode.code128.min.js',
@@ -20,6 +21,7 @@ const APP_SHELL = [
   '/contract-data.js',
   '/contract.js',
   '/display-check.js',
+  '/login-fx.js',
   '/assets/logo-dmx.png',
   '/assets/logo-tgdd.jpg',
   '/manifest.json',
