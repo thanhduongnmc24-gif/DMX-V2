@@ -251,7 +251,10 @@
           `<div class="hc-cell">` +
             `<div class="hc-day">${escapeHtml(h.thu)}</div>` +
             `<div class="hc-ok">Làm:${lam}</div>` +
-            `<div class="hc-sub">S:${sang} • C:${chieu}</div>` +
+            `<div class="hc-sub">` +
+              `<span class="hc-line">S:${sang}</span>` +
+              `<span class="hc-line">C:${chieu}</span>` +
+            `</div>` +
           `</div>`
         );
       })

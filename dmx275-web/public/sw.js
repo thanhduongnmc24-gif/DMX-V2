@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v115-dmxhub-contrast';
+const CACHE_NAME = 'dmx275-pwa-v116-fix-staff-sched';
 const APP_SHELL = [
   '/',
   '/index.html',
