@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v121-sticker-mwg-templates';
+const CACHE_NAME = 'dmx275-pwa-v123-sticker-mt2-polished';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -17,6 +17,7 @@ const APP_SHELL = [
   '/area-map.js',
   '/order-processing.js',
   '/sticker-mwg-frames.js',
+  '/sticker-service-tab.js',
   '/sticker-studio.js',
   '/quotation.js',
   '/contract-data.js',

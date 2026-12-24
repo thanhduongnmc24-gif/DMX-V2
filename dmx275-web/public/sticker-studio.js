@@ -286,7 +286,7 @@
 
   /* ==================== TAB SWITCHING ==================== */
   function switchStickerTab(tab) {
-    if (!['event', 'custom', 'm81'].includes(tab)) tab = 'event';
+    if (!['event', 'custom', 'service', 'm81'].includes(tab)) tab = 'event';
     stk.activeTab = tab;
     document.querySelectorAll('#sticker-main-tabs .stk-main-tab').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.stab === tab);
@@ -294,10 +294,12 @@
     $('stk-panel-event')?.classList.toggle('hidden', tab !== 'event');
     $('stk-panel-custom')?.classList.toggle('hidden', tab !== 'custom');
     $('stk-panel-m81')?.classList.toggle('hidden', tab !== 'm81');
+    $('stk-panel-service')?.classList.toggle('hidden', tab !== 'service');
 
     if (tab === 'event') renderEventPanel();
     if (tab === 'custom') renderCustomPanel();
     if (tab === 'm81') renderM81Panel();
+    if (tab === 'service' && window.DMXServiceStickers?.init) window.DMXServiceStickers.init();
   }
 
   /* ==================== 1. IN STICKER EVENT ==================== */
@@ -2212,6 +2214,7 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
+  <base href="${window.location.origin}/" />
   <title>In Sticker DMX275</title>
   <link rel="stylesheet" href="${GOOGLE_FONTS_HREF}" />
   <style>${buildStandalonePrintCss(cfg.size || 'large')}</style>
@@ -2221,6 +2224,11 @@
   <script>
     (async function () {
       try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) {}
+      var imgs = Array.prototype.slice.call(document.images || []);
+      await Promise.all(imgs.map(function (img) {
+        if (img.complete) return Promise.resolve();
+        return new Promise(function (res) { img.onload = res; img.onerror = res; });
+      }));
       document.querySelectorAll('.stk-price, .stk-group-name, .stk-original-price').forEach(function (el) {
         var fs = parseFloat(window.getComputedStyle(el).fontSize) || 16;
         var g = 0;

@@ -1325,7 +1325,7 @@
         <div class="stk-main-tabs" id="sticker-main-tabs">
           <button type="button" class="stk-main-tab active" data-stab="event">🏷️ In Sticker Event</button>
           <button type="button" class="stk-main-tab" data-stab="custom">✨ Sticker Tự chọn</button>
-          <button type="button" class="stk-main-tab" data-stab="m81">📄 In Sticker Mẫu 81</button>
+          <button type="button" class="stk-main-tab" data-stab="service">🧩 Tem Dịch vụ &amp; Khác</button>
         </div>
 
         <!-- ==================== MỤC 1: IN STICKER EVENT ==================== -->
@@ -1578,6 +1578,49 @@
               </select>
             </div>
             <div id="stk-m81-hist-list" class="stk-hist-list"></div>
+          </div>
+        </div>
+
+        <!-- ==================== MỤC 3 (MỚI): TEM DỊCH VỤ & KHÁC (thay thế In Sticker Mẫu 81) ==================== -->
+        <div id="stk-panel-service" class="stk-panel hidden">
+          <div class="admin-card">
+            <div class="stk-card-topbar">
+              <div>
+                <h3 style="margin:0">🧩 Tem Dịch vụ &amp; Khác (Ảnh gốc chuẩn MWG / ĐMX)</h3>
+                <p class="muted" style="margin:2px 0 0">Trả chậm 0%, Bảo hiểm rơi vỡ / mở rộng, Tặng bảo hành, BH 1 đổi 1, SP Đặc quyền, Trợ giá TCĐM, Bỏ cũ lấy mới.</p>
+              </div>
+            </div>
+            <div id="svct-cat-tabs" class="svct-cat-tabs"></div>
+            <div id="svct-tpl-grid" class="svct-tpl-grid"></div>
+          </div>
+
+          <div class="admin-card svct-workspace">
+            <div class="svct-preview-col">
+              <div class="svct-sheet-head">
+                <strong id="svct-active-meta">BH RƠI VỠ · 16 tem ICT</strong>
+                <span class="muted">Bấm trực tiếp vào ô chữ trên tem để chỉnh nội dung</span>
+              </div>
+              <div id="svct-preview-wrap" class="svct-preview-wrap">
+                <div id="svct-paper-scaler" class="svct-paper-scaler">
+                  <div id="svct-paper-sheet" class="svct-paper svct-g-16"></div>
+                </div>
+              </div>
+            </div>
+
+            <aside class="svct-ctrl-col">
+              <button type="button" id="btn-svct-print" class="btn svct-btn-print">🖨️ In Ngay (A4)</button>
+              <button type="button" id="btn-svct-fill-all" class="btn btn-primary btn-sm">📋 Áp dụng ô 1 → cả tờ</button>
+              <button type="button" id="btn-svct-reset" class="btn btn-ghost btn-sm">↺ Đặt lại nội dung mẫu</button>
+              <div class="svct-guide">
+                <div class="svct-guide-title">HƯỚNG DẪN IN CHUẨN</div>
+                <ol>
+                  <li>Chọn <b>Cài đặt khác</b> trong hộp thoại in.</li>
+                  <li>Khổ giấy: <b>A4</b>.</li>
+                  <li>Lề: <b>Không (None)</b>.</li>
+                  <li>Bật tích <b>Đồ họa nền (Background graphics)</b>.</li>
+                </ol>
+              </div>
+            </aside>
           </div>
         </div>
       </section>
@@ -2729,7 +2772,6 @@
                 <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="quad4" /> <span>Vừa CE (2×2)</span></label>
                 <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="large" checked /> <span>Lớn (2×3)</span></label>
                 <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="small" /> <span>Nhỏ (3×5)</span></label>
-                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="ict16" /> <span>Nhỏ ICT (4×4)</span></label>
               </div>
             </div>
 
@@ -3117,6 +3159,7 @@
   <script src="/area-map.js"></script>
   <script src="/order-processing.js"></script>
   <script src="/sticker-mwg-frames.js"></script>
+  <script src="/sticker-service-tab.js"></script>
   <script src="/sticker-studio.js"></script>
   <script src="/quotation.js"></script>
   <script src="/contract-data.js"></script>
