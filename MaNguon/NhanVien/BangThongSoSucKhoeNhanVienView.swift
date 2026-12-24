@@ -256,7 +256,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         // ==================== 1D. DOANH THU QUY ĐỔI TỪNG THÁNG (DƯỚI MỤC GIỜ CÔNG) ====================
         if cheDo == .luyKe {
             let dsThangDTQD = kho.doanhThuQDTungThangCuaNhanVien(maNV: tongHop.nhanVien.maNV, denNgay: ngay, soThang: 6)
-            if !dsThangDTQD.isEmpty {
+            if !dsThangDTQD.isEmpty || !laCheDoXuatAnhRong {
                 let khungDTThang = taoKhungDoanhThuQDTungThang(dsThang: dsThangDTQD)
                 nganChinh.addArrangedSubview(khungDTThang)
             }
@@ -942,6 +942,12 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         khung.layer.borderWidth = 1
         khung.layer.borderColor = UIColor(red: 0.85, green: 0.90, blue: 0.98, alpha: 1).cgColor
 
+        if !laCheDoXuatAnhRong {
+            khung.isUserInteractionEnabled = true
+            let tap = UITapGestureRecognizer(target: self, action: #selector(bamSuaDoanhThuQDTungThang))
+            khung.addGestureRecognizer(tap)
+        }
+
         let hangTieuDe = UIStackView()
         hangTieuDe.axis = .horizontal
         hangTieuDe.alignment = .center
@@ -954,13 +960,36 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         lbTieuDe.textColor = UIColor(red: 0.12, green: 0.25, blue: 0.68, alpha: 1)
 
         let lbDonVi = UILabel()
-        lbDonVi.text = "Đơn vị: triệu đồng"
+        lbDonVi.text = laCheDoXuatAnhRong ? "Đơn vị: triệu đồng" : "Đơn vị: tr · Chạm nhập ✎"
         lbDonVi.font = .systemFont(ofSize: 10.5, weight: .medium)
-        lbDonVi.textColor = BangMauBCTD.chuPhu
+        lbDonVi.textColor = laCheDoXuatAnhRong ? BangMauBCTD.chuPhu : UIColor(red: 0.11, green: 0.39, blue: 0.93, alpha: 1)
 
         hangTieuDe.addArrangedSubview(lbTieuDe)
         hangTieuDe.addArrangedSubview(lbDonVi)
         khung.addSubview(hangTieuDe)
+
+        if dsThang.isEmpty {
+            let lbTrong = UILabel()
+            lbTrong.text = "Chưa có số liệu các tháng — chạm vào đây để nhập doanh thu QĐ"
+            lbTrong.font = .systemFont(ofSize: 11.5, weight: .medium)
+            lbTrong.textColor = BangMauBCTD.chuPhu
+            lbTrong.textAlignment = .center
+            lbTrong.numberOfLines = 2
+            lbTrong.translatesAutoresizingMaskIntoConstraints = false
+            khung.addSubview(lbTrong)
+
+            NSLayoutConstraint.activate([
+                hangTieuDe.topAnchor.constraint(equalTo: khung.topAnchor, constant: 10),
+                hangTieuDe.leadingAnchor.constraint(equalTo: khung.leadingAnchor, constant: 12),
+                hangTieuDe.trailingAnchor.constraint(equalTo: khung.trailingAnchor, constant: -12),
+
+                lbTrong.topAnchor.constraint(equalTo: hangTieuDe.bottomAnchor, constant: 12),
+                lbTrong.leadingAnchor.constraint(equalTo: khung.leadingAnchor, constant: 12),
+                lbTrong.trailingAnchor.constraint(equalTo: khung.trailingAnchor, constant: -12),
+                lbTrong.bottomAnchor.constraint(equalTo: khung.bottomAnchor, constant: -14),
+            ])
+            return khung
+        }
 
         let hangCot = UIStackView()
         hangCot.axis = .horizontal
@@ -970,7 +999,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         hangCot.translatesAutoresizingMaskIntoConstraints = false
         khung.addSubview(hangCot)
 
-        let maxVal = max(1.0, dsThang.map(\.doanhThuQD).max() ?? 1.0)
+        let maxVal: Double = max(1.0, dsThang.map { $0.doanhThuQD }.max() ?? 1.0)
         let maxBarH: CGFloat = 68
 
         for (idx, item) in dsThang.enumerated() {
@@ -987,7 +1016,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             lbVal.adjustsFontSizeToFitWidth = true
             lbVal.minimumScaleFactor = 0.75
 
-            let barH = max(10, CGFloat(item.doanhThuQD / maxVal) * maxBarH)
+            let barH: CGFloat = max(10.0, CGFloat(item.doanhThuQD / maxVal) * maxBarH)
             let bar = UIView()
             let laThangCuoi = (idx == dsThang.count - 1)
             bar.backgroundColor = laThangCuoi
@@ -1028,6 +1057,66 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         ])
 
         return khung
+    }
+
+    @objc private func bamSuaDoanhThuQDTungThang() {
+        guard let vc = timViewControllerCha() else { return }
+        let kho = KhoDuLieu.dungChung
+        let ds6Thang = kho.cacNhanThangGanNhat(denNgay: ngay, soThang: 6)
+        let hienCo = kho.doanhThuQDTungThangCuaNhanVien(maNV: tongHop.nhanVien.maNV, denNgay: ngay, soThang: 6)
+        var mapHienCo: [String: Double] = [:]
+        for item in hienCo {
+            mapHienCo[item.nhanThang] = item.doanhThuQD
+        }
+
+        let hop = UIAlertController(
+            title: "Doanh thu QĐ từng tháng",
+            message: "\(tongHop.nhanVien.hoTen) (Đơn vị: triệu đồng)\nNhập số mới hoặc để trống để xoá số nhập tay:",
+            preferredStyle: .alert
+        )
+
+        for thang in ds6Thang {
+            let nhan = thang.nhanThang
+            let giaTriCu = mapHienCo[nhan]
+            hop.addTextField { tf in
+                let lbLeft = UILabel(frame: CGRect(x: 0, y: 0, width: 72, height: 22))
+                lbLeft.text = " \(nhan): "
+                lbLeft.font = .monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold)
+                lbLeft.textColor = UIColor(red: 0.12, green: 0.25, blue: 0.68, alpha: 1)
+                tf.leftView = lbLeft
+                tf.leftViewMode = .always
+                tf.placeholder = "triệu đồng"
+                tf.keyboardType = .decimalPad
+                tf.clearButtonMode = .whileEditing
+                if let val = giaTriCu, val > 0.0001 {
+                    tf.text = String(format: "%.1f", val)
+                }
+            }
+        }
+
+        hop.addAction(UIAlertAction(title: "Lưu", style: .default) { [weak self] _ in
+            guard let self else { return }
+            let fields = hop.textFields ?? []
+            var duLieuMoi: [String: Double] = [:]
+            for (idx, thang) in ds6Thang.enumerated() {
+                guard idx < fields.count else { continue }
+                let raw = (fields[idx].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !raw.isEmpty, let val = self.docSo(raw), val > 0.0001 {
+                    duLieuMoi[thang.nhanThang] = val
+                } else {
+                    duLieuMoi[thang.nhanThang] = 0
+                }
+            }
+            KhoDuLieu.dungChung.capNhatDoanhThuQDTungThangNhanVien(
+                maNV: self.tongHop.nhanVien.maNV,
+                cho: self.ngay,
+                duLieuMoi: duLieuMoi
+            )
+            self.dungGiaoDien()
+            self.khiYeuCauCapNhat?()
+        })
+        hop.addAction(UIAlertAction(title: "Huỷ", style: .cancel))
+        vc.present(hop, animated: true)
     }
 
 

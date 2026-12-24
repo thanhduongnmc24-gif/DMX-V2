@@ -3246,6 +3246,26 @@ function renderSingleEmployeeHealth(dataset, maNVTarget, fontFamily) {
     const curLabel = pCur.length === 2 ? `${pCur[1]}/${pCur[0]}` : curMonthKey;
     monthlyMap.set(curMonthKey, { maThang: curMonthKey, nhanThang: curLabel, dtQD: nv.dtQD });
   }
+  const skBoSungMap = dataset?.duLieu?.sucKhoeBoSungNhanVien || {};
+  let skManualMonths = null;
+  for (const [kMa, skObj] of Object.entries(skBoSungMap)) {
+    const kNorm = String(kMa || "").trim().toUpperCase().replace(/^0+(?=\d)/, "");
+    if (kNorm === normMaNVChart && skObj && typeof skObj.doanhThuQDTungThang === "object") {
+      skManualMonths = skObj.doanhThuQDTungThang;
+      break;
+    }
+  }
+  if (skManualMonths) {
+    for (const [label, rawVal] of Object.entries(skManualMonths)) {
+      const val = Number(rawVal || 0);
+      if (!(val > 0.0001)) continue;
+      const m = String(label || "").trim().match(/^(\d{1,2})\/(\d{4})$/);
+      if (!m) continue;
+      const mk = `${m[2]}-${m[1].padStart(2, "0")}`;
+      if (curMonthKey && mk > curMonthKey) continue;
+      monthlyMap.set(mk, { maThang: mk, nhanThang: `${m[1].padStart(2, "0")}/${m[2]}`, dtQD: val });
+    }
+  }
   const monthlyPoints = Array.from(monthlyMap.values())
     .sort((a, b) => a.maThang.localeCompare(b.maThang))
     .slice(-6);

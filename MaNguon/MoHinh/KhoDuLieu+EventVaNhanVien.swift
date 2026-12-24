@@ -1261,7 +1261,24 @@ struct DoanhThuQDTungThangNV {
 }
 
 extension KhoDuLieu {
-    /// Tổng hợp doanh thu quy đổi lũy kế từng tháng (tối đa `soThang` tháng gần nhất có số, kết thúc ở tháng của `denNgay`).
+    /// Trả về danh sách `soThang` tháng gần nhất (maThang: yyyy-MM, nhanThang: MM/yyyy) kết thúc ở tháng của `denNgay`.
+    func cacNhanThangGanNhat(denNgay: Date, soThang: Int = 6) -> [(maThang: String, nhanThang: String)] {
+        let lich = TienIchNgay.lich
+        let dem = max(1, soThang)
+        var ketQua: [(maThang: String, nhanThang: String)] = []
+        for offset in stride(from: -(dem - 1), through: 0, by: 1) {
+            guard let ngayThang = lich.date(byAdding: .month, value: offset, to: denNgay) else { continue }
+            let nam = lich.component(.year, from: ngayThang)
+            let thang = lich.component(.month, from: ngayThang)
+            let ma = String(format: "%04d-%02d", nam, thang)
+            let nhan = String(format: "%02d/%04d", thang, nam)
+            ketQua.append((maThang: ma, nhanThang: nhan))
+        }
+        return ketQua
+    }
+
+    /// Tổng hợp doanh thu quy đổi lũy kế từng tháng (tối đa `soThang` tháng gần nhất có số, kết thúc ở tháng của `denNgay`),
+    /// kết hợp dữ liệu tự động từ `cacNgay` và số liệu nhập tay trong `sucKhoeBoSungNhanVien.doanhThuQDTungThang`.
     func doanhThuQDTungThangCuaNhanVien(maNV: String, denNgay: Date, soThang: Int = 6) -> [DoanhThuQDTungThangNV] {
         let maChuan = KhoDuLieu.chuanHoaMaNV(maNV)
         guard !maChuan.isEmpty else { return [] }
@@ -1272,7 +1289,7 @@ extension KhoDuLieu {
         let khoaDen = TienIchNgay.khoa.string(from: denNgay)
         let thangDen = String(khoaDen.prefix(7)) // yyyy-MM
 
-        // Gom ngày mới nhất có DTQĐ > 0 của nhân viên cho từng tháng yyyy-MM <= thangDen
+        // 1. Gom ngày mới nhất có DTQĐ > 0 của nhân viên cho từng tháng yyyy-MM <= thangDen
         let tatCaKhoa = banSaoCacNgay.keys.filter { String($0.prefix(7)) <= thangDen }.sorted()
         var theoThang: [String: Double] = [:]
         for khoa in tatCaKhoa {
@@ -1283,11 +1300,59 @@ extension KhoDuLieu {
             }
         }
 
+        // 2. Ưu tiên số liệu nhập tay / bổ sung trong sucKhoeBoSungNhanVien.doanhThuQDTungThang (key: "MM/yyyy")
+        let bangBoSung = sucKhoeBoSungNhanVienThang(cho: denNgay)
+        if let boSung = bangBoSung.first(where: { KhoDuLieu.chuanHoaMaNV($0.key) == maChuan })?.value {
+            for (nhanThang, val) in boSung.doanhThuQDTungThang where val > 0.0001 {
+                let parts = nhanThang.split(separator: "/")
+                guard parts.count == 2, let mInt = Int(parts[0]), let yInt = Int(parts[1]) else { continue }
+                let ma = String(format: "%04d-%02d", yInt, mInt)
+                if ma <= thangDen {
+                    theoThang[ma] = val
+                }
+            }
+        }
+
         let cacThangCoSo = Array(theoThang.keys.sorted().suffix(max(1, soThang)))
         return cacThangCoSo.map { maThang in
             let parts = maThang.split(separator: "-")
             let nhan = parts.count == 2 ? "\(parts[1])/\(parts[0])" : maThang
             return DoanhThuQDTungThangNV(maThang: maThang, nhanThang: nhan, doanhThuQD: theoThang[maThang] ?? 0)
         }
+    }
+
+    /// Lưu doanh thu QĐ nhập tay từng tháng (`nhanThang: "MM/yyyy" -> Double`, <= 0 sẽ xoá số nhập tay của tháng đó).
+    func capNhatDoanhThuQDTungThangNhanVien(maNV: String, cho ngay: Date, duLieuMoi: [String: Double]) {
+        let maChuan = KhoDuLieu.chuanHoaMaNV(maNV)
+        guard !maChuan.isEmpty else { return }
+
+        var dl = duLieu(cho: ngay)
+        let khoaGoc = dl.sucKhoeBoSungNhanVien.keys.first(where: { KhoDuLieu.chuanHoaMaNV($0) == maChuan }) ?? maNV
+        let boSungThang = sucKhoeBoSungNhanVienThang(cho: ngay)
+        let skHienCo = dl.sucKhoeBoSungNhanVien[khoaGoc]
+            ?? boSungThang.first(where: { KhoDuLieu.chuanHoaMaNV($0.key) == maChuan })?.value
+            ?? DuLieuSucKhoeBoSungNV()
+
+        var skMoi = skHienCo
+        for (nhanThang, val) in duLieuMoi {
+            if val > 0.0001 {
+                skMoi.doanhThuQDTungThang[nhanThang] = val
+            } else {
+                skMoi.doanhThuQDTungThang.removeValue(forKey: nhanThang)
+            }
+        }
+        dl.sucKhoeBoSungNhanVien[khoaGoc] = skMoi
+
+        // Đồng bộ sang các ngày khác trong cùng tháng để khi đổi ngày không bị mất số nhập tay
+        let tienToThang = String(dl.khoaNgay.prefix(7))
+        khoaTruyCap.lock()
+        for kNgay in cacNgay.keys where kNgay.hasPrefix(tienToThang) && kNgay != dl.khoaNgay {
+            var skNgay = cacNgay[kNgay]?.sucKhoeBoSungNhanVien[khoaGoc] ?? DuLieuSucKhoeBoSungNV()
+            skNgay.doanhThuQDTungThang = skMoi.doanhThuQDTungThang
+            cacNgay[kNgay]?.sucKhoeBoSungNhanVien[khoaGoc] = skNgay
+        }
+        khoaTruyCap.unlock()
+
+        luu(dl)
     }
 }
