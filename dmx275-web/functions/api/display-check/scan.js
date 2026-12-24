@@ -14,11 +14,10 @@ import { getUserTenantId } from '../../_lib/tenant.js';
  *   action: 'scan' | 'confirm_extra' | 'manual_check' | 'decrement' | 'uncheck',
  *   note
  * }
- * Smart multi-unit anti-double-scan guard:
- * - If item has qty > 1 and scanned_qty >= 1 and scanned_qty < qty:
- *   - Plain camera `scan` returns `needs_confirm_extra` (so holding/accidentally re-scanning the SAME tag does NOT falsely count unit #2!)
- *   - Explicit `confirm_extra` (or `manual_check` from row `+1` button) increments scanned_qty up to qty!
- *   - History records warning note if unit #2+ is confirmed within 15 seconds of previous scan.
+ * Multi-unit tracking & anti-double-scan audit warning:
+ * - Item with qty > 1 tracks `scanned_qty` (0/2 -> 1/2 partial -> 2/2 displayed -> duplicate).
+ * - Plain camera scan increments directly (no extra confirmation button required).
+ * - History records `⚡ Sát giờ (Xs sau lần trước)` if unit #2+ is scanned within < 5 seconds.
  */
 export async function onRequestPost(context) {
   const { request, env } = context;
@@ -191,34 +190,11 @@ export async function onRequestPost(context) {
     });
   }
 
-  // Case 2: Multi-unit item (`qty > 1`) already scanned at least once, still missing units.
-  // Require explicit `confirm_extra` (or manual button) so scanning the SAME yellow tag twice does NOT silently fake 2/2!
-  if (currentQty >= 1 && action === 'scan') {
-    return jsonResponse({
-      ok: true,
-      matched: true,
-      status: 'needs_confirm_extra',
-      needs_confirm: true,
-      item: {
-        code: match.code,
-        name: match.item.name || match.code,
-        qty: targetQty,
-        scanned_qty: currentQty,
-        remaining_qty: targetQty - currentQty,
-        displayed: false,
-        partial: true,
-        scanned_by_name: existing?.scanned_by_name || '',
-        scanned_at: existing?.scanned_at || null,
-      },
-      message: `Mã có SL=${targetQty}, đã quét ${currentQty}/${targetQty} (bởi ${existing?.scanned_by_name || 'NV'}). Xác nhận đây là chiếc khác?`,
-    });
-  }
-
-  // Case 3: First scan (0 -> 1) OR explicitly confirmed extra unit (`confirm_extra` / `manual_check`)
+  // Case 2: First scan (0 -> 1) OR next unit scan (1 -> 2...) directly; flag if < 5s apart
   const nextQty = Math.min(targetQty, currentQty + 1);
   const isFull = nextQty >= targetQty;
   const elapsedSec = existing?.scanned_at ? Math.round((now - Number(existing.scanned_at)) / 1000) : null;
-  const fastWarning = currentQty >= 1 && elapsedSec !== null && elapsedSec < 15;
+  const fastWarning = currentQty >= 1 && elapsedSec !== null && elapsedSec < 5;
   const finalNote = [
     note,
     targetQty > 1 ? `Cái ${nextQty}/${targetQty}` : '',

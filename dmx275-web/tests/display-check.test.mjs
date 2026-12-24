@@ -316,7 +316,7 @@ test('display-check API enforces roles and tracks full scan lifecycle', async ()
   assert.equal(listData.can_manage, false);
 });
 
-test('display-check tracks multi-unit qty (1/2 -> confirm guard -> 2/2 -> duplicate)', async () => {
+test('display-check tracks multi-unit qty (1/2 -> 2/2 direct with 5s fast_warning -> duplicate)', async () => {
   const users = [
     { id: 1, tenant_id: 'dung', username: 'admin', display_name: 'Admin ST', role: 'admin', account_type: 'admin', can_post: 1, is_active: 1, token_version: 1 },
     { id: 2, tenant_id: 'dung', username: 'nv01', display_name: 'NV A', role: 'user', account_type: 'user', can_post: 0, is_active: 1, token_version: 1 },
@@ -343,28 +343,21 @@ test('display-check tracks multi-unit qty (1/2 -> confirm guard -> 2/2 -> duplic
   assert.equal(r1.item.scanned_qty, 1);
   assert.equal(r1.item.remaining_qty, 1);
 
-  // Plain camera scan 2 -> blocked behind needs_confirm_extra guard!
+  // Plain camera scan 2 -> directly increments to 2/2 FULL displayed & flags fast_warning (< 5s)!
   const r2 = await (await dcScan.onRequestPost({
     request: await makeReq('https://x.test/api/display-check/scan', 'POST', staffTok, { batch_id: bid, raw_qr: '1033191000001' }),
     env,
   })).json();
-  assert.equal(r2.status, 'needs_confirm_extra');
-  assert.equal(r2.needs_confirm, true);
-
-  // Explicit confirm_extra -> 2/2 FULL displayed (flags fast_warning since < 15s!)
-  const r3 = await (await dcScan.onRequestPost({
-    request: await makeReq('https://x.test/api/display-check/scan', 'POST', staffTok, { batch_id: bid, raw_qr: '1033191000001', action: 'confirm_extra' }),
-    env,
-  })).json();
-  assert.equal(r3.status, 'displayed');
-  assert.equal(r3.item.scanned_qty, 2);
-  assert.equal(r3.item.remaining_qty, 0);
-  assert.equal(r3.fast_warning, true);
+  assert.equal(r2.status, 'displayed');
+  assert.equal(r2.item.scanned_qty, 2);
+  assert.equal(r2.item.remaining_qty, 0);
+  assert.equal(r2.fast_warning, true);
+  assert.ok(r2.item.note.includes('Sát giờ'));
 
   // Scan 3 -> true duplicate!
-  const r4 = await (await dcScan.onRequestPost({
+  const r3 = await (await dcScan.onRequestPost({
     request: await makeReq('https://x.test/api/display-check/scan', 'POST', staffTok, { batch_id: bid, raw_qr: '1033191000001' }),
     env,
   })).json();
-  assert.equal(r4.status, 'duplicate');
+  assert.equal(r3.status, 'duplicate');
 });

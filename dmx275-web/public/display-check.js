@@ -642,7 +642,7 @@
 
     if (!rawValue) return;
     const now = Date.now();
-    if (rawValue === dcState.lastScanCode && now - dcState.lastScanAt < 4000) return;
+    if (rawValue === dcState.lastScanCode && now - dcState.lastScanAt < 2500) return;
 
     dcState.lastScanCode = rawValue;
     dcState.lastScanAt = now;
