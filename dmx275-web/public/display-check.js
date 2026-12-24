@@ -21,6 +21,7 @@
     search: '',
     loading: false,
     uploading: false,
+    uploadPanelOpen: false,
     parsedUpload: null, // { items, filename, headerInfo }
     // Scanner state
     stream: null,
@@ -287,6 +288,7 @@
       if (titleInput) titleInput.value = '';
       const prev = $('dc-upload-preview');
       if (prev) prev.classList.add('hidden');
+      dcState.uploadPanelOpen = false;
       showToast(`✅ Đã nạp ${res.total_items} mã sản phẩm (${res.total_qty} SP)!`);
       await loadDisplayCheck(res.batch_id);
     } catch (err) {
@@ -1082,8 +1084,13 @@
   }
 
   function renderBatchAdminBar() {
+    const toggleBtn = $('btn-dc-toggle-upload');
+    if (toggleBtn) {
+      toggleBtn.classList.toggle('hidden', !dcState.canManage);
+      toggleBtn.textContent = dcState.uploadPanelOpen ? '✕ Đóng' : '📂 Nhập Excel';
+    }
     const card = $('dc-admin-card');
-    if (card) card.classList.toggle('hidden', !dcState.canManage);
+    if (card) card.classList.toggle('hidden', !dcState.canManage || !dcState.uploadPanelOpen);
     const hasBatch = Boolean(dcState.activeBatch);
     $('btn-dc-reset-scans')?.classList.toggle('hidden', !hasBatch || !dcState.canManage);
     $('btn-dc-delete-batch')?.classList.toggle('hidden', !hasBatch || !dcState.canManage);
@@ -1226,6 +1233,11 @@
         dcState.parsedUpload = null;
         showToast(err.message || 'Không đọc được file Excel.', true);
       }
+    });
+
+    $('btn-dc-toggle-upload')?.addEventListener('click', () => {
+      dcState.uploadPanelOpen = !dcState.uploadPanelOpen;
+      renderBatchAdminBar();
     });
 
     $('btn-dc-upload-save')?.addEventListener('click', uploadParsedBatch);
