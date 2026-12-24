@@ -275,7 +275,7 @@
 
   /* ==================== TAB SWITCHING ==================== */
   function switchStickerTab(tab) {
-    if (!['event', 'custom', 'm81'].includes(tab)) tab = 'event';
+    if (!['event', 'custom', 'm81', 'quickbw'].includes(tab)) tab = 'event';
     stk.activeTab = tab;
     document.querySelectorAll('#sticker-main-tabs .stk-main-tab').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.stab === tab);
@@ -283,10 +283,12 @@
     $('stk-panel-event')?.classList.toggle('hidden', tab !== 'event');
     $('stk-panel-custom')?.classList.toggle('hidden', tab !== 'custom');
     $('stk-panel-m81')?.classList.toggle('hidden', tab !== 'm81');
+    $('stk-panel-quickbw')?.classList.toggle('hidden', tab !== 'quickbw');
 
     if (tab === 'event') renderEventPanel();
     if (tab === 'custom') renderCustomPanel();
     if (tab === 'm81') renderM81Panel();
+    if (tab === 'quickbw' && window.DMXStickerTemplates?.init) window.DMXStickerTemplates.init();
   }
 
   /* ==================== 1. IN STICKER EVENT ==================== */

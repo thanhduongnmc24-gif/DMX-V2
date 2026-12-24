@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v119-drawer-clean-header';
+const CACHE_NAME = 'dmx275-pwa-v120-sticker-bw-templates';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -17,6 +17,7 @@ const APP_SHELL = [
   '/area-map.js',
   '/order-processing.js',
   '/sticker-studio.js',
+  '/sticker-templates.js',
   '/quotation.js',
   '/contract-data.js',
   '/contract.js',
