@@ -111,7 +111,7 @@
 
 #login-screen::after {
   content: '';
-  flex: 1 0 28px;
+  flex: 1 0 76px;
 }
 
 /* Atmosphere backdrop */
@@ -201,20 +201,46 @@
   animation: dmx-lfx-twinkle 3.2s ease-in-out infinite;
 }
 
-/* Diagonal yellow marquee ribbon */
+/* Diagonal marquee ribbons (Top Yellow + Bottom Electric Blue) */
+@keyframes dmx-lfx-ribbon-scroll-rev {
+  0% { transform: translateX(-50%); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes dmx-lfx-spin-slow {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes dmx-lfx-float-a {
+  0%, 100% { transform: translate(calc(var(--px, 0px) * -14 * var(--d, 1)), calc(var(--py, 0px) * -12 * var(--d, 1))) translateY(0) rotate(var(--r, -6deg)); }
+  50% { transform: translate(calc(var(--px, 0px) * -14 * var(--d, 1)), calc(var(--py, 0px) * -12 * var(--d, 1))) translateY(-11px) rotate(calc(var(--r, -6deg) + 4deg)); }
+}
+
 .dmx-lfx-ribbon {
   position: fixed;
-  top: 14px;
   left: -8vw;
   width: 116vw;
   z-index: 2;
+  padding: 7px 0;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.dmx-lfx-ribbon.r-top {
+  top: 14px;
   background: #ffd400;
   color: #101010;
   transform: rotate(-2.8deg);
-  padding: 6px 0;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
-  overflow: hidden;
-  pointer-events: none;
+}
+
+.dmx-lfx-ribbon.r-bot {
+  bottom: 24px;
+  background: linear-gradient(90deg, #0a5fe0 0%, #0a84ff 50%, #0a5fe0 100%);
+  color: #ffffff;
+  transform: rotate(2.8deg);
+  border-top: 1.5px solid rgba(255, 255, 255, 0.25);
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.22);
 }
 
 .dmx-lfx-ribbon-track {
@@ -228,22 +254,117 @@
   animation: dmx-lfx-ribbon-scroll 26s linear infinite;
 }
 
-.dmx-lfx-ribbon-track span {
-  padding-right: 28px;
+.dmx-lfx-ribbon-track.reverse {
+  animation: dmx-lfx-ribbon-scroll-rev 30s linear infinite;
 }
 
-/* Floating left megaphone badge on desktop */
-.dmx-lfx-sticker {
+.dmx-lfx-ribbon-track span {
+  padding-right: 32px;
+}
+
+/* Floating 3D-styled stickers around the login card */
+.dmx-lfx-stickers {
   position: fixed;
-  left: 8%;
-  top: 44%;
-  z-index: 2;
-  font-size: 52px;
-  filter: drop-shadow(0 16px 26px rgba(0, 0, 0, 0.42));
-  animation: dmx-lfx-sticker-bob 4.4s ease-in-out infinite;
+  inset: 0;
+  z-index: 3;
   pointer-events: none;
   user-select: none;
 }
+
+.dmx-lfx-stk {
+  position: absolute;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 11px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  animation: dmx-lfx-float-a 5s ease-in-out infinite;
+}
+
+.dmx-lfx-stk span {
+  font-size: 30px;
+  line-height: 1;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.32));
+}
+
+.dmx-lfx-stk small {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+  background: rgba(16, 22, 58, 0.7);
+  padding: 2px 5px;
+  border-radius: 5px;
+}
+
+/* Left side stickers */
+.dmx-lfx-stk.s1 { left: 10%; top: 9%; --r: -8deg; --d: 1.2; animation-duration: 5.4s; }
+.dmx-lfx-stk.s2 { left: 22%; top: 21%; --r: 7deg; --d: 0.9; animation-duration: 4.6s; animation-delay: -1.2s; padding: 8px; border-radius: 50%; }
+.dmx-lfx-stk.s3 { left: 6%; top: 41%; --r: -10deg; --d: 1.4; animation-duration: 4.8s; animation-delay: -2.1s; }
+.dmx-lfx-stk.s3 span { font-size: 36px; }
+.dmx-lfx-stk.s4 { left: 19%; top: 64%; --r: 6deg; --d: 0.85; animation-duration: 5.8s; animation-delay: -0.7s; }
+.dmx-lfx-stk.s5 { left: 4%; top: 77%; --r: -5deg; --d: 1.1; animation-duration: 5.1s; animation-delay: -3.1s; }
+
+/* Right side stickers */
+.dmx-lfx-stk.s6 { right: 20%; top: 9%; --r: 8deg; --d: 1.3; animation-duration: 5.2s; animation-delay: -1.8s; }
+.dmx-lfx-stk.s8 { right: 21%; top: 42%; --r: -6deg; --d: 1.2; animation-duration: 5.5s; animation-delay: -2.4s; }
+.dmx-lfx-stk.s9 { right: 5%; top: 58%; --r: 9deg; --d: 0.85; animation-duration: 4.9s; animation-delay: -1.1s; padding: 10px; border-radius: 50%; }
+.dmx-lfx-stk.s10 { right: 17%; top: 72%; --r: -4deg; --d: 1.35; animation-duration: 5.6s; animation-delay: -0.4s; }
+.dmx-lfx-stk.s11 { right: 4%; top: 82%; --r: 5deg; --d: 1.0; animation-duration: 5.0s; animation-delay: -2.8s; }
+
+/* Spinning yellow starburst badge (upper-right) */
+.dmx-lfx-burst {
+  position: absolute;
+  right: 7%;
+  top: 23%;
+  width: 96px;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: dmx-lfx-float-a 6s ease-in-out infinite;
+  --r: 4deg;
+  --d: 1.0;
+}
+
+.dmx-lfx-burst .burst-ring {
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(from 0deg, #ffd400 0 15deg, #ffb800 15deg 30deg, #ffd400 30deg 45deg, #ffb800 45deg 60deg, #ffd400 60deg 75deg, #ffb800 75deg 90deg, #ffd400 90deg 105deg, #ffb800 105deg 120deg, #ffd400 120deg 135deg, #ffb800 135deg 150deg, #ffd400 150deg 165deg, #ffb800 165deg 180deg, #ffd400 180deg 195deg, #ffb800 195deg 210deg, #ffd400 210deg 225deg, #ffb800 225deg 240deg, #ffd400 240deg 255deg, #ffb800 255deg 270deg, #ffd400 270deg 285deg, #ffb800 285deg 300deg, #ffd400 300deg 315deg, #ffb800 315deg 330deg, #ffd400 330deg 345deg, #ffb800 345deg 360deg);
+  clip-path: polygon(
+    50% 0%, 58% 12%, 72% 4%, 74% 19%, 90% 18%, 85% 33%, 100% 39%, 89% 50%,
+    100% 61%, 85% 67%, 90% 82%, 74% 81%, 72% 96%, 58% 88%, 50% 100%, 42% 88%,
+    28% 96%, 26% 81%, 10% 82%, 15% 67%, 0% 61%, 11% 50%, 0% 39%, 15% 33%,
+    10% 18%, 26% 19%, 28% 4%, 42% 12%
+  );
+  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.36));
+  animation: dmx-lfx-spin-slow 18s linear infinite;
+}
+
+.dmx-lfx-burst .burst-center {
+  position: relative;
+  z-index: 2;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: #0b1030;
+  border: 2px solid #fff3a8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.dmx-lfx-burst .burst-center span { font-size: 20px; }
+.dmx-lfx-burst .burst-center small { font-size: 8px; font-weight: 900; color: #ffd400; letter-spacing: 0.08em; margin-top: 2px; }
 
 /* Stage wrapper for mascot + card */
 .dmx-lfx-stage {
@@ -585,7 +706,12 @@
 
 /* Mobile performance & iOS no-zoom */
 @media (hover: none) and (pointer: coarse), (max-width: 760px) {
-  .dmx-lfx-sticker { display: none; }
+  .dmx-lfx-stk, .dmx-lfx-burst { display: none; }
+  .dmx-lfx-stk.s3, .dmx-lfx-stk.s9 { display: inline-flex; padding: 6px; opacity: 0.85; }
+  .dmx-lfx-stk.s3 { left: 10px; top: 13%; }
+  .dmx-lfx-stk.s9 { right: 10px; top: 15%; left: auto; }
+  .dmx-lfx-stk.s3 span, .dmx-lfx-stk.s9 span { font-size: 22px; }
+  .dmx-lfx-ribbon.r-bot { bottom: 14px; }
   .dmx-lfx-beam { opacity: 0.14; }
   #login-screen .login-card {
     background: rgba(17, 24, 62, 0.94);
