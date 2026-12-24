@@ -199,6 +199,7 @@
     templateId: 'bhrv',
     sizeKey: '16',
     slots: [],
+    fieldVis: {}, // { fieldKey: boolean } — mặc định true (hiện)
     inited: false,
   };
 
@@ -220,6 +221,46 @@
     svcState.slots = Array.from({ length: sz.count }, (_, i) =>
       keep && svcState.slots[i] ? { ...base, ...svcState.slots[i] } : { ...base }
     );
+    if (!keep) {
+      svcState.fieldVis = {};
+      for (const f of tpl.fields) svcState.fieldVis[f.key] = true;
+    }
+  }
+
+  function renderFieldsPanel() {
+    const wrap = byId('svct-fields-panel');
+    if (!wrap) return;
+    const tpl = getTpl(svcState.templateId);
+    if (!tpl.fields.length) {
+      wrap.innerHTML = `<div class="svct-fields-empty">Mẫu in sẵn nguyên bản (không có ô chữ tùy chỉnh).</div>`;
+      return;
+    }
+    const first = svcState.slots[0] || {};
+    wrap.innerHTML = `
+      <div class="svct-fields-title">Nội dung hiển thị &amp; sửa chữ</div>
+      <div class="svct-fields-list">
+        ${tpl.fields
+          .map((f) => {
+            const visible = svcState.fieldVis[f.key] !== false;
+            const val = first[f.key] ?? f.val;
+            return `
+              <div class="svct-field-row">
+                <label class="stk-radio-opt svct-field-chk">
+                  <input type="checkbox" class="svct-vis-chk" data-fkey="${f.key}" ${visible ? 'checked' : ''} />
+                  <span>${esc(f.label)}</span>
+                </label>
+                <input
+                  type="text"
+                  class="svct-panel-inp"
+                  data-fkey="${f.key}"
+                  value="${esc(val)}"
+                  placeholder="${esc(f.val)}"
+                  ${visible ? '' : 'disabled'}
+                />
+              </div>`;
+          })
+          .join('')}
+      </div>`;
   }
 
   function renderGallery() {
@@ -254,6 +295,7 @@
 
   function buildCellHtml(tpl, sz, slotData, idx, forPrint = false) {
     const fieldsHtml = tpl.fields
+      .filter((f) => svcState.fieldVis[f.key] !== false)
       .map((f) => {
         const val = slotData[f.key] ?? f.val;
         if (forPrint) {
@@ -282,6 +324,7 @@
 
     sheet.className = `svct-paper ${sz.cls}`;
     sheet.innerHTML = svcState.slots.map((d, i) => buildCellHtml(tpl, sz, d, i, false)).join('');
+    renderFieldsPanel();
     fitPaper();
   }
 
@@ -388,9 +431,33 @@
       const inp = e.target.closest('.svct-inp');
       if (!inp) return;
       const idx = Number(inp.dataset.slot);
+      const fk = inp.dataset.field;
       if (Number.isInteger(idx) && svcState.slots[idx]) {
-        svcState.slots[idx][inp.dataset.field] = inp.value;
+        svcState.slots[idx][fk] = inp.value;
+        // Đồng bộ ô nhập bên thanh điều khiển nếu đang sửa ô #1
+        if (idx === 0) {
+          const sideInp = byId('svct-fields-panel')?.querySelector(`.svct-panel-inp[data-fkey="${fk}"]`);
+          if (sideInp) sideInp.value = inp.value;
+        }
       }
+    });
+    byId('svct-fields-panel')?.addEventListener('change', (e) => {
+      const chk = e.target.closest('.svct-vis-chk');
+      if (!chk) return;
+      const fk = chk.dataset.fkey;
+      svcState.fieldVis[fk] = Boolean(chk.checked);
+      renderSheet();
+    });
+    byId('svct-fields-panel')?.addEventListener('input', (e) => {
+      const inp = e.target.closest('.svct-panel-inp');
+      if (!inp) return;
+      const fk = inp.dataset.fkey;
+      svcState.slots = svcState.slots.map((s) => ({ ...s, [fk]: inp.value }));
+      byId('svct-paper-sheet')
+        ?.querySelectorAll(`.svct-inp[data-field="${fk}"]`)
+        .forEach((el) => {
+          el.value = inp.value;
+        });
     });
     byId('btn-svct-fill-all')?.addEventListener('click', () => {
       if (!svcState.slots.length) return;

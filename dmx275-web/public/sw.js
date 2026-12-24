@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v123-sticker-mt2-polished';
+const CACHE_NAME = 'dmx275-pwa-v124-sticker-field-controls';
 const APP_SHELL = [
   '/',
   '/index.html',

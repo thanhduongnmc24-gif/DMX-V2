@@ -81,6 +81,9 @@
       priceFormat: mode === 'event' ? 'full' : 'k',
       printMode: 'price',
       showOriginalPrice: true,
+      showTitle: true,
+      showProductName: true,
+      showBarcode: true,
       filterDiscount: false,
       discountThreshold: 10,
       stickerTitle: 'GIÁ SỐC',
@@ -88,6 +91,8 @@
       groupNameOverride: '',
       applyDate: '01.12 - 31.12',
       subNote: '',
+      mwgFieldVis: {},
+      mwgFieldText: {},
       customFontPt: {},
       fontFamily: "'Inter', sans-serif",
     };
@@ -1816,11 +1821,14 @@
     }
     const extraEl = $('stk-mwg-extra-fields');
     const isMwg = Boolean(window.DMXMwgFrames?.isMwgTemplate(cfg.shape));
-    if (extraEl) extraEl.classList.toggle('hidden', !isMwg);
-    const applyDateEl = $('stk-cfg-applyDate');
-    if (applyDateEl) applyDateEl.value = cfg.applyDate || '01.12 - 31.12';
-    const subNoteEl = $('stk-cfg-subNote');
-    if (subNoteEl) subNoteEl.value = cfg.subNote || '';
+    if (extraEl) {
+      extraEl.classList.toggle('hidden', !isMwg);
+      if (isMwg && window.DMXMwgFrames?.buildFieldsControlHtml) {
+        extraEl.innerHTML = window.DMXMwgFrames.buildFieldsControlHtml(cfg);
+      } else {
+        extraEl.innerHTML = '';
+      }
+    }
 
     document.querySelectorAll('input[name="stk-cfg-size"]').forEach((el) => {
       el.checked = el.value === cfg.size;
@@ -1829,8 +1837,14 @@
       el.checked = el.value === cfg.priceFormat;
     });
 
+    const showTitleEl = $('stk-cfg-showTitle');
+    if (showTitleEl) showTitleEl.checked = cfg.showTitle !== false;
     const showOrigEl = $('stk-cfg-showOriginal');
     if (showOrigEl) showOrigEl.checked = Boolean(cfg.showOriginalPrice);
+    const showNameEl = $('stk-cfg-showProductName');
+    if (showNameEl) showNameEl.checked = cfg.showProductName !== false;
+    const showBcEl = $('stk-cfg-showBarcode');
+    if (showBcEl) showBcEl.checked = cfg.showBarcode !== false;
     const filterDiscEl = $('stk-cfg-filterDiscount');
     if (filterDiscEl) filterDiscEl.checked = Boolean(cfg.filterDiscount);
     const threshEl = $('stk-cfg-discountThreshold');
@@ -1907,8 +1921,11 @@
         : '';
 
     const clampClass = isNonSquare ? 'stk-clamp-3' : 'stk-clamp-2';
+    const showTitle = cfg.showTitle !== false;
+    const showProdName = cfg.showProductName !== false;
+    const showBc = cfg.showBarcode !== false;
     const barcodeHtml =
-      product.noBarcode || !product.maSP
+      !showBc || product.noBarcode || !product.maSP
         ? ''
         : `<svg class="stk-barcode-svg" data-barcode-value="${escapeHtml(product.maSP)}"></svg>`;
 
@@ -1923,7 +1940,11 @@
                   ? `<div class="stk-group-name" style="font-size: ${fsGroup};">${escapeHtml(groupText)}</div>`
                   : ''
               }
-              <div class="stk-shock-label" style="font-size: ${fsTitle};">${escapeHtml(titleText)}</div>
+              ${
+                showTitle
+                  ? `<div class="stk-shock-label" style="font-size: ${fsTitle};">${escapeHtml(titleText)}</div>`
+                  : ''
+              }
               ${
                 origParts
                   ? `<div class="stk-original-price" style="font-size: ${fsOrig};">${escapeHtml(origParts.number)}${escapeHtml(origParts.unit)}</div>`
@@ -1933,9 +1954,13 @@
             <div class="stk-price" style="font-size: ${fsPrice};">
               <span class="stk-price-number">${escapeHtml(mainParts.number)}</span><span class="stk-price-unit">${escapeHtml(mainParts.unit)}</span>
             </div>
-            <div class="stk-product-name ${clampClass}" style="font-size: ${fsName}; text-wrap: balance;">
-              ${escapeHtml(product.tenSP || '')}
-            </div>
+            ${
+              showProdName
+                ? `<div class="stk-product-name ${clampClass}" style="font-size: ${fsName}; text-wrap: balance;">
+                    ${escapeHtml(product.tenSP || '')}
+                  </div>`
+                : ''
+            }
             ${barcodeHtml}
           </div>
         </div>
@@ -2980,6 +3005,7 @@
 
     const onCfgChange = (e) => {
       if (e?.target?.closest?.('#stk-print-items-list')) return;
+      if (e?.target?.closest?.('#stk-mwg-extra-fields')) return;
       const prevSize = stk.printModalConfig.size || 'large';
       const nextSize =
         document.querySelector('input[name="stk-cfg-size"]:checked')?.value || 'large';
@@ -3005,7 +3031,18 @@
       if ($('stk-cfg-subNote')) stk.printModalConfig.subNote = ($('stk-cfg-subNote').value || '').trim();
       stk.printModalConfig.priceFormat =
         document.querySelector('input[name="stk-cfg-priceFormat"]:checked')?.value || 'k';
+      stk.printModalConfig.showTitle = Boolean($('stk-cfg-showTitle')?.checked ?? true);
       stk.printModalConfig.showOriginalPrice = Boolean($('stk-cfg-showOriginal')?.checked);
+      stk.printModalConfig.showProductName = Boolean($('stk-cfg-showProductName')?.checked ?? true);
+      stk.printModalConfig.showBarcode = Boolean($('stk-cfg-showBarcode')?.checked ?? true);
+      if (stk.printModalConfig.mwgFieldVis) {
+        if (e?.target?.id === 'stk-cfg-showOriginal') {
+          stk.printModalConfig.mwgFieldVis.orig = stk.printModalConfig.showOriginalPrice;
+        }
+        if (e?.target?.id === 'stk-cfg-showProductName') {
+          stk.printModalConfig.mwgFieldVis.name = stk.printModalConfig.showProductName;
+        }
+      }
       stk.printModalConfig.filterDiscount = Boolean($('stk-cfg-filterDiscount')?.checked);
       stk.printModalConfig.discountThreshold = Math.max(
         0,
@@ -3044,6 +3081,47 @@
 
     $('stk-print-config-form')?.addEventListener('input', onCfgChange);
     $('stk-print-config-form')?.addEventListener('change', onCfgChange);
+
+    // Bật/tắt & sửa trực tiếp từng dòng nội dung trên mẫu MWG/ĐMX
+    $('stk-mwg-extra-fields')?.addEventListener('change', (e) => {
+      const chk = e.target.closest('.stk-mwg-vis-chk');
+      if (!chk) return;
+      const key = chk.dataset.mwgKey;
+      if (!key) return;
+      if (!stk.printModalConfig.mwgFieldVis || typeof stk.printModalConfig.mwgFieldVis !== 'object') {
+        stk.printModalConfig.mwgFieldVis = {};
+      }
+      const checked = Boolean(chk.checked);
+      stk.printModalConfig.mwgFieldVis[key] = checked;
+      if (key === 'orig') {
+        stk.printModalConfig.showOriginalPrice = checked;
+        if ($('stk-cfg-showOriginal')) $('stk-cfg-showOriginal').checked = checked;
+      }
+      if (key === 'name') {
+        stk.printModalConfig.showProductName = checked;
+        if ($('stk-cfg-showProductName')) $('stk-cfg-showProductName').checked = checked;
+      }
+      const inp = $('stk-mwg-extra-fields')?.querySelector(`.stk-mwg-txt-inp[data-mwg-key="${key}"]`);
+      if (inp) inp.disabled = !checked;
+      persistActivePrintConfig();
+      renderPrintPreviewPages();
+    });
+    $('stk-mwg-extra-fields')?.addEventListener('input', (e) => {
+      const inp = e.target.closest('.stk-mwg-txt-inp');
+      if (!inp) return;
+      const key = inp.dataset.mwgKey;
+      if (!key) return;
+      if (!stk.printModalConfig.mwgFieldText || typeof stk.printModalConfig.mwgFieldText !== 'object') {
+        stk.printModalConfig.mwgFieldText = {};
+      }
+      stk.printModalConfig.mwgFieldText[key] = inp.value;
+      if (key === 'date') stk.printModalConfig.applyDate = inp.value;
+      if (key === 'main' && stk.printModalConfig.shape === 'oct_pmh') {
+        stk.printModalConfig.subNote = inp.value;
+      }
+      persistActivePrintConfig();
+      renderPrintPreviewPages();
+    });
 
     // Chọn mẫu tem trực quan (Cơ bản + Bát giác ĐMX + Giá chéo + Trả chậm + BH/Bảo hành + Đặc quyền/Thu cũ)
     $('stk-tpl-picker')?.addEventListener('click', (e) => {

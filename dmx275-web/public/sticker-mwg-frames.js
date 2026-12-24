@@ -119,6 +119,102 @@
     ).join('');
   }
 
+  // Định nghĩa từng thành phần chữ trên từng mẫu giá SP (cho phép bật/tắt hiển thị & sửa tên trực tiếp trước khi in)
+  const MWG_FIELDS = {
+    oct_ptg: [
+      { key: 'name', label: 'Tên sản phẩm', placeholder: 'Tự lấy tên SP' },
+      { key: 'main', label: '% giảm chính', placeholder: 'Tự tính (VD: -25)' },
+      { key: 'dateLbl', label: 'Nhãn thời gian', placeholder: 'THỜI GIAN ÁP DỤNG:' },
+      { key: 'date', label: 'Thời gian áp dụng', placeholder: '00.00 - 00.00' },
+    ],
+    oct_gach: [
+      { key: 'name', label: 'Tên sản phẩm', placeholder: 'Tự lấy tên SP' },
+      { key: 'orig', label: 'Giá gốc (gạch ngang)', placeholder: 'Tự lấy giá gốc SP' },
+      { key: 'main', label: 'Giá giảm chính', placeholder: 'Tự lấy giá giảm SP' },
+      { key: 'dateLbl', label: 'Nhãn thời gian', placeholder: 'THỜI GIAN ÁP DỤNG:' },
+      { key: 'date', label: 'Thời gian áp dụng', placeholder: '00.00 - 00.00' },
+    ],
+    oct_pmh: [
+      { key: 'name', label: 'Tên sản phẩm', placeholder: 'Tự lấy tên SP' },
+      { key: 'subLbl', label: 'Nhãn PMH', placeholder: 'TẶNG PHIẾU MUA HÀNG' },
+      { key: 'main', label: 'Mệnh giá PMH', placeholder: 'Tự tính / nhập VD: 500.000đ' },
+      { key: 'dateLbl', label: 'Nhãn thời gian', placeholder: 'THỜI GIAN ÁP DỤNG:' },
+      { key: 'date', label: 'Thời gian áp dụng', placeholder: '00.00 - 00.00' },
+    ],
+    gc_gach_1: [
+      { key: 'main', label: 'Giá khuyến mãi (trên)', placeholder: 'Tự lấy giá giảm SP' },
+      { key: 'orig', label: 'Giá gốc (dưới, gạch)', placeholder: 'Tự lấy giá gốc SP' },
+      { key: 'name', label: 'Tên sản phẩm', placeholder: 'Tự lấy tên SP' },
+    ],
+    gc_gach_2: [
+      { key: 'orig', label: 'Giá gốc (trên, gạch)', placeholder: 'Tự lấy giá gốc SP' },
+      { key: 'main', label: 'Giá khuyến mãi (dưới)', placeholder: 'Tự lấy giá giảm SP' },
+      { key: 'name', label: 'Tên sản phẩm', placeholder: 'Tự lấy tên SP' },
+    ],
+    gc_gach_3: [
+      { key: 'orig', label: 'Giá gốc (trên, gạch)', placeholder: 'Tự lấy giá gốc SP' },
+      { key: 'main', label: 'Giá khuyến mãi (dưới)', placeholder: 'Tự lấy giá giảm SP' },
+      { key: 'name', label: 'Tên sản phẩm', placeholder: 'Tự lấy tên SP' },
+    ],
+    gc_giam_1: [
+      { key: 'subLbl', label: 'Nhãn tiêu đề', placeholder: 'GIẢM NGAY' },
+      { key: 'main', label: 'Số tiền giảm', placeholder: 'Tự tính mức giảm SP' },
+      { key: 'name', label: 'Tên sản phẩm', placeholder: 'Tự lấy tên SP' },
+    ],
+    gc_giam_2: [
+      { key: 'subLbl', label: 'Nhãn tiêu đề', placeholder: 'GIẢM NGAY' },
+      { key: 'main', label: 'Số tiền giảm', placeholder: 'Tự tính mức giảm SP' },
+      { key: 'name', label: 'Tên sản phẩm', placeholder: 'Tự lấy tên SP' },
+    ],
+  };
+
+  function getFieldDefs(shape) {
+    return MWG_FIELDS[shape] || [];
+  }
+
+  function buildFieldsControlHtml(cfg) {
+    const shape = cfg?.shape || '';
+    const defs = getFieldDefs(shape);
+    if (!defs.length) return '';
+    const vis = cfg.mwgFieldVis && typeof cfg.mwgFieldVis === 'object' ? cfg.mwgFieldVis : {};
+    const txt = cfg.mwgFieldText && typeof cfg.mwgFieldText === 'object' ? cfg.mwgFieldText : {};
+    return `
+      <div class="stk-mwg-fields-head">Nội dung hiển thị &amp; sửa chữ trên mẫu</div>
+      <div class="stk-mwg-fields-list">
+        ${defs
+          .map((d) => {
+            const isChecked =
+              d.key === 'orig'
+                ? cfg.showOriginalPrice !== false && vis[d.key] !== false
+                : d.key === 'name'
+                ? cfg.showProductName !== false && vis[d.key] !== false
+                : vis[d.key] !== false;
+            const curVal =
+              d.key === 'date' && txt[d.key] === undefined
+                ? cfg.applyDate || ''
+                : d.key === 'main' && shape === 'oct_pmh' && txt[d.key] === undefined
+                ? cfg.subNote || ''
+                : txt[d.key] || '';
+            return `
+              <div class="stk-mwg-field-row">
+                <label class="stk-radio-opt stk-mwg-chk">
+                  <input type="checkbox" class="stk-mwg-vis-chk" data-mwg-key="${d.key}" ${isChecked ? 'checked' : ''} />
+                  <span>${esc(d.label)}</span>
+                </label>
+                <input
+                  type="text"
+                  class="stk-mwg-txt-inp"
+                  data-mwg-key="${d.key}"
+                  value="${esc(curVal)}"
+                  placeholder="${esc(d.placeholder)}"
+                  ${isChecked ? '' : 'disabled'}
+                />
+              </div>`;
+          })
+          .join('')}
+      </div>`;
+  }
+
   function buildMwgCardHtml(product, cfg) {
     const shape = cfg.shape;
     const size = cfg.size || 'large';
@@ -127,74 +223,101 @@
     const promo = Number(product.price || 0);
     const diff = orig > promo ? orig - promo : 0;
     const pct = orig > 0 && diff > 0 ? Math.round((diff / orig) * 100) : 0;
-    const tenSP = String(product.tenSP || '').trim() || 'TÊN SẢN PHẨM';
-    const dateLine = String(cfg.applyDate || '').trim() || '00.00 - 00.00';
+    const vis = cfg.mwgFieldVis && typeof cfg.mwgFieldVis === 'object' ? cfg.mwgFieldVis : {};
+    const txt = cfg.mwgFieldText && typeof cfg.mwgFieldText === 'object' ? cfg.mwgFieldText : {};
+
+    const showKey = (k) => {
+      if (k === 'orig') return cfg.showOriginalPrice !== false && vis.orig !== false;
+      if (k === 'name') return cfg.showProductName !== false && vis.name !== false;
+      return vis[k] !== false;
+    };
+    const customVal = (k) => String(txt[k] || '').trim();
+
+    const tenSP = customVal('name') || String(product.tenSP || '').trim() || 'TÊN SẢN PHẨM';
+    const dateLbl = customVal('dateLbl') || 'THỜI GIAN ÁP DỤNG:';
+    const dateLine = customVal('date') || String(cfg.applyDate || '').trim() || '00.00 - 00.00';
     const subNote = String(cfg.subNote || '').trim();
 
     const promoStr = promo > 0 ? fmtVndDot(promo) : '0';
     const origStr = orig > 0 ? fmtVndDot(orig) : '0';
     const diffStr = diff > 0 ? fmtVndDot(diff) : (promo > 0 ? fmtVndDot(promo) : '0');
-    const hasOrig = orig > 0 && orig > promo;
-    const isLongPrice = promoStr.length >= 9 || origStr.length >= 9;
+    const customOrig = customVal('orig');
+    const customMain = customVal('main');
+    const customSubLbl = customVal('subLbl');
+
+    const hasOrig = Boolean(customOrig) || (orig > 0 && orig > promo);
+    const origDisplay = customOrig || `${origStr}đ`;
+    const origDisplayPlain = customOrig || origStr;
+    const promoDisplay = customMain || `${promoStr}đ`;
+    const promoDisplayPlain = customMain || promoStr;
+    const isLongPrice = promoDisplay.length >= 10 || origDisplay.length >= 10;
 
     const cardStyle = `font-family: ${font};`;
     let inner = '';
 
     if (shape === 'oct_ptg') {
-      const pctText = pct > 0 ? `-${pct}` : '-%';
+      let pctBig = pct > 0 ? `-${pct}` : '-%';
+      let pctSym = '%';
+      if (customMain) {
+        if (customMain.endsWith('%')) {
+          pctBig = customMain.slice(0, -1).trim();
+        } else {
+          pctBig = customMain;
+        }
+      }
       inner = `
         <img src="${ASSET_BASE}ptg-stick.png" alt="" class="mt2-bg-img" />
-        <div class="mt2-layer mt2-oct-name">${esc(tenSP)}</div>
-        <div class="mt2-layer mt2-oct-pct"><span class="mt2-pct-big">${esc(pctText)}</span><span class="mt2-pct-sym">%</span></div>
-        <div class="mt2-layer mt2-oct-datelbl">THỜI GIAN ÁP DỤNG:</div>
-        <div class="mt2-layer mt2-oct-date">${esc(dateLine)}</div>`;
+        ${showKey('name') ? `<div class="mt2-layer mt2-oct-name">${esc(tenSP)}</div>` : ''}
+        ${showKey('main') ? `<div class="mt2-layer mt2-oct-pct"><span class="mt2-pct-big">${esc(pctBig)}</span><span class="mt2-pct-sym">${esc(pctSym)}</span></div>` : ''}
+        ${showKey('dateLbl') ? `<div class="mt2-layer mt2-oct-datelbl">${esc(dateLbl)}</div>` : ''}
+        ${showKey('date') ? `<div class="mt2-layer mt2-oct-date">${esc(dateLine)}</div>` : ''}`;
     } else if (shape === 'oct_gach') {
       inner = `
         <img src="${ASSET_BASE}gg-stick.png" alt="" class="mt2-bg-img" />
-        <div class="mt2-layer mt2-oct-name">${esc(tenSP)}</div>
-        <div class="mt2-layer mt2-oct-old ${isLongPrice ? 'is-long' : ''}">${hasOrig ? `${esc(origStr)}đ` : ''}</div>
-        <div class="mt2-layer mt2-oct-promo ${isLongPrice ? 'is-long' : ''}">${esc(promoStr)}đ</div>
-        <div class="mt2-layer mt2-oct-datelbl">THỜI GIAN ÁP DỤNG:</div>
-        <div class="mt2-layer mt2-oct-date">${esc(dateLine)}</div>`;
+        ${showKey('name') ? `<div class="mt2-layer mt2-oct-name">${esc(tenSP)}</div>` : ''}
+        ${showKey('orig') && hasOrig ? `<div class="mt2-layer mt2-oct-old ${isLongPrice ? 'is-long' : ''}">${esc(origDisplay)}</div>` : ''}
+        ${showKey('main') ? `<div class="mt2-layer mt2-oct-promo ${isLongPrice ? 'is-long' : ''}">${esc(promoDisplay)}</div>` : ''}
+        ${showKey('dateLbl') ? `<div class="mt2-layer mt2-oct-datelbl">${esc(dateLbl)}</div>` : ''}
+        ${showKey('date') ? `<div class="mt2-layer mt2-oct-date">${esc(dateLine)}</div>` : ''}`;
     } else if (shape === 'oct_pmh') {
-      const pmhVal = subNote || `${diffStr}đ`;
+      const pmhVal = customMain || subNote || `${diffStr}đ`;
       inner = `
         <img src="${ASSET_BASE}pmh-stick.png" alt="" class="mt2-bg-img" />
-        <div class="mt2-layer mt2-oct-name">${esc(tenSP)}</div>
-        <div class="mt2-layer mt2-oct-pmh-lbl">TẶNG PHIẾU MUA HÀNG</div>
-        <div class="mt2-layer mt2-oct-pmh-val">${esc(pmhVal)}</div>
-        <div class="mt2-layer mt2-oct-datelbl">THỜI GIAN ÁP DỤNG:</div>
-        <div class="mt2-layer mt2-oct-date">${esc(dateLine)}</div>`;
+        ${showKey('name') ? `<div class="mt2-layer mt2-oct-name">${esc(tenSP)}</div>` : ''}
+        ${showKey('subLbl') ? `<div class="mt2-layer mt2-oct-pmh-lbl">${esc(customSubLbl || 'TẶNG PHIẾU MUA HÀNG')}</div>` : ''}
+        ${showKey('main') ? `<div class="mt2-layer mt2-oct-pmh-val">${esc(pmhVal)}</div>` : ''}
+        ${showKey('dateLbl') ? `<div class="mt2-layer mt2-oct-datelbl">${esc(dateLbl)}</div>` : ''}
+        ${showKey('date') ? `<div class="mt2-layer mt2-oct-date">${esc(dateLine)}</div>` : ''}`;
     } else if (shape === 'gc_gach_1') {
       inner = `
         <img src="${ASSET_BASE}gc-gach-1.png" alt="" class="mt2-bg-img mt2-bg-fill" />
-        <div class="mt2-layer mt2-gc1-main">${esc(promoStr)}</div>
-        <div class="mt2-layer mt2-gc1-old">${hasOrig ? esc(origStr) : ''}</div>
-        <div class="mt2-layer mt2-gc-name">${esc(tenSP)}</div>`;
+        ${showKey('main') ? `<div class="mt2-layer mt2-gc1-main">${esc(promoDisplayPlain)}</div>` : ''}
+        ${showKey('orig') && hasOrig ? `<div class="mt2-layer mt2-gc1-old">${esc(origDisplayPlain)}</div>` : ''}
+        ${showKey('name') ? `<div class="mt2-layer mt2-gc-name">${esc(tenSP)}</div>` : ''}`;
     } else if (shape === 'gc_gach_2') {
       inner = `
         <img src="${ASSET_BASE}gc-gach-2.png" alt="" class="mt2-bg-img mt2-bg-fill" />
-        <div class="mt2-layer mt2-gc2-old">${hasOrig ? esc(origStr) : ''}</div>
-        <div class="mt2-layer mt2-gc2-main">${esc(promoStr)}</div>
-        <div class="mt2-layer mt2-gc-name">${esc(tenSP)}</div>`;
+        ${showKey('orig') && hasOrig ? `<div class="mt2-layer mt2-gc2-old">${esc(origDisplayPlain)}</div>` : ''}
+        ${showKey('main') ? `<div class="mt2-layer mt2-gc2-main">${esc(promoDisplayPlain)}</div>` : ''}
+        ${showKey('name') ? `<div class="mt2-layer mt2-gc-name">${esc(tenSP)}</div>` : ''}`;
     } else if (shape === 'gc_gach_3') {
       inner = `
         <img src="${ASSET_BASE}gc-gach-3.png" alt="" class="mt2-bg-img mt2-bg-fill" />
-        <div class="mt2-layer mt2-gc3-old">${hasOrig ? esc(origStr) : ''}</div>
-        <div class="mt2-layer mt2-gc3-main">${esc(promoStr)}</div>
-        <div class="mt2-layer mt2-gc-name mt2-gc3-name">${esc(tenSP)}</div>`;
+        ${showKey('orig') && hasOrig ? `<div class="mt2-layer mt2-gc3-old">${esc(origDisplayPlain)}</div>` : ''}
+        ${showKey('main') ? `<div class="mt2-layer mt2-gc3-main">${esc(promoDisplayPlain)}</div>` : ''}
+        ${showKey('name') ? `<div class="mt2-layer mt2-gc-name mt2-gc3-name">${esc(tenSP)}</div>` : ''}`;
     } else if (shape === 'gc_giam_1') {
       inner = `
         <div class="mt2-giam-rect"></div>
-        <div class="mt2-layer mt2-giam-tag">GIẢM NGAY</div>
-        <div class="mt2-layer mt2-giam-main">${esc(diffStr)}</div>
-        <div class="mt2-layer mt2-gc-name">${esc(tenSP)}</div>`;
+        ${showKey('subLbl') ? `<div class="mt2-layer mt2-giam-tag">${esc(customSubLbl || 'GIẢM NGAY')}</div>` : ''}
+        ${showKey('main') ? `<div class="mt2-layer mt2-giam-main">${esc(customMain || diffStr)}</div>` : ''}
+        ${showKey('name') ? `<div class="mt2-layer mt2-gc-name">${esc(tenSP)}</div>` : ''}`;
     } else if (shape === 'gc_giam_2') {
       inner = `
         <img src="${ASSET_BASE}gc-giam-2.png" alt="" class="mt2-bg-img mt2-bg-fill" />
-        <div class="mt2-layer mt2-giam-tag mt2-giam-tag-tk">GIẢM NGAY</div>
-        <div class="mt2-layer mt2-giam-main mt2-giam-main-tk">${esc(diffStr)}</div>
-        <div class="mt2-layer mt2-gc-name mt2-gc3-name">${esc(tenSP)}</div>`;
+        ${showKey('subLbl') ? `<div class="mt2-layer mt2-giam-tag mt2-giam-tag-tk">${esc(customSubLbl || 'GIẢM NGAY')}</div>` : ''}
+        ${showKey('main') ? `<div class="mt2-layer mt2-giam-main mt2-giam-main-tk">${esc(customMain || diffStr)}</div>` : ''}
+        ${showKey('name') ? `<div class="mt2-layer mt2-gc-name mt2-gc3-name">${esc(tenSP)}</div>` : ''}`;
     }
 
     return `<div class="stk-container stk-slot-${size}">
@@ -426,6 +549,8 @@
     MWG_META,
     isMwgTemplate,
     getSuggestedSize,
+    getFieldDefs,
+    buildFieldsControlHtml,
     buildPickerHtml,
     buildMwgCardHtml,
     MWG_PRINT_CSS,

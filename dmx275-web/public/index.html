@@ -1609,6 +1609,7 @@
 
             <aside class="svct-ctrl-col">
               <button type="button" id="btn-svct-print" class="btn svct-btn-print">🖨️ In Ngay (A4)</button>
+              <div id="svct-fields-panel" class="svct-fields-panel"></div>
               <button type="button" id="btn-svct-fill-all" class="btn btn-primary btn-sm">📋 Áp dụng ô 1 → cả tờ</button>
               <button type="button" id="btn-svct-reset" class="btn btn-ghost btn-sm">↺ Đặt lại nội dung mẫu</button>
               <div class="svct-guide">
@@ -2750,18 +2751,7 @@
               <div id="stk-tpl-picker" class="stk-tpl-picker"></div>
             </div>
 
-            <div id="stk-mwg-extra-fields" class="stk-mwg-extra hidden">
-              <div class="stk-cfg-two-col">
-                <div class="field" style="margin:0">
-                  <label for="stk-cfg-applyDate">Thời gian áp dụng</label>
-                  <input id="stk-cfg-applyDate" type="text" placeholder="01.12 - 31.12" />
-                </div>
-                <div class="field" style="margin:0">
-                  <label for="stk-cfg-subNote">Ghi chú / Mệnh giá</label>
-                  <input id="stk-cfg-subNote" type="text" placeholder="Tùy chọn (VD: 500.000đ, 2 NĂM)" />
-                </div>
-              </div>
-            </div>
+            <div id="stk-mwg-extra-fields" class="stk-mwg-extra hidden"></div>
 
             <div class="field" style="margin:0">
               <label>Kích thước trang in (A4)</label>
@@ -2793,7 +2783,10 @@
             </div>
 
             <div class="stk-cfg-checks">
+              <label class="stk-radio-opt"><input type="checkbox" id="stk-cfg-showTitle" checked /> <span>Hiện tiêu đề</span></label>
               <label class="stk-radio-opt"><input type="checkbox" id="stk-cfg-showOriginal" checked /> <span>Hiện giá gốc</span></label>
+              <label class="stk-radio-opt"><input type="checkbox" id="stk-cfg-showProductName" checked /> <span>Hiện tên SP</span></label>
+              <label class="stk-radio-opt"><input type="checkbox" id="stk-cfg-showBarcode" checked /> <span>Hiện mã vạch</span></label>
               <label class="stk-radio-opt">
                 <input type="checkbox" id="stk-cfg-filterDiscount" />
                 <span>Ẩn nếu giảm dưới</span>
