@@ -330,6 +330,7 @@ async function ensureScanJobsTable(db) {
     ),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_dmx_scan_jobs_status ON dmx_scan_jobs(status, ngay_tao ASC)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_dmx_scan_jobs_user_unread ON dmx_scan_jobs(nguoi_dung_id, da_xem, status, ngay_cap_nhat DESC)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_dmx_scan_jobs_user_status ON dmx_scan_jobs(nguoi_dung_id, status)"),
   ]);
   scanJobsTableEnsured = true;
 }
@@ -1359,6 +1360,8 @@ async function ensureAiReportJobsTable(db) {
     db.prepare("CREATE INDEX IF NOT EXISTS idx_dmx_ai_jobs_status ON dmx_ai_report_jobs(status, ngay_tao ASC)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_dmx_ai_jobs_store ON dmx_ai_report_jobs(nguoi_dung_id, sieu_thi_id, ngay, loai, ngay_cap_nhat DESC)"),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_dmx_ai_jobs_unread ON dmx_ai_report_jobs(nguoi_dung_id, da_xem, status, ngay_cap_nhat DESC)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_dmx_ai_jobs_unread_lookup ON dmx_ai_report_jobs(da_xem, loai, status, ngay_cap_nhat DESC)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_dmx_line_lich_gui_group_lookup ON dmx_line_lich_gui(line_group_id, nguoi_dung_id, dang_hoat_dong, ngay_cap_nhat DESC)"),
   ]);
   for (const colSql of [
     "ALTER TABLE dmx_ai_report_jobs ADD COLUMN requester_user_id TEXT NOT NULL DEFAULT ''",
@@ -2865,6 +2868,7 @@ async function donDuLieuTamHetHan(env) {
     const isoNow = new Date().toISOString();
     const expiredWindow = Date.now() - RATE_LIMIT_WINDOW_MS * 2;
     const fbThreadCutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const jobCutoff = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
     await env.DB.batch([
       env.DB.prepare("DELETE FROM dmx_line_ma_lien_ket WHERE het_han <= ?").bind(isoNow),
       env.DB.prepare("DELETE FROM dmx_line_ma_gan_nhom WHERE het_han <= ?").bind(isoNow),
@@ -2874,6 +2878,16 @@ async function donDuLieuTamHetHan(env) {
     await env.DB
       .prepare("DELETE FROM dmx_sk_lookup_logs WHERE ngay < ?")
       .bind(getVnDateYmdOffsetOA(-14))
+      .run()
+      .catch(() => null);
+    await env.DB
+      .prepare("DELETE FROM dmx_scan_jobs WHERE status IN ('done', 'error') AND ngay_cap_nhat < ?")
+      .bind(jobCutoff)
+      .run()
+      .catch(() => null);
+    await env.DB
+      .prepare("DELETE FROM dmx_ai_report_jobs WHERE status IN ('done', 'error') AND ngay_cap_nhat < ?")
+      .bind(jobCutoff)
       .run()
       .catch(() => null);
   } catch (error) {

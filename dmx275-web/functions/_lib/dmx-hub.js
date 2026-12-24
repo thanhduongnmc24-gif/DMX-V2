@@ -631,7 +631,7 @@ async function performWorkerBridgeSync(env, tenantId, isSuper, syncKey, syncFlag
              ten_sieu_thi = excluded.ten_sieu_thi,
              cai_dat = excluded.cai_dat,
              ngay_cap_nhat = excluded.ngay_cap_nhat
-           WHERE excluded.ngay_cap_nhat >= dmx_sieu_thi.ngay_cap_nhat`
+           WHERE excluded.ngay_cap_nhat > dmx_sieu_thi.ngay_cap_nhat`
         ).bind(st.id, ownerId, st.ma_sieu_thi || 'ST', st.ten_sieu_thi || 'Siêu thị', st.cai_dat || '{}', isoNow, st.ngay_cap_nhat || isoNow)
       );
 
@@ -644,14 +644,16 @@ async function performWorkerBridgeSync(env, tenantId, isSuper, syncKey, syncFlag
              ON CONFLICT(nguoi_dung_id, sieu_thi_id, ngay) DO UPDATE SET
                du_lieu = excluded.du_lieu,
                ngay_cap_nhat = excluded.ngay_cap_nhat
-             WHERE excluded.ngay_cap_nhat >= dmx_du_lieu_ngay.ngay_cap_nhat`
+             WHERE excluded.ngay_cap_nhat > dmx_du_lieu_ngay.ngay_cap_nhat`
           ).bind(crypto.randomUUID(), ownerId, st.id, dr.ngay, dr.du_lieu || '{}', isoNow, dr.ngay_cap_nhat || isoNow),
           env.DB.prepare(
             `INSERT INTO dmx_du_lieu_ngay_ver (nguoi_dung_id, sieu_thi_id, ngay, data_version, updated_by, ngay_cap_nhat)
              VALUES (?, ?, ?, ?, 'bridge', ?)
              ON CONFLICT(nguoi_dung_id, sieu_thi_id, ngay) DO UPDATE SET
                data_version = MAX(dmx_du_lieu_ngay_ver.data_version, excluded.data_version),
-               ngay_cap_nhat = excluded.ngay_cap_nhat`
+               ngay_cap_nhat = excluded.ngay_cap_nhat
+             WHERE excluded.data_version > dmx_du_lieu_ngay_ver.data_version
+                OR excluded.ngay_cap_nhat > dmx_du_lieu_ngay_ver.ngay_cap_nhat`
           ).bind(ownerId, st.id, dr.ngay, Number(dr.data_version || 1), dr.ngay_cap_nhat || isoNow)
         );
       }
@@ -787,7 +789,7 @@ export async function syncActiveStoreFromWorker(env, ctx, store, { force = false
     const stmts = [];
     const ownerId = String(data.store?.nguoi_dung_id || store.owner_user_id || '');
     if (data.store && ownerId) {
-      const storeWhere = force ? '' : ' AND ? >= ngay_cap_nhat';
+      const storeWhere = force ? '' : ' AND ? > ngay_cap_nhat';
       const storeBinds = [
         data.store.ma_sieu_thi || store.ma_sieu_thi,
         data.store.ten_sieu_thi || store.ten_sieu_thi,
@@ -815,7 +817,7 @@ export async function syncActiveStoreFromWorker(env, ctx, store, { force = false
     }
 
     const days = Array.isArray(data.days) ? data.days : [];
-    const dayUpdateClause = force ? '' : ' WHERE excluded.ngay_cap_nhat >= dmx_du_lieu_ngay.ngay_cap_nhat';
+    const dayUpdateClause = force ? '' : ' WHERE excluded.ngay_cap_nhat > dmx_du_lieu_ngay.ngay_cap_nhat';
     for (const dr of days) {
       if (!dr?.ngay) continue;
       stmts.push(
@@ -831,7 +833,8 @@ export async function syncActiveStoreFromWorker(env, ctx, store, { force = false
            VALUES (?, ?, ?, ?, 'bridge', ?)
            ON CONFLICT(nguoi_dung_id, sieu_thi_id, ngay) DO UPDATE SET
              data_version = MAX(dmx_du_lieu_ngay_ver.data_version, excluded.data_version),
-             ngay_cap_nhat = excluded.ngay_cap_nhat`
+             ngay_cap_nhat = excluded.ngay_cap_nhat
+           ${force ? '' : 'WHERE excluded.data_version > dmx_du_lieu_ngay_ver.data_version OR excluded.ngay_cap_nhat > dmx_du_lieu_ngay_ver.ngay_cap_nhat'}`
         ).bind(ownerId, store.id, dr.ngay, Number(dr.data_version || 1), dr.ngay_cap_nhat || isoNow)
       );
     }

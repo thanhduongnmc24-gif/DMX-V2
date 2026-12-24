@@ -146,6 +146,7 @@ CREATE TABLE IF NOT EXISTS dmx_line_lich_gui (
 );
 CREATE INDEX IF NOT EXISTS idx_dmx_line_lich_gui_user ON dmx_line_lich_gui(nguoi_dung_id, sieu_thi_id, gio);
 CREATE INDEX IF NOT EXISTS idx_dmx_line_lich_gui_active ON dmx_line_lich_gui(dang_hoat_dong, gio);
+CREATE INDEX IF NOT EXISTS idx_dmx_line_lich_gui_group_lookup ON dmx_line_lich_gui(line_group_id, nguoi_dung_id, dang_hoat_dong, ngay_cap_nhat DESC);
 
 -- 11. Metadata ảnh báo cáo trên R2 bucket `dmx-anh-bao-cao`
 CREATE TABLE IF NOT EXISTS dmx_line_anh_bao_cao (
@@ -269,6 +270,7 @@ CREATE TABLE IF NOT EXISTS dmx_scan_jobs (
 );
 CREATE INDEX IF NOT EXISTS idx_dmx_scan_jobs_status ON dmx_scan_jobs(status, ngay_tao ASC);
 CREATE INDEX IF NOT EXISTS idx_dmx_scan_jobs_user_unread ON dmx_scan_jobs(nguoi_dung_id, da_xem, status, ngay_cap_nhat DESC);
+CREATE INDEX IF NOT EXISTS idx_dmx_scan_jobs_user_status ON dmx_scan_jobs(nguoi_dung_id, status);
 
 -- ============================================================================
 -- PHẦN B: CÁC BẢNG CỔNG WEB 275 ĐA CỤM (GỘP CHUNG VÀO dmx-v2-db)
