@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v104-mobile-names-lock';
+const CACHE_NAME = 'dmx275-pwa-v108-fix-xls-parser';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -6,7 +6,8 @@ const APP_SHELL = [
   '/vendor/leaflet.css',
   '/vendor/leaflet.js',
   '/vendor/JsBarcode.code128.min.js',
-  '/vendor/xlsx.mini.min.js',
+  '/vendor/xlsx.full.min.js',
+  '/vendor/jsQR.min.js',
   '/dmx-hub-core.js',
   '/app.js',
   '/province-vtb.js',
@@ -18,6 +19,7 @@ const APP_SHELL = [
   '/quotation.js',
   '/contract-data.js',
   '/contract.js',
+  '/display-check.js',
   '/assets/logo-dmx.png',
   '/assets/logo-tgdd.jpg',
   '/manifest.json',

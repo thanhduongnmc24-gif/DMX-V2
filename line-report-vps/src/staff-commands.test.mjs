@@ -334,9 +334,13 @@ test("end-to-end scheduler.mjs isolates personal commands per sender via private
     assert.equal(run.status, 0, run.stderr);
 
     const res = JSON.parse((await readFile(output, "utf8")).trim());
-    // Không gửi bất kỳ số liệu nào ra nhóm công khai c-store275
-    assert.equal(res.sentTexts.some((m) => m.to === "c-store275"), false);
+    // Tuyệt đối KHÔNG gửi ảnh hay bất kỳ số liệu/MSNV/xếp hạng cá nhân nào ra nhóm công khai c-store275 (chỉ được phép gửi teaser hài hước không lộ số)
     assert.equal(res.sentImages.some((m) => m.to === "c-store275"), false);
+    const groupTeasers = res.sentTexts.filter((m) => m.to === "c-store275");
+    assert.ok(groupTeasers.length >= 1, "nhóm nhận được teaser hài hước xác nhận đã gửi mật thư riêng");
+    for (const gt of groupTeasers) {
+      assert.doesNotMatch(gt.text, /185,5|499,9|12,4|24939|116719|Quỳnh Nga/);
+    }
 
     // 1. Sơn nhận kết quả /dt của riêng mình
     const sonMsgs = res.sentTexts.filter((m) => m.to === "ub0000000000000000000000000000002");
@@ -1098,4 +1102,343 @@ test("end-to-end multi-supermarket lookup on Bot VPS returns ALL stores data & h
   } finally {
     if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
   }
+});
+
+test("VPS AI Truyền Lửa persists JSON anti-repeat history to disk, detects rank/subject deltas, and passes subject tiers to prompt", async () => {
+  const { mkdtempSync, readFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const {
+    generateStaffRankCheerMessage,
+    evaluateEmployeeStoreRank,
+    resetCheerHistoryCacheForTest,
+  } = await import("./staff-commands.mjs");
+
+  const tmpDir = mkdtempSync(join(tmpdir(), "dmx-cheer-test-"));
+  const histFile = join(tmpDir, "staff-cheer-history.json");
+  const prevEnv = process.env.DMX_CHEER_HISTORY_PATH;
+  process.env.DMX_CHEER_HISTORY_PATH = histFile;
+  resetCheerHistoryCacheForTest();
+
+  try {
+    const makeDataset = (dtTarget, ngay, giaDungTH) => ({
+      ngay,
+      tenSieuThi: "ĐMX 275 Quảng Ngãi",
+      caiDat: {
+        danhSachNhanVien: [
+          { maNV: "101", hoTen: "Trần A" },
+          { maNV: "102", hoTen: "Trần B" },
+          { maNV: "103", hoTen: "Trần C" },
+          { maNV: "104", hoTen: "Trần D" },
+          { maNV: "105", hoTen: "Trần E" },
+          { maNV: "106", hoTen: "Trần F" },
+          { maNV: "107", hoTen: "Trần G" },
+          { maNV: "108", hoTen: "Nguyễn Văn Minh" },
+        ],
+      },
+      duLieu: {
+        doanhThuNhanVien: [
+          { maNV: "101", hoTen: "Trần A", doanhThuQD: 200, soLuong: 20 },
+          { maNV: "102", hoTen: "Trần B", doanhThuQD: 180, soLuong: 18 },
+          { maNV: "103", hoTen: "Trần C", doanhThuQD: 160, soLuong: 16 },
+          { maNV: "104", hoTen: "Trần D", doanhThuQD: 140, soLuong: 14 },
+          { maNV: "105", hoTen: "Trần E", doanhThuQD: 120, soLuong: 12 },
+          { maNV: "106", hoTen: "Trần F", doanhThuQD: 100, soLuong: 10 },
+          { maNV: "107", hoTen: "Trần G", doanhThuQD: 80, soLuong: 8 },
+          { maNV: "108", hoTen: "Nguyễn Văn Minh", doanhThuQD: dtTarget, soLuong: 15 },
+        ],
+        danhSachThiDua: [
+          { tenNganhHang: "Máy lạnh", target: 80, loaiChiTieu: "DT" },
+          { tenNganhHang: "Gia dụng", target: 80, loaiChiTieu: "DT" },
+          { tenNganhHang: "Máy lọc nước", target: 80, loaiChiTieu: "DT" },
+        ],
+        thiDuaNhanVien: {
+          "Máy lạnh": { "108": 14 },
+          "Gia dụng": { "108": giaDungTH },
+          "Máy lọc nước": { "108": 2 },
+        },
+      },
+    });
+
+    const emp = { maNV: "108", hoTen: "Nguyễn Văn Minh" };
+    // Lần 1: đang ở Bottom (hạng 8/8, DT 50tr, Gia dụng 8.8/10 = 88% sắp cán đích)
+    const ds1 = makeDataset(50, "2026-12-20", 8.8);
+    const ev1 = evaluateEmployeeStoreRank(ds1, emp);
+    assert.equal(ev1.monManhNhat[0]?.ten, "Máy lạnh");
+    assert.equal(ev1.monGanDat[0]?.ten, "Gia dụng");
+    assert.equal(ev1.monYeuChiTiet[0]?.ten, "Máy lọc nước");
+
+    const capturedPrompts = [];
+    const mockFetch = async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      capturedPrompts.push(body.contents[0].parts[0].text);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: `Câu truyền lửa độc bản lần ${capturedPrompts.length} dành cho Minh cực hài hước! 🔥🚀` }],
+              },
+            },
+          ],
+        }),
+      };
+    };
+
+    const msg1 = await generateStaffRankCheerMessage({
+      employee: emp,
+      storeEntries: [{ dataset: ds1, employee: emp }],
+      geminiKeys: ["AIzaSyTestKey12345678901234567890"],
+      fetchImpl: mockFetch,
+    });
+    assert.match(msg1, /lần 1/);
+    assert.match(capturedPrompts[0], /Môn tủ \/ Sở trường.*Máy lạnh \(140%\)/);
+    assert.match(capturedPrompts[0], /Môn SẮP CÁN ĐÍCH.*Gia dụng \(88%/);
+    assert.match(capturedPrompts[0], /Môn đang ngủ quên.*Máy lọc nước \(20%\)/);
+
+    // Giả lập restart VPS: xóa cache RAM -> nạp lại từ file JSON trên đĩa
+    resetCheerHistoryCacheForTest();
+    const rawSaved = JSON.parse(readFileSync(histFile, "utf8"));
+    assert.ok(rawSaved.employees["108"], "Phải lưu lịch sử nhân viên 108 ra đĩa JSON");
+
+    // Lần 2: Minh nhảy vọt từ hạng 8 -> hạng 4 (thoát Bottom +4 bậc, Gia dụng đạt 100%)
+    const ds2 = makeDataset(150, "2026-12-21", 10.5);
+    const msg2 = await generateStaffRankCheerMessage({
+      employee: emp,
+      storeEntries: [{ dataset: ds2, employee: emp }],
+      geminiKeys: ["AIzaSyTestKey12345678901234567890"],
+      fetchImpl: mockFetch,
+    });
+    assert.match(msg2, /lần 2/);
+    assert.match(capturedPrompts[1], /VỪA THOÁT KHỎI NHÓM BOTTOM/);
+    assert.match(capturedPrompts[1], /\+4 bậc/);
+    assert.match(capturedPrompts[1], /CÁC CÂU ĐÃ GỬI TRƯỚC ĐÓ/);
+  } finally {
+    if (prevEnv === undefined) delete process.env.DMX_CHEER_HISTORY_PATH;
+    else process.env.DMX_CHEER_HISTORY_PATH = prevEnv;
+    resetCheerHistoryCacheForTest();
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("VPS AI Truyền Lửa cycles all 18 personas with ZERO repeats in 18 turns AND serves pre-warmed cheers instantly (0 fetch calls)", async () => {
+  const { mkdtempSync, readFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const {
+    generateStaffRankCheerMessage,
+    prewarmStoreStaffCheers,
+    resetCheerHistoryCacheForTest,
+  } = await import("./staff-commands.mjs");
+
+  const tmpDir = mkdtempSync(join(tmpdir(), "dmx-cheer-18-"));
+  const histFile = join(tmpDir, "staff-cheer-history.json");
+  const prevEnv = process.env.DMX_CHEER_HISTORY_PATH;
+  process.env.DMX_CHEER_HISTORY_PATH = histFile;
+  resetCheerHistoryCacheForTest();
+
+  try {
+    const ds = {
+      ngay: "2026-12-22",
+      tenSieuThi: "ĐMX 275 Quảng Ngãi",
+      caiDat: {
+        geminiApiKey: "AIzaSyTestKey12345678901234567890",
+        danhSachNhanVien: [
+          { maNV: "201", hoTen: "Lê Quốc Bảo" },
+          { maNV: "202", hoTen: "Phạm Thị Lan" },
+        ],
+      },
+      duLieu: {
+        doanhThuNhanVien: [
+          { maNV: "201", hoTen: "Lê Quốc Bảo", doanhThuQD: 210, soLuong: 18 },
+          { maNV: "202", hoTen: "Phạm Thị Lan", doanhThuQD: 120, soLuong: 11 },
+        ],
+      },
+    };
+    const emp = { maNV: "201", hoTen: "Lê Quốc Bảo" };
+
+    // 1. Test 18 lần gọi liên tiếp -> đủ 18 nhân vật khác nhau 100%, không lặp dù chỉ 1 lần
+    const seenStyles = [];
+    let callCount = 0;
+    const mockFetch = async (_url, opts) => {
+      callCount++;
+      const prompt = JSON.parse(opts.body).contents[0].parts[0].text;
+      const m = prompt.match(/Hóa thân theo phong cách hài hước:\s*(.+)/);
+      if (m) seenStyles.push(m[1].trim());
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: `Lời truyền lửa số ${callCount} siêu mặn cho Bảo! 🔥🚀` }] } }],
+        }),
+      };
+    };
+
+    for (let i = 0; i < 18; i++) {
+      await generateStaffRankCheerMessage({
+        employee: emp,
+        storeEntries: [{ dataset: ds, employee: emp }],
+        geminiKeys: ["AIzaSyTestKey12345678901234567890"],
+        fetchImpl: mockFetch,
+        usePreparedCache: false,
+        backgroundRefill: false,
+      });
+    }
+    assert.equal(seenStyles.length, 18);
+    assert.equal(new Set(seenStyles).size, 18, "18 lần liên tiếp phải ra đủ 18 phong cách nhân vật khác nhau");
+
+    // Lần 19: sang vòng mới, không được lặp ngay phong cách của lần 18
+    await generateStaffRankCheerMessage({
+      employee: emp,
+      storeEntries: [{ dataset: ds, employee: emp }],
+      geminiKeys: ["AIzaSyTestKey12345678901234567890"],
+      fetchImpl: mockFetch,
+      usePreparedCache: false,
+      backgroundRefill: false,
+    });
+    assert.notEqual(seenStyles[18], seenStyles[17], "Lần 19 không được lặp phong cách lần 18");
+
+    // 2. Test tiền sinh (prewarmStoreStaffCheers) -> khi NV gõ lệnh trả NGAY lập tức (0 lần gọi fetch)
+    const syncedBatches = [];
+    const preRes = await prewarmStoreStaffCheers({
+      dataset: ds,
+      delayMs: 0,
+      fetchImpl: mockFetch,
+      onBatchReady: async (b) => syncedBatches.push(...b),
+    });
+    assert.equal(preRes.preparedCount, 2, "Phải tiền sinh sẵn cho cả 2 NV");
+    assert.equal(syncedBatches.length, 2, "Phải xuất batch đồng bộ sang D1");
+
+    let liveFetchCalled = 0;
+    const guardFetch = async () => {
+      liveFetchCalled++;
+      throw new Error("Không được gọi live fetch khi đã có cache tiền sinh!");
+    };
+    const instantReply = await generateStaffRankCheerMessage({
+      employee: { maNV: "202", hoTen: "Phạm Thị Lan" },
+      storeEntries: [{ dataset: ds, employee: { maNV: "202", hoTen: "Phạm Thị Lan" } }],
+      geminiKeys: ["AIzaSyTestKey12345678901234567890"],
+      fetchImpl: guardFetch,
+      backgroundRefill: false,
+    });
+    assert.equal(liveFetchCalled, 0, "Phải trả ngay từ cache tiền sinh mà không gọi Gemini");
+    assert.match(instantReply, /Lời truyền lửa số/);
+
+    // Kiểm tra file JSON lưu đầy đủ styleIndices
+    const saved = JSON.parse(readFileSync(histFile, "utf8"));
+    assert.ok(saved.employees["202"]?.texts?.length >= 1);
+  } finally {
+    if (prevEnv === undefined) delete process.env.DMX_CHEER_HISTORY_PATH;
+    else process.env.DMX_CHEER_HISTORY_PATH = prevEnv;
+    resetCheerHistoryCacheForTest();
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("Turn 6: parseFunGroupCommand, colleague targeting (Tuấn -> Ánh), promo cooldown, and privacy-safe group buzz/shift fortune", async () => {
+  const {
+    parseFunGroupCommand,
+    resolveColleagueDisplayName,
+    generateFunGroupReply,
+    buildGroupPrivateSentTeaser,
+    maybeAppendFunCommandHint,
+    resetFunPromoCooldownForTest,
+    buildStoreShiftOpeningFortune,
+    detectAnonymousGroupBuzz,
+  } = await import("./staff-commands.mjs");
+
+  // 1. Parse commands (self + colleague + accented + unaccented + with/without slash)
+  assert.deepEqual(parseFunGroupCommand("boique"), { kind: "boique", targetRaw: "" });
+  assert.deepEqual(parseFunGroupCommand("/boique cho Ánh"), { kind: "boique", targetRaw: "Ánh" });
+  assert.deepEqual(parseFunGroupCommand("bói quẻ giúp @Ánh"), { kind: "boique", targetRaw: "Ánh" });
+  assert.deepEqual(parseFunGroupCommand("nhavia Ánh"), { kind: "nhavia", targetRaw: "Ánh" });
+  assert.deepEqual(parseFunGroupCommand("nhả vía cho Tuấn"), { kind: "nhavia", targetRaw: "Tuấn" });
+  assert.deepEqual(parseFunGroupCommand("quesieuthi"), { kind: "quesieuthi", targetRaw: "" });
+  assert.equal(parseFunGroupCommand("xin chào cả nhà"), null);
+
+  // 2. Resolve colleague name against store roster
+  const mockDataset = {
+    empty: false,
+    ngay: "2026-12-21",
+    tenSieuThi: "ĐMX 275",
+    caiDat: {
+      danhSachNhanVien: [
+        { maNV: "1001", hoTen: "Lê Minh Tuấn" },
+        { maNV: "1002", hoTen: "Nguyễn Ngọc Ánh" },
+      ],
+    },
+    duLieu: {
+      doanhThuRealtime: { doanhThuQuyDoi: 85, targetQuyDoi: 100 },
+      danhSachThiDua: [
+        { tenNganhHang: "Tivi", thucHien: 88, target: 100 },
+        { tenNganhHang: "Máy lạnh", thucHien: 72, target: 100 },
+        { tenNganhHang: "Tủ lạnh", thucHien: 105, target: 100 },
+      ],
+    },
+  };
+  assert.equal(resolveColleagueDisplayName("Ánh", mockDataset), "Ánh");
+  assert.equal(resolveColleagueDisplayName("ngoc anh", mockDataset), "ngoc anh");
+  assert.equal(resolveColleagueDisplayName("Nguyễn Ngọc Ánh", mockDataset), "Ánh");
+
+  // 3. Colleague fortune & blessing fallback mentions BOTH sender and target without leaking KPI
+  const boiReply = await generateFunGroupReply({
+    kind: "boique",
+    senderName: "Lê Minh Tuấn",
+    targetName: "Ánh",
+    storeLabel: "ĐMX 275",
+    geminiKeys: [],
+  });
+  assert.match(boiReply, /Tuấn/);
+  assert.match(boiReply, /Ánh/);
+  assert.doesNotMatch(boiReply, /1001|1002|Bottom|Top đầu/);
+
+  const viaReply = await generateFunGroupReply({
+    kind: "nhavia",
+    senderName: "Lê Minh Tuấn",
+    targetName: "Ánh",
+    storeLabel: "ĐMX 275",
+    geminiKeys: [],
+  });
+  assert.match(viaReply, /Tuấn/);
+  assert.match(viaReply, /Ánh/);
+  assert.doesNotMatch(viaReply, /1001|1002/);
+
+  // 4. Promo hint respects cooldown (never spams back-to-back)
+  resetFunPromoCooldownForTest();
+  const firstPromo = maybeAppendFunCommandHint("Tin 1", "grp-test-cooldown", { probability: 1, cooldownMs: 60_000 });
+  const secondPromo = maybeAppendFunCommandHint("Tin 2", "grp-test-cooldown", { probability: 1, cooldownMs: 60_000 });
+  assert.ok(firstPromo.includes("boique") || firstPromo.includes("nhavia"), "first message gets promo hint");
+  assert.equal(secondPromo, "Tin 2", "second message within cooldown MUST NOT include promo hint");
+
+  // 5. Group teaser hides all numbers
+  const teaser = buildGroupPrivateSentTeaser("Nguyễn Ngọc Ánh", { scopeKey: "grp-teaser" });
+  assert.match(teaser, /Ánh/);
+  assert.doesNotMatch(teaser, /1002|\d+,\d+tr/);
+
+  // 6. Daily store fortune has ZERO store data/percentages, returns same fortune within same day, and rotates 18 unique styles over 18 days
+  const seenFortunes = new Set();
+  const baseDay = new Date("2026-12-01T02:00:00Z");
+  const day1a = buildStoreShiftOpeningFortune({ dataset: mockDataset, storeLabel: "ĐMX 275", scopeKey: "grp-18cycle", now: baseDay });
+  const day1b = buildStoreShiftOpeningFortune({ dataset: mockDataset, storeLabel: "ĐMX 275", scopeKey: "grp-18cycle", now: new Date("2026-12-01T08:00:00Z") });
+  assert.equal(day1a, day1b, "same day must return the exact same 1 daily fortune");
+  assert.doesNotMatch(day1a, /88%|72%|Tivi \(|Máy lạnh \(|Tuấn|Ánh|1001|1002/, "must NOT contain any store competition numbers or staff names");
+  seenFortunes.add(day1a.split("\n")[1]);
+  for (let d = 1; d < 18; d++) {
+    const dt = new Date(baseDay.getTime() + d * 86400 * 1000);
+    const f = buildStoreShiftOpeningFortune({ dataset: mockDataset, storeLabel: "ĐMX 275", scopeKey: "grp-18cycle", now: dt });
+    assert.doesNotMatch(f, /88%|72%|Tivi \(|Máy lạnh \(/);
+    seenFortunes.add(f.split("\n")[1]);
+  }
+  assert.equal(seenFortunes.size, 18, "all 18 consecutive days must have 18 distinct comedy fortune styles");
+
+  // 7. Anonymous buzz NEVER fires target milestones (removed) and stays silent before 08:00 VN
+  const buzzState = {};
+  const earlyMorning = new Date("2026-12-22T00:07:00Z"); // 07:07 giờ VN
+  const openHours = new Date("2026-12-22T03:00:00Z"); // 10:00 giờ VN
+  const buzzEarly = detectAnonymousGroupBuzz({ dataset: mockDataset, storeKey: "u1:s1", storeLabel: "ĐMX 275", buzzState, now: earlyMorning });
+  assert.equal(buzzEarly.length, 0, "must not fire before 08:00 VN");
+  const buzzNoTarget = detectAnonymousGroupBuzz({ dataset: mockDataset, storeKey: "u1:s1", storeLabel: "ĐMX 275", buzzState, now: openHours });
+  assert.equal(buzzNoTarget.length, 0, "target milestones removed — must not fire 50%/80%/100% target messages");
 });

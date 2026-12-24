@@ -262,3 +262,20 @@ export async function vpsPushStaffIdsToAdminOA({ lineGroupId, nguoiDungId, sieuT
   });
   return { pushed: Boolean(data?.pushed), reason: String(data?.reason || "") };
 }
+
+export async function vpsSyncCheerCache(items = []) {
+  if (!Array.isArray(items) || items.length === 0) return { ok: true, count: 0 };
+  return vpsJsonRequest("/api/vps/cheer-cache", {
+    method: "POST",
+    body: { items },
+  });
+}
+
+export async function vpsRecordSkLookup(items = []) {
+  const list = Array.isArray(items) ? items : items ? [items] : [];
+  if (list.length === 0) return { ok: true, recorded: 0 };
+  return vpsJsonRequest("/api/vps/sk-lookup-log", {
+    method: "POST",
+    body: { items: list },
+  });
+}

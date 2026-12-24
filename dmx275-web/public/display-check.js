@@ -1,0 +1,1190 @@
+/* ============================================================================
+ * DMX275 — Kiểm tra hàng trưng bày (Upload tồn kho, Quét QR Camera, Lịch sử, Xuất Excel & Ảnh)
+ * Phân quyền:
+ *  - Admin / Quản trị viên: Upload file tồn kho Excel/CSV, đổi đợt, reset lượt quét, xóa đợt
+ *  - Nhân viên trở lên (user / manager / admin): Quét mã QR, đối chiếu, xem lịch sử, lọc, xuất Excel & Ảnh
+ *  - Khách (PG): Chặn hoàn toàn (cả menu lẫn API backend)
+ * ============================================================================ */
+(function () {
+  const core = window.DMX275Core;
+  if (!core) return;
+  const { state, $, escapeHtml, showToast, apiFetch, normSearchStr } = core;
+
+  const dcState = {
+    batches: [],
+    activeBatch: null,
+    items: [],
+    history: [],
+    counts: { total: 0, displayed: 0, missing: 0, total_qty: 0, displayed_qty: 0, missing_qty: 0, extra_scans: 0 },
+    canManage: false,
+    activeTab: 'missing', // 'missing' | 'displayed' | 'all' | 'history'
+    search: '',
+    loading: false,
+    uploading: false,
+    parsedUpload: null, // { items, filename, headerInfo }
+    // Scanner state
+    stream: null,
+    scanLoopId: null,
+    scanningActive: false,
+    torchOn: false,
+    barcodeDetector: null,
+    lastScanCode: '',
+    lastScanAt: 0,
+    scanBusy: false,
+    sessionScannedCount: 0,
+    // Export dropdown/modal state
+    exportMenuOpen: false,
+  };
+
+  function fmtTimeVN(ms) {
+    if (!ms) return '';
+    try {
+      const d = new Date(Number(ms));
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    } catch {
+      return '';
+    }
+  }
+
+  function fmtFullDateVN(ms) {
+    if (!ms) return '';
+    try {
+      const d = new Date(Number(ms));
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    } catch {
+      return '';
+    }
+  }
+
+  function normalizeHeaderVi(raw) {
+    return String(raw || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'd')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  }
+
+  function normalizeCode(raw) {
+    let s = String(raw ?? '').trim();
+    if (!s) return '';
+    if (/^\d+\.0+$/.test(s)) s = s.replace(/\.0+$/, '');
+    if (/^[\d\s]+$/.test(s)) s = s.replace(/\s+/g, '');
+    return s.toUpperCase();
+  }
+
+  function playScanFeedback(kind) {
+    try {
+      if (navigator.vibrate) {
+        if (kind === 'displayed') navigator.vibrate(70);
+        else if (kind === 'duplicate') navigator.vibrate([40, 60, 40]);
+        else navigator.vibrate([120, 60, 120]);
+      }
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      if (kind === 'displayed') {
+        osc.frequency.value = 1046; // crisp C6 beep
+        gain.gain.value = 0.08;
+        osc.start();
+        osc.stop(ctx.currentTime + 0.11);
+      } else if (kind === 'duplicate') {
+        osc.frequency.value = 660;
+        gain.gain.value = 0.07;
+        osc.start();
+        osc.stop(ctx.currentTime + 0.15);
+      } else {
+        osc.type = 'sawtooth';
+        osc.frequency.value = 260;
+        gain.gain.value = 0.07;
+        osc.start();
+        osc.stop(ctx.currentTime + 0.22);
+      }
+      osc.onended = () => { try { ctx.close(); } catch {} };
+    } catch {
+      // Audio feedback is optional
+    }
+  }
+
+  /* ==================== EXCEL PARSING (CLIENT-SIDE WITH BUNDLED XLSX) ==================== */
+
+  function parseHtmlTableToRows(htmlText) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(htmlText, 'text/html');
+    const trs = Array.from(doc.querySelectorAll('tr'));
+    return trs.map((tr) =>
+      Array.from(tr.querySelectorAll('th, td')).map((cell) => (cell.textContent || '').replace(/\s+/g, ' ').trim())
+    ).filter((r) => r.some((c) => c.length > 0));
+  }
+
+  function parseInventoryWorkbook(arrayBuffer, filename = '') {
+    let rows = [];
+    let sheetName = 'Sheet1';
+
+    // Detect MWG/ĐMX ERP HTML-table files saved with .xls extension
+    const headBytes = new Uint8Array(arrayBuffer.slice(0, 512));
+    const headText = new TextDecoder('utf-8', { fatal: false }).decode(headBytes).trim().toLowerCase();
+    const isHtmlTable = headText.includes('<table') || headText.includes('<html') || headText.startsWith('<!doctype');
+
+    if (isHtmlTable) {
+      const fullText = new TextDecoder('utf-8', { fatal: false }).decode(arrayBuffer);
+      rows = parseHtmlTableToRows(fullText);
+      sheetName = 'HTML';
+    } else {
+      if (!window.XLSX) throw new Error('Chưa tải xong thư viện Excel (xlsx.full.min.js). Vui lòng làm mới trang.');
+      let wb;
+      const isCsv = /\.csv$/i.test(filename);
+      if (isCsv) {
+        const csvText = new TextDecoder('utf-8', { fatal: false }).decode(arrayBuffer);
+        wb = window.XLSX.read(csvText, { type: 'string', raw: false });
+      } else {
+        wb = window.XLSX.read(new Uint8Array(arrayBuffer), { type: 'array', raw: false });
+      }
+      const firstSheetName = wb.SheetNames[0];
+      if (!firstSheetName) throw new Error('File Excel không có sheet nào.');
+      sheetName = firstSheetName;
+      const sheet = wb.Sheets[firstSheetName];
+      rows = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: false });
+    }
+
+    if (!rows.length) throw new Error('File Excel trống.');
+
+    // Auto-detect header row in first 12 rows (handles files with leading column like `| 0 | Mã sản phẩm | Tên sản phẩm | Số lượng |`)
+    let headerIdx = -1;
+    let colCode = -1;
+    let colName = -1;
+    let colQty = -1;
+
+    for (let r = 0; r < Math.min(12, rows.length); r++) {
+      const row = rows[r] || [];
+      let foundCode = -1;
+      let foundName = -1;
+      let foundQty = -1;
+      for (let c = 0; c < row.length; c++) {
+        const h = normalizeHeaderVi(row[c]);
+        if (!h) continue;
+        if (foundCode === -1 && (h.includes('ma san pham') || h === 'ma sp' || h === 'barcode' || h === 'sku' || h === 'code' || h === 'ma hang')) {
+          foundCode = c;
+        } else if (foundName === -1 && (h.includes('ten san pham') || h === 'ten sp' || h === 'san pham' || h === 'ten hang' || h === 'name' || h === 'model')) {
+          foundName = c;
+        } else if (foundQty === -1 && (h.includes('so luong') || h === 'sl' || h === 'ton' || h === 'qty' || h === 'sl ton')) {
+          foundQty = c;
+        }
+      }
+      if (foundCode !== -1 && foundName !== -1) {
+        headerIdx = r;
+        colCode = foundCode;
+        colName = foundName;
+        colQty = foundQty;
+        break;
+      }
+    }
+
+    // Fallback: inspect data columns if no explicit header matched
+    if (headerIdx === -1) {
+      headerIdx = 0;
+      const sampleRow = rows[1] || rows[0] || [];
+      if (sampleRow.length >= 4 && /^\d{8,20}$/.test(normalizeCode(sampleRow[1]))) {
+        colCode = 1; colName = 2; colQty = 3;
+      } else {
+        colCode = 0; colName = 1; colQty = 2;
+      }
+    }
+
+    const itemsMap = new Map();
+    for (let r = headerIdx + 1; r < rows.length; r++) {
+      const row = rows[r] || [];
+      const code = normalizeCode(row[colCode]);
+      if (!code || code.length < 4) continue;
+      // Skip accidental total/summary rows
+      const normCode = normalizeHeaderVi(code);
+      if (normCode === 'tong' || normCode === 'total' || normCode.includes('ma san pham')) continue;
+
+      const name = String(row[colName] ?? '').replace(/\s+/g, ' ').trim();
+      let qty = 1;
+      if (colQty !== -1 && row[colQty] !== '' && row[colQty] !== null && row[colQty] !== undefined) {
+        const parsedQty = Number(String(row[colQty]).replace(/[^\d.,-]/g, '').replace(/,/g, '.'));
+        if (Number.isFinite(parsedQty) && parsedQty >= 0) qty = parsedQty;
+      }
+
+      if (itemsMap.has(code)) {
+        const ex = itemsMap.get(code);
+        ex.qty += qty;
+        if (!ex.name && name) ex.name = name;
+      } else {
+        itemsMap.set(code, { code, name: name || code, qty });
+      }
+    }
+
+    const items = Array.from(itemsMap.values());
+    if (!items.length) {
+      throw new Error('Không đọc được dòng sản phẩm nào. Vui lòng kiểm tra cột "Mã sản phẩm" và "Tên sản phẩm".');
+    }
+    return {
+      items,
+      sheetName,
+      totalQty: items.reduce((s, it) => s + Number(it.qty || 1), 0),
+    };
+  }
+
+  /* ==================== API CALLS ==================== */
+
+  async function loadDisplayCheck(batchId = null) {
+    dcState.loading = true;
+    renderHeaderAndStats();
+    try {
+      const q = batchId ? `?batch_id=${encodeURIComponent(batchId)}` : '';
+      const data = await apiFetch(`/api/display-check${q}`);
+      dcState.batches = data.batches || [];
+      dcState.activeBatch = data.active_batch || null;
+      dcState.items = data.items || [];
+      dcState.history = data.history || [];
+      dcState.counts = data.counts || { total: 0, displayed: 0, missing: 0, total_qty: 0, displayed_qty: 0, missing_qty: 0, extra_scans: 0 };
+      dcState.canManage = Boolean(data.can_manage);
+    } catch (err) {
+      showToast(err.message || 'Không tải được dữ liệu kiểm tra hàng trưng bày.', true);
+    } finally {
+      dcState.loading = false;
+      renderAll();
+    }
+  }
+
+  async function uploadParsedBatch() {
+    if (!dcState.parsedUpload || !dcState.parsedUpload.items?.length) {
+      showToast('Vui lòng chọn file tồn kho Excel/CSV trước.', true);
+      return;
+    }
+    const titleInput = $('dc-batch-title');
+    const title = (titleInput?.value || '').trim();
+    dcState.uploading = true;
+    const btn = $('btn-dc-upload-save');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang lưu lên máy chủ...'; }
+    try {
+      const res = await apiFetch('/api/display-check', {
+        method: 'POST',
+        body: JSON.stringify({
+          title,
+          source_filename: dcState.parsedUpload.filename,
+          items: dcState.parsedUpload.items,
+        }),
+      });
+      dcState.parsedUpload = null;
+      const fileInp = $('dc-file-input');
+      if (fileInp) fileInp.value = '';
+      if (titleInput) titleInput.value = '';
+      const prev = $('dc-upload-preview');
+      if (prev) prev.classList.add('hidden');
+      showToast(`✅ Đã nạp ${res.total_items} mã sản phẩm (${res.total_qty} SP)!`);
+      await loadDisplayCheck(res.batch_id);
+    } catch (err) {
+      showToast(err.message || 'Lỗi tải file tồn kho.', true);
+    } finally {
+      dcState.uploading = false;
+      if (btn) { btn.disabled = false; btn.textContent = '⬆️ Lưu danh sách kiểm tra'; }
+    }
+  }
+
+  async function submitScanCode(rawQr, action = 'scan', fromCamera = false) {
+    if (!dcState.activeBatch?.id) {
+      showToast('Chưa có file tồn kho nào để đối chiếu.', true);
+      return null;
+    }
+    const clean = String(rawQr || '').trim();
+    if (!clean) return null;
+
+    try {
+      const res = await apiFetch('/api/display-check/scan', {
+        method: 'POST',
+        body: JSON.stringify({
+          batch_id: dcState.activeBatch.id,
+          raw_qr: clean,
+          action,
+        }),
+      });
+
+      if (action === 'uncheck') {
+        playScanFeedback('duplicate');
+        showToast(`↩️ Đã bỏ đánh dấu mã ${res.product_code}`);
+      } else if (res.status === 'displayed') {
+        playScanFeedback('displayed');
+        dcState.sessionScannedCount += 1;
+        if (!fromCamera) showToast(`✅ Đã khớp: ${res.item?.name || res.item?.code}`);
+      } else if (res.status === 'duplicate') {
+        playScanFeedback('duplicate');
+        if (!fromCamera) showToast(`🔁 Đã quét rồi: ${res.item?.name || res.item?.code}`);
+      } else if (res.status === 'not_in_file') {
+        playScanFeedback('not_in_file');
+        if (!fromCamera) showToast(`⚠️ Mã ${res.product_code} không có trong file tồn kho!`, true);
+      }
+
+      updateLocalStateAfterScan(res, clean);
+      return res;
+    } catch (err) {
+      playScanFeedback('not_in_file');
+      showToast(err.message || 'Lỗi khi đối chiếu mã QR.', true);
+      return null;
+    }
+  }
+
+  function updateLocalStateAfterScan(res, rawQr) {
+    const now = Date.now();
+    const actorName = state.user?.display_name || state.user?.username || 'Nhân viên';
+
+    if (res.status === 'unchecked') {
+      const target = dcState.items.find((it) => it.code === res.product_code);
+      if (target && target.displayed) {
+        target.displayed = false;
+        target.scanned_by_name = '';
+        target.scanned_at = null;
+        dcState.counts.displayed = Math.max(0, dcState.counts.displayed - 1);
+        dcState.counts.missing += 1;
+        dcState.counts.displayed_qty = Math.max(0, dcState.counts.displayed_qty - Number(target.qty || 1));
+        dcState.counts.missing_qty += Number(target.qty || 1);
+      }
+      dcState.history.unshift({
+        id: `tmp-${now}`,
+        product_code: res.product_code,
+        product_name: res.product_name || '',
+        raw_qr: rawQr,
+        status: 'unchecked',
+        actor_name: actorName,
+        created_at: now,
+      });
+    } else if (res.status === 'displayed' && res.item) {
+      const target = dcState.items.find((it) => it.code === res.item.code);
+      if (target && !target.displayed) {
+        target.displayed = true;
+        target.scanned_by_name = res.item.scanned_by_name || actorName;
+        target.scanned_at = res.item.scanned_at || now;
+        dcState.counts.displayed += 1;
+        dcState.counts.missing = Math.max(0, dcState.counts.missing - 1);
+        dcState.counts.displayed_qty += Number(target.qty || 1);
+        dcState.counts.missing_qty = Math.max(0, dcState.counts.missing_qty - Number(target.qty || 1));
+      }
+      dcState.history.unshift({
+        id: `tmp-${now}`,
+        product_code: res.item.code,
+        product_name: res.item.name,
+        raw_qr: rawQr,
+        status: 'displayed',
+        actor_name: actorName,
+        created_at: now,
+      });
+    } else if (res.status === 'duplicate' && res.item) {
+      dcState.history.unshift({
+        id: `tmp-${now}`,
+        product_code: res.item.code,
+        product_name: res.item.name,
+        raw_qr: rawQr,
+        status: 'duplicate',
+        actor_name: actorName,
+        created_at: now,
+      });
+    } else if (res.status === 'not_in_file') {
+      dcState.counts.extra_scans += 1;
+      dcState.history.unshift({
+        id: `tmp-${now}`,
+        product_code: res.product_code,
+        product_name: '',
+        raw_qr: rawQr,
+        status: 'not_in_file',
+        actor_name: actorName,
+        created_at: now,
+      });
+    }
+
+    renderAll();
+    updateScannerOverlayCounter();
+  }
+
+  /* ==================== LIVE CAMERA QR SCANNER (BarcodeDetector + jsQR) ==================== */
+
+  function updateScannerOverlayCounter() {
+    const el = $('dc-scan-counter');
+    if (el) {
+      el.textContent = `Đã trưng bày: ${dcState.counts.displayed}/${dcState.counts.total} • Phiên này: +${dcState.sessionScannedCount}`;
+    }
+  }
+
+  function showScannerBanner(kind, title, sub) {
+    const banner = $('dc-scan-result');
+    if (!banner) return;
+    banner.className = `dc-scan-result ${kind}`;
+    banner.innerHTML = `<div class="dc-scan-res-title">${escapeHtml(title)}</div><div class="dc-scan-res-sub">${escapeHtml(sub || '')}</div>`;
+    banner.classList.remove('hidden');
+  }
+
+  async function openScannerModal() {
+    if (!dcState.activeBatch?.id) {
+      showToast('Admin/Quản trị viên chưa tải file tồn kho kiểm tra.', true);
+      return;
+    }
+    const modal = $('dc-scanner-modal');
+    if (!modal) return;
+    modal.classList.remove('hidden');
+    dcState.sessionScannedCount = 0;
+    dcState.lastScanCode = '';
+    dcState.lastScanAt = 0;
+    dcState.torchOn = false;
+    updateScannerOverlayCounter();
+    showScannerBanner('idle', 'Đưa mã QR trên tem giá vàng vào khung hình', 'Hỗ trợ cả iPhone Safari, Android & chọn ảnh tem QR');
+
+    const statusEl = $('dc-scan-status');
+    if (statusEl) statusEl.textContent = 'Đang mở camera...';
+
+    if ('BarcodeDetector' in window) {
+      try {
+        dcState.barcodeDetector = new window.BarcodeDetector({
+          formats: ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39'],
+        });
+      } catch {
+        dcState.barcodeDetector = null;
+      }
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (statusEl) statusEl.textContent = 'Trình duyệt không hỗ trợ camera trực tiếp. Hãy bấm "Chọn ảnh tem QR" bên dưới.';
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: false,
+      });
+      dcState.stream = stream;
+      const video = $('dc-scan-video');
+      if (video) {
+        video.srcObject = stream;
+        video.setAttribute('playsinline', 'true');
+        await video.play();
+      }
+      if (statusEl) statusEl.textContent = 'Camera sẵn sàng — đưa mã QR vào giữa khung.';
+
+      // Check torch capability
+      const track = stream.getVideoTracks()[0];
+      const caps = track?.getCapabilities ? track.getCapabilities() : {};
+      $('btn-dc-torch')?.classList.toggle('hidden', !caps.torch);
+
+      dcState.scanningActive = true;
+      runScanLoop();
+    } catch (err) {
+      if (statusEl) {
+        statusEl.textContent = 'Không mở được camera (cần cấp quyền Camera trên HTTPS). Bạn có thể bấm "Chọn ảnh tem QR" bên dưới.';
+      }
+      console.warn('Camera error:', err);
+    }
+  }
+
+  function closeScannerModal() {
+    dcState.scanningActive = false;
+    if (dcState.scanLoopId) {
+      cancelAnimationFrame(dcState.scanLoopId);
+      dcState.scanLoopId = null;
+    }
+    if (dcState.stream) {
+      dcState.stream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+      dcState.stream = null;
+    }
+    const video = $('dc-scan-video');
+    if (video) video.srcObject = null;
+    $('dc-scanner-modal')?.classList.add('hidden');
+  }
+
+  async function toggleTorch() {
+    if (!dcState.stream) return;
+    const track = dcState.stream.getVideoTracks()[0];
+    if (!track?.applyConstraints) return;
+    dcState.torchOn = !dcState.torchOn;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: dcState.torchOn }] });
+      const btn = $('btn-dc-torch');
+      if (btn) btn.textContent = dcState.torchOn ? '🔦 Tắt đèn' : '🔦 Đèn pin';
+    } catch {
+      dcState.torchOn = false;
+    }
+  }
+
+  function runScanLoop() {
+    if (!dcState.scanningActive) return;
+    const video = $('dc-scan-video');
+    const canvas = $('dc-scan-canvas');
+    if (video && canvas && video.readyState >= 2 && !dcState.scanBusy) {
+      const vw = video.videoWidth || 0;
+      const vh = video.videoHeight || 0;
+      if (vw > 0 && vh > 0) {
+        decodeVideoFrame(video, canvas, vw, vh);
+      }
+    }
+    dcState.scanLoopId = requestAnimationFrame(() => setTimeout(runScanLoop, 160));
+  }
+
+  async function decodeVideoFrame(video, canvas, vw, vh) {
+    let rawValue = '';
+    // 1. Native BarcodeDetector (ultra fast on Android Chrome)
+    if (dcState.barcodeDetector) {
+      try {
+        const codes = await dcState.barcodeDetector.detect(video);
+        if (codes && codes.length > 0 && codes[0].rawValue) {
+          rawValue = String(codes[0].rawValue).trim();
+        }
+      } catch {
+        // fallback to jsQR
+      }
+    }
+
+    // 2. Bundled jsQR fallback (works on iPhone Safari & yellow ĐMX price tags!)
+    if (!rawValue && window.jsQR) {
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const maxDim = 640;
+      const scale = Math.min(1, maxDim / Math.max(vw, vh));
+      const dw = Math.round(vw * scale);
+      const dh = Math.round(vh * scale);
+      canvas.width = dw;
+      canvas.height = dh;
+      ctx.drawImage(video, 0, 0, dw, dh);
+      const imgData = ctx.getImageData(0, 0, dw, dh);
+      const hit = window.jsQR(imgData.data, dw, dh, { inversionAttempts: 'attemptBoth' });
+      if (hit && hit.data) {
+        rawValue = String(hit.data).trim();
+      }
+    }
+
+    if (!rawValue) return;
+    const now = Date.now();
+    if (rawValue === dcState.lastScanCode && now - dcState.lastScanAt < 2500) return;
+
+    dcState.lastScanCode = rawValue;
+    dcState.lastScanAt = now;
+    dcState.scanBusy = true;
+
+    const res = await submitScanCode(rawValue, 'scan', true);
+    if (res) {
+      if (res.status === 'displayed') {
+        showScannerBanner('ok', `✅ ĐÃ TRƯNG BÀY: ${res.item?.code}`, res.item?.name || '');
+      } else if (res.status === 'duplicate') {
+        showScannerBanner('dup', `🔁 QUÉT TRÙNG: ${res.item?.code}`, `${res.item?.name || ''} (Đã quét bởi ${res.item?.scanned_by_name || 'NV'})`);
+      } else {
+        showScannerBanner('err', `⚠️ KHÔNG CÓ TRONG FILE: ${res.product_code}`, 'Đã lưu vào lịch sử để kiểm tra lại.');
+      }
+    }
+    dcState.scanBusy = false;
+  }
+
+  async function decodePhotoFileForQr(file) {
+    if (!file) return;
+    try {
+      const url = URL.createObjectURL(file);
+      const img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = reject;
+        i.src = url;
+      });
+      URL.revokeObjectURL(url);
+
+      let rawValue = '';
+      if (dcState.barcodeDetector) {
+        try {
+          const hits = await dcState.barcodeDetector.detect(img);
+          if (hits?.length && hits[0].rawValue) rawValue = String(hits[0].rawValue).trim();
+        } catch {}
+      }
+      if (!rawValue && window.jsQR) {
+        const canvas = document.createElement('canvas');
+        const maxDim = 1280;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const hit = window.jsQR(data.data, canvas.width, canvas.height, { inversionAttempts: 'attemptBoth' });
+        if (hit?.data) rawValue = String(hit.data).trim();
+      }
+
+      if (!rawValue) {
+        showScannerBanner('err', 'Không đọc được mã QR từ ảnh', 'Hãy chụp rõ nét & thẳng góc mã QR trên tem giá vàng.');
+        showToast('Không tìm thấy mã QR trong ảnh này.', true);
+        return;
+      }
+
+      const res = await submitScanCode(rawValue, 'scan', true);
+      if (res?.status === 'displayed') {
+        showScannerBanner('ok', `✅ ĐÃ TRƯNG BÀY: ${res.item?.code}`, res.item?.name || '');
+      } else if (res?.status === 'duplicate') {
+        showScannerBanner('dup', `🔁 QUÉT TRÙNG: ${res.item?.code}`, res.item?.name || '');
+      } else if (res) {
+        showScannerBanner('err', `⚠️ KHÔNG CÓ TRONG FILE: ${res.product_code}`, 'Đã ghi nhận vào lịch sử.');
+      }
+    } catch {
+      showToast('Không đọc được ảnh đã chọn.', true);
+    }
+  }
+
+  /* ==================== EXPORT EXCEL (.xlsx) ==================== */
+
+  function exportExcel(kind) {
+    if (!window.XLSX) {
+      showToast('Chưa tải xong thư viện Excel.', true);
+      return;
+    }
+    if (!dcState.activeBatch) {
+      showToast('Chưa có dữ liệu để xuất.', true);
+      return;
+    }
+    const wb = window.XLSX.utils.book_new();
+    const safeTitle = (dcState.activeBatch.title || 'TrungBay').replace(/[^\w\u00C0-\u024F\s-]/g, '').trim().slice(0, 32) || 'TrungBay';
+    const d = new Date();
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+
+    const buildItemSheet = (rows, statusText) => {
+      const aoa = [['STT', 'Mã sản phẩm', 'Tên sản phẩm', 'SL', 'Trạng thái', 'Người quét', 'Thời gian quét']];
+      rows.forEach((it, idx) => {
+        aoa.push([
+          idx + 1,
+          it.code,
+          it.name,
+          it.qty,
+          statusText || (it.displayed ? 'Đã trưng bày' : 'Chưa trưng bày'),
+          it.scanned_by_name || '',
+          it.scanned_at ? fmtFullDateVN(it.scanned_at) : '',
+        ]);
+      });
+      const ws = window.XLSX.utils.aoa_to_sheet(aoa);
+      ws['!cols'] = [{ wch: 6 }, { wch: 16 }, { wch: 48 }, { wch: 6 }, { wch: 16 }, { wch: 18 }, { wch: 20 }];
+      return ws;
+    };
+
+    const buildHistorySheet = () => {
+      const aoa = [['STT', 'Thời gian', 'Mã quét', 'Tên sản phẩm', 'Kết quả', 'Người thực hiện', 'Nội dung QR gốc']];
+      dcState.history.forEach((h, idx) => {
+        const label = h.status === 'displayed' ? 'Đã khớp - Đã TB'
+          : h.status === 'duplicate' ? 'Quét trùng'
+          : h.status === 'unchecked' ? 'Bỏ đánh dấu'
+          : 'Không có trong file';
+        aoa.push([idx + 1, fmtFullDateVN(h.created_at), h.product_code, h.product_name || '', label, h.actor_name || '', h.raw_qr || '']);
+      });
+      const ws = window.XLSX.utils.aoa_to_sheet(aoa);
+      ws['!cols'] = [{ wch: 6 }, { wch: 20 }, { wch: 16 }, { wch: 44 }, { wch: 20 }, { wch: 18 }, { wch: 24 }];
+      return ws;
+    };
+
+    let filename = '';
+    if (kind === 'missing') {
+      const rows = dcState.items.filter((i) => !i.displayed);
+      window.XLSX.utils.book_append_sheet(wb, buildItemSheet(rows, 'Chưa trưng bày'), 'Chua trung bay');
+      filename = `ChuaTrungBay_${safeTitle}_${stamp}.xlsx`;
+    } else if (kind === 'displayed') {
+      const rows = dcState.items.filter((i) => i.displayed);
+      window.XLSX.utils.book_append_sheet(wb, buildItemSheet(rows, 'Đã trưng bày'), 'Da trung bay');
+      filename = `DaTrungBay_${safeTitle}_${stamp}.xlsx`;
+    } else if (kind === 'history') {
+      window.XLSX.utils.book_append_sheet(wb, buildHistorySheet(), 'Lich su quet');
+      filename = `LichSuQuetQR_${safeTitle}_${stamp}.xlsx`;
+    } else {
+      window.XLSX.utils.book_append_sheet(wb, buildItemSheet(dcState.items), 'Tat ca');
+      window.XLSX.utils.book_append_sheet(wb, buildItemSheet(dcState.items.filter((i) => !i.displayed), 'Chưa trưng bày'), 'Chua trung bay');
+      window.XLSX.utils.book_append_sheet(wb, buildItemSheet(dcState.items.filter((i) => i.displayed), 'Đã trưng bày'), 'Da trung bay');
+      window.XLSX.utils.book_append_sheet(wb, buildHistorySheet(), 'Lich su quet');
+      filename = `KiemTraTrungBay_${safeTitle}_${stamp}.xlsx`;
+    }
+
+    window.XLSX.writeFile(wb, filename);
+    showToast(`📊 Đã xuất file Excel: ${filename}`);
+  }
+
+  /* ==================== EXPORT PNG IMAGES BY CATEGORY ==================== */
+
+  function truncateCanvasText(ctx, text, maxWidth) {
+    const s = String(text || '');
+    if (ctx.measureText(s).width <= maxWidth) return s;
+    let out = s;
+    while (out.length > 3 && ctx.measureText(out + '…').width > maxWidth) {
+      out = out.slice(0, -1);
+    }
+    return out + '…';
+  }
+
+  async function exportCategoryImage(kind) {
+    if (!dcState.activeBatch) {
+      showToast('Chưa có dữ liệu để xuất ảnh.', true);
+      return;
+    }
+    const rows = kind === 'missing'
+      ? dcState.items.filter((i) => !i.displayed)
+      : kind === 'displayed'
+        ? dcState.items.filter((i) => i.displayed)
+        : dcState.items;
+
+    const titleMap = {
+      missing: 'DANH SÁCH CHƯA TRƯNG BÀY',
+      displayed: 'DANH SÁCH ĐÃ TRƯNG BÀY',
+      all: 'TỔNG HỢP KIỂM TRA TRƯNG BÀY',
+    };
+    const accentMap = {
+      missing: '#DC2626',
+      displayed: '#15803D',
+      all: '#1659E8',
+    };
+
+    const MAX_ROWS_PER_IMG = 65;
+    const drawRows = rows.slice(0, MAX_ROWS_PER_IMG);
+    const extraCount = Math.max(0, rows.length - drawRows.length);
+
+    const W = 1120;
+    const rowH = 38;
+    const headerH = 185;
+    const tableHeadH = 42;
+    const footerH = extraCount > 0 ? 78 : 54;
+    const H = headerH + tableHeadH + Math.max(1, drawRows.length) * rowH + footerH;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    // Background
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(0, 0, W, H);
+
+    // Header gradient bar
+    const grad = ctx.createLinearGradient(0, 0, W, 0);
+    grad.addColorStop(0, accentMap[kind] || '#1659E8');
+    grad.addColorStop(1, '#0F172A');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, 102);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '800 30px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillText(titleMap[kind] || 'KIỂM TRA HÀNG TRƯNG BÀY', 32, 48);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.88)';
+    ctx.font = '600 17px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillText(`Đợt: ${dcState.activeBatch.title}  •  Xuất lúc: ${fmtFullDateVN(Date.now())}`, 32, 80);
+
+    // KPI Cards
+    const pct = dcState.counts.total > 0 ? ((dcState.counts.displayed * 100) / dcState.counts.total).toFixed(1) : '0.0';
+    const kpis = [
+      { label: 'TỔNG MÃ', val: String(dcState.counts.total), color: '#1E293B' },
+      { label: 'ĐÃ TRƯNG BÀY', val: String(dcState.counts.displayed), color: '#15803D' },
+      { label: 'CHƯA TRƯNG BÀY', val: String(dcState.counts.missing), color: '#DC2626' },
+      { label: 'TỶ LỆ HT', val: `${pct}%`, color: '#1659E8' },
+    ];
+    const cardW = (W - 64 - 36) / 4;
+    kpis.forEach((k, i) => {
+      const x = 32 + i * (cardW + 12);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(x, 114, cardW, 60);
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x, 114, cardW, 60);
+      ctx.fillStyle = '#64748B';
+      ctx.font = '700 12px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.fillText(k.label, x + 14, 136);
+      ctx.fillStyle = k.color;
+      ctx.font = '800 24px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.fillText(k.val, x + 14, 164);
+    });
+
+    // Table header
+    const ty = headerH;
+    ctx.fillStyle = '#1E3A8A';
+    ctx.fillRect(24, ty, W - 48, tableHeadH);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 15px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillText('#', 38, ty + 27);
+    ctx.fillText('Mã SP', 86, ty + 27);
+    ctx.fillText('Tên sản phẩm', 250, ty + 27);
+    ctx.fillText('SL', 775, ty + 27);
+    ctx.fillText('Trạng thái', 835, ty + 27);
+    ctx.fillText('Người quét', 965, ty + 27);
+
+    // Rows
+    if (!drawRows.length) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(24, ty + tableHeadH, W - 48, rowH);
+      ctx.fillStyle = '#64748B';
+      ctx.font = '600 16px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.fillText('Không có sản phẩm nào trong nhóm này.', 40, ty + tableHeadH + 25);
+    } else {
+      drawRows.forEach((it, idx) => {
+        const y = ty + tableHeadH + idx * rowH;
+        ctx.fillStyle = idx % 2 === 0 ? '#FFFFFF' : '#F1F5F9';
+        ctx.fillRect(24, y, W - 48, rowH);
+        ctx.strokeStyle = '#E2E8F0';
+        ctx.beginPath();
+        ctx.moveTo(24, y + rowH);
+        ctx.lineTo(W - 24, y + rowH);
+        ctx.stroke();
+
+        ctx.fillStyle = '#475569';
+        ctx.font = '600 14px "Be Vietnam Pro", Arial, sans-serif';
+        ctx.fillText(String(idx + 1), 38, y + 24);
+
+        ctx.fillStyle = '#0F172A';
+        ctx.font = '700 14px monospace';
+        ctx.fillText(it.code, 86, y + 24);
+
+        ctx.font = '600 14px "Be Vietnam Pro", Arial, sans-serif';
+        ctx.fillText(truncateCanvasText(ctx, it.name, 505), 250, y + 24);
+
+        ctx.fillText(String(it.qty || 1), 778, y + 24);
+
+        ctx.fillStyle = it.displayed ? '#15803D' : '#DC2626';
+        ctx.font = '700 13px "Be Vietnam Pro", Arial, sans-serif';
+        ctx.fillText(it.displayed ? '✓ Đã TB' : '✕ Chưa TB', 835, y + 24);
+
+        ctx.fillStyle = '#475569';
+        ctx.font = '500 13px "Be Vietnam Pro", Arial, sans-serif';
+        ctx.fillText(truncateCanvasText(ctx, it.scanned_by_name || '-', 120), 965, y + 24);
+      });
+    }
+
+    // Footer
+    const fy = H - footerH + 26;
+    if (extraCount > 0) {
+      ctx.fillStyle = '#B45309';
+      ctx.font = '700 14px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.fillText(`* Hiển thị ${drawRows.length}/${rows.length} dòng đầu tiên. Vui lòng chọn "Xuất Excel" để xem đủ toàn bộ ${rows.length} mã.`, 32, fy);
+      ctx.fillStyle = '#64748B';
+      ctx.font = '600 13px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.fillText('DMX275 • Hệ thống Kiểm tra Hàng trưng bày QR', 32, fy + 26);
+    } else {
+      ctx.fillStyle = '#64748B';
+      ctx.font = '600 13px "Be Vietnam Pro", Arial, sans-serif';
+      ctx.fillText(`Tổng cộng ${rows.length} mã trong ảnh này  •  DMX275 Kiểm tra Hàng trưng bày QR`, 32, fy + 6);
+    }
+
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) {
+      showToast('Không tạo được ảnh PNG.', true);
+      return;
+    }
+    const fname = `TrungBay_${kind}_${Date.now()}.png`;
+    const file = new File([blob], fname, { type: 'image/png' });
+
+    // Trigger download
+    const a = document.createElement('a');
+    const objUrl = URL.createObjectURL(blob);
+    a.href = objUrl;
+    a.download = fname;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 3000);
+
+    // Also offer mobile share hint
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      showToast(`🖼️ Đã xuất ảnh (${drawRows.length}/${rows.length} mã)!`);
+    } else {
+      showToast(`🖼️ Đã tải ảnh: ${fname}`);
+    }
+  }
+
+  /* ==================== RENDER UI ==================== */
+
+  function renderAll() {
+    renderHeaderAndStats();
+    renderBatchAdminBar();
+    renderTable();
+  }
+
+  function renderHeaderAndStats() {
+    const sel = $('dc-batch-select');
+    if (sel) {
+      if (!dcState.batches.length) {
+        sel.innerHTML = '<option value="">-- Chưa có file tồn kho --</option>';
+      } else {
+        sel.innerHTML = dcState.batches
+          .map((b) => `<option value="${b.id}" ${dcState.activeBatch?.id === b.id ? 'selected' : ''}>${escapeHtml(b.title)} (${b.displayed_count}/${b.total_items})</option>`)
+          .join('');
+      }
+    }
+
+    const c = dcState.counts;
+    const pct = c.total > 0 ? Math.round((c.displayed * 1000) / c.total) / 10 : 0;
+    const setText = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+    setText('dc-kpi-total', String(c.total));
+    setText('dc-kpi-displayed', String(c.displayed));
+    setText('dc-kpi-missing', String(c.missing));
+    setText('dc-kpi-pct', `${pct}%`);
+    setText('dc-kpi-qty', `SL tồn: ${c.total_qty} • Đã TB: ${c.displayed_qty} • Thiếu: ${c.missing_qty}`);
+
+    const bar = $('dc-progress-fill');
+    if (bar) bar.style.width = `${Math.min(100, pct)}%`;
+
+    // Tab counts
+    setText('dc-tab-missing-cnt', String(c.missing));
+    setText('dc-tab-displayed-cnt', String(c.displayed));
+    setText('dc-tab-all-cnt', String(c.total));
+    setText('dc-tab-history-cnt', String(dcState.history.length));
+
+    document.querySelectorAll('.dc-tab-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === dcState.activeTab);
+    });
+  }
+
+  function renderBatchAdminBar() {
+    const card = $('dc-admin-card');
+    if (card) card.classList.toggle('hidden', !dcState.canManage);
+    const hasBatch = Boolean(dcState.activeBatch);
+    $('btn-dc-reset-scans')?.classList.toggle('hidden', !hasBatch || !dcState.canManage);
+    $('btn-dc-delete-batch')?.classList.toggle('hidden', !hasBatch || !dcState.canManage);
+  }
+
+  function renderTable() {
+    const wrap = $('dc-list-wrap');
+    if (!wrap) return;
+
+    if (dcState.loading) {
+      wrap.innerHTML = '<div class="empty-state">⏳ Đang tải danh sách kiểm tra hàng trưng bày...</div>';
+      return;
+    }
+
+    if (!dcState.activeBatch) {
+      wrap.innerHTML = `<div class="empty-state">Chưa có file tồn kho kiểm tra nào.${dcState.canManage ? '<br/>Admin / Quản trị viên hãy chọn file Excel ở khung phía trên để bắt đầu.' : '<br/>Vui lòng chờ Admin / Quản trị viên tải file tồn kho lên hệ thống.'}</div>`;
+      return;
+    }
+
+    const qNorm = normSearchStr(dcState.search || '');
+
+    if (dcState.activeTab === 'history') {
+      const hist = dcState.history.filter((h) => {
+        if (!qNorm) return true;
+        return normSearchStr(`${h.product_code} ${h.product_name} ${h.actor_name} ${h.raw_qr}`).includes(qNorm);
+      });
+      if (!hist.length) {
+        wrap.innerHTML = '<div class="empty-state">Chưa có lịch sử quét nào.</div>';
+        return;
+      }
+      wrap.innerHTML = hist
+        .map((h) => {
+          const meta = h.status === 'displayed'
+            ? { cls: 'ok', label: '✅ Đã khớp - Đã TB' }
+            : h.status === 'duplicate'
+              ? { cls: 'dup', label: '🔁 Quét trùng' }
+              : h.status === 'unchecked'
+                ? { cls: 'mute', label: '↩️ Bỏ đánh dấu' }
+                : { cls: 'err', label: '⚠️ Ngoài file' };
+          return `
+            <div class="dc-row dc-hist-row">
+              <div class="dc-row-main">
+                <div class="dc-row-top">
+                  <span class="dc-code">${escapeHtml(h.product_code)}</span>
+                  <span class="dc-badge ${meta.cls}">${meta.label}</span>
+                  <span class="dc-time">${escapeHtml(fmtTimeVN(h.created_at))}</span>
+                </div>
+                <div class="dc-name">${escapeHtml(h.product_name || 'Mã không có trong file tồn kho')}</div>
+                <div class="dc-meta">Thực hiện: <b>${escapeHtml(h.actor_name || '-')}</b>${h.raw_qr && h.raw_qr !== h.product_code ? ` • QR: ${escapeHtml(h.raw_qr.slice(0, 48))}` : ''}</div>
+              </div>
+            </div>`;
+        })
+        .join('');
+      return;
+    }
+
+    let rows = dcState.items;
+    if (dcState.activeTab === 'missing') rows = rows.filter((i) => !i.displayed);
+    else if (dcState.activeTab === 'displayed') rows = rows.filter((i) => i.displayed);
+
+    if (qNorm) {
+      rows = rows.filter((i) => normSearchStr(`${i.code} ${i.name}`).includes(qNorm));
+    }
+
+    if (!rows.length) {
+      wrap.innerHTML = dcState.activeTab === 'missing'
+        ? '<div class="empty-state">🎉 Tuyệt vời! Không còn mã nào chưa trưng bày khớp bộ lọc.</div>'
+        : '<div class="empty-state">Chưa có sản phẩm nào phù hợp.</div>';
+      return;
+    }
+
+    const cap = 250;
+    const sliced = rows.slice(0, cap);
+    const html = sliced
+      .map((it) => `
+        <div class="dc-row ${it.displayed ? 'is-displayed' : 'is-missing'}">
+          <div class="dc-row-main">
+            <div class="dc-row-top">
+              <span class="dc-code">${escapeHtml(it.code)}</span>
+              <span class="dc-qty">SL: ${escapeHtml(String(it.qty || 1))}</span>
+              <span class="dc-badge ${it.displayed ? 'ok' : 'err'}">${it.displayed ? '✓ Đã TB' : '✕ Chưa TB'}</span>
+            </div>
+            <div class="dc-name">${escapeHtml(it.name)}</div>
+            ${it.displayed ? `<div class="dc-meta">Quét bởi: <b>${escapeHtml(it.scanned_by_name || '-')}</b> • ${escapeHtml(fmtTimeVN(it.scanned_at))}</div>` : ''}
+          </div>
+          <div class="dc-row-actions">
+            ${it.displayed
+              ? `<button type="button" class="btn btn-ghost btn-xs dc-toggle-btn" data-code="${escapeHtml(it.code)}" data-action="uncheck" title="Bỏ đánh dấu">↩️</button>`
+              : `<button type="button" class="btn btn-primary btn-xs dc-toggle-btn" data-code="${escapeHtml(it.code)}" data-action="manual_check" title="Đánh dấu đã trưng bày">✓</button>`
+            }
+          </div>
+        </div>`)
+      .join('');
+
+    const moreHint = rows.length > cap
+      ? `<div class="muted" style="text-align:center;padding:10px;font-size:0.82rem">Đang hiện ${cap}/${rows.length} dòng đầu — dùng ô tìm kiếm hoặc Xuất Excel để xem toàn bộ.</div>`
+      : '';
+
+    wrap.innerHTML = html + moreHint;
+  }
+
+  /* ==================== EVENT BINDINGS ==================== */
+
+  function bindEvents() {
+    $('dc-file-input')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const buf = await file.arrayBuffer();
+        const parsed = parseInventoryWorkbook(buf, file.name);
+        dcState.parsedUpload = { ...parsed, filename: file.name };
+        const prev = $('dc-upload-preview');
+        if (prev) {
+          prev.textContent = `✅ Đã đọc "${file.name}" (sheet ${parsed.sheetName}): ${parsed.items.length} mã SP • Tổng SL ${parsed.totalQty}`;
+          prev.classList.remove('hidden');
+        }
+        const titleInp = $('dc-batch-title');
+        if (titleInp && !titleInp.value.trim()) {
+          titleInp.value = file.name.replace(/\.(xlsx?|csv)$/i, '');
+        }
+      } catch (err) {
+        dcState.parsedUpload = null;
+        showToast(err.message || 'Không đọc được file Excel.', true);
+      }
+    });
+
+    $('btn-dc-upload-save')?.addEventListener('click', uploadParsedBatch);
+
+    $('dc-batch-select')?.addEventListener('change', (e) => {
+      const id = Number(e.target.value || 0);
+      if (id > 0) loadDisplayCheck(id);
+    });
+
+    $('btn-dc-refresh')?.addEventListener('click', () => loadDisplayCheck(dcState.activeBatch?.id));
+
+    $('btn-dc-open-scanner')?.addEventListener('click', openScannerModal);
+    $('btn-dc-close-scanner')?.addEventListener('click', closeScannerModal);
+    $('dc-scanner-backdrop')?.addEventListener('click', closeScannerModal);
+    $('btn-dc-torch')?.addEventListener('click', toggleTorch);
+
+    $('dc-photo-qr-input')?.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (f) decodePhotoFileForQr(f);
+      e.target.value = '';
+    });
+
+    $('btn-dc-manual-check')?.addEventListener('click', async () => {
+      const inp = $('dc-manual-code');
+      const val = (inp?.value || '').trim();
+      if (!val) return;
+      await submitScanCode(val, 'scan', false);
+      if (inp) inp.value = '';
+    });
+
+    $('dc-manual-code')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        $('btn-dc-manual-check')?.click();
+      }
+    });
+
+    $('btn-dc-modal-manual-check')?.addEventListener('click', async () => {
+      const inp = $('dc-modal-manual-code');
+      const val = (inp?.value || '').trim();
+      if (!val) return;
+      const res = await submitScanCode(val, 'scan', true);
+      if (res?.status === 'displayed') showScannerBanner('ok', `✅ ĐÃ TRƯNG BÀY: ${res.item?.code}`, res.item?.name || '');
+      else if (res?.status === 'duplicate') showScannerBanner('dup', `🔁 QUÉT TRÙNG: ${res.item?.code}`, res.item?.name || '');
+      else if (res) showScannerBanner('err', `⚠️ KHÔNG CÓ TRONG FILE: ${res.product_code}`, 'Đã ghi vào lịch sử.');
+      if (inp) inp.value = '';
+    });
+
+    $('dc-search-input')?.addEventListener('input', (e) => {
+      dcState.search = e.target.value || '';
+      renderTable();
+    });
+
+    document.querySelectorAll('.dc-tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        dcState.activeTab = btn.dataset.tab || 'missing';
+        renderHeaderAndStats();
+        renderTable();
+      });
+    });
+
+    $('dc-list-wrap')?.addEventListener('click', async (e) => {
+      const btn = e.target.closest('.dc-toggle-btn');
+      if (!btn) return;
+      const code = btn.dataset.code;
+      const action = btn.dataset.action;
+      if (!code || !action) return;
+      await submitScanCode(code, action, false);
+    });
+
+    // Export Excel buttons
+    $('btn-dc-exp-xlsx-all')?.addEventListener('click', () => exportExcel('all'));
+    $('btn-dc-exp-xlsx-missing')?.addEventListener('click', () => exportExcel('missing'));
+    $('btn-dc-exp-xlsx-displayed')?.addEventListener('click', () => exportExcel('displayed'));
+    $('btn-dc-exp-xlsx-history')?.addEventListener('click', () => exportExcel('history'));
+
+    // Export PNG buttons
+    $('btn-dc-exp-img-missing')?.addEventListener('click', () => exportCategoryImage('missing'));
+    $('btn-dc-exp-img-displayed')?.addEventListener('click', () => exportCategoryImage('displayed'));
+    $('btn-dc-exp-img-all')?.addEventListener('click', () => exportCategoryImage('all'));
+
+    // Admin actions
+    $('btn-dc-reset-scans')?.addEventListener('click', async () => {
+      if (!dcState.activeBatch?.id) return;
+      if (!confirm(`Xóa toàn bộ lịch sử quét của đợt "${dcState.activeBatch.title}" để kiểm tra lại từ đầu?`)) return;
+      try {
+        await apiFetch('/api/display-check', {
+          method: 'PATCH',
+          body: JSON.stringify({ action: 'reset_scans', batch_id: dcState.activeBatch.id }),
+        });
+        showToast('Đã đặt lại lượt quét về 0.');
+        await loadDisplayCheck(dcState.activeBatch.id);
+      } catch (err) {
+        showToast(err.message || 'Lỗi đặt lại dữ liệu.', true);
+      }
+    });
+
+    $('btn-dc-delete-batch')?.addEventListener('click', async () => {
+      if (!dcState.activeBatch?.id) return;
+      if (!confirm(`Xóa hẳn file tồn kho "${dcState.activeBatch.title}" và toàn bộ lịch sử quét?`)) return;
+      try {
+        await apiFetch(`/api/display-check?id=${encodeURIComponent(dcState.activeBatch.id)}`, {
+          method: 'DELETE',
+        });
+        showToast('Đã xóa đợt kiểm tra.');
+        await loadDisplayCheck();
+      } catch (err) {
+        showToast(err.message || 'Lỗi xóa đợt kiểm tra.', true);
+      }
+    });
+  }
+
+  let eventsBound = false;
+  window.DMX275DisplayCheck = {
+    async openView() {
+      if (!eventsBound) {
+        bindEvents();
+        eventsBound = true;
+      }
+      await loadDisplayCheck(dcState.activeBatch?.id);
+    },
+    closeScanner: closeScannerModal,
+  };
+})();

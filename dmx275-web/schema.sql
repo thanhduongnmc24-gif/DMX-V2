@@ -451,3 +451,55 @@ CREATE INDEX IF NOT EXISTS idx_orders_tenant_created ON order_requests(tenant_id
 CREATE INDEX IF NOT EXISTS idx_orders_tenant_assignee ON order_requests(tenant_id, assignee_id, status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_dmx_catalog_norm ON dmx_product_catalog(search_norm);
 CREATE INDEX IF NOT EXISTS idx_dmx_catalog_cat ON dmx_product_catalog(category_id);
+
+-- Lịch sử chống lặp & theo dõi biến động hạng/chuỗi phong độ cho Góc AI Truyền Lửa (dùng chung LINE Bot OA & Web PWA)
+CREATE TABLE IF NOT EXISTS dmx_ai_cheer_history (
+  ma_nv TEXT PRIMARY KEY,
+  state_json TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT NOT NULL
+);
+
+-- Kiểm tra hàng trưng bày bằng quét mã QR (Bán hàng & Công cụ — cấp Nhân viên trở lên)
+CREATE TABLE IF NOT EXISTS display_check_batches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'dung',
+  title TEXT NOT NULL,
+  source_filename TEXT NOT NULL DEFAULT '',
+  total_items INTEGER NOT NULL DEFAULT 0,
+  total_qty INTEGER NOT NULL DEFAULT 0,
+  items_json TEXT NOT NULL DEFAULT '[]',
+  is_active INTEGER NOT NULL DEFAULT 1,
+  uploaded_by INTEGER,
+  uploaded_by_name TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS display_check_records (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'dung',
+  batch_id INTEGER NOT NULL,
+  product_code TEXT NOT NULL,
+  product_name TEXT NOT NULL DEFAULT '',
+  raw_qr TEXT NOT NULL DEFAULT '',
+  scanned_by INTEGER,
+  scanned_by_name TEXT NOT NULL DEFAULT '',
+  scanned_at INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  UNIQUE(tenant_id, batch_id, product_code)
+);
+CREATE TABLE IF NOT EXISTS display_check_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id TEXT NOT NULL DEFAULT 'dung',
+  batch_id INTEGER NOT NULL,
+  product_code TEXT NOT NULL,
+  product_name TEXT NOT NULL DEFAULT '',
+  raw_qr TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'displayed',
+  actor_id INTEGER,
+  actor_name TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_dc_batches_tenant ON display_check_batches(tenant_id, is_active DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_dc_records_batch ON display_check_records(tenant_id, batch_id);
+CREATE INDEX IF NOT EXISTS idx_dc_history_batch ON display_check_history(tenant_id, batch_id, created_at DESC, id DESC);

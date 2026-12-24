@@ -13,7 +13,8 @@
     shellPref: 'auto', // 'auto' | 'pc' | 'pwa'
     effectiveShell: 'pc', // 'pc' | 'pwa'
     activeTab: 'overview', // 'overview' | 'ocr' | 'competition' | 'staff' | 'my-card' | 'automation'
-    staffSubTab: 'ranking', // 'ranking' | 'health' | 'event'
+    staffSubTab: 'ranking', // 'ranking' | 'health' | 'event' | 'roster'
+    rosterSearch: '',
     compSubTab: 'store', // 'store' | 'vtb' | 'inventory'
     compViewStyle: 'table', // 'table' | 'cards' | 'groups'
     compFilter: 'all', // 'all' | 'pass' | 'fail'
@@ -69,6 +70,7 @@
   let aiSecretaryPollTimer = null;
   let morningPollTimer = null;
   const AI_SECRETARY_CACHE_PREFIX = 'dmx275_ai_secretary_v1:';
+  const AI_SECRETARY_SEEN_PREFIX = 'dmx275_ai_secretary_seen_v1:';
   const MORNING_SEEN_KEY = 'dmx275_morning_briefing_seen_v1';
 
   const el = (id) => document.getElementById(id);
@@ -370,6 +372,9 @@
     } finally {
       hubState.loading = false;
       renderHubWorkspace();
+      if (hubState.mode === 'staff_personal' && hubState.personalData?.ai_pending) {
+        fetchPersonalLiveAiCheer({ maNV: hubState.personalData.ma_nv || '', vibe: hubState.personalAiVibe || '' });
+      }
       scheduleAutoSecretaryAiIfNeeded();
       loadMorningBriefing({ force: false, silent: true });
       if (hubState.activeTab === 'automation') loadAutomationConfigs();
@@ -529,6 +534,50 @@
     }
   }
 
+  function getSecretaryAiSeenKey(storeId, ngay) {
+    return `${AI_SECRETARY_SEEN_PREFIX}${storeId || 'default'}:${ngay || ''}`;
+  }
+
+  function markSecretaryAiSeen(storeId, ngay, fp) {
+    if (!ngay || !fp) return;
+    try {
+      localStorage.setItem(getSecretaryAiSeenKey(storeId, ngay), String(fp));
+    } catch {}
+  }
+
+  function hasUnreadSecretaryAi(storeId, ngay, fp) {
+    if (!ngay || !fp || !hubState.aiBriefingText) return false;
+    try {
+      return localStorage.getItem(getSecretaryAiSeenKey(storeId, ngay)) !== String(fp);
+    } catch {
+      return false;
+    }
+  }
+
+  function isViewingOverviewDocTab(docTabName) {
+    return hubState.activeTab === 'overview' && hubState.overviewDocTab === docTabName;
+  }
+
+  function syncSecretaryAiUnreadNotice(storeId, storeName, ngay, source, fp) {
+    const token = String(fp || `${ngay}:ready`);
+    if (isViewingOverviewDocTab('secretary')) {
+      markSecretaryAiSeen(storeId, ngay, token);
+      hubState.aiNewReportNotice = null;
+      return;
+    }
+    if (hasUnreadSecretaryAi(storeId, ngay, token)) {
+      hubState.aiNewReportNotice = {
+        storeId: storeId || hubState.activeStore?.id || 'default',
+        storeName: storeName || hubState.activeStore?.ten_sieu_thi || 'Siêu thị',
+        ngay,
+        source: source || 'VPS AI',
+        fingerprint: token,
+      };
+    } else {
+      hubState.aiNewReportNotice = null;
+    }
+  }
+
   function stopMorningPoll() {
     if (morningPollTimer) {
       clearTimeout(morningPollTimer);
@@ -536,7 +585,7 @@
     }
   }
 
-  function startMorningPoll(jobId) {
+  function startMorningPoll(jobId, { manual = false } = {}) {
     stopMorningPoll();
     if (!jobId) return;
     let attempts = 0;
@@ -560,16 +609,20 @@
             ngay_cap_nhat: job.ngay_cap_nhat,
           };
           hubState.morningBriefingIsToday = true;
-          hubState.morningBriefingNotice = hubState.aiCardSubTab === 'morning' ? null : hubState.morningBriefing;
-          if (hubState.aiCardSubTab === 'morning') markMorningBriefingSeen(job.ngay);
-          toast('✅ VPS đã tổng hợp xong Bản tin Sáng 07:30!');
+          if (isViewingOverviewDocTab('morning') || manual) {
+            markMorningBriefingSeen(job.ngay);
+            hubState.morningBriefingNotice = null;
+          } else {
+            hubState.morningBriefingNotice = hubState.morningBriefing;
+          }
+          if (manual) toast('✅ Đã cập nhật Bản tin Sáng 07:30!');
           renderHubWorkspace();
           return;
         }
         if (job?.status === 'error') {
           stopMorningPoll();
           hubState.morningBriefingLoading = false;
-          toast(`❌ VPS tổng hợp Bản tin Sáng lỗi: ${job.loi || 'Vui lòng thử lại'}`);
+          if (manual) toast(`❌ VPS tổng hợp Bản tin Sáng lỗi: ${job.loi || 'Vui lòng thử lại'}`);
           renderHubWorkspace();
           return;
         }
@@ -580,7 +633,6 @@
       } else {
         stopMorningPoll();
         hubState.morningBriefingLoading = false;
-        toast('🖥️ VPS vẫn đang tổng hợp ngầm Bản tin Sáng — khi xong sẽ gửi thông báo về máy bạn.');
         renderHubWorkspace();
       }
     };
@@ -594,7 +646,7 @@
     if (hubState.morningBriefingLoading && !force) return;
 
     hubState.morningBriefingLoading = true;
-    if (!silent || hubState.aiCardSubTab === 'morning' || hubState.activeTab === 'my-card') {
+    if (!silent || isViewingOverviewDocTab('morning') || hubState.activeTab === 'my-card') {
       renderHubWorkspace();
     }
 
@@ -607,8 +659,7 @@
           body: JSON.stringify({}),
         });
         if (res?.queued && res?.job?.id) {
-          toast('🖥️ Đã gửi yêu cầu tổng hợp Bản tin Sáng sang VPS — khi xong sẽ thông báo ngay!');
-          startMorningPoll(res.job.id);
+          startMorningPoll(res.job.id, { manual: true });
           renderHubWorkspace();
           return;
         }
@@ -621,23 +672,20 @@
 
       if (res?.active_job?.id && (res.active_job.status === 'pending' || res.active_job.status === 'processing')) {
         hubState.morningBriefingLoading = true;
-        startMorningPoll(res.active_job.id);
+        startMorningPoll(res.active_job.id, { manual: force });
       } else {
         hubState.morningBriefingLoading = false;
       }
 
       if (b?.ngay && b?.noi_dung) {
-        let seenNgay = '';
-        try {
-          seenNgay = localStorage.getItem(MORNING_SEEN_KEY) || '';
-        } catch {}
-        if (silent && seenNgay !== String(b.ngay)) {
-          hubState.morningBriefingNotice = b;
-        }
-        if (force) {
+        if (force || isViewingOverviewDocTab('morning')) {
           markMorningBriefingSeen(b.ngay);
           hubState.morningBriefingNotice = null;
-          toast('✅ Đã cập nhật Bản tin Sáng 07:30 mới nhất!');
+          if (force) toast('✅ Đã cập nhật Bản tin Sáng 07:30 mới nhất!');
+        } else if (hasUnreadMorningBriefing()) {
+          hubState.morningBriefingNotice = b;
+        } else {
+          hubState.morningBriefingNotice = null;
         }
       }
       renderHubWorkspace();
@@ -655,7 +703,7 @@
     }
   }
 
-  function startSecretaryAiPoll(jobId, storeId, ngay, fp, storeName) {
+  function startSecretaryAiPoll(jobId, storeId, ngay, fp, storeName, { manual = false } = {}) {
     stopSecretaryAiPoll();
     if (!jobId) return;
     let attempts = 0;
@@ -671,22 +719,24 @@
           const nowLabel = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
           const text = String(job.noi_dung).trim();
           const source = String(job.nguon || 'VPS AI');
+          const resolvedFp = fp || job.fingerprint || `${ngay}:ready`;
           hubState.aiBriefingText = text;
-          hubState.aiBriefingMeta = { source, updatedAt: nowLabel, fingerprint: fp || job.fingerprint || '', loading: false };
-          writeSecretaryAiCache(storeId, ngay, { fingerprint: fp || job.fingerprint || '', analysis: text, source, updatedAt: nowLabel });
-          hubState.aiNewReportNotice = {
-            storeName: storeName || hubState.activeStore?.ten_sieu_thi || 'Siêu thị',
-            ngay,
-            source,
-          };
-          toast('✅ VPS đã tổng hợp xong Báo cáo Trợ lý AI!');
+          hubState.aiBriefingMeta = { source, updatedAt: nowLabel, fingerprint: resolvedFp, loading: false };
+          writeSecretaryAiCache(storeId, ngay, { fingerprint: resolvedFp, analysis: text, source, updatedAt: nowLabel });
+          if (manual || isViewingOverviewDocTab('secretary')) {
+            markSecretaryAiSeen(storeId, ngay, resolvedFp);
+            hubState.aiNewReportNotice = null;
+            if (manual) toast('✅ Đã cập nhật Báo cáo Thư ký Điều hành!');
+          } else {
+            syncSecretaryAiUnreadNotice(storeId, storeName, ngay, source, resolvedFp);
+          }
           renderHubWorkspace();
           return;
         }
         if (job?.status === 'error') {
           stopSecretaryAiPoll();
           hubState.aiBriefingMeta = { ...hubState.aiBriefingMeta, loading: false };
-          toast(`❌ VPS phân tích AI lỗi: ${job.loi || 'Vui lòng thử lại'}`);
+          if (manual) toast(`❌ VPS phân tích AI lỗi: ${job.loi || 'Vui lòng thử lại'}`);
           renderHubWorkspace();
           return;
         }
@@ -697,7 +747,6 @@
       } else {
         stopSecretaryAiPoll();
         hubState.aiBriefingMeta = { ...hubState.aiBriefingMeta, loading: false };
-        toast('🖥️ VPS vẫn đang tổng hợp ngầm — bạn có thể làm việc khác, khi xong sẽ có thông báo đẩy.');
         renderHubWorkspace();
       }
     };
@@ -725,6 +774,7 @@
         fingerprint: fp,
         loading: false,
       };
+      syncSecretaryAiUnreadNotice(storeId, storeName, ngay, cached.source || 'VPS AI', fp);
       if (hubState.activeTab === 'overview') renderHubWorkspace();
       return;
     }
@@ -747,10 +797,7 @@
         }),
       });
       if (res?.queued && res?.job?.id) {
-        if (!silentAuto) {
-          toast('🖥️ Đã gửi yêu cầu phân tích sang VPS — bạn cứ dùng bình thường, khi xong sẽ thông báo!');
-        }
-        startSecretaryAiPoll(res.job.id, storeId, ngay, fp, storeName);
+        startSecretaryAiPoll(res.job.id, storeId, ngay, fp, storeName, { manual: force && !silentAuto });
         if (hubState.activeTab === 'overview') renderHubWorkspace();
         return;
       }
@@ -762,8 +809,12 @@
       hubState.aiBriefingMeta = { source, updatedAt: nowLabel, fingerprint: fp, loading: false };
       if (text) {
         writeSecretaryAiCache(storeId, ngay, { fingerprint: fp, analysis: text, source, updatedAt: nowLabel });
-        if (silentAuto) {
-          hubState.aiNewReportNotice = { storeName, ngay, source };
+        if (force && !silentAuto) {
+          markSecretaryAiSeen(storeId, ngay, fp);
+          hubState.aiNewReportNotice = null;
+          toast('✅ Đã cập nhật Báo cáo Thư ký Điều hành!');
+        } else {
+          syncSecretaryAiUnreadNotice(storeId, storeName, ngay, source, fp);
         }
       }
       renderHubWorkspace();
@@ -791,19 +842,21 @@
         const tsLabel = done.ngay_cap_nhat
           ? new Date(done.ngay_cap_nhat).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
           : '';
+        const resolvedFp = done.fingerprint || fp || `${ngay}:ready`;
         hubState.aiBriefingText = done.noi_dung;
         hubState.aiBriefingMeta = {
           source: done.nguon || 'VPS AI',
           updatedAt: tsLabel,
-          fingerprint: done.fingerprint || fp || '',
+          fingerprint: resolvedFp,
           loading: false,
         };
         writeSecretaryAiCache(storeId, ngay, {
-          fingerprint: fp || done.fingerprint || '',
+          fingerprint: resolvedFp,
           analysis: done.noi_dung,
           source: done.nguon || 'VPS AI',
           updatedAt: tsLabel,
         });
+        syncSecretaryAiUnreadNotice(storeId, storeName, ngay, done.nguon || 'VPS AI', resolvedFp);
         if (hubState.activeTab === 'overview') renderHubWorkspace();
         if (!latestRes?.active_job) {
           return;
@@ -811,13 +864,16 @@
       }
       if (latestRes?.active_job?.id) {
         hubState.aiBriefingMeta = { ...hubState.aiBriefingMeta, loading: true };
-        startSecretaryAiPoll(latestRes.active_job.id, storeId, ngay, fp, storeName);
+        startSecretaryAiPoll(latestRes.active_job.id, storeId, ngay, fp, storeName, { manual: false });
         if (hubState.activeTab === 'overview') renderHubWorkspace();
         return;
       }
     } catch {}
 
-    if (!fp) return;
+    if (!fp) {
+      hubState.aiNewReportNotice = null;
+      return;
+    }
     const cached = readSecretaryAiCache(storeId, ngay);
     if (cached?.analysis && cached.fingerprint === fp) {
       hubState.aiBriefingText = cached.analysis;
@@ -827,6 +883,7 @@
         fingerprint: fp,
         loading: false,
       };
+      syncSecretaryAiUnreadNotice(storeId, storeName, ngay, cached.source || 'VPS AI', fp);
       if (hubState.activeTab === 'overview') renderHubWorkspace();
       return;
     }
@@ -898,7 +955,11 @@
     }
     if (data.cai_dat && typeof data.cai_dat === 'object') {
       hubState.caiDat = data.cai_dat;
+      if (hubState.activeStore && typeof hubState.activeStore === 'object') {
+        hubState.activeStore.cai_dat = data.cai_dat;
+      }
     }
+    clearOfflineSnapshots();
     renderHubWorkspace();
   }
 
@@ -956,6 +1017,65 @@
 
   let personalAiReqSeq = 0;
 
+  function fetchPersonalLiveAiCheer({ maNV = '', vibe = '', isReroll = false } = {}) {
+    if (!hubState.personalData || !Array.isArray(hubState.personalData.stores) || !hubState.personalData.stores.length) {
+      return Promise.resolve();
+    }
+    const targetMa = maNV || hubState.personalData.ma_nv || hubState.personalData.stores[0]?.ma_nv || '';
+    const chosenVibe = vibe || '';
+    hubState.personalAiVibe = chosenVibe;
+    const reqSeq = ++personalAiReqSeq;
+    hubState.personalAiRerolling = true;
+
+    const textEl = document.querySelector('#hub-personal-ai-cheer-text-0');
+    const btnEl = document.querySelector('[data-reroll-personal-ai]');
+    if (isReroll && textEl) {
+      textEl.innerHTML = `${esc(hubState.personalData.stores[0].ai_cheer)} <span class="muted" style="font-size:0.82em">(⏳ đang pha trò câu mới...)</span>`;
+    }
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = '⏳ Đang tạo...';
+    }
+
+    const qs = new URLSearchParams();
+    if (targetMa) qs.set('ma_nv', targetMa);
+    if (hubState.ngay) qs.set('ngay', hubState.ngay);
+    qs.set('only_ai', '1');
+    if (chosenVibe) qs.set('vibe', chosenVibe);
+
+    return window
+      .apiFetch(`/api/hub/my-performance?${qs.toString()}`)
+      .then((aiRes) => {
+        if (reqSeq !== personalAiReqSeq) return;
+        hubState.personalAiRerolling = false;
+        if (hubState.personalData && Array.isArray(hubState.personalData.stores) && hubState.personalData.stores[0]) {
+          if (aiRes?.ai_cheer) {
+            hubState.personalData.stores[0].ai_cheer = aiRes.ai_cheer;
+          }
+          hubState.personalData.ai_pending = false;
+          const tEl = document.querySelector('#hub-personal-ai-cheer-text-0');
+          if (tEl) {
+            tEl.textContent = hubState.personalData.stores[0].ai_cheer;
+          }
+        }
+        const bEl = document.querySelector('[data-reroll-personal-ai]');
+        if (bEl) {
+          bEl.disabled = false;
+          bEl.textContent = '🔄 Đổi câu khác';
+        }
+      })
+      .catch(() => {
+        if (reqSeq !== personalAiReqSeq) return;
+        hubState.personalAiRerolling = false;
+        if (hubState.personalData) hubState.personalData.ai_pending = false;
+        const bEl = document.querySelector('[data-reroll-personal-ai]');
+        if (bEl) {
+          bEl.disabled = false;
+          bEl.textContent = '🔄 Đổi câu khác';
+        }
+      });
+  }
+
   async function loadPersonalPreviewForManager(maNVOverride = '') {
     try {
       const rk = window.DMXHubCore.computeEmployeeRanking(hubState.duLieu, hubState.caiDat, { realtime: false });
@@ -976,27 +1096,7 @@
 
       // Bước 2: Nếu có Gemini Key, tải lời nhắn AI ngầm và tự cập nhật khi có kết quả
       if (data?.ai_pending && Array.isArray(data.stores) && data.stores.length > 0) {
-        window
-          .apiFetch(
-            `/api/hub/my-performance?ma_nv=${encodeURIComponent(targetMa)}&ngay=${encodeURIComponent(hubState.ngay)}&only_ai=1`
-          )
-          .then((aiRes) => {
-            if (reqSeq !== personalAiReqSeq) return;
-            if (hubState.personalData && Array.isArray(hubState.personalData.stores) && hubState.personalData.stores[0]) {
-              if (aiRes?.ai_cheer) {
-                hubState.personalData.stores[0].ai_cheer = aiRes.ai_cheer;
-              }
-              hubState.personalData.ai_pending = false;
-              const banner = document.querySelector('#hub-personal-ai-cheer-0');
-              if (banner) {
-                banner.innerHTML = `<strong>🤖 Góc AI Truyền Lửa:</strong> ${esc(hubState.personalData.stores[0].ai_cheer)}`;
-              }
-            }
-          })
-          .catch(() => {
-            if (reqSeq !== personalAiReqSeq) return;
-            if (hubState.personalData) hubState.personalData.ai_pending = false;
-          });
+        fetchPersonalLiveAiCheer({ maNV: targetMa, vibe: hubState.personalAiVibe || '' });
       }
     } catch (err) {
       hubState.personalLoading = false;
@@ -1079,41 +1179,9 @@
       ? `<div class="hub-shell-badge-strip"><span class="hub-offline-pill">⚡ Bản lưu đệm Offline</span></div>`
       : '';
 
-    const morningPopupHtml = hubState.morningBriefingNotice
-      ? `
-        <div class="hub-ai-popup-toast hub-ai-popup-morning" id="hub-morning-new-popup">
-          <div class="hub-ai-popup-body">
-            <strong>${esc(hubState.morningBriefingNotice.tieu_de || '☀️ Bản tin Sáng 07:30 mới')}</strong>
-            <span>${esc(hubState.morningBriefingNotice.tom_tat || 'Tổng hợp Công nghệ ĐMX, Thời sự hôm qua & Top Hot Search Việt Nam.')}</span>
-          </div>
-          <div class="hub-ai-popup-actions">
-            <button type="button" class="btn btn-primary btn-sm" id="btn-hub-morning-popup-open">Xem ngay</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-morning-popup-close">Đóng</button>
-          </div>
-        </div>
-      `
-      : '';
-
-    const aiPopupHtml = hubState.aiNewReportNotice
-      ? `
-        <div class="hub-ai-popup-toast" id="hub-ai-new-popup">
-          <div class="hub-ai-popup-body">
-            <strong>🤖 Trợ lý AI có báo cáo mới</strong>
-            <span>Đã tổng hợp đánh giá Doanh thu, Thi đua, Nhân sự &amp; Kế hoạch cho ${esc(hubState.aiNewReportNotice.storeName)} (${esc(hubState.aiNewReportNotice.ngay)}).</span>
-          </div>
-          <div class="hub-ai-popup-actions">
-            <button type="button" class="btn btn-primary btn-sm" id="btn-hub-ai-popup-open">Xem chi tiết</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-hub-ai-popup-close">Đóng</button>
-          </div>
-        </div>
-      `
-      : '';
-
     root.innerHTML = `
       ${shellStripHtml}
       ${contextBarHtml}
-      ${morningPopupHtml}
-      ${aiPopupHtml}
       <div class="hub-tab-panel">${bodyHtml}</div>
     `;
 
@@ -1280,6 +1348,46 @@
     `;
   }
 
+  function renderOverviewOneLineNoticeHtml({ isStaffOnly = false } = {}) {
+    const aiNotice = !isStaffOnly ? hubState.aiNewReportNotice : null;
+    const morningNotice = hubState.morningBriefingNotice && hasUnreadMorningBriefing() ? hubState.morningBriefingNotice : null;
+    if (!aiNotice && !morningNotice) return '';
+
+    if (aiNotice && morningNotice) {
+      return `
+        <div class="hub-ov-oneline-notice" id="hub-ov-oneline-notice">
+          <div class="hub-ov-notice-track">
+            <span class="hub-ov-notice-lead">🔔 Mới:</span>
+            <button type="button" class="hub-ov-notice-link" data-open-ov-notice="secretary">🤖 Báo cáo Thư ký Điều hành (${esc(aiNotice.ngay)})</button>
+            <span class="hub-ov-notice-sep">·</span>
+            <button type="button" class="hub-ov-notice-link is-morning" data-open-ov-notice="morning">☀️ Bản tin Sáng 07:30</button>
+          </div>
+          <button type="button" class="hub-ov-notice-close" id="btn-hub-ov-notice-close" title="Ẩn thông báo" aria-label="Đóng">✕</button>
+        </div>
+      `;
+    }
+
+    if (aiNotice) {
+      return `
+        <div class="hub-ov-oneline-notice" id="hub-ov-oneline-notice">
+          <button type="button" class="hub-ov-notice-main" data-open-ov-notice="secretary">
+            <span>🤖 Đã có Báo cáo Thư ký Điều hành mới (${esc(aiNotice.ngay)}) — <u>Xem ngay</u></span>
+          </button>
+          <button type="button" class="hub-ov-notice-close" id="btn-hub-ov-notice-close" title="Ẩn thông báo" aria-label="Đóng">✕</button>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="hub-ov-oneline-notice is-morning" id="hub-ov-oneline-notice">
+        <button type="button" class="hub-ov-notice-main" data-open-ov-notice="morning">
+          <span>☀️ Đã có ${esc(morningNotice.tieu_de || 'Bản tin Sáng 07:30')} mới — <u>Xem ngay</u></span>
+        </button>
+        <button type="button" class="hub-ov-notice-close" id="btn-hub-ov-notice-close" title="Ẩn thông báo" aria-label="Đóng">✕</button>
+      </div>
+    `;
+  }
+
   function renderOverviewTab(isPC) {
     const C = window.DMXHubCore;
     const ov = C.computeRevenueOverview(hubState.duLieu, hubState.caiDat, hubState.ngay, { realtime: hubState.realtime });
@@ -1376,6 +1484,7 @@
     const isShiftTab = docTab === 'shift';
     const isMorningTab = docTab === 'morning';
     const mb = hubState.morningBriefing;
+    const unreadSecretaryDot = hubState.aiNewReportNotice ? '<span class="hub-ai-dot"></span>' : '';
     const unreadMorningDot = hasUnreadMorningBriefing() ? '<span class="hub-ai-dot"></span>' : '';
     const canRegenMorning = window.state?.user?.role === 'admin' || window.state?.user?.role === 'manager' || window.state?.user?.is_super_admin;
 
@@ -1427,7 +1536,7 @@
         <div class="hub-card-head">
           <div class="hub-ai-subtabs" style="margin-bottom:0">
             <button type="button" class="hub-ai-subtab${isShiftTab ? ' active' : ''}" data-ov-doc-tab="shift">${ico('fileText')} Báo cáo Ca</button>
-            <button type="button" class="hub-ai-subtab${docTab === 'secretary' ? ' active' : ''}" data-ov-doc-tab="secretary">${ico('sparkles')} Thư ký AI</button>
+            <button type="button" class="hub-ai-subtab${docTab === 'secretary' ? ' active' : ''}" data-ov-doc-tab="secretary">${ico('sparkles')} Thư ký Điều hành${unreadSecretaryDot}</button>
             <button type="button" class="hub-ai-subtab${isMorningTab ? ' active' : ''}" data-ov-doc-tab="morning">${ico('sun')} Bản tin Sáng 07:30${unreadMorningDot}</button>
           </div>
           <div class="hub-btn-row">${docTabActionsHtml}</div>
@@ -1443,7 +1552,10 @@
       </div>
     `;
 
+    const oneLineNoticeHtml = renderOverviewOneLineNoticeHtml({ isStaffOnly: false });
+
     return `
+      ${oneLineNoticeHtml}
       ${kpiHtml}
       ${highlightsRowHtml}
       ${unifiedDocCardHtml}
@@ -2110,15 +2222,513 @@
 
   /* ==================== 7. TAB NHÂN VIÊN, HỒ SƠ SỨC KHỎE & EVENT ==================== */
 
+  function renderAdminStaffRosterSection(isPC, rosterList) {
+    const C = window.DMXHubCore;
+    const enabledCmds = C.resolveEnabledStaffBotCommands(hubState.caiDat);
+    const totalCmds = C.STAFF_BOT_COMMANDS.length;
+    const linkedCount = rosterList.filter((nv) => Boolean(C.normalizeLineAccount(nv.taiKhoanLine))).length;
+    const q = String(hubState.rosterSearch || '').trim().toLowerCase();
+    const qNorm = C.normalizeKey(q);
+
+    const indexedRoster = rosterList.map((nv, i) => ({ nv, stt: i + 1 }));
+    const visibleRoster = !q
+      ? indexedRoster
+      : indexedRoster.filter(({ nv }) => {
+          const rawHay = `${nv.maNV} ${nv.hoTen} ${nv.taiKhoanLine || ''}`.toLowerCase();
+          return rawHay.includes(q) || (qNorm && C.normalizeKey(`${nv.maNV} ${nv.hoTen}`).includes(qNorm));
+        });
+
+    const cmdSubText = enabledCmds.length
+      ? `Đang bật: ${enabledCmds.join(', ')}`
+      : 'Đang khóa toàn bộ • Bấm để tick chọn lệnh';
+
+    return `
+      <div class="hub-card hub-roster-shell">
+        <div class="hub-roster-topbar">
+          <div class="hub-roster-title-wrap">
+            <h3>Nhân viên (${rosterList.length})</h3>
+            <span class="muted">Đã gắn LINE: <b>${linkedCount}/${rosterList.length}</b> • Chỉ Chủ siêu thị (Admin) được quản lý</span>
+          </div>
+          <div class="hub-roster-actions">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-roster-quick-paste" title="Dán nhanh tin nhắn từ lệnh /layid của Bot (MSNV | LINE_ID) hoặc danh sách MSNV - Họ tên">
+              📋 ${isPC ? 'Dán nhanh ID / NV' : 'Dán /layid'}
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-roster-copy-all" title="Sao chép toàn bộ danh sách (Mã số | Họ tên | LINE_ID)">
+              ${ico('copy')} ${isPC ? 'Sao chép DS' : 'Copy'}
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-roster-load-sample" title="Nạp danh sách nhân viên mẫu siêu thị">
+              👥 ${isPC ? 'Nạp NV mẫu' : 'Mẫu'}
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-roster-add-nv">
+              ${ico('plus')} Thêm
+            </button>
+            <button type="button" class="btn btn-sm hub-roster-save-btn" id="btn-roster-save-sync" title="Lưu và đồng bộ ngay danh sách nhân viên & quyền lệnh Bot lên Cloud/VPS">
+              Lưu
+            </button>
+          </div>
+        </div>
+
+        <button type="button" class="hub-roster-bot-card" id="btn-roster-bot-perms">
+          <div class="hub-roster-bot-main">
+            <div class="hub-roster-bot-title">🤖 Quyền lệnh Bot nhân viên (${enabledCmds.length}/${totalCmds})</div>
+            <div class="hub-roster-bot-sub">${esc(cmdSubText)}</div>
+          </div>
+          <span class="hub-roster-chevron" aria-hidden="true">›</span>
+        </button>
+
+        <div class="hub-roster-list-head">
+          <span>👥 Danh sách nhân viên (${rosterList.length})</span>
+          ${
+            rosterList.length >= 4 || hubState.rosterSearch
+              ? `<input type="search" id="hub-roster-search" class="hub-subj-search hub-roster-search-inp" placeholder="Tìm tên, mã số, ID LINE..." value="${esc(hubState.rosterSearch || '')}" />`
+              : ''
+          }
+        </div>
+
+        <div class="hub-roster-list">
+          ${
+            !rosterList.length
+              ? `<div class="hub-roster-empty">Chưa có nhân viên nào. Hãy bấm <b>+ Thêm</b>, <b>📋 Dán /layid</b> hoặc <b>👥 Nạp NV mẫu</b>.</div>`
+              : !visibleRoster.length
+              ? `<div class="hub-roster-empty">Không tìm thấy nhân viên khớp từ khóa "${esc(hubState.rosterSearch)}".</div>`
+              : visibleRoster
+                  .map(({ nv, stt }) => {
+                    const lineId = C.normalizeLineAccount(nv.taiKhoanLine);
+                    const detailHtml = lineId
+                      ? `<div class="hub-roster-item-sub is-linked">Mã số: ${esc(nv.maNV)} • 🤖 LINE: ${esc(lineId)}</div>`
+                      : `<div class="hub-roster-item-sub">Mã số: ${esc(nv.maNV)} • Bot VPS: Chưa gắn LINE</div>`;
+                    return `
+                      <div class="hub-roster-item" data-roster-row="${esc(nv.maNV)}" role="button" tabindex="0">
+                        <div class="hub-roster-item-body">
+                          <div class="hub-roster-item-name">${stt}. ${esc(nv.hoTen)}</div>
+                          ${detailHtml}
+                        </div>
+                        <div class="hub-roster-item-right">
+                          <button type="button" class="hub-roster-icon-btn" data-roster-edit="${esc(nv.maNV)}" title="Sửa nhân viên & ID LINE">${ico('edit')}</button>
+                          <button type="button" class="hub-roster-icon-btn is-danger" data-roster-del="${esc(nv.maNV)}" title="Xóa nhân viên">${ico('trash')}</button>
+                          <span class="hub-roster-chevron" aria-hidden="true">›</span>
+                        </div>
+                      </div>
+                    `;
+                  })
+                  .join('')
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  async function saveAdminRosterAndBotPerms({ nextRoster = null, nextBotCmds = null, successMsg = '✅ Đã lưu danh sách nhân viên & đồng bộ lên Bot!' } = {}) {
+    const C = window.DMXHubCore;
+    const user = window.state?.user || {};
+    const isAdmin = user.role === 'admin' || user.is_super_admin === true;
+    if (!isAdmin) {
+      toast('Chỉ Chủ siêu thị (Admin) mới được phép thay đổi danh sách nhân viên & lệnh Bot.');
+      return false;
+    }
+
+    const patch = {};
+    if (nextRoster !== null) {
+      const sorted = C.normalizeAndSortStaffRoster(nextRoster);
+      patch.danhSachNhanVien = sorted.map((nv) =>
+        nv.taiKhoanLine
+          ? { maNV: nv.maNV, hoTen: nv.hoTen, taiKhoanLine: nv.taiKhoanLine }
+          : { maNV: nv.maNV, hoTen: nv.hoTen }
+      );
+      // Tự lọc bỏ mã nhân viên đã xóa khỏi chiaTargetNganhHang giống ManHinhQuanLyNhanVien.luu trên App iOS
+      const curTargets = hubState.caiDat?.chiaTargetNganhHang;
+      if (curTargets && typeof curTargets === 'object') {
+        const activeSet = new Set(sorted.map((x) => C.normalizeMaNV(x.maNV)));
+        const cleaned = {};
+        for (const [k, arrMa] of Object.entries(curTargets)) {
+          if (Array.isArray(arrMa)) {
+            cleaned[k] = arrMa.filter((m) => activeSet.has(C.normalizeMaNV(m)));
+          }
+        }
+        patch.chiaTargetNganhHang = cleaned;
+      }
+    }
+
+    if (nextBotCmds !== null) {
+      const validOrder = C.STAFF_BOT_COMMANDS.map((c) => c.maLenh);
+      const picked = new Set((Array.isArray(nextBotCmds) ? nextBotCmds : []).map((x) => String(x || '').trim()));
+      patch.lenhBotNhanVienDuocDung = validOrder.filter((m) => picked.has(m));
+    }
+
+    return saveDaySections(null, { caiDatPatch: patch, successMsg });
+  }
+
+  function openStaffRosterFormModal(editMaNV = '') {
+    const C = window.DMXHubCore;
+    const roster = C.normalizeAndSortStaffRoster(hubState.caiDat?.danhSachNhanVien || []);
+    const normEdit = C.normalizeMaNV(editMaNV);
+    const existing = normEdit ? roster.find((x) => C.normalizeMaNV(x.maNV) === normEdit) : null;
+
+    let modal = el('hub-roster-form-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'hub-roster-form-modal';
+      modal.className = 'modal';
+      document.body.appendChild(modal);
+    }
+
+    modal.classList.remove('hidden');
+    modal.innerHTML = `
+      <div class="modal-backdrop" id="hub-roster-form-bg"></div>
+      <div class="modal-dialog" style="max-width:460px">
+        <div class="modal-head">
+          <h3 style="margin:0">${existing ? '✏️ Sửa nhân viên' : '➕ Thêm nhân viên'}</h3>
+          <button type="button" class="btn-icon" id="hub-roster-form-x" aria-label="Đóng">✕</button>
+        </div>
+        <form id="hub-roster-edit-form">
+          <div class="modal-body" style="display:grid;gap:12px">
+            <p class="muted" style="margin:0;line-height:1.45">
+              Ô thứ 3 nhập <b>LINE ID</b> (dạng <code>u...</code>, gõ <code>/myid</code> hoặc <code>/layid</code> trong nhóm LINE để lấy) hoặc đúng <b>Tên hiển thị LINE</b> để Bot OA &amp; Bot VPS chỉ trả số liệu cho đúng nhân viên này.
+            </p>
+            <div class="field" style="margin:0">
+              <label for="roster-inp-ma">Mã số nhân viên (MSNV) *</label>
+              <input type="text" id="roster-inp-ma" inputmode="numeric" autocomplete="off" placeholder="VD: 24939 hoặc 00001" value="${esc(existing?.maNV || '')}" required />
+            </div>
+            <div class="field" style="margin:0">
+              <label for="roster-inp-ten">Họ và tên *</label>
+              <input type="text" id="roster-inp-ten" autocomplete="off" placeholder="VD: Phan Hoàng Sơn" value="${esc(existing?.hoTen || '')}" required />
+            </div>
+            <div class="field" style="margin:0">
+              <label for="roster-inp-line" style="display:flex;justify-content:space-between;align-items:center">
+                <span>🤖 ID LINE (<code>u...</code>) hoặc Tên LINE</span>
+                <button type="button" class="hub-inline-link-btn" id="btn-roster-clear-line">Xóa trắng ID</button>
+              </label>
+              <input type="text" id="roster-inp-line" autocomplete="off" spellcheck="false" placeholder="VD: uddf2b0ff4552969a1453f5209f264a0f" value="${esc(existing?.taiKhoanLine || '')}" />
+            </div>
+            <div id="roster-form-err" class="hub-roster-err hidden"></div>
+          </div>
+          <div class="modal-foot" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <div>
+              ${existing ? `<button type="button" class="btn btn-danger-outline btn-sm" id="btn-roster-modal-del">${ico('trash')} Xóa NV</button>` : ''}
+            </div>
+            <div style="display:flex;gap:8px">
+              <button type="button" class="btn btn-ghost" id="hub-roster-form-cancel">Huỷ</button>
+              <button type="submit" class="btn btn-primary" id="hub-roster-form-submit">💾 Lưu</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    `;
+
+    const close = () => modal.classList.add('hidden');
+    modal.querySelector('#hub-roster-form-bg')?.addEventListener('click', close);
+    modal.querySelector('#hub-roster-form-x')?.addEventListener('click', close);
+    modal.querySelector('#hub-roster-form-cancel')?.addEventListener('click', close);
+    modal.querySelector('#btn-roster-clear-line')?.addEventListener('click', () => {
+      const inp = modal.querySelector('#roster-inp-line');
+      if (inp) {
+        inp.value = '';
+        inp.focus();
+      }
+    });
+
+    modal.querySelector('#btn-roster-modal-del')?.addEventListener('click', async () => {
+      if (!existing) return;
+      if (!confirm(`Xóa nhân viên "${existing.hoTen}" (Mã số: ${existing.maNV}) khỏi danh sách quản lý của siêu thị?`)) return;
+      const nextList = roster.filter((x) => C.normalizeMaNV(x.maNV) !== normEdit);
+      const ok = await saveAdminRosterAndBotPerms({
+        nextRoster: nextList,
+        successMsg: `🗑️ Đã xóa nhân viên ${existing.hoTen} (${existing.maNV}).`,
+      });
+      if (ok) close();
+    });
+
+    modal.querySelector('#hub-roster-edit-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errBox = modal.querySelector('#roster-form-err');
+      const showErr = (msg) => {
+        if (!errBox) return;
+        errBox.textContent = msg;
+        errBox.classList.remove('hidden');
+      };
+
+      const ma = C.normalizeMaNV(modal.querySelector('#roster-inp-ma')?.value || '');
+      const ten = String(modal.querySelector('#roster-inp-ten')?.value || '').trim();
+      const lineId = C.normalizeLineAccount(modal.querySelector('#roster-inp-line')?.value || '');
+
+      if (!ma || !ten) {
+        showErr('Vui lòng nhập đầy đủ Mã số nhân viên và Họ tên.');
+        return;
+      }
+
+      if (lineId) {
+        const dup = C.findDuplicateLineAccount(roster, lineId, existing ? existing.maNV : ma);
+        if (dup && C.normalizeMaNV(dup.staff.maNV) !== ma) {
+          showErr(
+            `⚠️ Trùng tài khoản Bot LINE: ID/Tên LINE "${dup.conflictToken}" đang được gắn cho ${dup.staff.hoTen} (${dup.staff.maNV}). Mỗi nhân viên cần 1 ID LINE riêng để Bot không nhầm số liệu.`
+          );
+          return;
+        }
+      }
+
+      let nextList = [...roster];
+      if (existing && normEdit !== ma) {
+        nextList = nextList.filter((x) => C.normalizeMaNV(x.maNV) !== normEdit);
+      }
+      const existIdx = nextList.findIndex((x) => C.normalizeMaNV(x.maNV) === ma);
+      const record = { maNV: ma, hoTen: ten, taiKhoanLine: lineId };
+      if (existIdx >= 0) {
+        nextList[existIdx] = record;
+      } else {
+        nextList.push(record);
+      }
+
+      const btn = modal.querySelector('#hub-roster-form-submit');
+      if (btn) btn.disabled = true;
+      const ok = await saveAdminRosterAndBotPerms({
+        nextRoster: nextList,
+        successMsg: existing
+          ? `✅ Đã cập nhật ${ten} (${ma})${lineId ? ' kèm ID LINE' : ''}!`
+          : `✅ Đã thêm nhân viên ${ten} (${ma})!`,
+      });
+      if (btn) btn.disabled = false;
+      if (ok) close();
+    });
+
+    setTimeout(() => {
+      const targetInp = existing ? modal.querySelector('#roster-inp-line') : modal.querySelector('#roster-inp-ma');
+      targetInp?.focus();
+    }, 30);
+  }
+
+  function openStaffQuickPasteModal() {
+    const C = window.DMXHubCore;
+    const roster = C.normalizeAndSortStaffRoster(hubState.caiDat?.danhSachNhanVien || []);
+
+    let modal = el('hub-roster-paste-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'hub-roster-paste-modal';
+      modal.className = 'modal';
+      document.body.appendChild(modal);
+    }
+
+    modal.classList.remove('hidden');
+    modal.innerHTML = `
+      <div class="modal-backdrop" id="hub-roster-paste-bg"></div>
+      <div class="modal-dialog" style="max-width:540px">
+        <div class="modal-head">
+          <h3 style="margin:0">📋 Dán nhanh ID LINE / Nhân viên</h3>
+          <button type="button" class="btn-icon" id="hub-roster-paste-x" aria-label="Đóng">✕</button>
+        </div>
+        <div class="modal-body" style="display:grid;gap:10px">
+          <p class="muted" style="margin:0;line-height:1.45">
+            Dán nguyên tin nhắn từ lệnh <code>/layid</code> của Bot OA/VPS (dạng <code>MSNV | LINE_ID</code>) để tự động khớp mã số và điền ID LINE hàng loạt, hoặc dán <code>MSNV - Họ tên</code> / <code>MSNV | Họ tên | LINE_ID</code> để thêm mới.
+          </p>
+          <div style="display:flex;justify-content:flex-end">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-roster-read-clip">📋 Dán từ Clipboard</button>
+          </div>
+          <textarea id="roster-paste-area" class="hub-report-textarea" rows="8" placeholder="24939 | uddf2b0ff4552969a1453f5209f264a0f&#10;65255 | u89ab12cd34ef5678901234567890abcd&#10;hoặc:&#10;24939 - Phan Hoàng Sơn"></textarea>
+          <label style="display:flex;align-items:center;gap:8px;font-size:0.86rem;cursor:pointer">
+            <input type="checkbox" id="roster-paste-autocreate" />
+            <span>Tự thêm mới nhân viên nếu mã số trong <code>/layid</code> chưa có sẵn trong danh sách</span>
+          </label>
+          <div id="roster-paste-result" class="hub-roster-paste-res hidden"></div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-ghost" id="hub-roster-paste-cancel">Đóng</button>
+          <button type="button" class="btn btn-primary" id="btn-roster-paste-apply">⚡ Khớp &amp; Lưu đồng bộ</button>
+        </div>
+      </div>
+    `;
+
+    const close = () => modal.classList.add('hidden');
+    modal.querySelector('#hub-roster-paste-bg')?.addEventListener('click', close);
+    modal.querySelector('#hub-roster-paste-x')?.addEventListener('click', close);
+    modal.querySelector('#hub-roster-paste-cancel')?.addEventListener('click', close);
+
+    modal.querySelector('#btn-roster-read-clip')?.addEventListener('click', async () => {
+      try {
+        const clip = await navigator.clipboard.readText();
+        const area = modal.querySelector('#roster-paste-area');
+        if (area && clip) {
+          area.value = clip;
+          area.focus();
+        } else {
+          toast('Clipboard đang trống.');
+        }
+      } catch {
+        toast('Trình duyệt chặn đọc tự động — hãy bấm giữ / nhấn Ctrl+V vào ô văn bản.');
+      }
+    });
+
+    modal.querySelector('#btn-roster-paste-apply')?.addEventListener('click', async () => {
+      const raw = modal.querySelector('#roster-paste-area')?.value || '';
+      const autoCreate = Boolean(modal.querySelector('#roster-paste-autocreate')?.checked);
+      const resBox = modal.querySelector('#roster-paste-result');
+
+      const parsed = C.parseQuickPasteStaffAndLineIds(raw, roster, { autoCreateUnmatchedIds: autoCreate });
+      if (!parsed.changed && !parsed.maKhongKhop.length) {
+        if (resBox) {
+          resBox.className = 'hub-roster-err';
+          resBox.textContent = 'Không nhận diện được dòng MSNV | LINE_ID hoặc MSNV - Họ tên hợp lệ nào.';
+          resBox.classList.remove('hidden');
+        }
+        return;
+      }
+
+      // Kiểm tra trùng ID LINE trước khi lưu lên D1
+      const seenLine = new Map();
+      for (const nv of parsed.roster) {
+        if (!nv.taiKhoanLine) continue;
+        for (const tk of nv.taiKhoanLine.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean)) {
+          const prev = seenLine.get(tk);
+          if (prev && prev.maNV !== nv.maNV) {
+            if (resBox) {
+              resBox.className = 'hub-roster-err';
+              resBox.textContent = `⚠️ Trùng ID LINE "${tk}" giữa ${prev.hoTen} (${prev.maNV}) và ${nv.hoTen} (${nv.maNV}). Vui lòng kiểm tra lại.`;
+              resBox.classList.remove('hidden');
+            }
+            return;
+          }
+          seenLine.set(tk, nv);
+        }
+      }
+
+      const btn = modal.querySelector('#btn-roster-paste-apply');
+      if (btn) btn.disabled = true;
+      const ok = await saveAdminRosterAndBotPerms({
+        nextRoster: parsed.roster,
+        successMsg: `✅ Đã khớp LINE ID cho ${parsed.soDaDienId} NV${parsed.soThemHoacCapNhat ? `, thêm/cập nhật ${parsed.soThemHoacCapNhat} NV` : ''}!`,
+      });
+      if (btn) btn.disabled = false;
+      if (!ok) return;
+
+      const summaryLines = [];
+      if (parsed.soDaDienId > 0) summaryLines.push(`✅ Đã tự động khớp mã số và điền LINE ID cho ${parsed.soDaDienId} nhân viên.`);
+      if (parsed.soThemHoacCapNhat > 0) summaryLines.push(`👥 Đã thêm / cập nhật ${parsed.soThemHoacCapNhat} nhân viên.`);
+      if (parsed.maKhongKhop.length > 0) {
+        summaryLines.push(
+          `⚠️ Bỏ qua ${parsed.maKhongKhop.length} mã chưa có trong danh sách: ${parsed.maKhongKhop.join(', ')} (tick ô "Tự thêm mới" nếu muốn thêm luôn).`
+        );
+      }
+      if (parsed.maKhongKhop.length > 0 && resBox) {
+        resBox.className = 'hub-roster-paste-res';
+        resBox.innerHTML = summaryLines.map((l) => `<div>${esc(l)}</div>`).join('');
+        resBox.classList.remove('hidden');
+      } else {
+        close();
+      }
+    });
+  }
+
+  function openStaffBotPermissionsModal() {
+    const C = window.DMXHubCore;
+    let activeSet = new Set(C.resolveEnabledStaffBotCommands(hubState.caiDat));
+
+    let modal = el('hub-roster-botcmd-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'hub-roster-botcmd-modal';
+      modal.className = 'modal';
+      document.body.appendChild(modal);
+    }
+
+    const renderModalContent = () => {
+      const total = C.STAFF_BOT_COMMANDS.length;
+      modal.innerHTML = `
+        <div class="modal-backdrop" id="hub-botcmd-bg"></div>
+        <div class="modal-dialog" style="max-width:500px">
+          <div class="modal-head" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-botcmd-default">Mặc định</button>
+            <h3 style="margin:0;font-size:1rem">Lệnh Bot NV (${activeSet.size}/${total})</h3>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-botcmd-done">Xong</button>
+          </div>
+          <div class="modal-body" style="display:grid;gap:10px">
+            <div style="display:flex;gap:8px;justify-content:flex-end">
+              <button type="button" class="hub-inline-link-btn" id="btn-botcmd-all">Bật tất cả (${total}/${total})</button>
+              <span class="muted">•</span>
+              <button type="button" class="hub-inline-link-btn" id="btn-botcmd-none">Khóa tất cả (0/${total})</button>
+            </div>
+            <div class="hub-botcmd-list">
+              ${C.STAFF_BOT_COMMANDS.map((item) => {
+                const checked = activeSet.has(item.maLenh);
+                return `
+                  <button type="button" class="hub-botcmd-row${checked ? ' is-on' : ''}" data-toggle-botcmd="${esc(item.maLenh)}">
+                    <div class="hub-botcmd-txt">
+                      <div class="hub-botcmd-title">${esc(item.tenHienThi)}</div>
+                      <div class="hub-botcmd-desc">${esc(item.moTa)}</div>
+                    </div>
+                    <span class="hub-botcmd-check" aria-hidden="true">${checked ? '✓' : ''}</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+            <p class="muted" style="margin:2px 0 0;font-size:0.8rem;line-height:1.45">
+              Bot OA &amp; Bot VPS chỉ trả lời các lệnh được tick chọn. Mọi lệnh khác sẽ báo không có quyền; nhắn nội dung không phải lệnh sẽ báo câu lệnh sai kèm gợi ý.
+            </p>
+          </div>
+        </div>
+      `;
+
+      const close = () => modal.classList.add('hidden');
+      modal.querySelector('#hub-botcmd-bg')?.addEventListener('click', close);
+      modal.querySelector('#btn-botcmd-default')?.addEventListener('click', () => {
+        activeSet = new Set(C.DEFAULT_STAFF_BOT_COMMANDS);
+        renderModalContent();
+      });
+      modal.querySelector('#btn-botcmd-all')?.addEventListener('click', () => {
+        activeSet = new Set(C.STAFF_BOT_COMMANDS.map((x) => x.maLenh));
+        renderModalContent();
+      });
+      modal.querySelector('#btn-botcmd-none')?.addEventListener('click', () => {
+        activeSet = new Set();
+        renderModalContent();
+      });
+      modal.querySelectorAll('[data-toggle-botcmd]').forEach((row) => {
+        row.addEventListener('click', () => {
+          const code = row.dataset.toggleBotcmd;
+          if (activeSet.has(code)) activeSet.delete(code);
+          else activeSet.add(code);
+          renderModalContent();
+        });
+      });
+      modal.querySelector('#btn-botcmd-done')?.addEventListener('click', async () => {
+        const btn = modal.querySelector('#btn-botcmd-done');
+        if (btn) btn.disabled = true;
+        const ok = await saveAdminRosterAndBotPerms({
+          nextBotCmds: [...activeSet],
+          successMsg: `🤖 Đã lưu Quyền lệnh Bot nhân viên (${activeSet.size}/${total} lệnh)!`,
+        });
+        if (btn) btn.disabled = false;
+        if (ok) close();
+      });
+    };
+
+    modal.classList.remove('hidden');
+    renderModalContent();
+  }
+
   function renderStaffHealthEventTab(isPC, isReadonly) {
     const C = window.DMXHubCore;
+    const user = window.state?.user || {};
+    const isAdmin = user.role === 'admin' || user.is_super_admin === true;
+    const rosterList = C.normalizeAndSortStaffRoster(hubState.caiDat?.danhSachNhanVien || []);
+
+    if (hubState.staffSubTab === 'roster' && (!isAdmin || isReadonly)) {
+      hubState.staffSubTab = 'ranking';
+    }
+
     const subNav = `
       <div class="hub-pill-tabs">
         <button type="button" class="hub-pill-tab${hubState.staffSubTab === 'ranking' ? ' active' : ''}" data-staff-sub="ranking">${ico('trophy')} ${isPC ? 'Bảng Xếp Hạng NV' : 'BXH NV'}</button>
         ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.staffSubTab === 'health' ? ' active' : ''}" data-staff-sub="health">${ico('heart')} ${isPC ? 'Sức Khỏe Đội Ngũ' : 'Sức Khỏe'}</button>` : ''}
         ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.staffSubTab === 'event' ? ' active' : ''}" data-staff-sub="event">${ico('target')} ${isPC ? 'Event Nhân Viên' : 'Event'}</button>` : ''}
+        ${isAdmin && !isReadonly ? `<button type="button" class="hub-pill-tab${hubState.staffSubTab === 'roster' ? ' active' : ''}" data-staff-sub="roster">${ico('users')} ${isPC ? `Quản lý NV & LINE (${rosterList.length})` : `NV & LINE (${rosterList.length})`}</button>` : ''}
       </div>
     `;
+
+    if (hubState.staffSubTab === 'roster' && isAdmin && !isReadonly) {
+      return `
+        ${subNav}
+        ${renderAdminStaffRosterSection(isPC, rosterList)}
+      `;
+    }
 
     if (hubState.staffSubTab === 'health' && !isReadonly) {
       const hl = C.computeTeamHealthReport(hubState.monthDays, hubState.ngay, hubState.duLieu, hubState.caiDat);
@@ -2321,7 +2931,8 @@
             <option value="gio_desc"${hubState.staffSort === 'gio_desc' ? ' selected' : ''}>Giờ công tại ST</option>
             <option value="name_az"${hubState.staffSort === 'name_az' ? ' selected' : ''}>Tên A → Z</option>
           </select>
-          ${!isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-add-nv-row">${ico('plus')} Nhập NV</button>` : ''}
+          ${!isReadonly ? `<button type="button" class="btn btn-ghost btn-sm" id="btn-hub-add-nv-row" title="Nhập số doanh thu ngày cho 1 NV">${ico('plus')} Nhập DT</button>` : ''}
+          ${isAdmin && !isReadonly ? `<button type="button" class="btn btn-primary btn-sm" id="btn-hub-goto-roster" title="Thêm/xóa nhân viên, nhập LINE ID và bật/tắt lệnh Bot">🤖 NV &amp; LINE (${rosterList.length})</button>` : ''}
         </div>
       </div>
       <div class="hub-summary-strip">
@@ -2542,7 +3153,10 @@
       `;
     }
 
+    const staffNoticeHtml = isStaffOnly ? renderOverviewOneLineNoticeHtml({ isStaffOnly: true }) : '';
+
     return `
+      ${staffNoticeHtml}
       ${managerPicker}
       ${
         p.stores.length > 1
@@ -2572,11 +3186,29 @@
                 </div>
 
                 <div class="hub-ai-cheer-banner" id="hub-personal-ai-cheer-${idxSt}">
-                  <strong>🤖 Góc AI Truyền Lửa:</strong> ${
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+                    <strong>🎭 Góc AI Truyền Lửa:</strong>
+                    ${
+                      idxSt === 0
+                        ? `<div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">
+                            <select class="input" data-personal-ai-vibe style="padding:2px 6px;font-size:0.78rem;height:26px;width:auto">
+                              <option value="" ${!hubState.personalAiVibe ? 'selected' : ''}>🎲 Ngẫu nhiên</option>
+                              <option value="cakhia" ${hubState.personalAiVibe === 'cakhia' ? 'selected' : ''}>😈 Cà khịa vui</option>
+                              <option value="boique" ${hubState.personalAiVibe === 'boique' ? 'selected' : ''}>🔮 Gieo quẻ</option>
+                              <option value="tho" ${hubState.personalAiVibe === 'tho' ? 'selected' : ''}>📜 Thơ chế</option>
+                              <option value="nhiemvu" ${hubState.personalAiVibe === 'nhiemvu' ? 'selected' : ''}>🎯 Nhiệm vụ ca</option>
+                              <option value="amap" ${hubState.personalAiVibe === 'amap' ? 'selected' : ''}>💛 Động viên ấm áp</option>
+                            </select>
+                            <button type="button" class="btn btn-sm" data-reroll-personal-ai style="padding:2px 8px;font-size:0.78rem;height:26px">🔄 Đổi câu khác</button>
+                          </div>`
+                        : ''
+                    }
+                  </div>
+                  <div id="hub-personal-ai-cheer-text-${idxSt}" style="white-space:pre-line">${
                     idxSt === 0 && p.ai_pending
                       ? `${esc(st.ai_cheer)} <span class="muted" style="font-size:0.8em">(⏳ đang tải gợi ý AI...)</span>`
                       : esc(st.ai_cheer)
-                  }
+                  }</div>
                 </div>
 
                 <div class="hub-kpi-grid" style="margin-top:10px">
@@ -2968,13 +3600,16 @@
               </label>
             </div>
             <div class="field" style="grid-column:1/-1">
-              <label>Danh sách Nhân viên &amp; LINE User ID (Mỗi dòng: <code>MãNV | Họ tên | LINE_ID</code>)</label>
-              <textarea id="set-staff-roster" class="hub-report-textarea" rows="6" placeholder="24939 | Phan Hoàng Sơn | ub00...">${esc(
-                dsNV.map((x) => `${x.maNV || ''} | ${x.hoTen || ''}${x.taiKhoanLine ? ` | ${x.taiKhoanLine}` : ''}`).join('\n')
-              )}</textarea>
+              <div class="hub-roster-jump-box">
+                <div>
+                  <strong>👥 Danh sách Nhân viên, ID LINE &amp; Quyền lệnh Bot (${dsNV.length} NV)</strong>
+                  <div class="muted">Đã gắn LINE: <b>${dsNV.filter((x) => Boolean(x?.taiKhoanLine)).length}/${dsNV.length}</b> • Lệnh Bot đang bật: <b>${window.DMXHubCore.resolveEnabledStaffBotCommands(cd).length}/${window.DMXHubCore.STAFF_BOT_COMMANDS.length}</b></div>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-settings-open-roster">Mở Quản lý NV &amp; LINE →</button>
+              </div>
             </div>
             <div class="field" style="grid-column:1/-1">
-              <button type="submit" class="btn btn-primary btn-full">💾 Lưu cấu hình Siêu thị &amp; Danh sách Nhân viên</button>
+              <button type="submit" class="btn btn-primary btn-full">💾 Lưu cấu hình Siêu thị &amp; Gemini Key</button>
             </div>
           </form>
         </div>
@@ -4264,7 +4899,7 @@
       }
     });
 
-    // Overview events (gồm 3 tab gộp Báo cáo Ca / Thư ký AI / Bản tin Sáng)
+    // Overview events (gồm 3 tab gộp Báo cáo Ca / Thư ký Điều hành / Bản tin Sáng)
     root.querySelectorAll('[data-ov-doc-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextTab = btn.dataset.ovDocTab || 'shift';
@@ -4278,6 +4913,14 @@
           }
         } else if (nextTab === 'secretary') {
           hubState.aiCardSubTab = 'secretary';
+          if (hubState.aiNewReportNotice) {
+            markSecretaryAiSeen(
+              hubState.aiNewReportNotice.storeId || hubState.activeStore?.id,
+              hubState.aiNewReportNotice.ngay || hubState.ngay,
+              hubState.aiNewReportNotice.fingerprint || hubState.aiBriefingMeta?.fingerprint
+            );
+            hubState.aiNewReportNotice = null;
+          }
         }
         renderHubWorkspace();
       });
@@ -4317,20 +4960,45 @@
       await navigator.clipboard.writeText(txt).catch(() => {});
       toast('Đã copy Bản tin Sáng 07:30!');
     });
-    root.querySelector('#btn-hub-morning-popup-open')?.addEventListener('click', () => {
-      if (hubState.morningBriefingNotice?.ngay) markMorningBriefingSeen(hubState.morningBriefingNotice.ngay);
-      hubState.morningBriefingNotice = null;
-      hubState.aiCardSubTab = 'morning';
-      hubState.overviewDocTab = 'morning';
-      if (window.state?.user?.role !== 'user') hubState.activeTab = 'overview';
-      renderHubWorkspace();
-      setTimeout(() => {
-        const target = document.getElementById('hub-ai-secretary-card') || document.getElementById('hub-morning-staff-card');
-        target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 60);
+    root.querySelectorAll('[data-open-ov-notice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetKind = btn.dataset.openOvNotice === 'morning' ? 'morning' : 'secretary';
+        if (targetKind === 'morning') {
+          const ngaySeen = hubState.morningBriefingNotice?.ngay || hubState.morningBriefing?.ngay;
+          if (ngaySeen) markMorningBriefingSeen(ngaySeen);
+          hubState.morningBriefingNotice = null;
+          hubState.aiCardSubTab = 'morning';
+          hubState.overviewDocTab = 'morning';
+        } else {
+          if (hubState.aiNewReportNotice) {
+            markSecretaryAiSeen(
+              hubState.aiNewReportNotice.storeId || hubState.activeStore?.id,
+              hubState.aiNewReportNotice.ngay || hubState.ngay,
+              hubState.aiNewReportNotice.fingerprint || hubState.aiBriefingMeta?.fingerprint
+            );
+          }
+          hubState.aiNewReportNotice = null;
+          hubState.aiCardSubTab = 'secretary';
+          hubState.overviewDocTab = 'secretary';
+        }
+        renderHubWorkspace();
+        setTimeout(() => {
+          const target = document.getElementById('hub-ai-secretary-card') || document.getElementById('hub-morning-staff-card');
+          target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 60);
+      });
     });
-    root.querySelector('#btn-hub-morning-popup-close')?.addEventListener('click', () => {
-      if (hubState.morningBriefingNotice?.ngay) markMorningBriefingSeen(hubState.morningBriefingNotice.ngay);
+    root.querySelector('#btn-hub-ov-notice-close')?.addEventListener('click', () => {
+      if (hubState.aiNewReportNotice) {
+        markSecretaryAiSeen(
+          hubState.aiNewReportNotice.storeId || hubState.activeStore?.id,
+          hubState.aiNewReportNotice.ngay || hubState.ngay,
+          hubState.aiNewReportNotice.fingerprint || hubState.aiBriefingMeta?.fingerprint
+        );
+        hubState.aiNewReportNotice = null;
+      }
+      const ngaySeen = hubState.morningBriefingNotice?.ngay || hubState.morningBriefing?.ngay;
+      if (ngaySeen) markMorningBriefingSeen(ngaySeen);
       hubState.morningBriefingNotice = null;
       renderHubWorkspace();
     });
@@ -4340,21 +5008,7 @@
     root.querySelector('#btn-hub-copy-ai-briefing')?.addEventListener('click', async () => {
       if (!hubState.aiBriefingText) return;
       await navigator.clipboard.writeText(hubState.aiBriefingText).catch(() => {});
-      toast('Đã copy Báo cáo Trợ lý AI!');
-    });
-    root.querySelector('#btn-hub-ai-popup-open')?.addEventListener('click', () => {
-      hubState.aiNewReportNotice = null;
-      hubState.aiCardSubTab = 'secretary';
-      hubState.overviewDocTab = 'secretary';
-      hubState.activeTab = 'overview';
-      renderHubWorkspace();
-      setTimeout(() => {
-        document.getElementById('hub-ai-secretary-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 60);
-    });
-    root.querySelector('#btn-hub-ai-popup-close')?.addEventListener('click', () => {
-      hubState.aiNewReportNotice = null;
-      renderHubWorkspace();
+      toast('Đã copy Báo cáo Thư ký Điều hành!');
     });
 
     // OCR & Manual input events
@@ -4691,6 +5345,21 @@
       });
     });
 
+    root.querySelectorAll('[data-personal-ai-vibe]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const vibe = sel.value || '';
+        hubState.personalAiVibe = vibe;
+        fetchPersonalLiveAiCheer({ vibe, isReroll: true });
+      });
+    });
+
+    root.querySelectorAll('[data-reroll-personal-ai]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        fetchPersonalLiveAiCheer({ vibe: hubState.personalAiVibe || '', isReroll: true });
+      });
+    });
+
     root.querySelectorAll('[data-inspect-nv]').forEach((node) => {
       node.addEventListener('click', () => openStaffDetailModal(node.dataset.inspectNv));
     });
@@ -4713,6 +5382,97 @@
           list.push({ maNV: ma, hoTen: rosterNV?.hoTen || ma, doanhThuQD: 0, soLuong: 0, [field]: C.num(next) });
         }
         await saveDaySections({ [secKey]: list });
+      });
+    });
+
+    root.querySelector('#btn-hub-goto-roster')?.addEventListener('click', () => {
+      hubState.staffSubTab = 'roster';
+      renderHubWorkspace();
+    });
+    root.querySelector('#btn-settings-open-roster')?.addEventListener('click', () => {
+      hubState.activeTab = 'staff';
+      hubState.staffSubTab = 'roster';
+      renderHubWorkspace();
+    });
+    root.querySelector('#btn-roster-bot-perms')?.addEventListener('click', () => openStaffBotPermissionsModal());
+    root.querySelector('#btn-roster-add-nv')?.addEventListener('click', () => openStaffRosterFormModal(''));
+    root.querySelector('#btn-roster-quick-paste')?.addEventListener('click', () => openStaffQuickPasteModal());
+    root.querySelector('#btn-roster-save-sync')?.addEventListener('click', async () => {
+      const roster = C.normalizeAndSortStaffRoster(hubState.caiDat?.danhSachNhanVien || []);
+      const cmds = C.resolveEnabledStaffBotCommands(hubState.caiDat);
+      await saveAdminRosterAndBotPerms({
+        nextRoster: roster,
+        nextBotCmds: cmds,
+        successMsg: `✅ Đã lưu & đồng bộ ${roster.length} nhân viên và ${cmds.length}/${C.STAFF_BOT_COMMANDS.length} lệnh Bot!`,
+      });
+    });
+    root.querySelector('#btn-roster-copy-all')?.addEventListener('click', async () => {
+      const roster = C.normalizeAndSortStaffRoster(hubState.caiDat?.danhSachNhanVien || []);
+      if (!roster.length) {
+        toast('Danh sách nhân viên đang trống.');
+        return;
+      }
+      const txt = roster
+        .map((nv) => (nv.taiKhoanLine ? `${nv.maNV} | ${nv.hoTen} | ${nv.taiKhoanLine}` : `${nv.maNV} | ${nv.hoTen}`))
+        .join('\n');
+      try {
+        await navigator.clipboard.writeText(txt);
+        toast(`📋 Đã sao chép ${roster.length} nhân viên vào Clipboard!`);
+      } catch {
+        prompt('Sao chép danh sách nhân viên bên dưới:', txt);
+      }
+    });
+    root.querySelector('#btn-roster-load-sample')?.addEventListener('click', async () => {
+      const curLen = Array.isArray(hubState.caiDat?.danhSachNhanVien) ? hubState.caiDat.danhSachNhanVien.length : 0;
+      const msg = curLen
+        ? `Thay danh sách ${curLen} nhân viên hiện tại bằng ${C.SAMPLE_STAFF_ROSTER.length} nhân viên mẫu mặc định của siêu thị?`
+        : `Nạp ${C.SAMPLE_STAFF_ROSTER.length} nhân viên mẫu mặc định của siêu thị?`;
+      if (!confirm(msg)) return;
+      await saveAdminRosterAndBotPerms({
+        nextRoster: C.SAMPLE_STAFF_ROSTER,
+        successMsg: `👥 Đã nạp ${C.SAMPLE_STAFF_ROSTER.length} nhân viên mẫu siêu thị!`,
+      });
+    });
+    const rosterSearchInp = root.querySelector('#hub-roster-search');
+    if (rosterSearchInp) {
+      rosterSearchInp.addEventListener('input', (e) => {
+        hubState.rosterSearch = e.target.value;
+        const pos = e.target.selectionStart || hubState.rosterSearch.length;
+        renderHubWorkspace();
+        const nextInp = el('hub-roster-search');
+        if (nextInp) {
+          nextInp.focus();
+          nextInp.setSelectionRange?.(pos, pos);
+        }
+      });
+    }
+    root.querySelectorAll('[data-roster-edit]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openStaffRosterFormModal(btn.dataset.rosterEdit);
+      });
+    });
+    root.querySelectorAll('[data-roster-del]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const targetMa = C.normalizeMaNV(btn.dataset.rosterDel);
+        const roster = C.normalizeAndSortStaffRoster(hubState.caiDat?.danhSachNhanVien || []);
+        const hit = roster.find((x) => C.normalizeMaNV(x.maNV) === targetMa);
+        if (!hit) return;
+        if (!confirm(`Xóa nhân viên "${hit.hoTen}" (Mã số: ${hit.maNV}) khỏi danh sách quản lý?`)) return;
+        await saveAdminRosterAndBotPerms({
+          nextRoster: roster.filter((x) => C.normalizeMaNV(x.maNV) !== targetMa),
+          successMsg: `🗑️ Đã xóa nhân viên ${hit.hoTen} (${hit.maNV}).`,
+        });
+      });
+    });
+    root.querySelectorAll('[data-roster-row]').forEach((row) => {
+      row.addEventListener('click', () => openStaffRosterFormModal(row.dataset.rosterRow));
+      row.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openStaffRosterFormModal(row.dataset.rosterRow);
+        }
       });
     });
 
@@ -4787,18 +5547,6 @@
       const gKey2 = (el('set-gemini-key2')?.value || '').trim();
       const gKey3 = (el('set-gemini-key3')?.value || '').trim();
       const allowBoard = Boolean(el('set-allow-staff-board')?.checked);
-      const rosterLines = (el('set-staff-roster')?.value || '')
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean);
-      const danhSachNhanVien = rosterLines
-        .map((line) => {
-          const parts = line.split('|').map((p) => p.trim());
-          const maNV = C.normalizeMaNV(parts[0]);
-          if (!maNV) return null;
-          return { maNV, hoTen: parts[1] || maNV, taiKhoanLine: parts[2] || '' };
-        })
-        .filter(Boolean);
 
       await window.apiFetch('/api/hub/stores', {
         method: 'POST',
@@ -4811,12 +5559,11 @@
         caiDatPatch: {
           phanTramTargetLuyKe: ptLK,
           phanTramTargetRealtime: ptRT,
-          danhSachNhanVien,
           geminiApiKey: gKey ? gKey : '__KEEP__',
           geminiApiKey2: gKey2 ? gKey2 : '__KEEP__',
           geminiApiKey3: gKey3 ? gKey3 : '__KEEP__',
         },
-        successMsg: 'Đã lưu cấu hình Siêu thị, Nhân sự & Phân quyền xem bảng!',
+        successMsg: 'Đã lưu cấu hình Siêu thị, Gemini Key & Phân quyền xem bảng!',
       });
     });
 

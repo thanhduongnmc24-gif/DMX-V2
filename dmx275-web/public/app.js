@@ -479,6 +479,7 @@ function enterApp() {
   $('nav-sticker')?.classList.toggle('hidden', isGuest);
   $('nav-quotation')?.classList.toggle('hidden', isGuest);
   $('nav-contract')?.classList.toggle('hidden', isGuest);
+  $('nav-display-check')?.classList.toggle('hidden', isGuest);
   $('nav-staff-schedule').classList.toggle('hidden', isGuest);
   $('nav-pg-schedule').classList.remove('hidden');
   $('nav-checkin').classList.remove('hidden');
@@ -529,6 +530,7 @@ function showView(viewId) {
     'view-sticker',
     'view-quotation',
     'view-contract',
+    'view-display-check',
     'view-staff-schedule',
     'view-pg-schedule',
     'view-checkin',
@@ -640,6 +642,13 @@ async function handleRoute() {
     showView('view-contract');
     setActiveNav('contract');
     if (window.DMX275Contract) window.DMX275Contract.openContractView();
+    return;
+  }
+
+  if (hash === '#display-check' && !isGuest) {
+    showView('view-display-check');
+    setActiveNav('display-check');
+    if (window.DMX275DisplayCheck) await window.DMX275DisplayCheck.openView();
     return;
   }
 
@@ -1930,6 +1939,10 @@ $('nav-quotation')?.addEventListener('click', () => {
 $('nav-contract')?.addEventListener('click', () => {
   closeDrawer();
   window.location.hash = '#contract';
+});
+$('nav-display-check')?.addEventListener('click', () => {
+  closeDrawer();
+  window.location.hash = '#display-check';
 });
 $('nav-staff-schedule')?.addEventListener('click', () => {
   closeDrawer();

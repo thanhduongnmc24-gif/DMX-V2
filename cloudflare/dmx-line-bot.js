@@ -1314,6 +1314,11 @@ export default {
       );
       return;
     }
+    if (cronExpr === "30 1 * * *") {
+      // 08:30 sáng giờ VN: tổng kết danh sách nhân viên đã/chưa tra SK ngày hôm qua gửi về toàn bộ tài khoản đã liên kết Bot OA
+      ctx.waitUntil(dispatchDailyYesterdaySkLookupDigestOA(env));
+      return;
+    }
     // Bot OA chỉ trả lời lệnh tương tác; gửi ảnh theo lịch, văn bản theo lịch và nhắc @tag chưa trả lời do Bot VPS đảm nhiệm.
     ctx.waitUntil(donDuLieuTamHetHan(env));
   },
@@ -2596,6 +2601,264 @@ async function layBanTinSangHienTai(env, options = {}) {
   };
 }
 
+const skLookupTableReadyDbs = new WeakSet();
+
+function getVnDateYmdOffsetOA(offsetDays = 0, now = new Date()) {
+  const vn = new Date(now.getTime() + (7 * 3600 + offsetDays * 86400) * 1000);
+  const y = vn.getUTCFullYear();
+  const m = String(vn.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(vn.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function getVnTimeHHMMOA(now = new Date()) {
+  const vn = new Date(now.getTime() + 7 * 3600 * 1000);
+  return `${String(vn.getUTCHours()).padStart(2, "0")}:${String(vn.getUTCMinutes()).padStart(2, "0")}`;
+}
+
+function formatYmdToDmyOA(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || "").trim());
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(ymd || "");
+}
+
+function parseKiemTraSkDateArgOA(rawArg) {
+  const s = stripVietnameseTonesFunOA(rawArg || "");
+  if (!s || s === "homnay" || s === "hom nay" || s === "today") {
+    return { ymd: getVnDateYmdOffsetOA(0), label: "HÔM NAY" };
+  }
+  if (s === "homqua" || s === "hom qua" || s === "yesterday" || s === "hq") {
+    return { ymd: getVnDateYmdOffsetOA(-1), label: "HÔM QUA" };
+  }
+  const mYmd = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
+  if (mYmd) {
+    const ymd = `${mYmd[1]}-${mYmd[2].padStart(2, "0")}-${mYmd[3].padStart(2, "0")}`;
+    return { ymd, label: `NGÀY ${formatYmdToDmyOA(ymd)}` };
+  }
+  const mDmy = /^(\d{1,2})[\/-](\d{1,2})(?:[\/-](\d{2,4}))?$/.exec(s);
+  if (mDmy) {
+    const nowVn = new Date(Date.now() + 7 * 3600 * 1000);
+    let yr = mDmy[3] ? Number(mDmy[3]) : nowVn.getUTCFullYear();
+    if (yr < 100) yr += 2000;
+    const ymd = `${yr}-${mDmy[2].padStart(2, "0")}-${mDmy[1].padStart(2, "0")}`;
+    return { ymd, label: `NGÀY ${formatYmdToDmyOA(ymd)}` };
+  }
+  return { ymd: getVnDateYmdOffsetOA(0), label: "HÔM NAY" };
+}
+
+async function ensureSkLookupLogsTableOA(db) {
+  if (!db || skLookupTableReadyDbs.has(db)) return;
+  await db.batch([
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS dmx_sk_lookup_logs (
+        nguoi_dung_id TEXT NOT NULL,
+        sieu_thi_id TEXT NOT NULL,
+        ngay TEXT NOT NULL,
+        ma_nv TEXT NOT NULL,
+        ho_ten TEXT NOT NULL DEFAULT '',
+        nguon TEXT NOT NULL DEFAULT 'oa',
+        so_lan INTEGER NOT NULL DEFAULT 1,
+        lan_dau TEXT NOT NULL DEFAULT '',
+        lan_cuoi TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (nguoi_dung_id, sieu_thi_id, ngay, ma_nv)
+      )`
+    ),
+    db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_dmx_sk_lookup_logs_user_date ON dmx_sk_lookup_logs (nguoi_dung_id, ngay)`
+    ),
+  ]);
+  skLookupTableReadyDbs.add(db);
+}
+
+async function recordSkLookupLogOA(env, { nguoiDungId, sieuThiId, maNV, hoTen = "", nguon = "oa" } = {}) {
+  try {
+    const uid = String(nguoiDungId || "").trim();
+    const sid = String(sieuThiId || "").trim();
+    const ma = normalizeMaNVOA(maNV);
+    if (!env?.DB || !uid || !sid || !ma) return;
+    const db = getDb(env);
+    await ensureSkLookupLogsTableOA(db);
+    const ngay = getVnDateYmdOffsetOA(0);
+    const hhmm = getVnTimeHHMMOA();
+    const cleanName = String(hoTen || "").trim().slice(0, 120);
+    const cleanSrc = String(nguon || "oa").trim().slice(0, 24);
+    await db
+      .prepare(
+        `INSERT INTO dmx_sk_lookup_logs (nguoi_dung_id, sieu_thi_id, ngay, ma_nv, ho_ten, nguon, so_lan, lan_dau, lan_cuoi)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
+         ON CONFLICT(nguoi_dung_id, sieu_thi_id, ngay, ma_nv) DO UPDATE SET
+           so_lan = dmx_sk_lookup_logs.so_lan + 1,
+           lan_cuoi = excluded.lan_cuoi,
+           nguon = excluded.nguon,
+           ho_ten = CASE WHEN excluded.ho_ten != '' THEN excluded.ho_ten ELSE dmx_sk_lookup_logs.ho_ten END`
+      )
+      .bind(uid, sid, ngay, ma, cleanName, cleanSrc, hhmm, hhmm)
+      .run();
+  } catch (err) {
+    console.warn("RECORD_SK_LOOKUP_LOG_ERROR", err?.message || err);
+  }
+}
+
+async function buildAdminSkLookupReportOA(env, nguoiDungId, targetDateYmd, { titlePrefix = "", isYesterdayDigest = false } = {}) {
+  const db = getDb(env);
+  await ensureSkLookupLogsTableOA(db);
+  const uid = String(nguoiDungId || "").trim();
+  const ymd = String(targetDateYmd || getVnDateYmdOffsetOA(-1)).trim();
+  const dmy = formatYmdToDmyOA(ymd);
+
+  const [storesRes, logsRes] = await Promise.all([
+    db
+      .prepare("SELECT id, ten_sieu_thi, cai_dat FROM dmx_sieu_thi WHERE nguoi_dung_id = ? ORDER BY ten_sieu_thi ASC")
+      .bind(uid)
+      .all(),
+    db
+      .prepare(
+        `SELECT sieu_thi_id, ma_nv, ho_ten, nguon, so_lan, lan_dau, lan_cuoi
+         FROM dmx_sk_lookup_logs
+         WHERE nguoi_dung_id = ? AND ngay = ?
+         ORDER BY lan_cuoi DESC`
+      )
+      .bind(uid, ymd)
+      .all(),
+  ]);
+
+  const stores = Array.isArray(storesRes?.results) ? storesRes.results : [];
+  const logs = Array.isArray(logsRes?.results) ? logsRes.results : [];
+  const logsByStore = new Map();
+  for (const row of logs) {
+    const sid = String(row.sieu_thi_id || "");
+    if (!logsByStore.has(sid)) logsByStore.set(sid, new Map());
+    logsByStore.get(sid).set(normalizeMaNVOA(row.ma_nv), row);
+  }
+
+  const headerTitle = titlePrefix
+    ? `${titlePrefix} — ĐIỂM DANH TRA CỨU SK (${dmy})`
+    : `📊 ĐIỂM DANH TRA CỨU SK — NGÀY ${dmy}`;
+
+  if (stores.length === 0) {
+    return `${headerTitle}\nℹ️ Tài khoản chưa có siêu thị nào trên hệ thống.`;
+  }
+
+  const sections = [headerTitle];
+  for (const st of stores) {
+    const sid = String(st.id || "");
+    const tenST = String(st.ten_sieu_thi || "Siêu thị ĐMX").trim();
+    const caiDat = doiTuong(safeJsonParse(st.cai_dat, {}));
+    const rosterRaw = Array.isArray(caiDat?.danhSachNhanVien) ? caiDat.danhSachNhanVien : [];
+    const storeLogMap = logsByStore.get(sid) || new Map();
+
+    const rosterMap = new Map();
+    for (const nv of rosterRaw) {
+      const ma = normalizeMaNVOA(nv?.maNV);
+      if (!ma || rosterMap.has(ma)) continue;
+      rosterMap.set(ma, String(nv?.hoTen || ma).trim());
+    }
+
+    const checked = [];
+    const unchecked = [];
+    const seenMa = new Set();
+
+    for (const [ma, hoTen] of rosterMap.entries()) {
+      seenMa.add(ma);
+      const log = storeLogMap.get(ma);
+      if (log) {
+        checked.push({
+          ma,
+          hoTen: hoTen || String(log.ho_ten || ma),
+          soLan: Number(log.so_lan || 1),
+          lanCuoi: String(log.lan_cuoi || ""),
+        });
+      } else {
+        unchecked.push({ ma, hoTen });
+      }
+    }
+    // Bổ sung trường hợp nhân viên đã tra SK nhưng chưa có trong danhSachNhanVien
+    for (const [ma, log] of storeLogMap.entries()) {
+      if (seenMa.has(ma)) continue;
+      checked.push({
+        ma,
+        hoTen: String(log.ho_ten || ma).trim(),
+        soLan: Number(log.so_lan || 1),
+        lanCuoi: String(log.lan_cuoi || ""),
+      });
+    }
+
+    checked.sort((a, b) => String(a.lanCuoi).localeCompare(String(b.lanCuoi)));
+    const total = checked.length + unchecked.length;
+    const pct = total > 0 ? Math.round((checked.length / total) * 100) : 0;
+
+    const lines = [`\n🏪 ${tenST} (${checked.length}/${total} NV đã tra • ${pct}%)`];
+    if (checked.length > 0) {
+      lines.push("✅ Đã tra SK:");
+      for (const item of checked) {
+        const countPart = item.soLan > 1 ? ` (${item.soLan} lần)` : "";
+        const timePart = item.lanCuoi ? ` • ${item.lanCuoi}` : "";
+        lines.push(`  • ${item.hoTen} (${item.ma})${timePart}${countPart}`);
+      }
+    } else {
+      lines.push("✅ Đã tra SK: Chưa có ai tra cứu.");
+    }
+
+    if (unchecked.length > 0) {
+      const maxShow = 25;
+      const shown = unchecked.slice(0, maxShow).map(u => `${u.hoTen} (${u.ma})`);
+      const more = unchecked.length > maxShow ? ` và ${unchecked.length - maxShow} NV khác` : "";
+      lines.push(`⏳ Chưa tra (${unchecked.length} NV): ${shown.join(", ")}${more}`);
+    } else if (total > 0) {
+      lines.push("🎉 Tuyệt vời! 100% nhân viên siêu thị đã tra SK!");
+    }
+
+    sections.push(lines.join("\n"));
+  }
+
+  sections.push(
+    isYesterdayDigest
+      ? "\n💡 Quản lý có thể gõ /kiemtrask bất cứ lúc nào để xem ai đã tra SK hôm nay (hoặc /kiemtrask homqua để xem lại hôm qua)."
+      : "\n💡 Gõ /kiemtrask homqua để xem tổng kết ngày hôm qua, hoặc /kiemtrask DD/MM/YYYY để xem ngày bất kỳ."
+  );
+
+  return sections.join("\n").slice(0, 4850);
+}
+
+async function dispatchDailyYesterdaySkLookupDigestOA(env) {
+  if (!env?.DB || !env?.LINE_CHANNEL_ACCESS_TOKEN) return;
+  try {
+    const db = getDb(env);
+    await ensureSkLookupLogsTableOA(db);
+    const yesterdayYmd = getVnDateYmdOffsetOA(-1);
+    const { results } = await db
+      .prepare(
+        `SELECT l.nguoi_dung_id, l.line_user_id, u.username
+         FROM dmx_line_lien_ket l
+         INNER JOIN dmx_users u ON u.id = l.nguoi_dung_id
+         WHERE u.is_active = 1
+           AND l.line_user_id IS NOT NULL
+           AND TRIM(l.line_user_id) != ''`
+      )
+      .all();
+    const recipients = Array.isArray(results) ? results : [];
+    const seen = new Set();
+    let sentCount = 0;
+    for (const rec of recipients) {
+      const key = `${rec.nguoi_dung_id}|${rec.line_user_id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      try {
+        const text = await buildAdminSkLookupReportOA(env, rec.nguoi_dung_id, yesterdayYmd, {
+          titlePrefix: "☀️ TỔNG KẾT 08:30 SÁNG",
+          isYesterdayDigest: true,
+        });
+        const ok = await pushReport(env.LINE_CHANNEL_ACCESS_TOKEN, rec.line_user_id, { text });
+        if (ok) sentCount += 1;
+      } catch (err) {
+        console.warn("DAILY_SK_DIGEST_USER_ERROR", rec.username, err?.message || err);
+      }
+    }
+    console.log("DAILY_SK_DIGEST_SENT", { yesterdayYmd, total: seen.size, sentCount });
+  } catch (err) {
+    console.error("DAILY_SK_DIGEST_ERROR", err);
+  }
+}
+
 async function donDuLieuTamHetHan(env) {
   if (!env.DB) return;
   try {
@@ -2608,6 +2871,11 @@ async function donDuLieuTamHetHan(env) {
       env.DB.prepare("DELETE FROM dmx_login_attempts WHERE window_start < ? AND locked_until < ?").bind(expiredWindow, Date.now()),
       env.DB.prepare("DELETE FROM dmx_fb_messenger_threads WHERE ngay_cap_nhat < ?").bind(fbThreadCutoff),
     ]);
+    await env.DB
+      .prepare("DELETE FROM dmx_sk_lookup_logs WHERE ngay < ?")
+      .bind(getVnDateYmdOffsetOA(-14))
+      .run()
+      .catch(() => null);
   } catch (error) {
     console.error("Clean expired D1 temp rows error", error);
   }
@@ -3129,9 +3397,14 @@ function evaluateEmployeeStoreRankOA(duLieu, caiDat, ngay, tenSieuThi, employee)
   const mucSucKhoe = ownHealth ? ownHealth.muc : (diemSucKhoe >= 70 ? "KHỎE" : diemSucKhoe >= 45 ? "TRUNG BÌNH" : "YẾU");
   const soMonDat = ownHealth ? so(ownHealth.soMonDat) : 0;
   const tongMon = ownHealth ? so(ownHealth.tongMon) : 0;
-  const monYeuNhat = ownHealth && ownHealth.mon
-    ? Object.entries(ownHealth.mon).filter(([, v]) => so(v) < 80).sort((a, b) => so(a[1]) - so(b[1])).slice(0, 2).map(([k]) => k)
+  const monEntriesOA = ownHealth && ownHealth.mon && typeof ownHealth.mon === "object"
+    ? Object.entries(ownHealth.mon).map(([ten, v]) => ({ ten, pt: so(v) }))
     : [];
+  const monManhNhat = monEntriesOA.filter(e => e.pt >= 100).sort((a, b) => b.pt - a.pt).slice(0, 2);
+  const monGanDat = monEntriesOA.filter(e => e.pt >= 65 && e.pt < 100).sort((a, b) => b.pt - a.pt).slice(0, 2);
+  const ganDatSetOA = new Set(monGanDat.map(e => e.ten));
+  const monYeuChiTiet = monEntriesOA.filter(e => e.pt < 80 && !ganDatSetOA.has(e.ten)).sort((a, b) => a.pt - b.pt).slice(0, 2);
+  const monYeuNhat = (monYeuChiTiet.length ? monYeuChiTiet : monEntriesOA.filter(e => e.pt < 80).sort((a, b) => a.pt - b.pt).slice(0, 2)).map(e => e.ten);
 
   const ranksToTopLK = rankLK > tierInfoLK.topCutoff ? rankLK - tierInfoLK.topCutoff : 0;
   const topAnchorDTLK = sortedLK[Math.max(0, tierInfoLK.topCutoff - 1)]?.dtQDLK || 0;
@@ -3158,7 +3431,7 @@ function evaluateEmployeeStoreRankOA(duLieu, caiDat, ngay, tenSieuThi, employee)
     ranksToTopLK, approxGapToTopLK, ranksAboveBottomLK, ranksToEscapeBottomLK,
     rankRT, tierRT: tierInfoRT.tier, tierLabelRT: tierInfoRT.tierLabel,
     ranksToTopRT, ranksAboveBottomRT, ranksToEscapeBottomRT,
-    diemSucKhoe, mucSucKhoe, soMonDat, tongMon, monYeuNhat,
+    diemSucKhoe, mucSucKhoe, soMonDat, tongMon, monYeuNhat, monManhNhat, monGanDat, monYeuChiTiet,
   };
 }
 
@@ -3312,11 +3585,22 @@ const OA_CHEER_STYLE_LENSES = [
   "Huấn luyện viên Gym & Thể hình KPI (gánh tạ doanh số, lên cơ bắp quy đổi, đốt mỡ các môn còn yếu)",
   "Thuyền trưởng hải tặc săn kho báu Target (cưỡi sóng lớn ra khơi, tránh vùng xoáy nước Bottom)",
   "MC Rap Việt thả nhịp gieo vần nhẹ bắt tai, vừa hài hước vừa truyền lửa máu chiến cho dân sale ĐMX",
+  "Đạo diễn phim hành động bom tấn (nhiệm vụ bất khả thi trên sàn bán hàng, cắt dây bom doanh số đúng giờ vàng)",
   "Đầu bếp MasterChef Điện Máy Xanh (nêm gia vị trả góp, xào nấu đơn bán kèm thơm phức cả siêu thị)",
   "Trung tâm điều khiển tên lửa NASA (phóng tàu lên quỹ đạo Top đầu hay bị lực hút hố đen Bottom kéo tụt)",
   "Thầy phong thủy vui tính xem quẻ mở hàng (phán vận khí chốt đơn, chỉ hướng đón khách sộp tại siêu thị)",
   "Nhà leo núi chinh phục đỉnh Everest ĐMX (cắm cờ đỉnh Top đầu, cẩn thận sườn dốc trơn trượt về vùng Bottom)",
   "Cuộc thi Đường Lên Đỉnh Olympia (bấm chuông Vượt chướng ngại vật, Tăng tốc ngoạn mục về đích)",
+  "Phóng viên chiến trường trực tiếp tại quầy thu ngân ĐMX (tường thuật nóng không khí chốt bill từng giờ)",
+];
+
+const OA_CHEER_FORMATS = [
+  { key: "vanxuoi", instruction: "ĐỊNH DẠNG VĂN XUÔI TẤU HÀI: Viết 2-3 câu tự nhiên, duyên dáng, nhịp nhanh, pha trò cực mặn đúng chất dân sale ĐMX." },
+  { key: "tho", instruction: "ĐỊNH DẠNG THƠ CHẾ / LỤC BÁT HÀI HƯỚC: Viết đúng 4 dòng thơ ngắn (lục bát hoặc 4 câu 5-7 chữ gieo vần mượt, xuống dòng từng câu) lồng ghép tên, hạng và môn thi đua." },
+  { key: "boique", instruction: "ĐỊNH DẠNG GIEO QUẺ CHỐT ĐƠN HÔM NAY: Mở đầu bằng tên Quẻ vui (Quẻ Thượng Cát / Quẻ Nhấn Ga Vượt Đèo / Quẻ Lò Xo Bật Nóc), phán vận chốt đơn cực hài và chốt 1 'Môn hộ mệnh' cụ thể." },
+  { key: "breaking", instruction: "ĐỊNH DẠNG BREAKING NEWS / RADIO NỘI BỘ ĐMX: Giật tít nóng hổi kiểu thời sự trực tiếp tại quầy thu ngân rồi bình luận hài hước 1-2 câu sắc bén." },
+  { key: "nhiemvu", instruction: "ĐỊNH DẠNG NHIỆM VỤ MINI-QUEST TRONG CA: Giọng game nhập vai giao 1 nhiệm vụ cụ thể siêu thực tế (ưu tiên môn sắp cán đích hoặc khoảng cách bậc) kèm phần thưởng tinh thần hài hước." },
+  { key: "danhhieu", instruction: "ĐỊNH DẠNG PHONG DANH HIỆU & TRAO GIẢI VUI: Đặt 1 biệt danh hài hước gắn với môn tủ hoặc phong độ hiện tại rồi tung 1-2 câu truyền lửa cực chất." },
 ];
 
 const OA_CHEER_OPENINGS = [
@@ -3329,6 +3613,151 @@ const OA_CHEER_OPENINGS = [
 ];
 
 const oaRecentStaffCheerHistory = new Map();
+let oaCheerTableReady = false;
+
+function getVietnamTimeContextOA(now = new Date()) {
+  const vn = new Date(now.getTime() + 7 * 3600 * 1000);
+  const hour = vn.getUTCHours();
+  const day = vn.getUTCDate();
+  const dow = vn.getUTCDay();
+  const slot =
+    hour >= 5 && hour < 11
+      ? "Ca sáng mở hàng (nhả vía khai trương, săn bill đầu ngày)"
+      : hour >= 11 && hour < 17
+        ? "Ca trưa - chiều cao điểm (giữ nhiệt, đón sóng khách chiều)"
+        : hour >= 17 && hour < 23
+          ? "Ca tối phút bù giờ (khung giờ vàng nước rút chốt sổ)"
+          : "Khung giờ đêm khuya (cú đêm soi KPI chuẩn bị ca mai)";
+  const weekend = dow === 0 || dow === 6 ? "CUỐI TUẦN (khách đông, thời điểm vàng săn đơn lớn)" : "";
+  const monthPhase =
+    day <= 5
+      ? "Đầu tháng (chạy đà mở bát)"
+      : day >= 24
+        ? "Tuần nước rút CUỐI THÁNG (chung kết tháng, từng đơn đều quý như vàng)"
+        : "Giữa tháng (tăng tốc giữ nhịp & vá các môn thi đua)";
+  return [slot, weekend, monthPhase].filter(Boolean).join(" • ");
+}
+
+async function loadStaffCheerHistoryOA(env, maKey) {
+  const fallbackMem = () => {
+    let h = oaRecentStaffCheerHistory.get(maKey);
+    if (!h) {
+      h = { styles: [], formats: [], hooks: [], fb: [], texts: [], snapshots: {}, prepared: {} };
+      oaRecentStaffCheerHistory.set(maKey, h);
+    }
+    if (!Array.isArray(h.formats)) h.formats = [];
+    if (!Array.isArray(h.hooks)) h.hooks = [];
+    if (!h.snapshots || typeof h.snapshots !== "object") h.snapshots = {};
+    if (!h.prepared || typeof h.prepared !== "object") h.prepared = {};
+    return h;
+  };
+  if (!env?.DB || !maKey || maKey === "ANON") return fallbackMem();
+  try {
+    if (!oaCheerTableReady) {
+      await env.DB.prepare(
+        "CREATE TABLE IF NOT EXISTS dmx_ai_cheer_history (ma_nv TEXT PRIMARY KEY, state_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
+      ).run();
+      oaCheerTableReady = true;
+    }
+    const row = await env.DB.prepare("SELECT state_json FROM dmx_ai_cheer_history WHERE ma_nv = ?").bind(maKey).first();
+    if (row?.state_json) {
+      const parsed = JSON.parse(row.state_json);
+      const h = {
+        styles: Array.isArray(parsed?.styles) ? parsed.styles.slice(-18) : [],
+        formats: Array.isArray(parsed?.formats) ? parsed.formats.slice(-6) : [],
+        hooks: Array.isArray(parsed?.hooks) ? parsed.hooks.slice(-6) : [],
+        fb: Array.isArray(parsed?.fb) ? parsed.fb.slice(-8) : [],
+        texts: Array.isArray(parsed?.texts) ? parsed.texts.slice(-6) : [],
+        snapshots: parsed?.snapshots && typeof parsed.snapshots === "object" ? parsed.snapshots : {},
+        prepared: parsed?.prepared && typeof parsed.prepared === "object" ? parsed.prepared : {},
+      };
+      oaRecentStaffCheerHistory.set(maKey, h);
+      return h;
+    }
+  } catch {
+    // Bỏ qua lỗi D1 mock/schema và dùng bộ nhớ đệm
+  }
+  return fallbackMem();
+}
+
+async function saveStaffCheerHistoryOA(env, maKey, hist) {
+  oaRecentStaffCheerHistory.set(maKey, hist);
+  if (!env?.DB || !maKey || maKey === "ANON") return;
+  try {
+    if (!oaCheerTableReady) {
+      await env.DB.prepare(
+        "CREATE TABLE IF NOT EXISTS dmx_ai_cheer_history (ma_nv TEXT PRIMARY KEY, state_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
+      ).run();
+      oaCheerTableReady = true;
+    }
+    const payload = JSON.stringify({
+      styles: (hist.styles || []).slice(-18),
+      formats: (hist.formats || []).slice(-6),
+      hooks: (hist.hooks || []).slice(-6),
+      fb: (hist.fb || []).slice(-8),
+      texts: (hist.texts || []).slice(-6),
+      snapshots: hist.snapshots || {},
+      prepared: hist.prepared && typeof hist.prepared === "object" ? hist.prepared : {},
+    });
+    await env.DB.prepare(
+      "INSERT INTO dmx_ai_cheer_history (ma_nv, state_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(ma_nv) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at"
+    )
+      .bind(maKey, payload, new Date().toISOString())
+      .run();
+  } catch {
+    // Bỏ qua lỗi D1 để không ảnh hưởng phản hồi bot
+  }
+}
+
+function computeDeltasOA(evals, hist, realtime = false) {
+  return evals.map(ev => {
+    const storeKey = ev.tenSieuThi || "DEFAULT";
+    const prev = hist.snapshots?.[storeKey] || null;
+    const useRT = realtime && ev.hasAnyRealtime;
+    const curRank = useRT ? ev.rankRT : ev.rankLK;
+    const curTier = useRT ? ev.tierRT : ev.tierLK;
+    const curDt = useRT ? ev.dtQDRT : ev.dtQDLK;
+    const curMon = Number(ev.soMonDat || 0);
+    const curNgay = String(ev.ngayStr || "");
+
+    let rankDelta = 0, dtDelta = 0, monDelta = 0, escapedBottom = false, enteredTop = false;
+    let topStreak = curTier === "top" ? 1 : 0;
+    if (prev) {
+      const prevRank = useRT ? Number(prev.rankRT || 0) : Number(prev.rankLK || 0);
+      const prevTier = useRT ? prev.tierRT : prev.tierLK;
+      const prevDt = useRT ? Number(prev.dtQDRT || 0) : Number(prev.dtQDLK || 0);
+      if (prevRank > 0 && curRank > 0) rankDelta = prevRank - curRank;
+      if (curDt > prevDt + 0.5) dtDelta = Math.round((curDt - prevDt) * 10) / 10;
+      if (!useRT && curMon > Number(prev.soMonDat || 0)) monDelta = curMon - Number(prev.soMonDat || 0);
+      escapedBottom = prevTier === "bottom" && curTier !== "bottom";
+      enteredTop = prevTier !== "top" && curTier === "top";
+      if (curTier === "top") {
+        const prevStreak = Number(prev.topStreak || 0);
+        topStreak = prev.ngay && curNgay && prev.ngay !== curNgay ? prevStreak + 1 : Math.max(1, prevStreak);
+      }
+    }
+    return { storeKey, rankDelta, dtDelta, monDelta, escapedBottom, enteredTop, topStreak };
+  });
+}
+
+function updateSnapshotsOA(hist, evals, deltas) {
+  if (!hist.snapshots) hist.snapshots = {};
+  evals.forEach((ev, idx) => {
+    const d = deltas[idx] || {};
+    const storeKey = ev.tenSieuThi || "DEFAULT";
+    hist.snapshots[storeKey] = {
+      rankLK: ev.rankLK,
+      rankRT: ev.rankRT,
+      tierLK: ev.tierLK,
+      tierRT: ev.tierRT,
+      dtQDLK: Math.round(Number(ev.dtQDLK || 0) * 100) / 100,
+      dtQDRT: Math.round(Number(ev.dtQDRT || 0) * 100) / 100,
+      soMonDat: Number(ev.soMonDat || 0),
+      ngay: String(ev.ngayStr || ""),
+      topStreak: Number(d.topStreak || 0),
+    };
+  });
+}
 
 function shortGivenNameOA(hoTen) {
   const parts = String(hoTen || "").trim().split(/\s+/).filter(Boolean);
@@ -3339,11 +3768,28 @@ function pickFreshIdxOA(total, used = []) {
   const usedSet = new Set(used);
   const avail = [];
   for (let i = 0; i < total; i++) if (!usedSet.has(i)) avail.push(i);
-  const pool = avail.length ? avail : Array.from({ length: total }, (_, i) => i);
-  return pool[Math.floor(Math.random() * pool.length)];
+  if (avail.length) return avail[Math.floor(Math.random() * avail.length)];
+  const lastUsed = used.length ? used[used.length - 1] : -1;
+  const fresh = [];
+  for (let i = 0; i < total; i++) if (i !== lastUsed || total <= 1) fresh.push(i);
+  return fresh[Math.floor(Math.random() * fresh.length)];
 }
 
-function buildFallbackCheerOA(evals, realtime, hist) {
+function pushCycleOA(arr, idx, cycleSize) {
+  const list = Array.isArray(arr) ? arr : [];
+  if (list.length >= cycleSize || list.includes(idx)) return [idx];
+  return [...list, idx];
+}
+
+function subjectHintOA(ev) {
+  const ganDat = Array.isArray(ev?.monGanDat) && ev.monGanDat[0];
+  if (ganDat) return ` (môn dễ ăn nhất là ${ganDat.ten} đang ${Math.round(ganDat.pt)}%, nhích nhẹ là cán đích 100%!)`;
+  const yeu = Array.isArray(ev?.monYeuNhat) && ev.monYeuNhat[0];
+  if (yeu) return ` (nhớ ghé đánh thức môn ${yeu} nha!)`;
+  return "";
+}
+
+function buildFallbackCheerOA(evals, realtime, hist, deltas = []) {
   const first = evals[0];
   const ten = shortGivenNameOA(first.hoTen);
   if (evals.length > 1) {
@@ -3364,11 +3810,13 @@ function buildFallbackCheerOA(evals, realtime, hist) {
     ];
     const idx = pickFreshIdxOA(templates.length, hist.fb);
     hist.fb.push(idx);
-    if (hist.fb.length > 5) hist.fb.shift();
+    if (hist.fb.length > 8) hist.fb.shift();
+    updateSnapshotsOA(hist, evals, deltas);
     return templates[idx];
   }
 
   const ev = first;
+  const d0 = deltas[0] || {};
   const useRT = realtime && ev.hasAnyRealtime;
   const rank = useRT ? ev.rankRT : ev.rankLK;
   const total = ev.totalStaff;
@@ -3377,40 +3825,46 @@ function buildFallbackCheerOA(evals, realtime, hist) {
   const aboveBot = useRT ? ev.ranksAboveBottomRT : ev.ranksAboveBottomLK;
   const escapeBot = Math.max(1, useRT ? ev.ranksToEscapeBottomRT : ev.ranksToEscapeBottomLK);
   const stLabel = ev.tenSieuThi ? ` tại ${ev.tenSieuThi}` : "";
+  const sHint = subjectHintOA(ev);
+  const dPrefix = d0.escapedBottom
+    ? `🎉 CHẤN ĐỘNG! ${ten} vừa thoát nhóm Bottom ngoạn mục! `
+    : d0.rankDelta >= 2
+      ? `🚀 Bứt tốc kinh hoàng: ${ten} vừa nhảy vọt +${d0.rankDelta} bậc! `
+      : "";
 
+  let bank;
   if (tier === "top") {
-    const bank = [
-      `Ối giồi ôi chiến thần ${ten} đang chễm chệ Hạng ${rank}/${total}${stLabel}! Đề nghị siêu thị kiểm tra xem lưng ${ten} gánh team có mỏi không, nhớ giữ chặt ngai vàng kẻo anh em phía sau đang mài dao phục kích nha! 👑😂`,
-      `Loa loa! Đỉnh bảng${stLabel} gọi tên "thánh chốt đơn" ${ten} ở Hạng ${rank}/${total}! Khách gặp ${ten} chắc chưa kịp hỏi giá đã gật đầu quẹt thẻ rồi, tiếp tục giữ lửa bá chủ bảng vàng nhé! 🔥🏆`,
-      `VAR xác nhận ${ten} đang bay cao ở Hạng ${rank}/${total}${stLabel} cực kỳ uy tín! Tivi, Tủ lạnh qua tay ${ten} cứ gọi là bay vèo vèo, nhớ đạp thêm ga bỏ xa đội bám đuổi phía sau luôn nha! ⚽🥳`,
+    bank = [
+      `${dPrefix}Ối giồi ôi chiến thần ${ten} đang chễm chệ Hạng ${rank}/${total}${stLabel}! Đề nghị siêu thị kiểm tra xem lưng ${ten} gánh team có mỏi không, nhớ giữ chặt ngai vàng kẻo anh em phía sau đang mài dao phục kích nha!${sHint} 👑😂`,
+      `🔮 Quẻ Thượng Cát gọi tên ${ten} (Hạng ${rank}/${total}${stLabel}): Vận chốt đơn đang đỏ rực như son! Khách gặp ${ten} là tự nguyện gật đầu quẹt thẻ, giữ vững phong độ đừng để đội sau lật kèo nhé! ✨🏆`,
+      `📜 Thơ tặng ${ten} (Hạng ${rank}/${total}${stLabel}):\nĐứng trên đỉnh bảng gió vi vu,\nChốt đơn tới tấp khách mê tít mù.\nGiữ vững ngai vàng đừng lơ là,\nCuối tháng đếm thưởng cười ha ha! 👑🔥`,
+      `${dPrefix}VAR xác nhận ${ten} đang bay cao ở Hạng ${rank}/${total}${stLabel} cực kỳ uy tín! Tivi, Tủ lạnh qua tay ${ten} cứ gọi là bay vèo vèo, nhớ đạp thêm ga bỏ xa đội bám đuổi phía sau luôn nha! ⚽🥳`,
+      `🎯 Nhiệm vụ VIP của ${ten} (Hạng ${rank}/${total}${stLabel}): Bảo vệ ngai vàng Top đầu và dọn nốt các môn thi đua${sHint} để lên hàng huyền thoại siêu thị nha! 🚀💰`,
       `Thần Tài ghé${stLabel} phải ngả mũ trước phong độ Hạng ${rank}/${total} của ${ten}! Giữ vững tay lái ở nhóm Top đầu đến hết tháng để đếm thưởng mỏi tay nhé idol! 💰✨`,
     ];
-    const idx = pickFreshIdxOA(bank.length, hist.fb);
-    hist.fb.push(idx);
-    if (hist.fb.length > 5) hist.fb.shift();
-    return bank[idx];
-  }
-  if (tier === "middle") {
-    const bank = [
-      `Báo động vui cho ${ten}: đứng Hạng ${rank}/${total}${stLabel} nhìn tưởng an toàn nhưng chỉ còn cách "hố tử thần Bottom" đúng ${aboveBot} bậc thôi đó! Thay vì hóng gió lưng chừng đèo dễ trượt vỏ chuối xuống đáy, nhích thêm ${toTop} bậc xông thẳng lên Top đầu ngồi cho sang nha! ⚡😂`,
-      `Nam Tào soi sổ báo ${ten} đang lơ lửng Hạng ${rank}/${total}${stLabel} — leo lên Top đầu chỉ cách ${toTop} bậc mà sẩy chân ${aboveBot} bậc là lọt ngay vào khóm Bottom cầm đèn đỏ! Bật DRS chốt liền 2 đơn ngon bay lên bục vinh quang ngay kẻo vùng áp thấp đuổi kịp nhé! 🏎️🔥`,
-      `Bác sĩ KPI bắt mạch ${ten} (Hạng ${rank}/${total}${stLabel}): đứng dạo mát giữa bảng nguy hiểm lắm vì nhóm Bottom đang phả hơi nóng cách gót chân có ${aboveBot} bậc! Kê đơn chốt gấp combo Tivi + trả góp vượt ${toTop} bậc gia nhập hội Top đầu ngay ca tới nha! 🩺😆`,
+  } else if (tier === "middle") {
+    bank = [
+      `${dPrefix}Báo động vui cho ${ten}: đứng Hạng ${rank}/${total}${stLabel} nhìn tưởng an toàn nhưng chỉ còn cách "hố tử thần Bottom" đúng ${aboveBot} bậc thôi đó! Nhích thêm ${toTop} bậc xông thẳng lên Top đầu ngồi cho sang nha!${sHint} ⚡😂`,
+      `🔮 Quẻ Nhấn Ga Vượt Đèo cho ${ten} (Hạng ${rank}/${total}${stLabel}): Phía trên cách Top đầu có ${toTop} bậc mà sau lưng vùng áp thấp Bottom chỉ cách ${aboveBot} bậc! Chốt ngay 1-2 đơn ngon${sHint} để bay lên ghế VIP! 🏎️🔥`,
+      `📜 Thơ cảnh báo vui gửi ${ten} (Hạng ${rank}/${total}${stLabel}):\nGiữa bảng lơ lửng tưởng là êm,\nSau lưng Bottom sát gót thêm ${aboveBot} bậc!\nNhích nhẹ ${toTop} bậc leo lên đỉnh,\nChốt bill rực rỡ hết phần thiên hạ! ⚡😆`,
+      `🎯 Mini-Quest ca này của ${ten} (Hạng ${rank}/${total}${stLabel}): Vượt ${toTop} bậc lên Top đầu trước khi nhóm Bottom (cách đúng ${aboveBot} bậc) kịp kéo áo!${sHint} Bật mode săn khách sộp thôi! 🎮🔥`,
+      `Bác sĩ KPI bắt mạch ${ten} (Hạng ${rank}/${total}${stLabel}): đứng dạo mát giữa bảng nguy hiểm lắm vì nhóm Bottom đang phả hơi nóng cách gót chân có ${aboveBot} bậc! Kê đơn chốt gấp combo trả góp vượt ${toTop} bậc gia nhập hội Top đầu nha! 🩺😆`,
       `Alo ${ten} ơi, đứng ở Hạng ${rank}/${total}${stLabel} giống như đứng trên thang cuốn trôi ngược vậy — đứng yên là tụt ${aboveBot} bậc xuống nhóm Bottom liền! Guồng chân chạy nước rút vượt ${toTop} bậc giành ghế VIP Top đầu ngay thôi! 🏃‍♂️💨`,
     ];
-    const idx = pickFreshIdxOA(bank.length, hist.fb);
-    hist.fb.push(idx);
-    if (hist.fb.length > 5) hist.fb.shift();
-    return bank[idx];
+  } else {
+    bank = [
+      `Đừng lo nha ${ten} ơi, Hạng ${rank}/${total}${stLabel} hiện tại chỉ là thế "lò xo nén sát đất chờ bật tung nóc" thôi! Chỉ cần vượt ${escapeBot} bậc là thoát ngay vùng đèn đỏ${sHint}, ra quầy nở nụ cười tỏa nắng lụm liền đơn mở màn lật kèo nào! 🌱🚀`,
+      `🔮 Quẻ Lò Xo Bật Nóc cho ${ten} (Hạng ${rank}/${total}${stLabel}): Đáy bảng hôm nay là bệ phóng ngày mai! Vượt nhẹ ${escapeBot} bậc là rời vùng đèn đỏ${sHint}, Thần Tài đang dẫn khách sộp tới quầy rồi đó! ✨🍀`,
+      `📜 Thơ tiếp sức cho ${ten} (Hạng ${rank}/${total}${stLabel}):\nNén đà một chút chẳng hề chi,\nLò xo bật mạnh sợ điều gì!\nVượt ${escapeBot} bậc thôi là thoát hiểm,\nMở bát đơn to sáng rực kỳ! 💪😄`,
+      `🎯 Nhiệm vụ Lật Kèo của ${ten} (Hạng ${rank}/${total}${stLabel}): Săn ngay 1-2 bill ngon${sHint} để nhảy vọt ${escapeBot} bậc chia tay nhóm cuối bảng! Phim hay luôn chờ cú comeback phút chót! ⚽🌟`,
+      `Bác sĩ tinh thần ĐMX gửi 1000 viên vitamin may mắn tới ${ten} (Hạng ${rank}/${total}${stLabel})! Chốt ngọt 1-2 bill hôm nay là bứt ${escapeBot} bậc chia tay khu vực Bottom cái rẹt, cố lên chiến binh! 🩺🔥`,
+      `Thần Tài nhắn riêng cho ${ten}${stLabel}: "Đang mang khách sộp tới quầy đây, đừng nản!". Hạng ${rank}/${total} hôm nay chỉ là bước lấy đà để tung cú comeback chấn động vượt ${escapeBot} bậc thoát hiểm ngoạn mục nha! ✨🍀`,
+    ];
   }
-  const bank = [
-    `Đừng lo nha ${ten} ơi, Hạng ${rank}/${total}${stLabel} hiện tại chỉ là thế "lò xo nén sát đất chờ bật tung nóc" thôi! Chỉ cần vượt ${escapeBot} bậc là thoát ngay vùng đèn đỏ, ra quầy nở nụ cười tỏa nắng lụm liền đơn mở màn lật kèo cho cả siêu thị trầm trồ nào! 🌱🚀`,
-    `Phim hay luôn chờ cú lội ngược dòng phút chót đó ${ten}! Tạm đứng Hạng ${rank}/${total}${stLabel} nghĩa là phía trước toàn mục tiêu để vượt mặt — săn ngay một combo trả góp phóng vọt ${escapeBot} bậc rời khỏi nhóm cuối bảng nhé! 💪😄`,
-    `Bác sĩ tinh thần ĐMX gửi 1000 viên vitamin may mắn tới ${ten} (Hạng ${rank}/${total}${stLabel})! Chốt ngọt 1-2 bill hôm nay là bứt ${escapeBot} bậc chia tay khu vực Bottom cái rẹt, cố lên chiến binh! 🩺🔥`,
-    `Thần Tài nhắn riêng cho ${ten}${stLabel}: "Đang mang khách sộp tới quầy đây, đừng nản!". Hạng ${rank}/${total} hôm nay chỉ là bước lấy đà để tung cú comeback chấn động vượt ${escapeBot} bậc thoát hiểm ngoạn mục nha! ✨🍀`,
-  ];
   const idx = pickFreshIdxOA(bank.length, hist.fb);
   hist.fb.push(idx);
-  if (hist.fb.length > 5) hist.fb.shift();
+  if (hist.fb.length > 8) hist.fb.shift();
+  updateSnapshotsOA(hist, evals, deltas);
   return bank[idx];
 }
 
@@ -3420,10 +3874,21 @@ async function generateStaffRankCheerOA(env, storeContexts = [], commandKey = "d
   const first = evals[0];
   const realtime = commandKey === "rt" || commandKey === "nvrealtime";
   const maKey = first.maTarget || "ANON";
-  let hist = oaRecentStaffCheerHistory.get(maKey);
-  if (!hist) {
-    hist = { styles: [], fb: [], texts: [] };
-    oaRecentStaffCheerHistory.set(maKey, hist);
+  const mode = realtime ? "rt" : "lk";
+  const hist = await loadStaffCheerHistoryOA(env, maKey);
+  const deltas = computeDeltasOA(evals, hist, realtime);
+
+  // Ưu tiên trả NGAY từ câu VPS đã tiền sinh sẵn trong D1 (không phải chờ Gemini)
+  const prep = hist.prepared?.[mode];
+  if (prep?.text && Date.now() - Number(prep.createdAt || 0) < 12 * 3600 * 1000) {
+    delete hist.prepared[mode];
+    if (Number.isInteger(prep.styleIdx)) hist.styles = pushCycleOA(hist.styles, prep.styleIdx, OA_CHEER_STYLE_LENSES.length);
+    if (Number.isInteger(prep.formatIdx)) hist.formats = pushCycleOA(hist.formats, prep.formatIdx, OA_CHEER_FORMATS.length);
+    if (Number.isInteger(prep.hookIdx)) hist.hooks = pushCycleOA(hist.hooks, prep.hookIdx, OA_CHEER_OPENINGS.length);
+    hist.texts = [...(hist.texts || []), prep.text].slice(-6);
+    updateSnapshotsOA(hist, evals, deltas);
+    await saveStaffCheerHistoryOA(env, maKey, hist);
+    return prep.text;
   }
 
   const ownerIds = [...new Set(storeContexts.map(c => c.nguoiDungId).filter(Boolean))];
@@ -3433,25 +3898,30 @@ async function generateStaffRankCheerOA(env, storeContexts = [], commandKey = "d
     for (const k of ks) if (!geminiKeys.includes(k)) geminiKeys.push(k);
   }
   if (!geminiKeys.length) {
-    return buildFallbackCheerOA(evals, realtime, hist);
+    const fb = buildFallbackCheerOA(evals, realtime, hist, deltas);
+    await saveStaffCheerHistoryOA(env, maKey, hist);
+    return fb;
   }
 
   const styleIdx = pickFreshIdxOA(OA_CHEER_STYLE_LENSES.length, hist.styles);
-  const hookIdx = Math.floor(Math.random() * OA_CHEER_OPENINGS.length);
+  const formatIdx = pickFreshIdxOA(OA_CHEER_FORMATS.length, hist.formats);
+  const hookIdx = pickFreshIdxOA(OA_CHEER_OPENINGS.length, hist.hooks);
   const tenGoi = shortGivenNameOA(first.hoTen);
 
   const systemInstruction = [
-    `Bạn là "Trợ lý AI Truyền Lửa & Tấu Hài" cực duyên dáng của nội bộ siêu thị Điện Máy Xanh (ĐMX).`,
-    `Nhiệm vụ: Dựa vào vị trí xếp hạng & sức khỏe của CHÍNH nhân viên vừa tra cứu, hãy viết ĐÚNG MỘT lời nhắn ngắn gọn (2-3 câu, khoảng 45-95 từ, tối đa 420 ký tự), tiếng Việt tự nhiên, hài hước mặn mà chất dân sale Điện Máy Xanh, có 2-4 emoji sinh động.`,
+    `Bạn là "Trợ lý AI Truyền Lửa & Tấu Hài" cực duyên dáng, mặn mà và thông minh của nội bộ siêu thị Điện Máy Xanh (ĐMX).`,
+    `Nhiệm vụ: Dựa vào vị trí xếp hạng, biến động gần đây và chi tiết các môn thi đua của CHÍNH nhân viên vừa tra cứu, hãy viết ĐÚNG MỘT lời nhắn ngắn gọn (45-105 từ, tối đa 460 ký tự), tiếng Việt tự nhiên, cực hài hước chất dân sale Điện Máy Xanh, có 2-4 emoji sinh động.`,
     `QUY TẮC BẮT BUỘC THEO VỊ TRÍ XẾP HẠNG:`,
     `1. Nếu thuộc NHÓM TOP ĐẦU (TOP): Phải BIỂU DƯƠNG nồng nhiệt, khen ngợi cực hài hước đẳng cấp chiến thần chốt đơn, nhắc vui giữ vững ngôi cao kẻo đồng đội phía sau soán ngôi.`,
-    `2. Nếu thuộc NHÓM Ở GIỮA (MIDDLE): BẮT BUỘC có đủ CẢ 2 VẾ hài hước: (a) Khuyên nhủ & xúi bứt tốc vươn lên Top đầu (nêu rõ số bậc/doanh thu cần vượt), VÀ (b) CẢNH BÁO hài hước nhưng giật mình rằng họ đang đứng chênh vênh sát mép vực, sắp trượt chân rơi vào nhóm Bottom tới nơi rồi (dựa vào số bậc ít ỏi cách nhóm Bottom)!`,
-    `3. Nếu thuộc NHÓM CUỐI BẢNG (BOTTOM): Phải KHÍCH LỆ, động viên ấm áp mà hài hước, truyền lửa tích cực để họ "bật lò xo lật kèo thoát Bottom" (TUYỆT ĐỐI không chê bai nặng lời hay làm nản lòng).`,
-    `4. Nếu đóng góp ở NHIỀU SIÊU THỊ: Nhận xét hài hước kết hợp vị thế của nhân viên ở từng siêu thị.`,
-    `5. Không dùng Markdown (**), trả về trực tiếp lời nhắn.`,
+    `2. Nếu thuộc NHÓM Ở GIỮA (MIDDLE): BẮT BUỘC có đủ CẢ 2 VẾ hài hước: (a) Khuyên nhủ & xúi bứt tốc vươn lên Top đầu (nêu số bậc/doanh thu hoặc môn sắp cán đích), VÀ (b) CẢNH BÁO hài hước nhưng giật mình rằng họ đang đứng chênh vênh sát mép vực, sắp trượt chân rơi vào nhóm Bottom tới nơi rồi (dựa vào số bậc ít ỏi cách nhóm Bottom)!`,
+    `3. Nếu thuộc NHÓM CUỐI BẢNG (BOTTOM): Phải KHÍCH LỆ, động viên ấm áp mà cực hài hước, truyền lửa tích cực để họ "bật lò xo lật kèo thoát Bottom" (TUYỆT ĐỐI không chê bai nặng lời hay làm nản lòng).`,
+    `4. TẬN DỤNG DỮ LIỆU THI ĐUA MÔN & BIẾN ĐỘNG: Có biến động tăng/tụt bậc hay chuỗi Top thì chọc/khen ngay. Có "Môn sắp cán đích (65%-99%)" thì ưu tiên gợi ý đẩy môn đó vì dễ ăn nhất; có "Môn tủ (>=100%)" thì khen trúng phóc; có "Môn đang ngủ quên" thì nhắc vui nhẹ.`,
+    `5. Nếu đóng góp ở NHIỀU SIÊU THỊ: Nhận xét hài hước kết hợp vị thế của nhân viên ở từng siêu thị.`,
+    `6. Không dùng dấu ** Markdown hay tiêu đề thừa, trả về trực tiếp lời nhắn (được phép xuống dòng nếu viết thơ 4 câu).`,
   ].join("\n");
 
   const storeDesc = evals.map((ev, idx) => {
+    const d = deltas[idx] || {};
     const useRT = realtime && ev.hasAnyRealtime;
     const rank = useRT ? ev.rankRT : ev.rankLK;
     const tier = useRT ? ev.tierRT : ev.tierLK;
@@ -3462,8 +3932,27 @@ async function generateStaffRankCheerOA(env, storeContexts = [], commandKey = "d
       `- Siêu thị ${idx + 1}: ${ev.tenSieuThi || `Siêu thị #${idx + 1}`}`,
       `  + Chế độ: ${useRT ? "Realtime hôm nay" : "Lũy kế tháng"} (${commandKey})`,
       `  + Hạng: ${rank}/${ev.totalStaff} -> ${tier === "top" ? "TOP ĐẦU (BIỂU DƯƠNG)" : tier === "middle" ? "TOP GIỮA (KHUYÊN VƯƠN LÊN TOP ĐẦU + CẢNH BÁO SẮP RƠI VÀO BOTTOM)" : "TOP CUỐI / BOTTOM (KHÍCH LỆ)"}`,
-      `  + DT Quy đổi: ${dinhDangSo(useRT ? ev.dtQDRT : ev.dtQDLK)} tr${!useRT && ev.ptHTLK > 0 ? ` (${dinhDangPhanTram(ev.ptHTLK)} target)` : ""}, Điểm SK: ${dinhDangPhanTram(ev.diemSucKhoe)} (${ev.mucSucKhoe})${ev.tongMon > 0 ? `, đạt ${ev.soMonDat}/${ev.tongMon} môn` : ""}`,
+      `  + DT Quy đổi: ${dinhDangSo(useRT ? ev.dtQDRT : ev.dtQDLK)} tr${!useRT && ev.ptHTLK > 0 ? ` (${dinhDangPhanTram(ev.ptHTLK)} target)` : ""}${ev.ptTraGop > 0 ? `, Trả góp: ${dinhDangPhanTram(ev.ptTraGop)}` : ""}, Điểm SK: ${dinhDangPhanTram(ev.diemSucKhoe)} (${ev.mucSucKhoe})${ev.tongMon > 0 ? `, đạt ${ev.soMonDat}/${ev.tongMon} môn` : ""}`,
     ];
+    if (Array.isArray(ev.monManhNhat) && ev.monManhNhat.length) {
+      rows.push(`  + Môn tủ / Sở trường (>=100%): ${ev.monManhNhat.map(m => `${m.ten} (${Math.round(m.pt)}%)`).join(", ")}`);
+    }
+    if (Array.isArray(ev.monGanDat) && ev.monGanDat.length) {
+      rows.push(`  + Môn SẮP CÁN ĐÍCH (kèo dễ ăn nhất, ưu tiên gợi ý đẩy): ${ev.monGanDat.map(m => `${m.ten} (${Math.round(m.pt)}%)`).join(", ")}`);
+    }
+    if (Array.isArray(ev.monYeuChiTiet) && ev.monYeuChiTiet.length) {
+      rows.push(`  + Môn đang ngủ quên / còn yếu: ${ev.monYeuChiTiet.map(m => `${m.ten} (${Math.round(m.pt)}%)`).join(", ")}`);
+    }
+    const deltaNotes = [];
+    if (d.escapedBottom) deltaNotes.push("VỪA THOÁT NHÓM BOTTOM ngoạn mục!");
+    if (d.enteredTop) deltaNotes.push("VỪA LỌT TOP ĐẦU!");
+    if (d.rankDelta > 0) deltaNotes.push(`vừa nhảy +${d.rankDelta} bậc`);
+    else if (d.rankDelta < 0) deltaNotes.push(`vừa tụt ${Math.abs(d.rankDelta)} bậc`);
+    if (d.dtDelta > 0) deltaNotes.push(`vừa chốt thêm +${d.dtDelta} tr QĐ`);
+    if (d.monDelta > 0) deltaNotes.push(`vừa cán đích thêm +${d.monDelta} môn`);
+    if (d.topStreak >= 2) deltaNotes.push(`đang giữ chuỗi ${d.topStreak} ngày Top đầu`);
+    if (deltaNotes.length) rows.push(`  + Diễn biến nóng: ${deltaNotes.join("; ")}`);
+
     if (tier === "middle") {
       rows.push(`  + Cách Top đầu ${toTop} bậc${!useRT && ev.approxGapToTopLK > 0 ? ` (~${ev.approxGapToTopLK} tr QĐ)` : ""}; chỉ còn cách nhóm Bottom đúng ${aboveBot} bậc!`);
     } else if (tier === "bottom") {
@@ -3474,14 +3963,16 @@ async function generateStaffRankCheerOA(env, storeContexts = [], commandKey = "d
 
   const promptLines = [
     `Nhân viên: ${first.hoTen} (gọi thân mật là "${tenGoi}").`,
+    `Bối cảnh thời điểm: ${getVietnamTimeContextOA()}.`,
     ...storeDesc,
     `Phong cách hài hước bắt buộc lần này (#${Math.floor(100000 + Math.random() * 900000)}): ${OA_CHEER_STYLE_LENSES[styleIdx]}.`,
+    `${OA_CHEER_FORMATS[formatIdx].instruction}`,
     `Cách mở đầu: ${OA_CHEER_OPENINGS[hookIdx]}.`,
   ];
   if (hist.texts.length > 0) {
     promptLines.push(
       `CÁC CÂU ĐÃ GỬI TRƯỚC ĐÓ (CẤM LẶP LẠI Ý TƯỞNG, VÍ VON HAY CÂU CHỮ):`,
-      ...hist.texts.slice(-3).map((t, i) => `[${i + 1}] "${t}"`)
+      ...hist.texts.slice(-4).map((t, i) => `[${i + 1}] "${t}"`)
     );
   }
 
@@ -3500,7 +3991,7 @@ async function generateStaffRankCheerOA(env, storeContexts = [], commandKey = "d
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: systemInstruction }] },
               contents: [{ role: "user", parts: [{ text: promptLines.join("\n") }] }],
-              generationConfig: { temperature: 1.0, topP: 0.95, maxOutputTokens: 360, thinkingConfig: thinking },
+              generationConfig: { temperature: 1.0, topP: 0.95, maxOutputTokens: 380, thinkingConfig: thinking },
             }),
             signal: controller.signal,
           }
@@ -3518,14 +4009,17 @@ async function generateStaffRankCheerOA(env, storeContexts = [], commandKey = "d
           .join(" ")
           .replace(/\*\*/g, "")
           .replace(/^["'“”]+|["'“”]+$/g, "")
-          .replace(/\s+/g, " ")
+          .replace(/[ \t]+/g, " ")
+          .replace(/\n{3,}/g, "\n\n")
           .trim();
         if (reply && reply.length >= 20) {
-          const clipped = reply.slice(0, 650);
-          hist.styles.push(styleIdx);
-          if (hist.styles.length > 8) hist.styles.shift();
-          hist.texts.push(clipped);
-          if (hist.texts.length > 5) hist.texts.shift();
+          const clipped = reply.slice(0, 680);
+          hist.styles = pushCycleOA(hist.styles, styleIdx, OA_CHEER_STYLE_LENSES.length);
+          hist.formats = pushCycleOA(hist.formats, formatIdx, OA_CHEER_FORMATS.length);
+          hist.hooks = pushCycleOA(hist.hooks, hookIdx, OA_CHEER_OPENINGS.length);
+          hist.texts = [...(hist.texts || []), clipped].slice(-6);
+          updateSnapshotsOA(hist, evals, deltas);
+          await saveStaffCheerHistoryOA(env, maKey, hist);
           return clipped;
         }
       } catch {
@@ -3535,7 +4029,9 @@ async function generateStaffRankCheerOA(env, storeContexts = [], commandKey = "d
     }
   }
 
-  return buildFallbackCheerOA(evals, realtime, hist);
+  const fb = buildFallbackCheerOA(evals, realtime, hist, deltas);
+  await saveStaffCheerHistoryOA(env, maKey, hist);
+  return fb;
 }
 
 const ALL_STAFF_COMMANDS_OA = [
@@ -3771,6 +4267,17 @@ async function handleStaffDirectMessageOA(env, rawCommand, lineUserId) {
     if (!loadedContexts.length) {
       return { text: "⚠️ Các siêu thị của bạn hiện chưa đồng bộ dữ liệu báo cáo lên hệ thống." };
     }
+    await Promise.all(
+      loadedContexts.map(c =>
+        recordSkLookupLogOA(env, {
+          nguoiDungId: c.nguoiDungId,
+          sieuThiId: c.sieuThiId,
+          maNV: c.employee?.maNV || emp?.maNV,
+          hoTen: c.employee?.hoTen || emp?.hoTen,
+          nguon: "oa_dm",
+        })
+      )
+    );
     const [anhList, cheerText] = await Promise.all([
       Promise.all(
         loadedContexts.map(c =>
@@ -3997,7 +4504,8 @@ async function appendAiCheerToGroupPersonalReportOA(env, personalReport, { cmdKi
     ];
     if (staleLine) captionLines.push(staleLine);
     if (cheerText) {
-      captionLines.push("━━━━━━━━━━━━━━━━━━", `🎭 Góc AI Truyền Lửa:\n${cheerText}`);
+      const cheerWithOptionalHint = maybeAppendFunCommandHintOA(cheerText, `dm:${personalReport.maNV}`, { probability: 0.2 });
+      captionLines.push("━━━━━━━━━━━━━━━━━━", `🎭 Góc AI Truyền Lửa:\n${cheerWithOptionalHint}`);
     }
     personalReport.text = captionLines.join("\n").slice(0, 4900);
   } else {
@@ -4006,6 +4514,369 @@ async function appendAiCheerToGroupPersonalReportOA(env, personalReport, { cmdKi
     personalReport.text = [String(personalReport.text || "").trim(), ...extra].filter(Boolean).join("\n").slice(0, 4900);
   }
   return personalReport;
+}
+
+const oaFunPromoLastSent = new Map();
+const FUN_COMMAND_PROMO_HINTS_OA = [
+  "💡 Mẹo vui: Rảnh tay gõ `boique` (hoặc `boique cho [tên]`) để gieo quẻ chốt đơn, hoặc `nhavia [tên]` để nhả vía cho đồng nghiệp nha!",
+  "🎲 Góc giải trí nhóm: Gõ `nhavia` để xin vía mở hàng, hay `nhavia cho [tên]` để truyền 200% công lực chốt bill cho đồng đội nhé!",
+  "🔮 Thử chưa cả nhà: Gõ `boique [tên đồng nghiệp]` để bói quẻ bán hàng giùm nhau hoặc `quesieuthi` xem quẻ chung đầu ca nha!",
+];
+
+function stripVietnameseTonesFunOA(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .trim();
+}
+
+function getShortNameFunOA(fullName) {
+  const parts = String(fullName || "").trim().replace(/_\d+$/, "").split(/\s+/).filter(Boolean);
+  if (!parts.length) return "chiến binh";
+  return parts[parts.length - 1];
+}
+
+function maybeAppendFunCommandHintOA(text, scopeKey = "global", { probability = 0.25, cooldownMs = 2 * 3600 * 1000 } = {}) {
+  const base = String(text || "").trim();
+  if (!base) return base;
+  const key = String(scopeKey || "global");
+  const now = Date.now();
+  const last = Number(oaFunPromoLastSent.get(key) || 0);
+  if (now - last < cooldownMs) return base;
+  if (Math.random() > probability) return base;
+  oaFunPromoLastSent.set(key, now);
+  const hint = FUN_COMMAND_PROMO_HINTS_OA[Math.floor(Math.random() * FUN_COMMAND_PROMO_HINTS_OA.length)];
+  return `${base}\n${hint}`;
+}
+
+function cleanTargetColleagueArgOA(raw) {
+  let s = String(raw || "").trim();
+  s = s.replace(/^(?:cho|giup|giúp|ho|hộ|toi|tới|gui|gửi|gium|giùm|tang|tặng)\s+/i, "").trim();
+  s = s.replace(/^@+/, "").trim();
+  s = s.replace(/[.,!?]+$/g, "").trim();
+  return s.slice(0, 40);
+}
+
+function parseFunGroupCommandOA(rawText) {
+  const raw = String(rawText || "").trim();
+  if (!raw) return null;
+  const stripped = raw.replace(/^\/+/, "").trim();
+  if (!stripped) return null;
+  const norm = stripVietnameseTonesFunOA(stripped);
+
+  if (/^(?:quesieuthi|que\s+sieu\s+thi|que\s+dau\s+ca|quedauca|muctieuca|muc\s+tieu\s+ca)$/i.test(norm)) {
+    return { kind: "quesieuthi", targetRaw: "" };
+  }
+  const mBoi = /^(?:boique|boi\s+que|gieoque|gieo\s+que|xemque|xem\s+que)(?:\s+(.+))?$/i.exec(norm);
+  if (mBoi) {
+    let targetRaw = "";
+    if (mBoi[1]) {
+      const mOrig = /^(?:b[oóòỏõọ]i\s*qu[eẻéèẽẹ]|gieo\s*qu[eẻéèẽẹ]|xem\s*qu[eẻéèẽẹ]|boique|gieoque|xemque)\s+(.+)$/i.exec(stripped);
+      targetRaw = cleanTargetColleagueArgOA(mOrig ? mOrig[1] : mBoi[1]);
+    }
+    return { kind: "boique", targetRaw };
+  }
+  const mVia = /^(?:nhavia|nha\s+via|xinvia|xin\s+via|truyenvia|truyen\s+via)(?:\s+(.+))?$/i.exec(norm);
+  if (mVia) {
+    let targetRaw = "";
+    if (mVia[1]) {
+      const mOrig = /^(?:nh[aảáàãạ]\s*v[iíìỉĩị]a|xin\s*v[iíìỉĩị]a|truy[eềếểễệ]n\s*v[iíìỉĩị]a|nhavia|xinvia|truyenvia)\s+(.+)$/i.exec(stripped);
+      targetRaw = cleanTargetColleagueArgOA(mOrig ? mOrig[1] : mVia[1]);
+    }
+    return { kind: "nhavia", targetRaw };
+  }
+  return null;
+}
+
+function resolveColleagueDisplayNameOA(targetRaw, caiDat = {}) {
+  const clean = cleanTargetColleagueArgOA(targetRaw);
+  if (!clean) return "";
+  const normTarget = stripVietnameseTonesFunOA(clean);
+  const roster = Array.isArray(caiDat?.danhSachNhanVien) ? caiDat.danhSachNhanVien : [];
+  for (const nv of roster) {
+    const hoTen = String(nv?.hoTen || "").trim();
+    if (!hoTen) continue;
+    if (
+      stripVietnameseTonesFunOA(hoTen) === normTarget ||
+      stripVietnameseTonesFunOA(getShortNameFunOA(hoTen)) === normTarget
+    ) {
+      return getShortNameFunOA(hoTen);
+    }
+  }
+  return clean;
+}
+
+function buildGroupPrivateSentTeaserLineOA(empName, scopeKey = "global") {
+  const ten = getShortNameFunOA(empName || "chiến binh");
+  const lines = [
+    `🤫 Tèo đã ship hỏa tốc "mật thư KPI" kèm lời phán riêng cho ${ten} — mở hộp thư cười nhẹ rồi ra quầy hốt đơn nha! 🔥`,
+    `📩 Hồ sơ mật + liều doping tinh thần vừa hạ cánh an toàn trong inbox của ${ten}! Cả nhà đoán xem hôm nay ${ten} nhận Quẻ gì nè? 😆✨`,
+    `🚀 Tín hiệu mật đã gửi riêng cho ${ten}! Chúc ${ten} đọc xong là bật mode chốt bill liên thanh tới cuối ca! ⚡`,
+    `🎭 Đã giao trọn bộ "bí kíp truyền lửa" tận tay ${ten} trong tin nhắn riêng — bí mật tuyệt đối, chỉ bật mí là cực cháy! 🔥😄`,
+    `📬 Hàng nóng vừa cập bến inbox của ${ten}! Mở xem nhanh rồi ra đón khách sộp thôi chiến thần ơi! 💪✨`,
+    `🔔 Ting ting! Mật thư riêng đã tới tay ${ten} — đọc xong nhớ truyền vía lại cho anh em trong nhóm nha! 🌟`,
+  ];
+  const line = lines[Math.floor(Math.random() * lines.length)];
+  return maybeAppendFunCommandHintOA(line, scopeKey, { probability: 0.25 });
+}
+
+function buildFallbackFunReplyOA({ kind, senderName, targetName, storeLabel }) {
+  const sender = getShortNameFunOA(senderName || "chiến binh");
+  const isForOther = Boolean(targetName && stripVietnameseTonesFunOA(targetName) !== stripVietnameseTonesFunOA(sender));
+  const target = isForOther ? targetName : sender;
+  const stPart = storeLabel ? ` tại ${storeLabel}` : "";
+
+  if (kind === "boique") {
+    const selfBank = [
+      `🔮 Quẻ Thượng Cát cho ${sender}${stPart}: Hôm nay vận chốt đơn đỏ rực! Khách ghé hỏi chơi chơi nhưng lát sau quẹt thẻ combo Tivi + Gia dụng thiệt luôn. Vật phẩm hộ mệnh: nụ cười tươi như hoa hướng dương! ✨😆`,
+      `🔮 Quẻ Thần Tài Gõ Cửa gọi tên ${sender}: Giờ vàng sắp tới cực hợp tư vấn Trả góp 0% — khách vừa nghe bạn phân tích là gật đầu cái rụp! Cứ đứng gần lối vào đón khách sộp nha! 💰🔥`,
+      `🔮 Quẻ Đại Cát ĐMX phán cho ${sender}: Hôm nay vía bán kèm cực vượng, bán 1 món chính dễ dính thêm 2 món phụ kiện/gia dụng! Giữ cái đầu lạnh và giọng tư vấn thật ngọt nhé! 🎯✨`,
+      `🔮 Quẻ Lò Xo Bật Nóc cho ${sender}: Đầu ca hơi êm nhưng càng về cuối ca vía chốt đơn càng nổ giòn tan như bắp rang bơ! Ai hỏi gì cũng cười tươi tiếp chiêu là dính đơn liền! 🌟🔥`,
+    ];
+    const otherBank = [
+      `🔮 ${sender} vừa đốt 3 nén nhang điện tử gieo quẻ giùm ${target}${stPart} nè! Quẻ báo: ĐẠI CÁT HÚT KHÁCH SỘP — sắp có khách vào chốt gọn đơn điện máy to kèm trả góp, ${target} chuẩn bị bấm bill mỏi tay đi nha! ✨😆`,
+      `🔮 Loa loa! ${sender} vừa lắc ống xăm ra Quẻ Thượng Cát gửi tặng ${target}: Hôm nay ${target} có vía "nói câu nào khách chốt câu đó", cực hợp kèo Tivi & Gia dụng! Nhớ cảm ơn thầy bói ${sender} ly trà sữa cuối ca nha! 🧋🔥`,
+      `🔮 ${sender} vừa bấm độn xem quẻ cho ${target}${stPart}: Vận khí chốt đơn của ${target} đang lên đỉnh, khách hỏi giá xong tự giác rút ví luôn! Môn hộ mệnh hôm nay: mời khéo thêm đồ gia dụng bán kèm nhé! 🎯✨`,
+      `🔮 Thầy phong thủy ${sender} vừa rút Quẻ Thần Tài cho ${target}: Sắp có luồng khách VIP bước thẳng tới quầy của ${target}! Đứng ngay vị trí đẹp, bật nụ cười 10 điểm là đơn tự bay vào túi! 💰🚀`,
+    ];
+    const pool = isForOther ? otherBank : selfBank;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  const selfViaBank = [
+    `✨⚡ Tèo vừa truyền thẳng 200% luồng VÍA CHỐT ĐƠN SIÊU CẤP cho ${sender}${stPart}! Nhận vía xong là từ giờ tới cuối ca khách gặp ${sender} tự động hỏi mua combo lớn, trả góp duyệt trong 3 nốt nhạc nha! 🚀🔥`,
+    `🍀💰 BÙM! Cơn mưa vía Thần Tài vừa đổ thẳng xuống quầy của ${sender}! Khách đi ngang lỡ nhìn vào mắt ${sender} là tự nhiên muốn sắm liền Tivi mới + Máy giặt xịn luôn! ✨😆`,
+    `🔥🎯 Nạp đầy bình VÍA MỞ HÀNG cho ${sender}${stPart}! Chúc ${sender} ca này tư vấn mượt như nhung, chốt bill giòn tan liên thanh không kịp thở luôn nha! 💪🌟`,
+  ];
+  const otherViaBank = [
+    `✨⚡ BÙM! ${sender} vừa vận 200% nội công truyền thẳng luồng VÍA CHỐT ĐƠN SIÊU CẤP sang cho ${target}${stPart}! Nhận vía nóng hổi này xong là ${target} chuẩn bị chốt bill liên thanh tới cuối ca nha! 🚀🔥`,
+    `🍀💰 ${sender} vừa hào phóng chia nửa gia tài VÍA THẦN TÀI sang cho ${target}! Chúc ${target} đón toàn khách sộp dễ tính, hỏi 1 câu chốt luôn combo điện máy + trả góp 0% nhé! ✨😆`,
+    `🔥👏 Tình đồng đội quá đỉnh: ${sender} vừa bắn tia laser NHẢ VÍA MỞ HÀNG tới thẳng quầy của ${target}${stPart}! ${target} hứng trọn vía này rồi bung lụa chốt đơn rực rỡ cho cả nhóm vỗ tay nào! 🎯🌟`,
+    `⚡🎉 Loa loa! ${sender} vừa gửi gói chuyển phát nhanh 1000kg VÍA CHỐT BILL cho ${target}! Từ phút này trở đi khách bước qua cửa từ là tự động đi tìm ${target} để mua hàng nha! 💰🚀`,
+  ];
+  const pool = isForOther ? otherViaBank : selfViaBank;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+async function generateFunGroupReplyOA(env, { kind = "boique", senderName = "", targetName = "", storeLabel = "", caiDat = {} } = {}) {
+  const sender = getShortNameFunOA(senderName || "chiến binh");
+  const isForOther = Boolean(targetName && stripVietnameseTonesFunOA(targetName) !== stripVietnameseTonesFunOA(sender));
+  const target = isForOther ? targetName : sender;
+
+  const keys = [];
+  const pushKey = (k) => {
+    const s = String(k || "").trim();
+    if (s && s.length >= 20 && !keys.includes(s)) keys.push(s);
+  };
+  pushKey(caiDat?.geminiApiKey);
+  pushKey(caiDat?.geminiApiKey2);
+  pushKey(caiDat?.geminiApiKey3);
+  pushKey(env?.GEMINI_API_KEY);
+
+  if (!keys.length) {
+    return buildFallbackFunReplyOA({ kind, senderName: sender, targetName: target, storeLabel });
+  }
+
+  const actionDesc =
+    kind === "boique"
+      ? isForOther
+        ? `${sender} đang gieo quẻ bán hàng giùm đồng nghiệp tên ${target}`
+        : `${sender} đang tự gieo quẻ bán hàng hôm nay cho chính mình`
+      : isForOther
+        ? `${sender} đang nhả vía / truyền vía chốt đơn siêu mạnh sang cho đồng nghiệp tên ${target}`
+        : `${sender} đang xin vía chốt đơn đầu ca cho chính mình`;
+
+  const systemInstruction = [
+    `Bạn là "Trợ lý Tấu Hài & Nhả Vía" cực duyên dáng của nhóm nội bộ siêu thị Điện Máy Xanh (ĐMX).`,
+    `Nhiệm vụ: Viết ĐÚNG MỘT tin nhắn ngắn gọn (2-3 câu, 40-80 từ), cực kỳ hài hước, vui nhộn, tích cực, đậm chất dân bán hàng Điện Máy Xanh (Tivi, Tủ lạnh, Máy giặt, Gia dụng, Trả góp 0%, Bán kèm...), có 2-4 emoji.`,
+    `TUYỆT ĐỐI BẢO MẬT: Không nhắc tới bất kỳ con số doanh thu, xếp hạng, Top/Bottom hay KPI thật nào (đây là trò giải trí khuấy động nhóm).`,
+    `Không dùng dấu ** Markdown hay tiêu đề thừa, trả về trực tiếp lời nhắn.`,
+  ].join("\n");
+
+  const userPrompt = [
+    `Tình huống (#${Math.floor(100000 + Math.random() * 900000)}): ${actionDesc}${storeLabel ? ` tại ${storeLabel}` : ""}.`,
+    `Bối cảnh thời gian: ${getVietnamTimeContextOA()}.`,
+    kind === "boique"
+      ? `Yêu cầu: Đặt 1 tên Quẻ thật hài hước, phán vận bán hàng siêu duyên và gợi ý 1 "vật phẩm/hành động hộ mệnh" vui nhộn (nếu làm hộ đồng nghiệp thì chọc nhẹ tình đồng đội giữa ${sender} và ${target}).`
+      : `Yêu cầu: Tạo hiệu ứng truyền vía/nhả vía cực sung, hài hước kiểu kiếm hiệp/Thần Tài/game để cả nhóm đọc xong phải bật cười và muốn thả tim (nếu ${sender} nhả vía cho ${target} thì khen vui tình đồng đội).`,
+  ].join("\n");
+
+  const models = ["gemini-2.5-flash", "gemini-2.5-flash-lite"];
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    const apiKey = keys[i % keys.length];
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+            generationConfig: { temperature: 1.05, topP: 0.95, maxOutputTokens: 260 },
+          }),
+          signal: controller.signal,
+        }
+      );
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const nonThought = parts.filter((pt) => pt && pt.thought !== true && typeof pt.text === "string");
+      const text = (nonThought.length ? nonThought : parts)
+        .map((pt) => (typeof pt?.text === "string" ? pt.text : ""))
+        .join(" ")
+        .replace(/\*\*/g, "")
+        .replace(/^["'“”]+|["'“”]+$/g, "")
+        .replace(/[ \t]+/g, " ")
+        .trim();
+      if (text && text.length >= 20) return text.slice(0, 500);
+    } catch {
+      clearTimeout(timer);
+    }
+  }
+  return buildFallbackFunReplyOA({ kind, senderName: sender, targetName: target, storeLabel });
+}
+
+const STORE_DAILY_FORTUNE_18_STYLES_OA = [
+  (ten) => `⚽ BLV BÓNG ĐÁ GIEO QUẺ — ${ten}: Quẻ "Hattrick Mở Bát"! Hôm nay đội hình ra sân với sơ đồ 4-3-3 tấn công tổng lực: 4 nụ cười tươi, 3 câu tư vấn ngọt, 3 phát chốt combo gọn ơ! Còi khai cuộc vang lên, bung lụa thôi anh em! 🔥`,
+  (ten) => `🐉 TÁO QUÂN BÁO MỘNG — ${ten}: Táo Điện Máy vừa cưỡi cá chép xuống truyền Quẻ "Thượng Cát Đỏ Rực"! Hôm nay vía khách sộp bay rợp trời, ai mở miệng mời khéo là khách gật đầu rụp rụp, quầy thu ngân cứ gọi là nổ bill liên thanh! ✨`,
+  (ten) => `⚔️ KIẾM HIỆP CHỐT ĐƠN — ${ten}: Quẻ "Độc Cô Cầu Bại"! Toàn bộ cao thủ môn phái ${ten} hôm nay nội công sung mãn, xuất chiêu Tư Vấn Nhẹ Nhàng là thu phục mọi khách hàng khó tính nhất trong vòng 3 nốt nhạc! 🥋🔥`,
+  (ten) => `🔮 THẦY PHONG THỦY PHÁN QUẺ — ${ten}: Quẻ "Thần Tài Gõ Cửa"! Hôm nay hướng tốt nhất là hướng về phía cửa đón khách, vật phẩm hộ mệnh là nụ cười 10 điểm và câu chào thật giòn — đảm bảo khách bước vào là tự động muốn sắm đồ mới! 💰✨`,
+  (ten) => `👨‍🍳 MASTERCHEF ĐIỆN MÁY — ${ten}: Quẻ "Combo Thơm Phức"! Hôm nay bếp trưởng ${ten} nêm nếm cực chuẩn: 1 phần tư vấn có tâm + 2 muỗng hài hước + chút gia vị trả góp 0%, ra lò toàn siêu phẩm đơn to làm khách mê tít! 🍳🚀`,
+  (ten) => `🚀 TRẠM NASA PHÓNG TÊN LỬA — ${ten}: Quẻ "Cất Cánh Thẳng Đứng"! Hệ thống tên lửa ${ten} đã nạp đầy nhiên liệu năng lượng tích cực, đếm ngược 3-2-1 phóng thẳng lên quỹ đạo chốt đơn không phanh! 🌌🔥`,
+  (ten) => `🦈 SHARK TANK THƯƠNG VỤ — ${ten}: Quẻ "Chốt Deal Triệu Đô"! Hôm nay khách ghé ${ten} toàn các "cá mập" dễ thương, chỉ cần anh em trình bày mượt là khách rút thẻ đầu tư ngay combo xịn sò không cần suy nghĩ! 💼✨`,
+  (ten) => `🎤 MC GAMESHOW KHAI MÀN — ${ten}: Quẻ "Vòng Quay May Mắn"! Xin chào đại gia đình ${ten}, hôm nay ô may mắn quay trúng ngay giải "Khách Đông – Đơn Mượt – Cười Hết Cỡ"! Chơi hết mình nhận lộc đầy tay nhé cả nhà! 🎉😆`,
+  (ten) => `📖 CỔ TÍCH THỜI HIỆN ĐẠI — ${ten}: Quẻ "Ông Bụt Ghé Thăm"! Hôm nay ở xứ sở ${ten}, cứ mỗi lần anh em nở nụ cười tiếp khách là phép màu xuất hiện: khách hỏi 1 món lại hứng lên chốt luôn 2 món cho có đôi có cặp! 🌟✨`,
+  (ten) => `🎙️ PHÓNG VIÊN CHIẾN TRƯỜNG — ${ten}: Quẻ "Sóng Thần Chốt Bill"! Tin nóng trực tiếp từ ${ten}: bầu không khí đang hừng hực khí thế, dự báo hôm nay quầy thanh toán sẽ hoạt động hết công suất từ sáng tới tối! 📡🔥`,
+  (ten) => `🌤️ DỰ BÁO THỜI TIẾT NỘI BỘ — ${ten}: Quẻ "Gió Đông Thổi Lộc"! Bản tin dự báo tại ${ten} hôm nay: nắng đẹp rực rỡ, có mưa rào khách sộp rải rác khắp các quầy hàng, đề nghị anh em chuẩn bị sẵn tinh thần hốt lộc! ☀️💰`,
+  (ten) => `🔔 ĐƯỜNG LÊN ĐỈNH OLYMPIA — ${ten}: Quẻ "Tăng Tốc Ngoạn Mục"! Cả đội ${ten} bước vào vòng Khởi Động cực mượt, sẵn sàng bấm chuông Vượt Chướng Ngại Vật và Về Đích với nụ cười rạng rỡ nhất! 🏆⚡`,
+  (ten) => `⚡ ANIME SIÊU ANH HÙNG — ${ten}: Quẻ "Bật Mode Siêu Xayda"! Hào quang chốt đơn của toàn đội ${ten} hôm nay sáng chói lòa, độ thân thiện max cấp 100, khách đi ngang lỡ nhìn vào là muốn ghé liền! 💥😄`,
+  (ten) => `🎵 RAPPER BẮN FLOW — ${ten}: Quẻ "Nhịp Điệu Nổ Đơn"! Yo yo anh em ${ten} ơi — sáng ra cười tươi đón khách tới chơi, tư vấn mượt mà đơn bay phấp phới, cuối ngày đếm lộc vui quên lối về luôn nha! 🎧🔥`,
+  (ten) => `🩺 BÁC SĨ BẮT MẠCH VẬN KHÍ — ${ten}: Quẻ "Mạch Đập Cực Sung"! Bác sĩ vừa đo nhịp tim cả nhà ${ten}: huyết áp chốt đơn cực ổn định, năng lượng dồi dào 200%, kê đơn duy nhất hôm nay là "cười nhiều + tư vấn thật nhiệt"! 💊✨`,
+  (ten) => `🕵️ THÁM TỬ SHERLOCK PHÁ ÁN — ${ten}: Quẻ "Manh Mối Khách VIP"! Sherlock soi kính lúp thấy rõ dấu vết của những vị khách cực dễ tính đang tiến thẳng về phía ${ten}, anh em chỉ việc đón tiếp thật chu đáo là phá án chốt bill ngọt xớt! 🔍🎯`,
+  (ten) => `🏛️ ĐẤU TRƯỜNG LA MÃ — ${ten}: Quẻ "Chiến Binh Bất Bại"! Cổng đấu trường ${ten} đã mở, các chiến binh áo xanh bước ra với khiên Nhiệt Tình và kiếm Chuyên Nghiệp — hôm nay chắc chắn thắng lớn rực rỡ! 🛡️🔥`,
+  (ten) => `🏎️ ĐƯỜNG ĐUA CÔNG THỨC 1 — ${ten}: Quẻ "Đạp Ga Về Đích"! Đèn xanh đã bật tại đường đua ${ten}, cả đội vào cua cực ngọt, giữ tốc độ ổn định và tăng tốc ngoạn mục đón những đơn hàng chất lượng nhất trong ngày! 🏁🚀`,
+];
+
+async function buildStoreShiftOpeningFortuneOA(env, { storeLabel = "", scopeKey = "" } = {}) {
+  const tenST = (storeLabel || "Siêu thị ĐMX").trim().toUpperCase();
+  const vnNow = new Date(Date.now() + 7 * 3600 * 1000);
+  const vnDateKey = vnNow.toISOString().slice(0, 10);
+  const histKey = `STORE_FORTUNE:${String(scopeKey || tenST).trim().toLowerCase()}`;
+  const hist = await loadStaffCheerHistoryOA(env, histKey);
+
+  if (hist.prepared?.dailyFortune?.date === vnDateKey && hist.prepared?.dailyFortune?.text) {
+    return hist.prepared.dailyFortune.text;
+  }
+
+  const used = new Set(Array.isArray(hist.styles) ? hist.styles : []);
+  const candidates = [];
+  for (let i = 0; i < STORE_DAILY_FORTUNE_18_STYLES_OA.length; i++) {
+    if (!used.has(i)) candidates.push(i);
+  }
+  let styleIdx = 0;
+  if (candidates.length > 0) {
+    styleIdx = candidates[Math.floor(Math.random() * candidates.length)];
+    hist.styles = [...(hist.styles || []), styleIdx];
+  } else {
+    const last = hist.styles?.length ? hist.styles[hist.styles.length - 1] : -1;
+    const fresh = [];
+    for (let i = 0; i < STORE_DAILY_FORTUNE_18_STYLES_OA.length; i++) {
+      if (i !== last) fresh.push(i);
+    }
+    styleIdx = fresh[Math.floor(Math.random() * fresh.length)];
+    hist.styles = [styleIdx];
+  }
+
+  const dmy = `${String(vnNow.getUTCDate()).padStart(2, "0")}/${String(vnNow.getUTCMonth() + 1).padStart(2, "0")}`;
+  const body = STORE_DAILY_FORTUNE_18_STYLES_OA[styleIdx](tenST);
+  const msg = maybeAppendFunCommandHintOA(`☀️ QUẺ MỞ HÀNG NGÀY ${dmy} — ${tenST}\n${body}`, scopeKey || tenST, {
+    probability: 0.35,
+  });
+
+  if (!hist.prepared || typeof hist.prepared !== "object") hist.prepared = {};
+  hist.prepared.dailyFortune = { date: vnDateKey, styleIdx, text: msg };
+  await saveStaffCheerHistoryOA(env, histKey, hist).catch(() => null);
+  return msg;
+}
+
+async function handleFunGroupCommandOA(env, event, { funCmd, sourceType, groupId, lineUserId }) {
+  const db = getDb(env);
+  let storeLabel = "";
+  let caiDat = {};
+  let duLieu = {};
+
+  try {
+    let userId = "";
+    let sieuThiId = "";
+    if (groupId) {
+      const grp = await db
+        .prepare("SELECT nguoi_dung_id, sieu_thi_id, ten_nhom FROM dmx_line_nhom WHERE line_group_id = ? AND dang_hoat_dong = 1 LIMIT 1")
+        .bind(groupId)
+        .first()
+        .catch(() => null);
+      if (grp?.nguoi_dung_id) {
+        userId = String(grp.nguoi_dung_id);
+        sieuThiId = String(grp.sieu_thi_id || "");
+        storeLabel = String(grp.ten_nhom || "").trim();
+      }
+    }
+    if (!userId && lineUserId) {
+      userId = await layNguoiDungTheoLine(env, lineUserId, groupId || "").catch(() => "");
+    }
+    if (userId) {
+      const stRow = sieuThiId
+        ? await db.prepare("SELECT id, ten_sieu_thi, cai_dat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1").bind(sieuThiId, userId).first().catch(() => null)
+        : await db.prepare("SELECT id, ten_sieu_thi, cai_dat FROM dmx_sieu_thi WHERE nguoi_dung_id = ? ORDER BY updated_at DESC LIMIT 1").bind(userId).first().catch(() => null);
+      if (stRow) {
+        sieuThiId = String(stRow.id || sieuThiId);
+        if (stRow.ten_sieu_thi) storeLabel = String(stRow.ten_sieu_thi).trim();
+        caiDat = doiTuong(safeJsonParse(stRow.cai_dat, {}));
+      }
+      if (funCmd.kind === "quesieuthi" && sieuThiId) {
+        const resDl = await docDuLieuNgay(env, userId, sieuThiId, "").catch(() => null);
+        if (resDl?.duLieu) duLieu = resDl.duLieu;
+      }
+    }
+  } catch {
+    // Không chặn lệnh giải trí nếu chưa gắn siêu thị
+  }
+
+  let senderName = "";
+  try {
+    const prof =
+      (lineUserId && groupId && (await getGroupMemberProfileOA(env.LINE_CHANNEL_ACCESS_TOKEN, groupId, lineUserId))) ||
+      (lineUserId && (await getLineUserProfile(env.LINE_CHANNEL_ACCESS_TOKEN, lineUserId))) ||
+      null;
+    senderName = String(prof?.displayName || "").trim();
+  } catch {}
+  if (!senderName) senderName = "chiến binh";
+
+  let text = "";
+  if (funCmd.kind === "quesieuthi") {
+    text = await buildStoreShiftOpeningFortuneOA(env, {
+      storeLabel,
+      scopeKey: groupId || lineUserId || storeLabel,
+    });
+  } else {
+    const targetName = funCmd.targetRaw ? resolveColleagueDisplayNameOA(funCmd.targetRaw, caiDat) : "";
+    text = await generateFunGroupReplyOA(env, {
+      kind: funCmd.kind,
+      senderName,
+      targetName,
+      storeLabel,
+      caiDat,
+    });
+  }
+
+  await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, { text });
 }
 
 async function isAdminSenderForGroupOA(env, lineUserId, groupId) {
@@ -4139,6 +5010,16 @@ async function handleLineEvent(event, env) {
     }
   }
 
+  // Lệnh giải trí nhóm / DM 100% bảo mật (KHÔNG lộ KPI): boique [tên], nhavia [tên], quesieuthi
+  const funGroupCmd = parseFunGroupCommandOA(rawCommand);
+  if (funGroupCmd) {
+    if ((sourceType === "group" || sourceType === "room") && groupId) {
+      await autoPairOaGroupFromExistingVps(env, groupId, lineUserId).catch(() => null);
+    }
+    await handleFunGroupCommandOA(env, event, { funCmd: funGroupCmd, sourceType, groupId, lineUserId });
+    return;
+  }
+
   // Chat riêng 1:1 với Bot OA: nếu không phải Admin đã liên kết (`dmx_line_lien_ket`), chạy chế độ Nhân viên cô lập tuyệt đối
   if (sourceType === "user" && lineUserId && !["lienket", "taikhoan", "huyketnoi", "ping"].includes(command)) {
     const db = getDb(env);
@@ -4156,6 +5037,18 @@ async function handleLineEvent(event, env) {
       if (staffReport) {
         await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, staffReport);
       }
+      return;
+    }
+
+    // Lệnh Admin kiểm tra danh sách nhân viên đã/chưa tra SK bất cứ lúc nào: `/kiemtrask [homnay|homqua|DD/MM/YYYY]`
+    const matchKiemTraSk = /^\/?kiemtrask(?:\s+(.+))?$/i.exec(rawCommand);
+    if (matchKiemTraSk) {
+      const parsedDate = parseKiemTraSkDateArgOA(matchKiemTraSk[1] || "");
+      const reportText = await buildAdminSkLookupReportOA(env, String(adminLink.nguoi_dung_id), parsedDate.ymd, {
+        titlePrefix: `📋 KIỂM TRA SK (${parsedDate.label})`,
+        isYesterdayDigest: parsedDate.ymd === getVnDateYmdOffsetOA(-1),
+      });
+      await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, { text: reportText });
       return;
     }
 
@@ -4217,9 +5110,11 @@ async function handleLineEvent(event, env) {
   }
 
   const isSkOrMsnvCmd = /^(?:\/)?(?:sk|msnv)(?:\s+\S+)?$/i.test(rawCommand);
+  const isKiemTraSkCmd = /^\/?kiemtrask(?:\s+.+)?$/i.test(rawCommand);
   const isKnownGroupCmd =
     rawCommand === "/" ||
     isSkOrMsnvCmd ||
+    isKiemTraSkCmd ||
     [
       "menu", "help", "trogiup", "lenh", "ping", "id", "groupid",
       "lienket", "taikhoan", "huyketnoi",
@@ -4232,6 +5127,32 @@ async function handleLineEvent(event, env) {
   // Tự động ghép Bot OA cho các nhóm CŨ đã gắn Bot VPS trước đó (không cần gắn lại, không làm xáo trộn)
   if ((sourceType === "group" || sourceType === "room") && groupId) {
     await autoPairOaGroupFromExistingVps(env, groupId, lineUserId).catch(() => null);
+  }
+
+  // Trong nhóm LINE: Admin gõ `/kiemtrask [homqua]` -> gửi riêng báo cáo điểm danh SK qua DM cho Admin
+  if ((sourceType === "group" || sourceType === "room") && groupId && isKiemTraSkCmd) {
+    const isAdminInGroup = await isAdminSenderForGroupOA(env, lineUserId, groupId);
+    if (!isAdminInGroup) return;
+    const db = getDb(env);
+    const adminRow = await db
+      .prepare("SELECT nguoi_dung_id FROM dmx_line_lien_ket WHERE line_user_id = ? LIMIT 1")
+      .bind(lineUserId)
+      .first()
+      .catch(() => null);
+    if (!adminRow?.nguoi_dung_id) return;
+    const argStr = rawCommand.replace(/^\/?kiemtrask\s*/i, "").trim();
+    const parsedDate = parseKiemTraSkDateArgOA(argStr);
+    const reportText = await buildAdminSkLookupReportOA(env, String(adminRow.nguoi_dung_id), parsedDate.ymd, {
+      titlePrefix: `📋 KIỂM TRA SK (${parsedDate.label})`,
+      isYesterdayDigest: parsedDate.ymd === getVnDateYmdOffsetOA(-1),
+    });
+    const pushed = await pushReport(env.LINE_CHANNEL_ACCESS_TOKEN, lineUserId, { text: reportText });
+    await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
+      text: pushed
+        ? `📩 Đã gửi bảng điểm danh tra cứu SK (${formatYmdToDmyOA(parsedDate.ymd)}) qua tin nhắn riêng cho Quản lý!`
+        : "⚠️ Chưa gửi riêng được cho Quản lý. Hãy nhắn trực tiếp lệnh /kiemtrask trong chat riêng 1:1 với Bot OA nhé!",
+    });
+    return;
   }
 
   // Trong nhóm LINE: Nhân viên gõ `sk` / `sk xxx` / `msnv xxx` -> gửi kết quả QUA TIN NHẮN RIÊNG (DM)
@@ -4341,14 +5262,25 @@ async function handleLineEvent(event, env) {
 
       await appendAiCheerToGroupPersonalReportOA(env, personalReport, { cmdKind }).catch(() => null);
       const pushed = await pushReport(env.LINE_CHANNEL_ACCESS_TOKEN, lineUserId, personalReport);
+      if (pushed && personalReport.userId && personalReport.sieuThiId && resolvedMa) {
+        await recordSkLookupLogOA(env, {
+          nguoiDungId: personalReport.userId,
+          sieuThiId: personalReport.sieuThiId,
+          maNV: resolvedMa,
+          hoTen: resolvedName,
+          nguon: "oa_group",
+        });
+      }
       const hasImage = Boolean(personalReport.imageUrl);
       console.log("GROUP_SK_PUSH", { groupId, maNV: resolvedMa, hasImage, pushed });
+      const baseConfirmLine = hasImage
+        ? `📩 Đã gửi ảnh Hồ sơ sức khỏe + Góc AI Truyền Lửa của ${labelNV} qua tin nhắn riêng (1:1 với Bot OA)!`
+        : `📩 Đã gửi kết quả Hồ sơ sức khỏe (dạng chữ) + Góc AI Truyền Lửa của ${labelNV} qua tin nhắn riêng (1:1 với Bot OA)!`;
+      const confirmWithTeaser = pushed
+        ? `${baseConfirmLine}\n${buildGroupPrivateSentTeaserLineOA(resolvedName || labelNV, groupId)}`
+        : `⚠️ Chưa gửi được qua tin nhắn riêng cho ${labelNV}. Hãy kiểm tra kết bạn với Bot OA rồi gõ lại lệnh nhé!`;
       await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
-        text: pushed
-          ? hasImage
-            ? `📩 Đã gửi ảnh Hồ sơ sức khỏe + Góc AI Truyền Lửa của ${labelNV} qua tin nhắn riêng (1:1 với Bot OA)!`
-            : `📩 Đã gửi kết quả Hồ sơ sức khỏe (dạng chữ) + Góc AI Truyền Lửa của ${labelNV} qua tin nhắn riêng (1:1 với Bot OA)!`
-          : `⚠️ Chưa gửi được qua tin nhắn riêng cho ${labelNV}. Hãy kiểm tra kết bạn với Bot OA rồi gõ lại lệnh nhé!`,
+        text: confirmWithTeaser,
       });
       return;
     }
@@ -5488,6 +6420,8 @@ function commandMenuReport() {
       "• Ảnh sức khỏe 1 NV: sk MÃ_NV (VD: sk 116719)",
       "• Chi tiết chữ + ảnh 1 NV: msnv MÃ_NV (VD: msnv 116719)",
       "• Gắn nhóm 1 lần cho cả Bot VPS & Bot OA: /gannhom MÃ_6_SỐ (lấy mã trong App)",
+      "• Giải trí khuấy động nhóm (100% bảo mật): boique [tên], nhavia [tên], quesieuthi",
+      "• Admin điểm danh nhân viên tra SK: /kiemtrask (hôm nay) hoặc /kiemtrask homqua (hôm qua)",
     ].join("\n"),
     quickReply: {
       items: commands.map(([label, text]) => ({
@@ -5897,6 +6831,61 @@ async function handleVpsApi(request, env, url) {
   const method = request.method.toUpperCase();
 
   try {
+    if (method === "POST" && path === "/api/vps/sk-lookup-log") {
+      const authError = requireVpsUploadSecret(request, env);
+      if (authError) return authError;
+      const body = await readJson(request);
+      const items = Array.isArray(body?.items) ? body.items : body?.maNV ? [body] : [];
+      let recorded = 0;
+      for (const item of items) {
+        if (!item?.nguoiDungId || !item?.sieuThiId || !item?.maNV) continue;
+        await recordSkLookupLogOA(env, {
+          nguoiDungId: item.nguoiDungId,
+          sieuThiId: item.sieuThiId,
+          maNV: item.maNV,
+          hoTen: item.hoTen || "",
+          nguon: item.nguon || "vps",
+        });
+        recorded += 1;
+      }
+      return json({ ok: true, recorded });
+    }
+
+    if (method === "POST" && path === "/api/vps/cheer-cache") {
+      const body = await request.json().catch(() => null);
+      const items = Array.isArray(body?.items) ? body.items.slice(0, 50) : [];
+      let saved = 0;
+      if (env?.DB && items.length > 0) {
+        if (!oaCheerTableReady) {
+          await env.DB.prepare(
+            "CREATE TABLE IF NOT EXISTS dmx_ai_cheer_history (ma_nv TEXT PRIMARY KEY, state_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
+          ).run();
+          oaCheerTableReady = true;
+        }
+        const nowIso = new Date().toISOString();
+        for (const it of items) {
+          const ma = normalizeMaNVOA(it?.ma_nv);
+          if (!ma || !it?.state || typeof it.state !== "object") continue;
+          const payload = JSON.stringify({
+            styles: Array.isArray(it.state.styles) ? it.state.styles.slice(-18) : [],
+            formats: Array.isArray(it.state.formats) ? it.state.formats.slice(-6) : [],
+            hooks: Array.isArray(it.state.hooks) ? it.state.hooks.slice(-6) : [],
+            fb: Array.isArray(it.state.fb) ? it.state.fb.slice(-8) : [],
+            texts: Array.isArray(it.state.texts) ? it.state.texts.slice(-6) : [],
+            snapshots: it.state.snapshots && typeof it.state.snapshots === "object" ? it.state.snapshots : {},
+            prepared: it.state.prepared && typeof it.state.prepared === "object" ? it.state.prepared : {},
+          });
+          await env.DB.prepare(
+            "INSERT INTO dmx_ai_cheer_history (ma_nv, state_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(ma_nv) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at"
+          )
+            .bind(ma, payload, nowIso)
+            .run();
+          saved++;
+        }
+      }
+      return jsonRes({ ok: true, saved });
+    }
+
     if (method === "POST" && path === "/api/vps/r2-upload") {
       if (!env.R2_IMAGES) {
         return jsonResponse({ loi: "Worker chưa gắn R2 bucket (R2_IMAGES)." }, 503);
@@ -5977,7 +6966,7 @@ async function handleVpsApi(request, env, url) {
       if (!/^[0-9a-f-]{36}$/i.test(userId) || !/^[0-9a-f-]{36}$/i.test(sieuThiId)) {
         return jsonResponse({ loi: "uid hoặc sid không hợp lệ." }, 400);
       }
-      const [storeRow, daysRes] = await Promise.all([
+      const [storeRow, daysRes, monthlyRes] = await Promise.all([
         db
           .prepare("SELECT id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_cap_nhat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1")
           .bind(sieuThiId, userId)
@@ -5986,6 +6975,24 @@ async function handleVpsApi(request, env, url) {
           .prepare("SELECT ngay, du_lieu, ngay_cap_nhat FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ? AND sieu_thi_id = ? ORDER BY ngay DESC LIMIT 31")
           .bind(userId, sieuThiId)
           .all(),
+        db
+          .prepare(
+            `SELECT d.ngay, d.du_lieu
+             FROM dmx_du_lieu_ngay d
+             INNER JOIN (
+               SELECT MAX(ngay) AS max_ngay
+               FROM dmx_du_lieu_ngay
+               WHERE nguoi_dung_id = ? AND sieu_thi_id = ?
+               GROUP BY SUBSTR(ngay, 1, 7)
+               ORDER BY SUBSTR(ngay, 1, 7) DESC
+               LIMIT 6
+             ) m ON d.ngay = m.max_ngay
+             WHERE d.nguoi_dung_id = ? AND d.sieu_thi_id = ?
+             ORDER BY d.ngay ASC`
+          )
+          .bind(userId, sieuThiId, userId, sieuThiId)
+          .all()
+          .catch(() => ({ results: [] })),
       ]);
       const store = storeRow
         ? { ...storeRow, cai_dat: safeJsonParse(storeRow.cai_dat, {}) }
@@ -6001,7 +7008,22 @@ async function handleVpsApi(request, env, url) {
         du_lieu: safeJsonParse(r.du_lieu, {}),
         ngay_cap_nhat: r.ngay_cap_nhat,
       }));
-      return jsonResponse({ store, days });
+      const monthlyStaffDTQD = (monthlyRes?.results || []).map(r => {
+        const ngayStr = String(r.ngay || "");
+        const maThang = ngayStr.slice(0, 7);
+        const parts = maThang.split("-");
+        const nhanThang = parts.length === 2 ? `${parts[1]}/${parts[0]}` : maThang;
+        const dl = safeJsonParse(r.du_lieu, {});
+        const dsNV = Array.isArray(dl?.doanhThuNhanVien) ? dl.doanhThuNhanVien : [];
+        const mapNV = {};
+        for (const nv of dsNV) {
+          const ma = normalizeMaNVOA(nv?.maNV);
+          const val = Number(nv?.doanhThuQD || 0);
+          if (ma && val > 0.0001) mapNV[ma] = val;
+        }
+        return { maThang, nhanThang, nhanVien: mapNV };
+      }).filter(m => m.maThang && Object.keys(m.nhanVien).length > 0);
+      return jsonResponse({ store, days, monthlyStaffDTQD });
     }
 
     // 3. Lấy lịch gửi đang hoạt động + cấu hình nhắc @tag trong 1 call (hỗ trợ ?ver= để bỏ qua khi chưa đổi)

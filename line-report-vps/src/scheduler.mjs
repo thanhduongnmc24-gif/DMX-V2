@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import * as vpsApi from "./api.mjs";
 const {
   isVpsR2UploadConfigured,
+  vpsSyncCheerCache,
   uploadRenderedImageToR2,
   vpsBindGroup,
   vpsCheckScheduleActive,
@@ -51,6 +52,9 @@ const {
 const renderMultiReportJpegs = rendererMod.renderMultiReportJpegs || (async () => []);
 import {
   appendPersonalRankCheerToStoreReport,
+  buildGroupPrivateSentTeaser,
+  buildStoreShiftOpeningFortune,
+  detectAnonymousGroupBuzz,
   evaluateEmployeeStoreRank,
   extractGeminiKeysFromStores,
   filterMatchedStoresByArg,
@@ -65,7 +69,11 @@ import {
   formatPersonalRevenueText,
   formatStaffHelpText,
   formatUnlinkedEmployeeMessage,
+  generateFunGroupReply,
   generateStaffRankCheerMessage,
+  parseFunGroupCommand,
+  prewarmStoreStaffCheers,
+  resolveColleagueDisplayName,
   getAllowedStaffCommands,
   getUnionAllowedStaffCommands,
   isArgForbiddenForEmployee,
@@ -379,7 +387,7 @@ async function danhDauAnhDaGui(lineGroupId, nguoiDungId, sieuThiId, loai, phienB
 }
 
 async function loadStoreDataset(userId, sieuThiId) {
-  const { store: storeRow, days: dayRows } = await vpsLoadStoreDataset(userId, sieuThiId);
+  const { store: storeRow, days: dayRows, monthlyStaffDTQD } = await vpsLoadStoreDataset(userId, sieuThiId);
   const todayVN = layGioVietNam().ngay;
   const dataset = mergeMonthDataset(dayRows, storeRow || {}, {
     targetMonth: todayVN.slice(0, 7),
@@ -388,10 +396,11 @@ async function loadStoreDataset(userId, sieuThiId) {
   dataset.storeUpdatedAt = String(storeRow?.ngay_cap_nhat || "");
   dataset.tenSieuThi = String(dataset.tenSieuThi || storeRow?.ten_sieu_thi || dataset.donVi || "").trim();
   dataset.maSieuThi = String(storeRow?.ma_sieu_thi || dataset.maSieuThi || "").trim();
+  dataset.monthlyStaffDTQD = Array.isArray(monthlyStaffDTQD) ? monthlyStaffDTQD : [];
   return dataset;
 }
 
-const RENDERER_VERSION = "v9";
+const RENDERER_VERSION = "v10";
 const R2_UPLOAD_CONCURRENCY = 4;
 
 function buildDatasetFingerprint(dataset) {
@@ -550,6 +559,7 @@ async function syncUpdatedStoresToR2(preloadedRows = null) {
         state.renderedVersions[storeKey] = quickStamp;
         await saveBotState(state).catch(() => {});
         console.log(`VPS_RENDER_SYNCED_R2=${storeKey} count=${uploaded}/${total} ngay=${dataset.ngay}`);
+        enqueueStoreCheerPrewarm({ storeKey, dataset, quickStamp });
       } else if (uploaded > 0) {
         console.warn(`VPS_RENDER_PARTIAL_R2=${storeKey} uploaded=${uploaded}/${total} failed=${failed}`);
       }
@@ -559,6 +569,76 @@ async function syncUpdatedStoresToR2(preloadedRows = null) {
     }
   }
   return { hadErrors };
+}
+
+const pendingCheerPrewarmMap = new Map();
+let cheerPrewarmInFlight = false;
+
+function enqueueStoreCheerPrewarm({ storeKey, dataset, quickStamp }) {
+  if (!storeKey || !dataset || dataset.empty) return;
+  pendingCheerPrewarmMap.set(storeKey, { storeKey, dataset, quickStamp });
+  drainCheerPrewarmQueue().catch(() => {});
+}
+
+async function drainCheerPrewarmQueue() {
+  if (cheerPrewarmInFlight) return;
+  cheerPrewarmInFlight = true;
+  try {
+    while (pendingCheerPrewarmMap.size > 0) {
+      const [firstKey, job] = pendingCheerPrewarmMap.entries().next().value;
+      pendingCheerPrewarmMap.delete(firstKey);
+      try {
+        const geminiKeys = extractGeminiKeysFromStores([{ dataset: job.dataset }]);
+        if (!geminiKeys.length) continue;
+        const preferredModel = job.dataset?.caiDat?.geminiModel || "auto";
+        const storeLabel = String(job.dataset?.tenSieuThi || job.dataset?.donVi || "").trim();
+        // Phát hiện cột mốc tập thể (50%/80%/100%) & biến động ẩn danh (KHÔNG nêu tên/số cá nhân) trước khi prewarm cập nhật snapshot mới
+        try {
+          if (!state.groupBuzzSent || typeof state.groupBuzzSent !== "object") state.groupBuzzSent = {};
+          const buzzMsgs = detectAnonymousGroupBuzz({
+            dataset: job.dataset,
+            storeKey: job.storeKey,
+            storeLabel,
+            buzzState: state.groupBuzzSent,
+          });
+          if (buzzMsgs.length > 0) {
+            const targetChats = findChatsForStoreKey(job.storeKey);
+            for (const targetChat of targetChats) {
+              for (const bMsg of buzzMsgs) {
+                await sendGroupTextWithMentions(targetChat, bMsg).catch((e) =>
+                  console.warn(`VPS_GROUP_BUZZ_SEND_FAILED=${targetChat.mid}`, e?.message || e)
+                );
+              }
+            }
+            await saveBotState(state).catch(() => {});
+            console.log(`VPS_GROUP_BUZZ_SENT=${job.storeKey} msgs=${buzzMsgs.length} chats=${targetChats.length}`);
+          }
+        } catch (buzzErr) {
+          console.warn(`VPS_GROUP_BUZZ_ERROR=${job.storeKey}`, buzzErr?.message || buzzErr);
+        }
+
+        const res = await prewarmStoreStaffCheers({
+          dataset: job.dataset,
+          storeLabel,
+          geminiKeys,
+          preferredModel,
+          delayMs: 1200,
+          onBatchReady: async (batch) => {
+            if (isVpsR2UploadConfigured()) {
+              await vpsSyncCheerCache(batch).catch(() => {});
+            }
+          },
+        });
+        if (res.preparedCount > 0) {
+          console.log(`VPS_CHEER_PREWARM_DONE=${job.storeKey} prepared=${res.preparedCount} skipped=${res.skippedCount}`);
+        }
+      } catch (err) {
+        console.warn(`VPS_CHEER_PREWARM_ERROR=${job.storeKey}`, err?.message || err);
+      }
+    }
+  } finally {
+    cheerPrewarmInFlight = false;
+  }
 }
 
 async function drainR2SyncQueue() {
@@ -1022,6 +1102,121 @@ function resolveStaffReplyTarget(senderMid, sourceGroupMid) {
   return mid;
 }
 
+function findChatsForStoreKey(storeKey) {
+  if (!storeKey || !Array.isArray(cachedChats) || cachedChats.length === 0) return [];
+  const matched = [];
+  for (const c of cachedChats) {
+    const info = currentGroupStoreMap.get(String(c.mid || "").toLowerCase());
+    if (!info) continue;
+    const key = `${info.nguoiDungId}:${info.sieuThiId}`;
+    if (key === storeKey) matched.push(c);
+  }
+  return matched;
+}
+
+async function handleFunGroupCommand({ chat, senderMid, funCmd, groupStoreInfo, allLoadedStores = null }) {
+  try {
+    const resolveName = await resolveContactNames([senderMid]);
+    let senderName = resolveName(senderMid, "").trim();
+
+    let dataset = null;
+    if (groupStoreInfo?.nguoiDungId && groupStoreInfo?.sieuThiId) {
+      dataset = await loadDatasetForStaffCommand(groupStoreInfo.nguoiDungId, groupStoreInfo.sieuThiId).catch(() => null);
+    } else if (Array.isArray(allLoadedStores) && allLoadedStores.length > 0) {
+      dataset = allLoadedStores[0]?.dataset || null;
+    }
+
+    // Ưu tiên tên thật trong danh sách nhân viên nếu khớp MID
+    if (dataset && senderMid) {
+      const dsNV = Array.isArray(dataset?.caiDat?.danhSachNhanVien) ? dataset.caiDat.danhSachNhanVien : [];
+      const found = dsNV.find((nv) => {
+        const raw = String(nv?.taiKhoanLine ?? nv?.tai_khoan_line ?? nv?.lineId ?? "");
+        return raw.toLowerCase().includes(senderMid.toLowerCase());
+      });
+      if (found?.hoTen) senderName = String(found.hoTen).trim();
+    }
+    if (!senderName) senderName = "chiến binh";
+
+    const storeLabel = String(dataset?.tenSieuThi || dataset?.donVi || groupStoreInfo?.tenNhom || "").trim();
+    const scopeKey = chat?.mid || senderMid || storeLabel;
+
+    let replyText = "";
+    if (funCmd.kind === "quesieuthi") {
+      replyText = buildStoreShiftOpeningFortune({ dataset, storeLabel, scopeKey });
+    } else {
+      const targetName = funCmd.targetRaw ? resolveColleagueDisplayName(funCmd.targetRaw, dataset) : "";
+      const geminiKeys = dataset ? extractGeminiKeysFromStores([{ dataset }]) : [];
+      const preferredModel = dataset?.caiDat?.geminiModel || "auto";
+      replyText = await generateFunGroupReply({
+        kind: funCmd.kind,
+        senderName,
+        targetName,
+        storeLabel,
+        geminiKeys,
+        preferredModel,
+      });
+    }
+
+    if (!replyText) return;
+    if (chat) {
+      await sendGroupTextWithMentions(chat, replyText);
+    } else {
+      await sendTextToTarget(senderMid, replyText);
+    }
+    console.log(`STAFF_FUN_CMD_SENT=${chat?.mid || "DM"} kind=${funCmd.kind} sender=${senderMid} target=${funCmd.targetRaw || "-"}`);
+  } catch (err) {
+    console.warn(`STAFF_FUN_CMD_ERROR=${chat?.mid || "DM"} kind=${funCmd?.kind}`, err?.message || err);
+  }
+}
+
+async function checkAndSendShiftOpeningFortunes(groupStoreMap, chatByMid, stateChangedRef) {
+  const vnNow = new Date(Date.now() + 7 * 3600 * 1000);
+  const vnHour = vnNow.getUTCHours();
+  const vnMin = vnNow.getUTCMinutes();
+  const totalMins = vnHour * 60 + vnMin;
+
+  // Mỗi ngày chỉ gieo quẻ mở hàng 1 lần duy nhất vào buổi sáng (08:15 - 09:30 giờ VN)
+  if (totalMins < 8 * 60 + 15 || totalMins > 9 * 60 + 30) {
+    return;
+  }
+
+  const vnDateKey = vnNow.toISOString().slice(0, 10);
+  if (!state.groupShiftFortuneSent || typeof state.groupShiftFortuneSent !== "object") {
+    state.groupShiftFortuneSent = {};
+  }
+
+  // Dọn mốc cũ hơn 7 ngày để file state luôn gọn nhẹ
+  const cutoffMs = Date.now() - 7 * 24 * 3600 * 1000;
+  for (const [k, ts] of Object.entries(state.groupShiftFortuneSent)) {
+    if (Number(ts || 0) < cutoffMs) {
+      delete state.groupShiftFortuneSent[k];
+      stateChangedRef.dirty = true;
+    }
+  }
+
+  for (const [groupKeyLower, info] of groupStoreMap.entries()) {
+    if (!info?.nguoiDungId || !info?.sieuThiId) continue;
+    const chat = chatByMid.get(groupKeyLower);
+    if (!chat) continue;
+    const dedupeKey = `${groupKeyLower}|${vnDateKey}`;
+    if (state.groupShiftFortuneSent[dedupeKey]) continue;
+
+    try {
+      const storeLabel = String(info?.tenNhom || chat.name || "Siêu thị ĐMX").trim();
+      const fortuneMsg = buildStoreShiftOpeningFortune({
+        storeLabel,
+        scopeKey: chat.mid,
+      });
+      await sendGroupTextWithMentions(chat, fortuneMsg);
+      state.groupShiftFortuneSent[dedupeKey] = Date.now();
+      stateChangedRef.dirty = true;
+      console.log(`VPS_DAILY_FORTUNE_SENT=${chat.mid} date=${vnDateKey}`);
+    } catch (err) {
+      console.warn(`VPS_DAILY_FORTUNE_ERROR=${chat.mid}`, err?.message || err);
+    }
+  }
+}
+
 async function handleStaffInteractiveCommand({
   chat = null,
   senderMid,
@@ -1309,31 +1504,66 @@ async function handleStaffInteractiveCommand({
     const withBuffer = renderedItems.filter((x) => x.rendered?.buffer);
     if (validStores.length === 1) {
       const only = renderedItems[0];
+      let sentOk = false;
       if (only.rendered?.buffer) {
         const caption = formatPersonalHealthCaptionText(storeEvaluations, { cheerText });
-        await sendPrivateOrHint(caption, only.rendered.buffer, `${only.reportKey}.jpg`);
+        sentOk = await sendPrivateOrHint(caption, only.rendered.buffer, `${only.reportKey}.jpg`);
         console.log(`STAFF_CMD_SENT_SK=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${replyTarget}`);
       } else {
         const fallbackText = formatMultiStorePersonalRevenueText(validStores, { realtimeOnly: false, cheerText });
-        await sendPrivateOrHint(fallbackText);
+        sentOk = await sendPrivateOrHint(fallbackText);
         console.log(`STAFF_CMD_SENT_SK_TEXT_FALLBACK=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${replyTarget}`);
+      }
+      if (sentOk && isVpsR2UploadConfigured() && typeof vpsApi.vpsRecordSkLookup === "function") {
+        vpsApi.vpsRecordSkLookup([{
+          nguoiDungId: validStores[0]?.info?.nguoiDungId,
+          sieuThiId: validStores[0]?.info?.sieuThiId,
+          maNV: employee.maNV,
+          hoTen: employee.hoTen,
+          nguon: chat ? "vps_group" : "vps_dm",
+        }]).catch(() => {});
+      }
+      if (sentOk && chat && replyTarget !== chat.mid) {
+        const teaser = buildGroupPrivateSentTeaser(employee.hoTen, { scopeKey: chat.mid });
+        await sendGroupTextWithMentions(chat, teaser).catch(() => {});
       }
       return;
     }
 
     // Đa siêu thị: gửi ảnh sức khỏe của TỪNG siêu thị + tin tổng hợp thứ hạng & lời nhắn hài hước Gemini
     if (withBuffer.length > 0) {
+      let anySent = false;
       for (let i = 0; i < withBuffer.length; i++) {
         const item = withBuffer[i];
         const isLast = i === withBuffer.length - 1;
         const textAfter = isLast ? formatPersonalHealthCaptionText(storeEvaluations, { cheerText }) : "";
         const sent = await sendPrivateOrHint(textAfter, item.rendered.buffer, `${item.reportKey}_${i + 1}.jpg`);
         if (!sent) break;
+        anySent = true;
+      }
+      if (anySent && isVpsR2UploadConfigured() && typeof vpsApi.vpsRecordSkLookup === "function") {
+        vpsApi.vpsRecordSkLookup(
+          validStores.map((m) => ({
+            nguoiDungId: m?.info?.nguoiDungId,
+            sieuThiId: m?.info?.sieuThiId,
+            maNV: (m.employee || employee).maNV,
+            hoTen: (m.employee || employee).hoTen,
+            nguon: chat ? "vps_group" : "vps_dm",
+          }))
+        ).catch(() => {});
+      }
+      if (anySent && chat && replyTarget !== chat.mid) {
+        const teaser = buildGroupPrivateSentTeaser(employee.hoTen, { scopeKey: chat.mid });
+        await sendGroupTextWithMentions(chat, teaser).catch(() => {});
       }
       console.log(`STAFF_CMD_SENT_MULTI_SK=${sourceGroupMid || "DM"} nv=${employee.maNV} stores=${validStores.length} images=${withBuffer.length}`);
     } else {
       const fallbackText = formatMultiStorePersonalRevenueText(validStores, { realtimeOnly: false, cheerText });
-      await sendPrivateOrHint(fallbackText);
+      const sentOk = await sendPrivateOrHint(fallbackText);
+      if (sentOk && chat && replyTarget !== chat.mid) {
+        const teaser = buildGroupPrivateSentTeaser(employee.hoTen, { scopeKey: chat.mid });
+        await sendGroupTextWithMentions(chat, teaser).catch(() => {});
+      }
       console.log(`STAFF_CMD_SENT_MULTI_SK_TEXT_FALLBACK=${sourceGroupMid || "DM"} nv=${employee.maNV} stores=${validStores.length}`);
     }
     return;
@@ -1349,7 +1579,11 @@ async function handleStaffInteractiveCommand({
       preferredModel,
     });
     const text = formatMultiStorePersonalRevenueText(validStores, { realtimeOnly: true, cheerText });
-    await sendPrivateOrHint(text);
+    const sentOk = await sendPrivateOrHint(text);
+    if (sentOk && chat && replyTarget !== chat.mid) {
+      const teaser = buildGroupPrivateSentTeaser(employee.hoTen, { scopeKey: chat.mid });
+      await sendGroupTextWithMentions(chat, teaser).catch(() => {});
+    }
     console.log(`STAFF_CMD_SENT_RT=${sourceGroupMid || "DM"} nv=${employee.maNV} stores=${validStores.length} to=${replyTarget}`);
     return;
   }
@@ -1364,7 +1598,11 @@ async function handleStaffInteractiveCommand({
       preferredModel,
     });
     const text = formatMultiStorePersonalRevenueText(validStores, { realtimeOnly: false, cheerText });
-    await sendPrivateOrHint(text);
+    const sentOk = await sendPrivateOrHint(text);
+    if (sentOk && chat && replyTarget !== chat.mid) {
+      const teaser = buildGroupPrivateSentTeaser(employee.hoTen, { scopeKey: chat.mid });
+      await sendGroupTextWithMentions(chat, teaser).catch(() => {});
+    }
     console.log(`STAFF_CMD_SENT_DT=${sourceGroupMid || "DM"} nv=${employee.maNV} stores=${validStores.length} to=${replyTarget}`);
     return;
   }
@@ -1562,6 +1800,14 @@ async function scanChatMessages(chat, reminderConfig, groupStoreInfo, stateChang
         cmdNewestId = msgId;
 
         const text = String(message.text || "").trim();
+        const funCmd = parseFunGroupCommand(text);
+        if (funCmd) {
+          if (groupStoreInfo?.oaLinked) continue;
+          const senderMid = String(message.from?.id || message.raw?.from || (message.isMyMessage ? botMid : "")).trim();
+          if (!senderMid || senderMid === botMid || message.isMyMessage) continue;
+          await handleFunGroupCommand({ chat, senderMid, funCmd, groupStoreInfo });
+          continue;
+        }
         const parsedCmd = parseStaffCommand(text);
         if (!parsedCmd) continue;
         // Phần C: Khi nhóm đã có Bot OA liên kết song song, Bot VPS nhường toàn bộ lệnh tra cứu (sk/dt/rt/menu...) cho Bot OA để không trả trùng; chỉ giữ lại /layid để hỗ trợ Admin lấy ID thành viên nhóm.
@@ -1784,6 +2030,17 @@ async function scanDirectMessages(groupStoreMap, stateChangedRef) {
       if (!senderMid || senderMid === botMid || message?.isMyMessage) continue;
 
       const text = String(message?.text ?? message?.raw?.text ?? "").trim();
+      const funCmd = parseFunGroupCommand(text);
+      if (funCmd) {
+        await handleFunGroupCommand({
+          chat: null,
+          senderMid,
+          funCmd,
+          groupStoreInfo: loadedStores[0]?.info || null,
+          allLoadedStores: loadedStores,
+        });
+        continue;
+      }
       const parsedCmd = parseStaffCommand(text, { allowNoSlash: true });
       if (!parsedCmd) continue;
       if (parsedCmd.kind === "list_member_ids") parsedCmd.kind = "admin_only";
@@ -2119,6 +2376,15 @@ async function runSingleTick() {
       } catch (error) {
         console.error(`SCHEDULE_FAILED=${schedule.id}`, error);
       }
+    }
+  }
+
+  // 3b. Quẻ mở hàng đầu ca sáng (08:15-09:30) & chiều (13:30-14:30) cho nhóm — chỉ chạy ở chế độ daemon, chỉ dữ liệu tập thể, 100% bảo mật
+  if (DAEMON_MODE || process.env.DMX_ENABLE_SHIFT_FORTUNE === "1") {
+    try {
+      await checkAndSendShiftOpeningFortunes(groupStoreMap, chatByMid, stateChangedRef);
+    } catch (err) {
+      console.warn("VPS_SHIFT_FORTUNE_TICK_ERROR", err?.message || err);
     }
   }
 

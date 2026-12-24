@@ -1379,7 +1379,9 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let cumChiSo = CumChiSoChinhView(coLon: true, anHangNutCheDo: true)
         cumChiSo.overrideUserInterfaceStyle = .light
         cumChiSo.frame = CGRect(x: le, y: yHienTai, width: rongNoiDung, height: 260)
-        cumChiSo.capNhat(doanhThu: doanhThu, soNganhDat: soDat, tongSoNganh: ds.count, ngay: ngay, cheDo: cheDoDoanhThu)
+        let soDatThucTe = ds.filter { $0.daDat }.count
+        let soDatDuKien: Int? = (cheDoDoanhThu == .luyKe) ? ds.filter { $0.daHoanThanhDuBao }.count : nil
+        cumChiSo.capNhat(doanhThu: doanhThu, soNganhDat: soDatThucTe, tongSoNganh: ds.count, ngay: ngay, cheDo: cheDoDoanhThu, soNganhDatDuKien: soDatDuKien)
         cumChiSo.layoutIfNeeded()
         khungBaoCao.addSubview(cumChiSo)
         yHienTai += chieuCaoDoanhThu
@@ -1601,7 +1603,9 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let cumChiSo = CumChiSoChinhView(coLon: true, anHangNutCheDo: true)
         cumChiSo.overrideUserInterfaceStyle = .light
         cumChiSo.frame = CGRect(x: le, y: yHienTai, width: rongNoiDung, height: 260)
-        cumChiSo.capNhat(doanhThu: doanhThu, soNganhDat: soDat, tongSoNganh: ds.count, ngay: ngay, cheDo: cheDoDoanhThu)
+        let soDatThucTe = ds.filter { $0.daDat }.count
+        let soDatDuKien: Int? = (cheDoDoanhThu == .luyKe) ? ds.filter { $0.daHoanThanhDuBao }.count : nil
+        cumChiSo.capNhat(doanhThu: doanhThu, soNganhDat: soDatThucTe, tongSoNganh: ds.count, ngay: ngay, cheDo: cheDoDoanhThu, soNganhDatDuKien: soDatDuKien)
         cumChiSo.layoutIfNeeded()
         khungBaoCao.addSubview(cumChiSo)
         yHienTai += chieuCaoDoanhThu
@@ -1822,7 +1826,9 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let cumChiSo = CumChiSoChinhView(coLon: true, anHangNutCheDo: true)
         cumChiSo.overrideUserInterfaceStyle = .light
         cumChiSo.frame = CGRect(x: le, y: yHienTai, width: rongNoiDung, height: 260)
-        cumChiSo.capNhat(doanhThu: doanhThu, soNganhDat: soDat, tongSoNganh: ds.count, ngay: ngay, cheDo: cheDoDoanhThu)
+        let soDatThucTe = ds.filter { $0.daDat }.count
+        let soDatDuKien: Int? = (cheDoDoanhThu == .luyKe) ? ds.filter { $0.daHoanThanhDuBao }.count : nil
+        cumChiSo.capNhat(doanhThu: doanhThu, soNganhDat: soDatThucTe, tongSoNganh: ds.count, ngay: ngay, cheDo: cheDoDoanhThu, soNganhDatDuKien: soDatDuKien)
         cumChiSo.layoutIfNeeded()
         khung.addSubview(cumChiSo)
         yHienTai += caoPhanDoanhThu

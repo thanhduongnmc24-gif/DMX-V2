@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.TongHopDMX" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#1659E8</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowBackground">#F3F5F9</item>
+    </style>
+</resources>
