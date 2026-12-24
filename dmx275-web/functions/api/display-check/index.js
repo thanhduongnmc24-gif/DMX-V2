@@ -1,6 +1,7 @@
 import { jsonResponse, requireManagerOrAdmin, requireStaff } from '../../_lib/auth.js';
 import {
   ensureDisplayCheckSchema,
+  getItemImeis,
   isManagerOrAdminUser,
   normalizeInventoryItems,
   safeParseItemsJson,
@@ -111,9 +112,12 @@ export async function onRequestGet(context) {
     if (isFull) displayed += 1;
     else if (isPartial) partial += 1;
     displayedQty += scannedQty;
+    const imeis = getItemImeis(it);
     return {
       code: String(it.code),
       name: String(it.name || it.code),
+      imei: imeis[0] || '',
+      imeis,
       qty,
       scanned_qty: scannedQty,
       remaining_qty: Math.max(0, qty - scannedQty),
@@ -211,12 +215,17 @@ export async function onRequestPost(context) {
     .bind(tenantId)
     .run();
 
+  const itemsJson = JSON.stringify(items);
+  if (itemsJson.length > 950_000) {
+    return jsonResponse({ error: 'Dữ liệu file tồn kho quá lớn (>950 KB). Vui lòng tách nhỏ theo ngành hàng.' }, 400);
+  }
+
   const res = await env.DB.prepare(
     `INSERT INTO display_check_batches
       (tenant_id, title, source_filename, total_items, total_qty, items_json, is_active, uploaded_by, uploaded_by_name, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`
   )
-    .bind(tenantId, title, sourceFilename, items.length, totalQty, JSON.stringify(items), auth.user.id, actorName, now, now)
+    .bind(tenantId, title, sourceFilename, items.length, totalQty, itemsJson, auth.user.id, actorName, now, now)
     .run();
 
   return jsonResponse({

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v124-sticker-field-controls';
+const CACHE_NAME = 'dmx275-pwa-v125-display-check-imei';
 const APP_SHELL = [
   '/',
   '/index.html',

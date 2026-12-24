@@ -1832,10 +1832,11 @@
                 📷 Quét mã QR bằng Camera
               </button>
               <div class="dc-manual-wrap">
-                <input type="text" id="dc-manual-code" class="dc-input" placeholder="Nhập / dán mã SP (VD: 4844153000240)..." />
+                <input type="text" id="dc-manual-code" class="dc-input" placeholder="Nhập / quét mã SP hoặc IMEI_1..." />
                 <button type="button" id="btn-dc-manual-check" class="btn btn-ghost">Đối chiếu</button>
               </div>
             </div>
+            <div id="dc-last-scan-result" class="dc-scan-result dc-last-scan-result hidden"></div>
 
             <!-- Thanh xuất Excel & Xuất Ảnh gọn gàng chuẩn PWA -->
             <div class="dc-export-panel">
@@ -1883,7 +1884,7 @@
               <button type="button" class="dc-tab-btn" data-tab="all">Tất cả (<span id="dc-tab-all-cnt">0</span>)</button>
               <button type="button" class="dc-tab-btn" data-tab="history">Lịch sử (<span id="dc-tab-history-cnt">0</span>)</button>
             </div>
-            <input type="search" id="dc-search-input" class="dc-input dc-search" placeholder="🔎 Tìm nhanh mã sản phẩm, tên sản phẩm, người quét..." />
+            <input type="search" id="dc-search-input" class="dc-input dc-search" placeholder="🔎 Tìm nhanh mã sản phẩm, tên sản phẩm, IMEI_1, người quét..." />
           </div>
 
           <!-- Danh sách kết quả -->
@@ -3085,7 +3086,7 @@
         </div>
 
         <div class="dc-manual-wrap" style="margin-top:8px">
-          <input type="text" id="dc-modal-manual-code" class="dc-input" placeholder="Hoặc nhập mã SP thủ công..." />
+          <input type="text" id="dc-modal-manual-code" class="dc-input" placeholder="Hoặc nhập mã SP / IMEI_1 thủ công..." />
           <button type="button" id="btn-dc-modal-manual-check" class="btn btn-primary btn-sm">Đối chiếu</button>
         </div>
       </div>

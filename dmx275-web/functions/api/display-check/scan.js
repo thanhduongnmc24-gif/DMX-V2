@@ -1,6 +1,7 @@
 import { jsonResponse, requireStaff } from '../../_lib/auth.js';
 import {
   ensureDisplayCheckSchema,
+  getItemImeis,
   matchScannedCode,
   safeParseItemsJson,
 } from '../../_lib/display-check.js';
@@ -60,6 +61,17 @@ export async function onRequestPost(context) {
   }
 
   const match = matchScannedCode(rawQr, itemsByCode);
+  const itemImeis = match.item ? getItemImeis(match.item) : [];
+  const primaryImei = match.matchedImei || itemImeis[0] || '';
+  const buildItemPayload = (extra) => ({
+    code: match.code,
+    name: match.item.name || match.code,
+    imei: primaryImei,
+    imeis: itemImeis,
+    matched_imei: match.matchedImei || '',
+    matched_by: match.matchedBy || 'code',
+    ...extra,
+  });
 
   if (action === 'uncheck') {
     const codeToRemove = match.matched ? match.code : rawQr;
@@ -146,9 +158,7 @@ export async function onRequestPost(context) {
       ok: true,
       matched: true,
       status: nextQty === 0 ? 'unchecked' : 'partial',
-      item: {
-        code: match.code,
-        name: match.item.name || match.code,
+      item: buildItemPayload({
         qty: targetQty,
         scanned_qty: nextQty,
         remaining_qty: Math.max(0, targetQty - nextQty),
@@ -156,18 +166,24 @@ export async function onRequestPost(context) {
         partial: nextQty > 0 && nextQty < targetQty,
         scanned_by_name: nextQty > 0 ? actorName : '',
         scanned_at: nextQty > 0 ? now : null,
-      },
+      }),
     });
   }
 
   // Case 1: Already reached FULL target quantity -> true duplicate!
   if (currentQty >= targetQty) {
+    const dupNote = [
+      note || `Đã đủ ${currentQty}/${targetQty}`,
+      match.matchedImei && (match.matchedBy === 'imei' || itemImeis.length > 1) ? `IMEI: ${match.matchedImei}` : '',
+    ]
+      .filter(Boolean)
+      .join(' • ');
     await env.DB.prepare(
       `INSERT INTO display_check_history
         (tenant_id, batch_id, product_code, product_name, raw_qr, status, actor_id, actor_name, note, created_at)
        VALUES (?, ?, ?, ?, ?, 'duplicate', ?, ?, ?, ?)`
     )
-      .bind(tenantId, batchId, match.code, match.item.name || match.code, rawQr, auth.user.id, actorName, note || `Đã đủ ${currentQty}/${targetQty}`, now)
+      .bind(tenantId, batchId, match.code, match.item.name || match.code, rawQr, auth.user.id, actorName, dupNote, now)
       .run();
 
     return jsonResponse({
@@ -175,9 +191,7 @@ export async function onRequestPost(context) {
       matched: true,
       status: 'duplicate',
       already_displayed: true,
-      item: {
-        code: match.code,
-        name: match.item.name || match.code,
+      item: buildItemPayload({
         qty: targetQty,
         scanned_qty: currentQty,
         remaining_qty: 0,
@@ -185,7 +199,8 @@ export async function onRequestPost(context) {
         partial: false,
         scanned_by_name: existing?.scanned_by_name || actorName,
         scanned_at: existing?.scanned_at || now,
-      },
+        note: dupNote,
+      }),
       message: `Mã đã quét đủ ${currentQty}/${targetQty} (bởi ${existing?.scanned_by_name || 'NV khác'}).`,
     });
   }
@@ -198,6 +213,7 @@ export async function onRequestPost(context) {
   const finalNote = [
     note,
     targetQty > 1 ? `Cái ${nextQty}/${targetQty}` : '',
+    match.matchedImei && (match.matchedBy === 'imei' || itemImeis.length > 1) ? `IMEI: ${match.matchedImei}` : '',
     fastWarning ? `⚡ Sát giờ (${elapsedSec}s sau lần trước)` : '',
   ]
     .filter(Boolean)
@@ -235,9 +251,7 @@ export async function onRequestPost(context) {
     matched: true,
     status: histStatus,
     fast_warning: fastWarning,
-    item: {
-      code: match.code,
-      name: match.item.name || match.code,
+    item: buildItemPayload({
       qty: targetQty,
       scanned_qty: nextQty,
       remaining_qty: Math.max(0, targetQty - nextQty),
@@ -246,7 +260,7 @@ export async function onRequestPost(context) {
       scanned_by_name: actorName,
       scanned_at: now,
       note: finalNote,
-    },
+    }),
     message: isFull
       ? `Đã xác nhận đủ trưng bày (${nextQty}/${targetQty}): ${match.item.name || match.code}`
       : `Đã quét ${nextQty}/${targetQty} — còn thiếu ${targetQty - nextQty} cái!`,

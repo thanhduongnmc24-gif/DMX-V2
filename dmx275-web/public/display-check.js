@@ -83,6 +83,44 @@
     return s.toUpperCase();
   }
 
+  function normalizeImei(raw) {
+    let s = String(raw ?? '').replace(/\s+/g, ' ').trim();
+    if (!s) return '';
+    if (/^\d+\.0+$/.test(s)) s = s.replace(/\.0+$/, '');
+    return s.slice(0, 100);
+  }
+
+  function getItemImeis(item) {
+    if (!item || typeof item !== 'object') return [];
+    const out = [];
+    const seen = new Set();
+    const push = (val) => {
+      const clean = normalizeImei(val);
+      if (!clean) return;
+      const key = clean.toUpperCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(clean);
+      }
+    };
+    if (Array.isArray(item.imeis)) {
+      for (const v of item.imeis) push(v);
+    }
+    push(item.imei ?? item.imei_1 ?? item.IMEI_1 ?? '');
+    return out;
+  }
+
+  function formatImeiLine(item, matchedImei = '') {
+    const imeis = getItemImeis(item);
+    if (!imeis.length) return '';
+    if (matchedImei) {
+      const norm = matchedImei.toUpperCase();
+      const others = imeis.filter((v) => v.toUpperCase() !== norm);
+      return { primary: matchedImei, others };
+    }
+    return { primary: imeis.join(' • '), others: [] };
+  }
+
   function playScanFeedback(kind) {
     try {
       if (navigator.vibrate) {
@@ -163,17 +201,19 @@
 
     if (!rows.length) throw new Error('File Excel trống.');
 
-    // Auto-detect header row in first 12 rows (handles files with leading column like `| 0 | Mã sản phẩm | Tên sản phẩm | Số lượng |`)
+    // Auto-detect header row in first 12 rows (handles files like TỒN_KHO_76.xlsx with Mã sản phẩm, Tên sản phẩm, IMEI_1, Số lượng)
     let headerIdx = -1;
     let colCode = -1;
     let colName = -1;
     let colQty = -1;
+    let colImei = -1;
 
     for (let r = 0; r < Math.min(12, rows.length); r++) {
       const row = rows[r] || [];
       let foundCode = -1;
       let foundName = -1;
       let foundQty = -1;
+      let foundImei = -1;
       for (let c = 0; c < row.length; c++) {
         const h = normalizeHeaderVi(row[c]);
         if (!h) continue;
@@ -181,6 +221,8 @@
           foundCode = c;
         } else if (foundName === -1 && (h.includes('ten san pham') || h === 'ten sp' || h === 'san pham' || h === 'ten hang' || h === 'name' || h === 'model')) {
           foundName = c;
+        } else if (foundImei === -1 && (h === 'imei 1' || h === 'imei1' || h === 'imei' || h.includes('imei 1') || h.includes('imei1') || h.startsWith('imei') || h === 'so imei' || h === 'serial' || h === 'serial number' || h === 'so seri')) {
+          foundImei = c;
         } else if (foundQty === -1 && (h.includes('so luong') || h === 'sl' || h === 'ton' || h === 'qty' || h === 'sl ton')) {
           foundQty = c;
         }
@@ -190,6 +232,7 @@
         colCode = foundCode;
         colName = foundName;
         colQty = foundQty;
+        colImei = foundImei;
         break;
       }
     }
@@ -206,6 +249,7 @@
     }
 
     const itemsMap = new Map();
+    let imeiCount = 0;
     for (let r = headerIdx + 1; r < rows.length; r++) {
       const row = rows[r] || [];
       const code = normalizeCode(row[colCode]);
@@ -215,6 +259,9 @@
       if (normCode === 'tong' || normCode === 'total' || normCode.includes('ma san pham')) continue;
 
       const name = String(row[colName] ?? '').replace(/\s+/g, ' ').trim();
+      const imei = colImei !== -1 ? normalizeImei(row[colImei]) : '';
+      if (imei) imeiCount += 1;
+
       let qty = 1;
       if (colQty !== -1 && row[colQty] !== '' && row[colQty] !== null && row[colQty] !== undefined) {
         const parsedQty = Number(String(row[colQty]).replace(/[^\d.,-]/g, '').replace(/,/g, '.'));
@@ -225,8 +272,15 @@
         const ex = itemsMap.get(code);
         ex.qty += qty;
         if (!ex.name && name) ex.name = name;
+        if (imei) {
+          if (!ex.imeis) ex.imeis = [];
+          const key = imei.toUpperCase();
+          if (!ex.imeis.some((v) => v.toUpperCase() === key)) ex.imeis.push(imei);
+        }
       } else {
-        itemsMap.set(code, { code, name: name || code, qty });
+        const entry = { code, name: name || code, qty };
+        if (imei) entry.imeis = [imei];
+        itemsMap.set(code, entry);
       }
     }
 
@@ -237,6 +291,8 @@
     return {
       items,
       sheetName,
+      imeiCount,
+      hasImeiCol: colImei !== -1,
       totalQty: items.reduce((s, it) => s + Number(it.qty || 1), 0),
     };
   }
@@ -471,6 +527,84 @@
     banner.classList.remove('hidden');
   }
 
+  function renderScanResultHtml(res, rawQr) {
+    if (!res) return null;
+    if (res.status === 'needs_confirm_extra' && res.item) {
+      const nextNum = Number(res.item.scanned_qty || 0) + 1;
+      const imeiInfo = formatImeiLine(res.item, res.item.matched_imei || '');
+      return {
+        kind: 'dup',
+        html: `
+          <div class="dc-scan-res-status">🟡 ĐÃ QUÉT ${res.item.scanned_qty}/${res.item.qty} (Thiếu ${res.item.remaining_qty}) • ${escapeHtml(res.item.code)}</div>
+          <div class="dc-scan-res-name">${escapeHtml(res.item.name || res.item.code)}</div>
+          ${imeiInfo
+            ? `<div class="dc-scan-res-imei"><span>IMEI_1:</span> <b>${escapeHtml(imeiInfo.primary)}</b></div>`
+            : `<div class="dc-scan-res-imei is-empty">IMEI_1: Không có</div>`}
+          <div class="dc-scan-res-sub">Tránh quét nhầm 1 tem 2 lần!</div>
+          <button type="button" class="btn btn-primary btn-xs btn-dc-confirm-extra-dyn" data-qr="${escapeHtml(rawQr)}" style="margin-top:6px;width:100%">➕ Xác nhận chiếc thứ ${nextNum}/${res.item.qty} (khác vị trí)</button>`,
+      };
+    }
+
+    if ((res.status === 'partial' || res.status === 'displayed' || res.status === 'duplicate') && res.item) {
+      const it = res.item;
+      const imeiInfo = formatImeiLine(it, it.matched_imei || '');
+      let kind = 'ok';
+      let statusLine = '';
+      let extraMeta = '';
+
+      if (res.status === 'partial') {
+        kind = 'dup';
+        statusLine = `🟡 ĐÃ QUÉT ${it.scanned_qty}/${it.qty} — CÒN THIẾU ${it.remaining_qty}`;
+      } else if (res.status === 'displayed') {
+        kind = 'ok';
+        const suffix = it.qty > 1 ? ` (${it.scanned_qty}/${it.qty})` : '';
+        statusLine = `✅ ĐỦ TRƯNG BÀY${suffix}`;
+        if (res.fast_warning) extraMeta = '⚠️ Quét sát giờ (< 5 giây)';
+      } else {
+        kind = 'dup';
+        statusLine = `🔁 ĐÃ QUÉT ĐỦ (${it.scanned_qty}/${it.qty})`;
+        extraMeta = `Đã quét bởi ${it.scanned_by_name || 'NV'}`;
+      }
+
+      const codeLabel = it.matched_by === 'imei'
+        ? `Mã SP: ${it.code} • Quét bằng IMEI_1`
+        : `Mã SP: ${it.code}`;
+
+      return {
+        kind,
+        html: `
+          <div class="dc-scan-res-status">${escapeHtml(statusLine)}</div>
+          <div class="dc-scan-res-name">${escapeHtml(it.name || it.code)}</div>
+          ${imeiInfo
+            ? `<div class="dc-scan-res-imei"><span>IMEI_1:</span> <b>${escapeHtml(imeiInfo.primary)}</b></div>${imeiInfo.others.length ? `<div class="dc-scan-res-imei-other">IMEI khác: ${escapeHtml(imeiInfo.others.join(' • '))}</div>` : ''}`
+            : `<div class="dc-scan-res-imei is-empty">IMEI_1: Không có</div>`}
+          <div class="dc-scan-res-sub">${escapeHtml(codeLabel)}${extraMeta ? ` • ${escapeHtml(extraMeta)}` : ''}</div>`,
+      };
+    }
+
+    return {
+      kind: 'err',
+      html: `
+        <div class="dc-scan-res-status">⚠️ KHÔNG CÓ TRONG FILE</div>
+        <div class="dc-scan-res-name">${escapeHtml(res.product_code || rawQr || '')}</div>
+        <div class="dc-scan-res-sub">Đã lưu vào lịch sử để kiểm tra lại.</div>`,
+    };
+  }
+
+  function applyScanResultToBanner(el, res, rawQr) {
+    if (!el || !res) return;
+    const rendered = renderScanResultHtml(res, rawQr);
+    if (!rendered) return;
+    el.className = `dc-scan-result ${rendered.kind}`;
+    el.innerHTML = rendered.html;
+    el.classList.remove('hidden');
+    const confirmBtn = el.querySelector('.btn-dc-confirm-extra-dyn');
+    confirmBtn?.addEventListener('click', async () => {
+      const confirmed = await submitScanCode(rawQr, 'confirm_extra', true);
+      handleScanFeedbackBanner(confirmed, rawQr);
+    });
+  }
+
   async function openScannerModal() {
     if (!dcState.activeBatch?.id) {
       showToast('Admin/Quản trị viên chưa tải file tồn kho kiểm tra.', true);
@@ -582,33 +716,8 @@
 
   function handleScanFeedbackBanner(res, rawQr) {
     if (!res) return;
-    if (res.status === 'needs_confirm_extra' && res.item) {
-      const banner = $('dc-scan-result');
-      if (!banner) return;
-      const nextNum = Number(res.item.scanned_qty || 0) + 1;
-      banner.className = 'dc-scan-result dup';
-      banner.innerHTML = `
-        <div class="dc-scan-res-title">🟡 ĐÃ QUÉT ${res.item.scanned_qty}/${res.item.qty} (Thiếu ${res.item.remaining_qty}): ${escapeHtml(res.item.code)}</div>
-        <div class="dc-scan-res-sub">${escapeHtml(res.item.name)} • Tránh quét nhầm 1 tem 2 lần!</div>
-        <button type="button" class="btn btn-primary btn-xs" id="btn-dc-confirm-extra" style="margin-top:6px;width:100%">➕ Xác nhận chiếc thứ ${nextNum}/${res.item.qty} (khác vị trí)</button>`;
-      banner.classList.remove('hidden');
-      $('btn-dc-confirm-extra')?.addEventListener('click', async () => {
-        const confirmed = await submitScanCode(rawQr, 'confirm_extra', true);
-        handleScanFeedbackBanner(confirmed, rawQr);
-      });
-      return;
-    }
-    if (res.status === 'partial' && res.item) {
-      showScannerBanner('dup', `🟡 ĐÃ QUÉT ${res.item.scanned_qty}/${res.item.qty} — CÒN THIẾU ${res.item.remaining_qty}`, `${res.item.code} • ${res.item.name}`);
-    } else if (res.status === 'displayed' && res.item) {
-      const suffix = res.item.qty > 1 ? ` (${res.item.scanned_qty}/${res.item.qty})` : '';
-      const warn = res.fast_warning ? ' • ⚠️ Quét sát giờ' : '';
-      showScannerBanner('ok', `✅ ĐỦ TRƯNG BÀY${suffix}: ${res.item.code}`, `${res.item.name}${warn}`);
-    } else if (res.status === 'duplicate' && res.item) {
-      showScannerBanner('dup', `🔁 ĐÃ QUÉT ĐỦ (${res.item.scanned_qty}/${res.item.qty}): ${res.item.code}`, `${res.item.name} (bởi ${res.item.scanned_by_name || 'NV'})`);
-    } else {
-      showScannerBanner('err', `⚠️ KHÔNG CÓ TRONG FILE: ${res.product_code}`, 'Đã lưu vào lịch sử để kiểm tra lại.');
-    }
+    applyScanResultToBanner($('dc-scan-result'), res, rawQr);
+    applyScanResultToBanner($('dc-last-scan-result'), res, rawQr);
   }
 
   async function decodeVideoFrame(video, canvas, vw, vh) {
@@ -717,16 +826,18 @@
     const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
 
     const buildItemSheet = (rows, statusText) => {
-      const aoa = [['STT', 'Mã sản phẩm', 'Tên sản phẩm', 'SL tồn', 'Đã quét', 'Còn thiếu', 'Trạng thái', 'Người quét', 'Thời gian quét', 'Ghi chú']];
+      const aoa = [['STT', 'Mã sản phẩm', 'Tên sản phẩm', 'IMEI_1', 'SL tồn', 'Đã quét', 'Còn thiếu', 'Trạng thái', 'Người quét', 'Thời gian quét', 'Ghi chú']];
       rows.forEach((it, idx) => {
         const qty = Math.max(1, Number(it.qty || 1));
         const sq = Number(it.scanned_qty || (it.displayed ? qty : 0));
         const rem = Math.max(0, qty - sq);
         const st = it.displayed ? 'Đã đủ TB' : sq > 0 ? `Thiếu (${sq}/${qty})` : (statusText || 'Chưa trưng bày');
+        const imeiStr = getItemImeis(it).join(' / ');
         aoa.push([
           idx + 1,
           it.code,
           it.name,
+          imeiStr,
           qty,
           sq,
           rem,
@@ -737,22 +848,25 @@
         ]);
       });
       const ws = window.XLSX.utils.aoa_to_sheet(aoa);
-      ws['!cols'] = [{ wch: 6 }, { wch: 16 }, { wch: 46 }, { wch: 8 }, { wch: 9 }, { wch: 10 }, { wch: 16 }, { wch: 18 }, { wch: 20 }, { wch: 26 }];
+      ws['!cols'] = [{ wch: 6 }, { wch: 16 }, { wch: 44 }, { wch: 24 }, { wch: 8 }, { wch: 9 }, { wch: 10 }, { wch: 16 }, { wch: 18 }, { wch: 20 }, { wch: 26 }];
       return ws;
     };
 
     const buildHistorySheet = () => {
-      const aoa = [['STT', 'Thời gian', 'Mã quét', 'Tên sản phẩm', 'Kết quả', 'Người thực hiện', 'Ghi chú', 'Nội dung QR gốc']];
+      const byCode = new Map(dcState.items.map((it) => [it.code, it]));
+      const aoa = [['STT', 'Thời gian', 'Mã quét', 'Tên sản phẩm', 'IMEI_1', 'Kết quả', 'Người thực hiện', 'Ghi chú', 'Nội dung QR gốc']];
       dcState.history.forEach((h, idx) => {
         const label = h.status === 'displayed' ? 'Đã đủ TB'
           : h.status === 'partial' ? 'Quét 1 phần (còn thiếu)'
           : h.status === 'duplicate' ? 'Quét trùng'
           : h.status === 'unchecked' ? 'Bỏ đánh dấu / -1'
           : 'Không có trong file';
-        aoa.push([idx + 1, fmtFullDateVN(h.created_at), h.product_code, h.product_name || '', label, h.actor_name || '', h.note || '', h.raw_qr || '']);
+        const linked = byCode.get(h.product_code);
+        const imeiStr = linked ? getItemImeis(linked).join(' / ') : '';
+        aoa.push([idx + 1, fmtFullDateVN(h.created_at), h.product_code, h.product_name || '', imeiStr, label, h.actor_name || '', h.note || '', h.raw_qr || '']);
       });
       const ws = window.XLSX.utils.aoa_to_sheet(aoa);
-      ws['!cols'] = [{ wch: 6 }, { wch: 20 }, { wch: 16 }, { wch: 42 }, { wch: 22 }, { wch: 18 }, { wch: 26 }, { wch: 24 }];
+      ws['!cols'] = [{ wch: 6 }, { wch: 20 }, { wch: 16 }, { wch: 40 }, { wch: 24 }, { wch: 22 }, { wch: 18 }, { wch: 26 }, { wch: 24 }];
       return ws;
     };
 
@@ -816,8 +930,9 @@
       all: '#1659E8',
     };
 
+    const hasAnyImei = drawRows.some((it) => getItemImeis(it).length > 0);
     const W = 1120;
-    const rowH = 38;
+    const rowH = hasAnyImei ? 48 : 38;
     const headerH = 185;
     const tableHeadH = 42;
     const footerH = 56;
@@ -907,22 +1022,34 @@
         ctx.font = '700 14px monospace';
         ctx.fillText(it.code, 92, y + 24);
 
+        const imeiList = getItemImeis(it);
+        ctx.fillStyle = '#0F172A';
         ctx.font = '600 14px "Be Vietnam Pro", Arial, sans-serif';
-        ctx.fillText(truncateCanvasText(ctx, it.name, 500), 256, y + 24);
+        if (imeiList.length > 0) {
+          ctx.fillText(truncateCanvasText(ctx, it.name, 500), 256, y + 20);
+          ctx.fillStyle = '#1D4ED8';
+          ctx.font = '600 12px monospace';
+          ctx.fillText(truncateCanvasText(ctx, `IMEI_1: ${imeiList.join(' • ')}`, 500), 256, y + 38);
+        } else {
+          ctx.fillText(truncateCanvasText(ctx, it.name, 500), 256, y + (hasAnyImei ? 29 : 24));
+        }
 
+        const textY = y + (hasAnyImei ? 29 : 24);
         const qty = Math.max(1, Number(it.qty || 1));
         const sq = Number(it.scanned_qty || (it.displayed ? qty : 0));
-        ctx.fillText(qty > 1 ? `${sq}/${qty}` : String(qty), 772, y + 24);
+        ctx.fillStyle = '#0F172A';
+        ctx.font = '600 14px "Be Vietnam Pro", Arial, sans-serif';
+        ctx.fillText(qty > 1 ? `${sq}/${qty}` : String(qty), 772, textY);
 
         const stColor = it.displayed ? '#15803D' : sq > 0 ? '#B45309' : '#DC2626';
         const stText = it.displayed ? '✓ Đã TB' : sq > 0 ? `Thiếu ${qty - sq}` : '✕ Chưa TB';
         ctx.fillStyle = stColor;
         ctx.font = '700 13px "Be Vietnam Pro", Arial, sans-serif';
-        ctx.fillText(stText, 835, y + 24);
+        ctx.fillText(stText, 835, textY);
 
         ctx.fillStyle = '#475569';
         ctx.font = '500 13px "Be Vietnam Pro", Arial, sans-serif';
-        ctx.fillText(truncateCanvasText(ctx, it.scanned_by_name || '-', 120), 965, y + 24);
+        ctx.fillText(truncateCanvasText(ctx, it.scanned_by_name || '-', 120), 965, textY);
       });
     }
 
@@ -1111,11 +1238,14 @@
     }
 
     const qNorm = normSearchStr(dcState.search || '');
+    const itemsByCode = new Map(dcState.items.map((it) => [it.code, it]));
 
     if (dcState.activeTab === 'history') {
       const hist = dcState.history.filter((h) => {
         if (!qNorm) return true;
-        return normSearchStr(`${h.product_code} ${h.product_name} ${h.actor_name} ${h.raw_qr}`).includes(qNorm);
+        const linked = itemsByCode.get(h.product_code);
+        const imeiTxt = linked ? getItemImeis(linked).join(' ') : '';
+        return normSearchStr(`${h.product_code} ${h.product_name} ${imeiTxt} ${h.actor_name} ${h.raw_qr} ${h.note}`).includes(qNorm);
       });
       if (!hist.length) {
         wrap.innerHTML = '<div class="empty-state">Chưa có lịch sử quét nào.</div>';
@@ -1132,6 +1262,8 @@
                 : h.status === 'unchecked'
                   ? { cls: 'mute', label: '↩️ Bỏ / -1' }
                   : { cls: 'err', label: '⚠️ Ngoài file' };
+          const linked = itemsByCode.get(h.product_code);
+          const imeis = linked ? getItemImeis(linked) : [];
           return `
             <div class="dc-row dc-hist-row">
               <div class="dc-row-main">
@@ -1141,6 +1273,7 @@
                   <span class="dc-time">${escapeHtml(fmtTimeVN(h.created_at))}</span>
                 </div>
                 <div class="dc-name">${escapeHtml(h.product_name || 'Mã không có trong file tồn kho')}</div>
+                ${imeis.length ? `<div class="dc-imei-line">IMEI_1: <span>${escapeHtml(imeis.join(' • '))}</span></div>` : ''}
                 <div class="dc-meta">Thực hiện: <b>${escapeHtml(h.actor_name || '-')}</b>${h.note ? ` • ${escapeHtml(h.note)}` : ''}${h.raw_qr && h.raw_qr !== h.product_code ? ` • QR: ${escapeHtml(h.raw_qr.slice(0, 48))}` : ''}</div>
               </div>
             </div>`;
@@ -1154,7 +1287,7 @@
     else if (dcState.activeTab === 'displayed') rows = rows.filter((i) => i.displayed);
 
     if (qNorm) {
-      rows = rows.filter((i) => normSearchStr(`${i.code} ${i.name}`).includes(qNorm));
+      rows = rows.filter((i) => normSearchStr(`${i.code} ${i.name} ${getItemImeis(i).join(' ')}`).includes(qNorm));
     }
 
     if (!rows.length) {
@@ -1196,6 +1329,7 @@
               <span class="dc-badge ${badgeCls}">${badgeTxt}</span>
             </div>
             <div class="dc-name">${escapeHtml(it.name)}</div>
+            ${(() => { const ims = getItemImeis(it); return ims.length ? `<div class="dc-imei-line">IMEI_1: <span>${escapeHtml(ims.join(' • '))}</span></div>` : ''; })()}
             ${sq > 0 ? `<div class="dc-meta">Quét bởi: <b>${escapeHtml(it.scanned_by_name || '-')}</b> • ${escapeHtml(fmtTimeVN(it.scanned_at))}${it.note ? ` • ${escapeHtml(it.note)}` : ''}</div>` : ''}
           </div>
           <div class="dc-row-actions">${actionsHtml}</div>
@@ -1222,7 +1356,8 @@
         dcState.parsedUpload = { ...parsed, filename: file.name };
         const prev = $('dc-upload-preview');
         if (prev) {
-          prev.textContent = `✅ Đã đọc "${file.name}" (sheet ${parsed.sheetName}): ${parsed.items.length} mã SP • Tổng SL ${parsed.totalQty}`;
+          const imeiTxt = parsed.imeiCount > 0 ? ` • ${parsed.imeiCount} IMEI_1` : '';
+          prev.textContent = `✅ Đã đọc "${file.name}" (sheet ${parsed.sheetName}): ${parsed.items.length} mã SP${imeiTxt} • Tổng SL ${parsed.totalQty}`;
           prev.classList.remove('hidden');
         }
         const titleInp = $('dc-batch-title');
@@ -1264,7 +1399,8 @@
       const inp = $('dc-manual-code');
       const val = (inp?.value || '').trim();
       if (!val) return;
-      await submitScanCode(val, 'scan', false);
+      const res = await submitScanCode(val, 'scan', false);
+      applyScanResultToBanner($('dc-last-scan-result'), res, val);
       if (inp) inp.value = '';
     });
 
