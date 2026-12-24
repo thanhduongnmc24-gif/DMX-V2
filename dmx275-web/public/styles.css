@@ -1,28 +1,28 @@
 :root {
   --primary: #2563eb;
   --primary-dark: #1d4ed8;
-  --primary-soft: #eff6ff;
+  --primary-soft: #e0ecff;
   --accent: #eab308;
   --pink: #2563eb;
-  --bg: #f4f6f9;
+  --bg: #e9eef5;
   --surface: #ffffff;
-  --surface-2: #f8fafc;
+  --surface-2: #f1f5f9;
   --surface-elevated: #ffffff;
-  --border: #e2e8f0;
+  --border: #b8c4d4;
   --input-bg: #ffffff;
-  --input-border: #cbd5e1;
+  --input-border: #8fa2b8;
   --text: #0f172a;
   --title-color: #0f172a;
-  --muted: #64748b;
+  --muted: #475569;
   --danger: #dc2626;
   --success: #15803d;
   --topbar-bg: #1e40af;
-  --drawer-bg: #f8fafc;
+  --drawer-bg: #f4f7fb;
   --drawer-text: #0f172a;
-  --drawer-icon: #64748b;
-  --drawer-active-bg: #eff6ff;
+  --drawer-icon: #475569;
+  --drawer-active-bg: #e0ecff;
   --drawer-active-color: #1d4ed8;
-  --tag-bg: #eff6ff;
+  --tag-bg: #e0ecff;
   --tag-color: #1d4ed8;
   --dock-bg: rgba(255, 255, 255, 0.96);
   --radius: 12px;
@@ -39,9 +39,9 @@ html[data-theme='dark-neon'] {
   --surface: #12164c;
   --surface-2: #191e5e;
   --surface-elevated: #1c226b;
-  --border: #2a317a;
+  --border: #3a4294;
   --input-bg: #0b0e33;
-  --input-border: #333c8f;
+  --input-border: #5560c4;
   --text: #f1f5f9;
   --title-color: #ffffff;
   --muted: #a5b4fc;
@@ -583,18 +583,25 @@ html[data-theme='dark-neon'] .drawer-item.active .drawer-icon {
 input[type='text'],
 input[type='password'],
 input[type='search'],
+input[type='number'],
+input[type='date'],
+input[type='time'],
+input[type='tel'],
+input[type='email'],
+input[type='url'],
 select,
 textarea {
   width: 100%;
   min-width: 0;
   background: var(--input-bg);
-  border: 1px solid var(--input-border);
+  border: 1.5px solid var(--input-border);
   border-radius: 10px;
   color: var(--text);
   padding: 10px 12px;
   font-size: 16px;
   font-family: inherit;
   outline: none;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
@@ -7053,14 +7060,15 @@ html[data-theme='dark-neon'] .quo-catalog-progress {
 .hd-field select,
 .hd-field textarea {
   font: inherit;
-  font-weight: 400;
-  border: 1px solid var(--border, #bfccd9);
-  border-radius: 7px;
+  font-weight: 500;
+  border: 1.5px solid var(--input-border, #8fa2b8);
+  border-radius: 8px;
   min-height: 40px;
-  padding: 8px 10px;
+  padding: 8px 11px;
   width: 100%;
   background: var(--input-bg, #ffffff);
-  color: var(--text, #182e43);
+  color: var(--text, #0f172a);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05);
 }
 
 .hd-field textarea {
@@ -11916,11 +11924,12 @@ html[data-theme='dark-neon'] .hub-pwa-sk-mini-btn {
   height: 36px;
   padding: 0 11px;
   border-radius: 9px;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
+  border: 1.5px solid var(--input-border);
+  background: var(--input-bg);
   color: var(--text);
   font-size: 0.88rem;
   outline: none;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05);
 }
 
 .dc-select {

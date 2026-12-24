@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v114-login-ribbons-stickers';
+const CACHE_NAME = 'dmx275-pwa-v115-dmxhub-contrast';
 const APP_SHELL = [
   '/',
   '/index.html',
