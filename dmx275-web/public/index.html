@@ -1326,7 +1326,6 @@
           <button type="button" class="stk-main-tab active" data-stab="event">🏷️ In Sticker Event</button>
           <button type="button" class="stk-main-tab" data-stab="custom">✨ Sticker Tự chọn</button>
           <button type="button" class="stk-main-tab" data-stab="m81">📄 In Sticker Mẫu 81</button>
-          <button type="button" class="stk-main-tab" data-stab="quickbw">🖨️ Mẫu B&amp;W Nhanh</button>
         </div>
 
         <!-- ==================== MỤC 1: IN STICKER EVENT ==================== -->
@@ -1579,66 +1578,6 @@
               </select>
             </div>
             <div id="stk-m81-hist-list" class="stk-hist-list"></div>
-          </div>
-        </div>
-
-        <!-- ==================== MỤC 4: MẪU STICKER B&W IN NHANH (Tham khảo mientay2.pro) ==================== -->
-        <div id="stk-panel-quickbw" class="stk-panel hidden">
-          <div class="admin-card">
-            <div class="stk-card-topbar">
-              <div>
-                <h3 style="margin:0">🖨️ Mẫu Sticker B&amp;W In Nhanh (Đen Trắng Laser / Decal)</h3>
-                <p class="muted" style="margin:2px 0 0">Chọn mẫu và số lượng tem/tờ bên dưới, rồi bấm thẳng lên từng ô chữ để gõ trực tiếp (WYSIWYG).</p>
-              </div>
-            </div>
-            <div id="stkt-cat-tabs" class="stkt-cat-tabs"></div>
-            <div id="stkt-tpl-grid" class="stkt-tpl-grid"></div>
-          </div>
-
-          <div id="stkt-editor-card" class="admin-card stkt-workspace">
-            <div class="stkt-preview-col">
-              <div class="stkt-sheet-head">
-                <strong id="stkt-active-meta">GẠCH GIÁ (&gt; 1 TRIỆU) • Nhỏ (6) • Khổ A4</strong>
-                <span class="muted">Bấm vào chữ trên tem để sửa trực tiếp</span>
-              </div>
-              <div id="stkt-preview-wrap" class="stkt-preview-wrap">
-                <div id="stkt-paper-scaler" class="stkt-paper-scaler">
-                  <div id="stkt-paper-sheet" class="stkt-paper stkt-g-6"></div>
-                </div>
-              </div>
-            </div>
-
-            <aside class="stkt-ctrl-col">
-              <button type="button" id="btn-stkt-print" class="btn stkt-btn-print-main">🖨️ In Ngay</button>
-
-              <div class="stkt-ctrl-group">
-                <label for="stkt-paper-size">Khổ giấy in</label>
-                <select id="stkt-paper-size" class="dc-select" style="width:100%">
-                  <option value="A4">A4 dọc (210 × 297 mm)</option>
-                  <option value="A5">A5 dọc (148 × 210 mm)</option>
-                </select>
-              </div>
-
-              <div class="stkt-ctrl-group">
-                <label for="stkt-price-pt" id="stkt-price-pt-label">Cỡ chữ chính (px)</label>
-                <input type="number" id="stkt-price-pt" min="14" max="220" step="1" value="58" class="dc-input" style="width:100%" />
-              </div>
-
-              <div class="stkt-ctrl-actions">
-                <button type="button" id="btn-stkt-fill-all" class="btn btn-primary btn-sm">📋 Áp dụng ô 1 → cả tờ</button>
-                <button type="button" id="btn-stkt-reset" class="btn btn-ghost btn-sm">↺ Đặt lại nội dung mẫu</button>
-              </div>
-
-              <div class="stkt-print-guide">
-                <div class="stkt-guide-title">HƯỚNG DẪN IN CHUẨN (CHROME / CỐC CỐC)</div>
-                <ol class="stkt-guide-steps">
-                  <li><b>1.</b> Bấm <b>Cài đặt khác</b> (More settings).</li>
-                  <li><b>2.</b> Khổ giấy: chọn <b>A4</b> hoặc <b>A5</b> đúng mẫu.</li>
-                  <li><b>3.</b> Lề (Margins): chọn <b>Không (None)</b>.</li>
-                  <li><b>4.</b> Tùy chọn: bật tích <b>Đồ họa nền (Background graphics)</b> để in đủ khung đen.</li>
-                </ol>
-              </div>
-            </aside>
           </div>
         </div>
       </section>
@@ -2764,21 +2703,33 @@
 
           <div class="stk-cfg-section">
             <div class="field" style="margin:0">
-              <label>Hình dạng</label>
-              <div class="stk-radio-row">
-                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-shape" value="square" checked /> <span>Vuông</span></label>
-                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-shape" value="octagon" /> <span>Bát giác</span></label>
-                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-shape" value="circle" /> <span>Tròn</span></label>
+              <label>Kiểu / Mẫu tem</label>
+              <div id="stk-tpl-picker" class="stk-tpl-picker"></div>
+            </div>
+
+            <div id="stk-mwg-extra-fields" class="stk-mwg-extra hidden">
+              <div class="stk-cfg-two-col">
+                <div class="field" style="margin:0">
+                  <label for="stk-cfg-applyDate">Thời gian áp dụng</label>
+                  <input id="stk-cfg-applyDate" type="text" placeholder="01.12 - 31.12" />
+                </div>
+                <div class="field" style="margin:0">
+                  <label for="stk-cfg-subNote">Ghi chú / Mệnh giá</label>
+                  <input id="stk-cfg-subNote" type="text" placeholder="Tùy chọn (VD: 500.000đ, 2 NĂM)" />
+                </div>
               </div>
             </div>
 
             <div class="field" style="margin:0">
-              <label>Kích thước trang in</label>
+              <label>Kích thước trang in (A4)</label>
               <div class="stk-radio-row">
-                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="landscape" /> <span>A4 (1×1)</span></label>
+                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="landscape" /> <span>A4 ngang (1×1)</span></label>
                 <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="xlarge" /> <span>Rất lớn (1×2)</span></label>
+                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="banner3" /> <span>Giá chéo (1×3)</span></label>
+                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="quad4" /> <span>Vừa CE (2×2)</span></label>
                 <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="large" checked /> <span>Lớn (2×3)</span></label>
                 <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="small" /> <span>Nhỏ (3×5)</span></label>
+                <label class="stk-radio-opt"><input type="radio" name="stk-cfg-size" value="ict16" /> <span>Nhỏ ICT (4×4)</span></label>
               </div>
             </div>
 
@@ -3165,8 +3116,8 @@
   <script src="/portal-ops.js"></script>
   <script src="/area-map.js"></script>
   <script src="/order-processing.js"></script>
+  <script src="/sticker-mwg-frames.js"></script>
   <script src="/sticker-studio.js"></script>
-  <script src="/sticker-templates.js"></script>
   <script src="/quotation.js"></script>
   <script src="/contract-data.js"></script>
   <script src="/contract.js"></script>

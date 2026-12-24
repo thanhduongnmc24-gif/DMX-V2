@@ -19,19 +19,25 @@
     { label: 'Playfair Display', value: "'Playfair Display', serif" },
   ];
 
-  const BORDER_MM = { small: 0.8, large: 1.2, xlarge: 1.6, landscape: 2.0 };
-  const PER_PAGE = { landscape: 1, xlarge: 2, large: 6, small: 15 };
+  const BORDER_MM = { small: 0.8, ict16: 0.8, large: 1.2, quad4: 1.3, banner3: 1.5, xlarge: 1.6, landscape: 2.0 };
+  const PER_PAGE = { landscape: 1, xlarge: 2, banner3: 3, quad4: 4, large: 6, small: 15, ict16: 16 };
   const BARCODE_SPEC = {
     small: { width: 1, height: 10 },
+    ict16: { width: 1, height: 10 },
     large: { width: 1.5, height: 15 },
+    quad4: { width: 1.6, height: 16 },
+    banner3: { width: 1.8, height: 18 },
     xlarge: { width: 2, height: 20 },
     landscape: { width: 2.5, height: 25 },
   };
   const SIZE_LABELS = {
-    landscape: 'A4 (1×1)',
+    landscape: 'A4 ngang (1×1)',
     xlarge: 'Rất lớn (1×2)',
+    banner3: 'Giá chéo (1×3)',
+    quad4: 'Vừa CE (2×2)',
     large: 'Lớn (2×3)',
     small: 'Nhỏ (3×5)',
+    ict16: 'Nhỏ ICT (4×4)',
   };
   const SHAPE_LABELS = {
     square: 'Hình vuông',
@@ -42,8 +48,11 @@
   const BASE_FONT_PT = {
     landscape: { group: 40, title: 44, orig: 44, price: 160, name: 18 },
     xlarge: { group: 32, title: 36, orig: 36, price: 130, name: 14 },
+    banner3: { group: 24, title: 28, orig: 28, price: 96, name: 12 },
+    quad4: { group: 22, title: 24, orig: 22, price: 72, name: 10 },
     large: { group: 18, title: 20, orig: 18, price: 60, name: 8 },
     small: { group: 12, title: 14, orig: 12, price: 32, name: 6 },
+    ict16: { group: 10, title: 12, orig: 10, price: 28, name: 5 },
   };
 
   function clampFontPt(val, fallback, minVal = 4, maxVal = 320) {
@@ -77,6 +86,8 @@
       stickerTitle: 'GIÁ SỐC',
       showGroupName: true,
       groupNameOverride: '',
+      applyDate: '01.12 - 31.12',
+      subNote: '',
       customFontPt: {},
       fontFamily: "'Inter', sans-serif",
     };
@@ -275,7 +286,7 @@
 
   /* ==================== TAB SWITCHING ==================== */
   function switchStickerTab(tab) {
-    if (!['event', 'custom', 'm81', 'quickbw'].includes(tab)) tab = 'event';
+    if (!['event', 'custom', 'm81'].includes(tab)) tab = 'event';
     stk.activeTab = tab;
     document.querySelectorAll('#sticker-main-tabs .stk-main-tab').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.stab === tab);
@@ -283,12 +294,10 @@
     $('stk-panel-event')?.classList.toggle('hidden', tab !== 'event');
     $('stk-panel-custom')?.classList.toggle('hidden', tab !== 'custom');
     $('stk-panel-m81')?.classList.toggle('hidden', tab !== 'm81');
-    $('stk-panel-quickbw')?.classList.toggle('hidden', tab !== 'quickbw');
 
     if (tab === 'event') renderEventPanel();
     if (tab === 'custom') renderCustomPanel();
     if (tab === 'm81') renderM81Panel();
-    if (tab === 'quickbw' && window.DMXStickerTemplates?.init) window.DMXStickerTemplates.init();
   }
 
   /* ==================== 1. IN STICKER EVENT ==================== */
@@ -1799,9 +1808,18 @@
     document.querySelectorAll('input[name="stk-cfg-printMode"]').forEach((el) => {
       el.checked = el.value === cfg.printMode;
     });
-    document.querySelectorAll('input[name="stk-cfg-shape"]').forEach((el) => {
-      el.checked = el.value === cfg.shape;
-    });
+    const pickerEl = $('stk-tpl-picker');
+    if (pickerEl && window.DMXMwgFrames) {
+      pickerEl.innerHTML = window.DMXMwgFrames.buildPickerHtml(cfg.shape || 'square');
+    }
+    const extraEl = $('stk-mwg-extra-fields');
+    const isMwg = Boolean(window.DMXMwgFrames?.isMwgTemplate(cfg.shape));
+    if (extraEl) extraEl.classList.toggle('hidden', !isMwg);
+    const applyDateEl = $('stk-cfg-applyDate');
+    if (applyDateEl) applyDateEl.value = cfg.applyDate || '01.12 - 31.12';
+    const subNoteEl = $('stk-cfg-subNote');
+    if (subNoteEl) subNoteEl.value = cfg.subNote || '';
+
     document.querySelectorAll('input[name="stk-cfg-size"]').forEach((el) => {
       el.checked = el.value === cfg.size;
     });
@@ -1835,6 +1853,9 @@
   function buildSingleStickerHtml(product, cfg) {
     const size = cfg.size || 'large';
     const shape = cfg.shape || 'square';
+    if (window.DMXMwgFrames?.isMwgTemplate(shape)) {
+      return window.DMXMwgFrames.buildMwgCardHtml(product, cfg);
+    }
     const isNonSquare = shape === 'octagon' || shape === 'circle';
     const isRectSlot = size === 'xlarge' || size === 'landscape';
 
@@ -1999,7 +2020,9 @@
     const cfg = stk.printModalConfig;
     const { html, pageCount, totalStickers } = buildA4PagesHtml(stk.printModalProducts, cfg);
     if (metaEl) {
-      metaEl.textContent = `${totalStickers} tem · ${pageCount} trang A4 · ${SHAPE_LABELS[cfg.shape] || cfg.shape} · ${SIZE_LABELS[cfg.size] || cfg.size}`;
+      const mwgNm = window.DMXMwgFrames?.MWG_META?.[cfg.shape]?.name;
+      const shapeLbl = mwgNm || SHAPE_LABELS[cfg.shape] || cfg.shape;
+      metaEl.textContent = `${totalStickers} tem · ${pageCount} trang A4 · ${shapeLbl} · ${SIZE_LABELS[cfg.size] || cfg.size}`;
     }
 
     previewWrap.innerHTML = html;
@@ -2144,6 +2167,7 @@
       .stk-text-small .stk-price { font-size: 32pt; }
       .stk-text-small .stk-product-name { font-size: 6pt; }
       .stk-text-small .stk-barcode-svg { height: 8mm; }
+      ${window.DMXMwgFrames?.MWG_PRINT_CSS || ''}
     `;
   }
 
@@ -2968,9 +2992,9 @@
       stk.printModalConfig.fontFamily = $('stk-cfg-font')?.value || FONT_OPTIONS[0].value;
       stk.printModalConfig.printMode =
         document.querySelector('input[name="stk-cfg-printMode"]:checked')?.value || 'price';
-      stk.printModalConfig.shape =
-        document.querySelector('input[name="stk-cfg-shape"]:checked')?.value || 'square';
       stk.printModalConfig.size = nextSize;
+      if ($('stk-cfg-applyDate')) stk.printModalConfig.applyDate = ($('stk-cfg-applyDate').value || '').trim();
+      if ($('stk-cfg-subNote')) stk.printModalConfig.subNote = ($('stk-cfg-subNote').value || '').trim();
       stk.printModalConfig.priceFormat =
         document.querySelector('input[name="stk-cfg-priceFormat"]:checked')?.value || 'k';
       stk.printModalConfig.showOriginalPrice = Boolean($('stk-cfg-showOriginal')?.checked);
@@ -3012,6 +3036,25 @@
 
     $('stk-print-config-form')?.addEventListener('input', onCfgChange);
     $('stk-print-config-form')?.addEventListener('change', onCfgChange);
+
+    // Chọn mẫu tem trực quan (Cơ bản + Bát giác ĐMX + Giá chéo + Trả chậm + BH/Bảo hành + Đặc quyền/Thu cũ)
+    $('stk-tpl-picker')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-shape-pick]');
+      if (!btn) return;
+      const nextShape = btn.dataset.shapePick;
+      if (!nextShape) return;
+      const prevShape = stk.printModalConfig.shape;
+      stk.printModalConfig.shape = nextShape;
+      // Tự gợi ý kích thước tối ưu khi chuyển sang nhóm mẫu khác (người dùng vẫn có thể đổi lại tự do!)
+      const sugSize = window.DMXMwgFrames?.getSuggestedSize(nextShape);
+      const prevSug = window.DMXMwgFrames?.getSuggestedSize(prevShape);
+      if (sugSize && sugSize !== prevSug && nextShape !== prevShape) {
+        stk.printModalConfig.size = sugSize;
+      }
+      syncPrintModalControls();
+      persistActivePrintConfig();
+      renderPrintPreviewPages();
+    });
 
     $('btn-stk-reset-fonts')?.addEventListener('click', () => {
       const sz = stk.printModalConfig.size || 'large';
