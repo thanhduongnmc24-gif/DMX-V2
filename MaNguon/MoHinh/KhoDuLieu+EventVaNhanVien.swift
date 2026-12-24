@@ -1263,23 +1263,27 @@ struct DoanhThuQDTungThangNV {
 extension KhoDuLieu {
     /// Tổng hợp doanh thu quy đổi lũy kế từng tháng (tối đa `soThang` tháng gần nhất có số, kết thúc ở tháng của `denNgay`).
     func doanhThuQDTungThangCuaNhanVien(maNV: String, denNgay: Date, soThang: Int = 6) -> [DoanhThuQDTungThangNV] {
-        let maChuan = chuanHoaMaNV(maNV)
+        let maChuan = KhoDuLieu.chuanHoaMaNV(maNV)
         guard !maChuan.isEmpty else { return [] }
-        let khoaDen = TienIchNgay.khoaNgay(cho: denNgay)
+        khoaTruyCap.lock()
+        let banSaoCacNgay = cacNgay
+        khoaTruyCap.unlock()
+
+        let khoaDen = TienIchNgay.khoa.string(from: denNgay)
         let thangDen = String(khoaDen.prefix(7)) // yyyy-MM
 
         // Gom ngày mới nhất có DTQĐ > 0 của nhân viên cho từng tháng yyyy-MM <= thangDen
-        let tatCaKhoa = cacNgay.keys.filter { String($0.prefix(7)) <= thangDen }.sorted()
+        let tatCaKhoa = banSaoCacNgay.keys.filter { String($0.prefix(7)) <= thangDen }.sorted()
         var theoThang: [String: Double] = [:]
         for khoa in tatCaKhoa {
-            guard let dl = cacNgay[khoa] else { continue }
+            guard let dl = banSaoCacNgay[khoa] else { continue }
             let thang = String(khoa.prefix(7))
-            if let found = dl.doanhThuNhanVien.first(where: { chuanHoaMaNV($0.maNV) == maChuan }), found.doanhThuQD > 0.0001 {
+            if let found = dl.doanhThuNhanVien.first(where: { KhoDuLieu.chuanHoaMaNV($0.maNV) == maChuan }), found.doanhThuQD > 0.0001 {
                 theoThang[thang] = found.doanhThuQD
             }
         }
 
-        let cacThangCoSo = theoThang.keys.sorted().suffix(max(1, soThang))
+        let cacThangCoSo = Array(theoThang.keys.sorted().suffix(max(1, soThang)))
         return cacThangCoSo.map { maThang in
             let parts = maThang.split(separator: "-")
             let nhan = parts.count == 2 ? "\(parts[1])/\(parts[0])" : maThang

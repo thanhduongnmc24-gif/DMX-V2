@@ -1030,6 +1030,97 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         return khung
     }
 
+
+    private static func veKhungDoanhThuQDTungThang(
+        rDTThang: CGRect,
+        dsThang: [DoanhThuQDTungThangNV],
+        pLeft: NSParagraphStyle,
+        pRight: NSParagraphStyle,
+        pCenter: NSParagraphStyle
+    ) {
+        let pathDTThang = UIBezierPath(roundedRect: rDTThang, cornerRadius: 10)
+        UIColor(red: 0.97, green: 0.985, blue: 1.0, alpha: 1).setFill()
+        pathDTThang.fill()
+        UIColor(red: 0.82, green: 0.88, blue: 0.97, alpha: 1).setStroke()
+        pathDTThang.lineWidth = 1
+        pathDTThang.stroke()
+
+        let titleAttrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 11.5, weight: .heavy),
+            .foregroundColor: UIColor(red: 0.12, green: 0.25, blue: 0.68, alpha: 1),
+            .paragraphStyle: pLeft
+        ]
+        ("DOANH THU QĐ TỪNG THÁNG" as NSString).draw(
+            in: CGRect(x: rDTThang.minX + 12, y: rDTThang.minY + 10, width: 260, height: 16),
+            withAttributes: titleAttrs
+        )
+
+        let unitAttrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 10.5, weight: .medium),
+            .foregroundColor: UIColor(red: 0.42, green: 0.47, blue: 0.56, alpha: 1),
+            .paragraphStyle: pRight
+        ]
+        ("Đơn vị: triệu đồng" as NSString).draw(
+            in: CGRect(x: rDTThang.maxX - 150, y: rDTThang.minY + 10, width: 138, height: 16),
+            withAttributes: unitAttrs
+        )
+
+        let maxBarVal: Double = max(1.0, dsThang.map { $0.doanhThuQD }.max() ?? 1.0)
+        let countBars: CGFloat = CGFloat(dsThang.count)
+        let chartLeft: CGFloat = rDTThang.minX + 16
+        let chartW: CGFloat = rDTThang.width - 32
+        let slotW: CGFloat = chartW / max(1.0, countBars)
+        let barW: CGFloat = min(58.0, max(28.0, slotW * 0.46))
+        let barBaseY: CGFloat = rDTThang.maxY - 26
+        let maxBarH: CGFloat = 72.0
+
+        let mauCuoi = UIColor(red: 0.11, green: 0.39, blue: 0.93, alpha: 1)
+        let mauThuong = UIColor(red: 0.20, green: 0.47, blue: 0.96, alpha: 0.88)
+        let mauChuGiaTri = UIColor(red: 0.08, green: 0.12, blue: 0.20, alpha: 1)
+        let mauChuThangCuoi = UIColor(red: 0.12, green: 0.25, blue: 0.68, alpha: 1)
+        let mauChuThangThuong = UIColor(red: 0.45, green: 0.50, blue: 0.58, alpha: 1)
+
+        let valAttrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.monospacedDigitSystemFont(ofSize: 11.0, weight: .bold),
+            .foregroundColor: mauChuGiaTri,
+            .paragraphStyle: pCenter
+        ]
+        let monthAttrsCuoi: [NSAttributedString.Key: Any] = [
+            .font: UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .bold),
+            .foregroundColor: mauChuThangCuoi,
+            .paragraphStyle: pCenter
+        ]
+        let monthAttrsThuong: [NSAttributedString.Key: Any] = [
+            .font: UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium),
+            .foregroundColor: mauChuThangThuong,
+            .paragraphStyle: pCenter
+        ]
+
+        for (idx, item) in dsThang.enumerated() {
+            let cx: CGFloat = chartLeft + slotW * (CGFloat(idx) + 0.5)
+            let ratio: CGFloat = CGFloat(item.doanhThuQD / maxBarVal)
+            let bh: CGFloat = max(8.0, ratio * maxBarH)
+            let rBar = CGRect(x: cx - barW / 2.0, y: barBaseY - bh, width: barW, height: bh)
+            let laCuoi = (idx == dsThang.count - 1)
+            let barPath = UIBezierPath(
+                roundedRect: rBar,
+                byRoundingCorners: [.topLeft, .topRight],
+                cornerRadii: CGSize(width: 6, height: 6)
+            )
+            (laCuoi ? mauCuoi : mauThuong).setFill()
+            barPath.fill()
+
+            (item.doanhThuQD.chuoiSoMotLeVN as NSString).draw(
+                in: CGRect(x: cx - slotW / 2.0, y: rBar.minY - 17, width: slotW, height: 15),
+                withAttributes: valAttrs
+            )
+            (item.nhanThang as NSString).draw(
+                in: CGRect(x: cx - slotW / 2.0, y: barBaseY + 5, width: slotW, height: 15),
+                withAttributes: laCuoi ? monthAttrsCuoi : monthAttrsThuong
+            )
+        }
+    }
+
     private func taoKhungNangSuat3Muc(sk: DuLieuSucKhoeBoSungNV?) -> UIView {
         let khung = UIView()
         khung.backgroundColor = laCheDoXuatAnhRong ? UIColor(red: 0.93, green: 0.98, blue: 0.96, alpha: 1) : BangMauBCTD.nenThePhu
@@ -1274,7 +1365,12 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         let caoHangKPI: CGFloat = 68
         let khoangCach: CGFloat = 8
 
-        let caoAnh = le + caoHeader + khoangCach + caoTienDo + khoangCach + caoKhungDT + khoangCach + caoHangGCNS + khoangCach + (caoKhungDTThang > 0 ? caoKhungDTThang + khoangCach : 0) + caoHangKPI + khoangCach + tongCaoBang + le
+        var caoAnh: CGFloat = le + caoHeader + khoangCach + caoTienDo + khoangCach + caoKhungDT
+        caoAnh += khoangCach + caoHangGCNS + khoangCach
+        if caoKhungDTThang > 0 {
+            caoAnh += caoKhungDTThang + khoangCach
+        }
+        caoAnh += caoHangKPI + khoangCach + tongCaoBang + le
 
         let pLeft = NSMutableParagraphStyle()
         pLeft.alignment = .left
@@ -1890,75 +1986,13 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             // ==================== 1D. DOANH THU QĐ TỪNG THÁNG (DƯỚI MỤC GIỜ CÔNG) ====================
             if caoKhungDTThang > 0 && !dsThangDTQDExport.isEmpty {
                 let rDTThang = CGRect(x: le, y: y, width: rongNoiDung, height: caoKhungDTThang)
-                let pathDTThang = UIBezierPath(roundedRect: rDTThang, cornerRadius: 10)
-                UIColor(red: 0.97, green: 0.985, blue: 1.0, alpha: 1).setFill()
-                pathDTThang.fill()
-                UIColor(red: 0.82, green: 0.88, blue: 0.97, alpha: 1).setStroke()
-                pathDTThang.lineWidth = 1
-                pathDTThang.stroke()
-
-                ("DOANH THU QĐ TỪNG THÁNG" as NSString).draw(
-                    in: CGRect(x: rDTThang.minX + 12, y: rDTThang.minY + 10, width: 260, height: 16),
-                    withAttributes: [
-                        .font: UIFont.systemFont(ofSize: 11.5, weight: .heavy),
-                        .foregroundColor: UIColor(red: 0.12, green: 0.25, blue: 0.68, alpha: 1),
-                        .paragraphStyle: pLeft
-                    ]
+                self.veKhungDoanhThuQDTungThang(
+                    rDTThang: rDTThang,
+                    dsThang: dsThangDTQDExport,
+                    pLeft: pLeft,
+                    pRight: pRight,
+                    pCenter: pCenter
                 )
-                ("Đơn vị: triệu đồng" as NSString).draw(
-                    in: CGRect(x: rDTThang.maxX - 150, y: rDTThang.minY + 10, width: 138, height: 16),
-                    withAttributes: [
-                        .font: UIFont.systemFont(ofSize: 10.5, weight: .medium),
-                        .foregroundColor: UIColor(red: 0.42, green: 0.47, blue: 0.56, alpha: 1),
-                        .paragraphStyle: pRight
-                    ]
-                )
-
-                let maxBarVal = max(1.0, dsThangDTQDExport.map(\.doanhThuQD).max() ?? 1.0)
-                let countBars = CGFloat(dsThangDTQDExport.count)
-                let chartLeft = rDTThang.minX + 16
-                let chartW = rDTThang.width - 32
-                let slotW = chartW / max(1, countBars)
-                let barW = min(58, max(28, slotW * 0.46))
-                let barBaseY = rDTThang.maxY - 26
-                let maxBarH: CGFloat = 72
-
-                for (idx, item) in dsThangDTQDExport.enumerated() {
-                    let cx = chartLeft + slotW * (CGFloat(idx) + 0.5)
-                    let bh = max(8, CGFloat(item.doanhThuQD / maxBarVal) * maxBarH)
-                    let rBar = CGRect(x: cx - barW / 2, y: barBaseY - bh, width: barW, height: bh)
-                    let laCuoi = (idx == dsThangDTQDExport.count - 1)
-                    let barPath = UIBezierPath(
-                        roundedRect: rBar,
-                        byRoundingCorners: [.topLeft, .topRight],
-                        cornerRadii: CGSize(width: 6, height: 6)
-                    )
-                    (laCuoi
-                        ? UIColor(red: 0.11, green: 0.39, blue: 0.93, alpha: 1)
-                        : UIColor(red: 0.20, green: 0.47, blue: 0.96, alpha: 0.88)
-                    ).setFill()
-                    barPath.fill()
-
-                    (item.doanhThuQD.chuoiSoMotLeVN as NSString).draw(
-                        in: CGRect(x: cx - slotW / 2, y: rBar.minY - 17, width: slotW, height: 15),
-                        withAttributes: [
-                            .font: UIFont.monospacedDigitSystemFont(ofSize: 11.0, weight: .bold),
-                            .foregroundColor: UIColor(red: 0.08, green: 0.12, blue: 0.20, alpha: 1),
-                            .paragraphStyle: pCenter
-                        ]
-                    )
-                    (item.nhanThang as NSString).draw(
-                        in: CGRect(x: cx - slotW / 2, y: barBaseY + 5, width: slotW, height: 15),
-                        withAttributes: [
-                            .font: UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: laCuoi ? .bold : .medium),
-                            .foregroundColor: laCuoi
-                                ? UIColor(red: 0.12, green: 0.25, blue: 0.68, alpha: 1)
-                                : UIColor(red: 0.45, green: 0.50, blue: 0.58, alpha: 1),
-                            .paragraphStyle: pCenter
-                        ]
-                    )
-                }
-
                 y += caoKhungDTThang + khoangCach
             }
 
