@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v118-dmx-branded-drawer';
+const CACHE_NAME = 'dmx275-pwa-v119-drawer-clean-header';
 const APP_SHELL = [
   '/',
   '/index.html',
