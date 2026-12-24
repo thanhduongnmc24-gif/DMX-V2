@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v109-display-check-export-ui';
+const CACHE_NAME = 'dmx275-pwa-v110-display-check-multi-qty';
 const APP_SHELL = [
   '/',
   '/index.html',

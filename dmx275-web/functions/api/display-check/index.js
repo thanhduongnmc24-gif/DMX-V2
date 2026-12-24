@@ -73,7 +73,7 @@ export async function onRequestGet(context) {
     .first();
 
   const { results: recordRows } = await env.DB.prepare(
-    `SELECT product_code, product_name, raw_qr, scanned_by, scanned_by_name, scanned_at, note
+    `SELECT product_code, product_name, raw_qr, COALESCE(scanned_qty, 1) AS scanned_qty, scanned_by, scanned_by_name, scanned_at, note
      FROM display_check_records
      WHERE tenant_id = ? AND batch_id = ?`
   )
@@ -97,22 +97,28 @@ export async function onRequestGet(context) {
 
   const rawItems = safeParseItemsJson(batchDetail?.items_json);
   let displayed = 0;
+  let partial = 0;
   let totalQty = 0;
   let displayedQty = 0;
 
   const items = rawItems.map((it) => {
-    const qty = Number(it.qty || 1);
+    const qty = Math.max(1, Number(it.qty || 1));
     totalQty += qty;
     const rec = recordsMap.get(String(it.code));
-    if (rec) {
-      displayed += 1;
-      displayedQty += qty;
-    }
+    const scannedQty = rec ? Math.min(qty, Math.max(1, Number(rec.scanned_qty || 1))) : 0;
+    const isFull = scannedQty >= qty;
+    const isPartial = scannedQty > 0 && scannedQty < qty;
+    if (isFull) displayed += 1;
+    else if (isPartial) partial += 1;
+    displayedQty += scannedQty;
     return {
       code: String(it.code),
       name: String(it.name || it.code),
       qty,
-      displayed: Boolean(rec),
+      scanned_qty: scannedQty,
+      remaining_qty: Math.max(0, qty - scannedQty),
+      displayed: isFull,
+      partial: isPartial,
       scanned_by_name: rec?.scanned_by_name || '',
       scanned_at: rec?.scanned_at || null,
       raw_qr: rec?.raw_qr || '',
@@ -151,6 +157,7 @@ export async function onRequestGet(context) {
     counts: {
       total: items.length,
       displayed,
+      partial,
       missing: Math.max(0, items.length - displayed),
       total_qty: totalQty,
       displayed_qty: displayedQty,

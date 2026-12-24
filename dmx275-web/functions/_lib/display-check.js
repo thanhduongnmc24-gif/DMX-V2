@@ -28,6 +28,7 @@ export async function ensureDisplayCheckSchema(env) {
       product_code TEXT NOT NULL,
       product_name TEXT NOT NULL DEFAULT '',
       raw_qr TEXT NOT NULL DEFAULT '',
+      scanned_qty INTEGER NOT NULL DEFAULT 1,
       scanned_by INTEGER,
       scanned_by_name TEXT NOT NULL DEFAULT '',
       scanned_at INTEGER NOT NULL,
@@ -54,6 +55,16 @@ export async function ensureDisplayCheckSchema(env) {
 
   for (const sql of stmts) {
     await env.DB.prepare(sql).run().catch(() => {});
+  }
+  // Safe zero-downtime column upgrade for existing D1 tables
+  try {
+    const { results: cols } = await env.DB.prepare('PRAGMA table_info(display_check_records)').all();
+    const names = new Set((cols || []).map((c) => c.name));
+    if (names.size > 0 && !names.has('scanned_qty')) {
+      await env.DB.prepare('ALTER TABLE display_check_records ADD COLUMN scanned_qty INTEGER NOT NULL DEFAULT 1').run().catch(() => {});
+    }
+  } catch {
+    // ignore on minimal mock DB
   }
   schemaCache.set(env.DB, true);
 }

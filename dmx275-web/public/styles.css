@@ -12260,6 +12260,7 @@ html[data-theme='dark-neon'] .hub-pwa-sk-mini-btn {
 }
 
 .dc-row.is-displayed { border-left: 4px solid #16a34a; }
+.dc-row.is-partial { border-left: 4px solid #d97706; }
 .dc-row.is-missing { border-left: 4px solid #dc2626; }
 
 .dc-row-main {

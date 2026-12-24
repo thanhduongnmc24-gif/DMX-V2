@@ -318,19 +318,37 @@
       if (action === 'uncheck') {
         playScanFeedback('duplicate');
         showToast(`↩️ Đã bỏ đánh dấu mã ${res.product_code}`);
+      } else if (action === 'decrement') {
+        playScanFeedback('duplicate');
+        showToast(`−1 thành công: ${res.item?.scanned_qty || 0}/${res.item?.qty || 1}`);
+      } else if (res.status === 'needs_confirm_extra') {
+        playScanFeedback('duplicate');
+        if (!fromCamera) showToast(`🟡 ${res.message}`);
+      } else if (res.status === 'partial') {
+        playScanFeedback('displayed');
+        dcState.sessionScannedCount += 1;
+        if (!fromCamera) showToast(`🟡 Đã quét ${res.item?.scanned_qty}/${res.item?.qty} — còn thiếu ${res.item?.remaining_qty}!`);
       } else if (res.status === 'displayed') {
         playScanFeedback('displayed');
         dcState.sessionScannedCount += 1;
-        if (!fromCamera) showToast(`✅ Đã khớp: ${res.item?.name || res.item?.code}`);
+        if (!fromCamera) {
+          showToast(
+            res.fast_warning
+              ? `✅ Đủ ${res.item?.scanned_qty}/${res.item?.qty} (⚠️ Quét sát giờ)`
+              : `✅ Đủ trưng bày: ${res.item?.name || res.item?.code}`
+          );
+        }
       } else if (res.status === 'duplicate') {
         playScanFeedback('duplicate');
-        if (!fromCamera) showToast(`🔁 Đã quét rồi: ${res.item?.name || res.item?.code}`);
+        if (!fromCamera) showToast(`🔁 Đã quét đủ rồi: ${res.item?.name || res.item?.code}`);
       } else if (res.status === 'not_in_file') {
         playScanFeedback('not_in_file');
         if (!fromCamera) showToast(`⚠️ Mã ${res.product_code} không có trong file tồn kho!`, true);
       }
 
-      updateLocalStateAfterScan(res, clean);
+      if (res.status !== 'needs_confirm_extra') {
+        updateLocalStateAfterScan(res, clean);
+      }
       return res;
     } catch (err) {
       playScanFeedback('not_in_file');
@@ -339,48 +357,69 @@
     }
   }
 
+  function recomputeLocalCounts() {
+    let displayed = 0;
+    let partial = 0;
+    let totalQty = 0;
+    let displayedQty = 0;
+    for (const it of dcState.items) {
+      const qty = Math.max(1, Number(it.qty || 1));
+      const sq = Math.min(qty, Math.max(0, Number(it.scanned_qty || 0)));
+      it.scanned_qty = sq;
+      it.remaining_qty = Math.max(0, qty - sq);
+      it.displayed = sq >= qty;
+      it.partial = sq > 0 && sq < qty;
+      totalQty += qty;
+      displayedQty += sq;
+      if (it.displayed) displayed += 1;
+      else if (it.partial) partial += 1;
+    }
+    dcState.counts.total = dcState.items.length;
+    dcState.counts.displayed = displayed;
+    dcState.counts.partial = partial;
+    dcState.counts.missing = Math.max(0, dcState.items.length - displayed);
+    dcState.counts.total_qty = totalQty;
+    dcState.counts.displayed_qty = displayedQty;
+    dcState.counts.missing_qty = Math.max(0, totalQty - displayedQty);
+  }
+
   function updateLocalStateAfterScan(res, rawQr) {
     const now = Date.now();
     const actorName = state.user?.display_name || state.user?.username || 'Nhân viên';
 
     if (res.status === 'unchecked') {
-      const target = dcState.items.find((it) => it.code === res.product_code);
-      if (target && target.displayed) {
-        target.displayed = false;
+      const target = dcState.items.find((it) => it.code === (res.item?.code || res.product_code));
+      if (target) {
+        target.scanned_qty = 0;
         target.scanned_by_name = '';
         target.scanned_at = null;
-        dcState.counts.displayed = Math.max(0, dcState.counts.displayed - 1);
-        dcState.counts.missing += 1;
-        dcState.counts.displayed_qty = Math.max(0, dcState.counts.displayed_qty - Number(target.qty || 1));
-        dcState.counts.missing_qty += Number(target.qty || 1);
       }
       dcState.history.unshift({
         id: `tmp-${now}`,
-        product_code: res.product_code,
-        product_name: res.product_name || '',
+        product_code: res.item?.code || res.product_code,
+        product_name: res.item?.name || res.product_name || '',
         raw_qr: rawQr,
         status: 'unchecked',
         actor_name: actorName,
+        note: '',
         created_at: now,
       });
-    } else if (res.status === 'displayed' && res.item) {
+    } else if ((res.status === 'displayed' || res.status === 'partial') && res.item) {
       const target = dcState.items.find((it) => it.code === res.item.code);
-      if (target && !target.displayed) {
-        target.displayed = true;
+      if (target) {
+        target.scanned_qty = Number(res.item.scanned_qty || 1);
         target.scanned_by_name = res.item.scanned_by_name || actorName;
         target.scanned_at = res.item.scanned_at || now;
-        dcState.counts.displayed += 1;
-        dcState.counts.missing = Math.max(0, dcState.counts.missing - 1);
-        dcState.counts.displayed_qty += Number(target.qty || 1);
-        dcState.counts.missing_qty = Math.max(0, dcState.counts.missing_qty - Number(target.qty || 1));
+        target.note = res.item.note || '';
       }
       dcState.history.unshift({
         id: `tmp-${now}`,
         product_code: res.item.code,
         product_name: res.item.name,
         raw_qr: rawQr,
-        status: 'displayed',
+        status: res.status,
         actor_name: actorName,
+        note: res.item.note || '',
         created_at: now,
       });
     } else if (res.status === 'duplicate' && res.item) {
@@ -391,6 +430,7 @@
         raw_qr: rawQr,
         status: 'duplicate',
         actor_name: actorName,
+        note: res.item.note || `Đã đủ ${res.item.scanned_qty}/${res.item.qty}`,
         created_at: now,
       });
     } else if (res.status === 'not_in_file') {
@@ -402,10 +442,12 @@
         raw_qr: rawQr,
         status: 'not_in_file',
         actor_name: actorName,
+        note: '',
         created_at: now,
       });
     }
 
+    recomputeLocalCounts();
     renderAll();
     updateScannerOverlayCounter();
   }
@@ -536,6 +578,37 @@
     dcState.scanLoopId = requestAnimationFrame(() => setTimeout(runScanLoop, 160));
   }
 
+  function handleScanFeedbackBanner(res, rawQr) {
+    if (!res) return;
+    if (res.status === 'needs_confirm_extra' && res.item) {
+      const banner = $('dc-scan-result');
+      if (!banner) return;
+      const nextNum = Number(res.item.scanned_qty || 0) + 1;
+      banner.className = 'dc-scan-result dup';
+      banner.innerHTML = `
+        <div class="dc-scan-res-title">🟡 ĐÃ QUÉT ${res.item.scanned_qty}/${res.item.qty} (Thiếu ${res.item.remaining_qty}): ${escapeHtml(res.item.code)}</div>
+        <div class="dc-scan-res-sub">${escapeHtml(res.item.name)} • Tránh quét nhầm 1 tem 2 lần!</div>
+        <button type="button" class="btn btn-primary btn-xs" id="btn-dc-confirm-extra" style="margin-top:6px;width:100%">➕ Xác nhận chiếc thứ ${nextNum}/${res.item.qty} (khác vị trí)</button>`;
+      banner.classList.remove('hidden');
+      $('btn-dc-confirm-extra')?.addEventListener('click', async () => {
+        const confirmed = await submitScanCode(rawQr, 'confirm_extra', true);
+        handleScanFeedbackBanner(confirmed, rawQr);
+      });
+      return;
+    }
+    if (res.status === 'partial' && res.item) {
+      showScannerBanner('dup', `🟡 ĐÃ QUÉT ${res.item.scanned_qty}/${res.item.qty} — CÒN THIẾU ${res.item.remaining_qty}`, `${res.item.code} • ${res.item.name}`);
+    } else if (res.status === 'displayed' && res.item) {
+      const suffix = res.item.qty > 1 ? ` (${res.item.scanned_qty}/${res.item.qty})` : '';
+      const warn = res.fast_warning ? ' • ⚠️ Quét sát giờ' : '';
+      showScannerBanner('ok', `✅ ĐỦ TRƯNG BÀY${suffix}: ${res.item.code}`, `${res.item.name}${warn}`);
+    } else if (res.status === 'duplicate' && res.item) {
+      showScannerBanner('dup', `🔁 ĐÃ QUÉT ĐỦ (${res.item.scanned_qty}/${res.item.qty}): ${res.item.code}`, `${res.item.name} (bởi ${res.item.scanned_by_name || 'NV'})`);
+    } else {
+      showScannerBanner('err', `⚠️ KHÔNG CÓ TRONG FILE: ${res.product_code}`, 'Đã lưu vào lịch sử để kiểm tra lại.');
+    }
+  }
+
   async function decodeVideoFrame(video, canvas, vw, vh) {
     let rawValue = '';
     // 1. Native BarcodeDetector (ultra fast on Android Chrome)
@@ -569,22 +642,14 @@
 
     if (!rawValue) return;
     const now = Date.now();
-    if (rawValue === dcState.lastScanCode && now - dcState.lastScanAt < 2500) return;
+    if (rawValue === dcState.lastScanCode && now - dcState.lastScanAt < 4000) return;
 
     dcState.lastScanCode = rawValue;
     dcState.lastScanAt = now;
     dcState.scanBusy = true;
 
     const res = await submitScanCode(rawValue, 'scan', true);
-    if (res) {
-      if (res.status === 'displayed') {
-        showScannerBanner('ok', `✅ ĐÃ TRƯNG BÀY: ${res.item?.code}`, res.item?.name || '');
-      } else if (res.status === 'duplicate') {
-        showScannerBanner('dup', `🔁 QUÉT TRÙNG: ${res.item?.code}`, `${res.item?.name || ''} (Đã quét bởi ${res.item?.scanned_by_name || 'NV'})`);
-      } else {
-        showScannerBanner('err', `⚠️ KHÔNG CÓ TRONG FILE: ${res.product_code}`, 'Đã lưu vào lịch sử để kiểm tra lại.');
-      }
-    }
+    handleScanFeedbackBanner(res, rawValue);
     dcState.scanBusy = false;
   }
 
@@ -627,13 +692,7 @@
       }
 
       const res = await submitScanCode(rawValue, 'scan', true);
-      if (res?.status === 'displayed') {
-        showScannerBanner('ok', `✅ ĐÃ TRƯNG BÀY: ${res.item?.code}`, res.item?.name || '');
-      } else if (res?.status === 'duplicate') {
-        showScannerBanner('dup', `🔁 QUÉT TRÙNG: ${res.item?.code}`, res.item?.name || '');
-      } else if (res) {
-        showScannerBanner('err', `⚠️ KHÔNG CÓ TRONG FILE: ${res.product_code}`, 'Đã ghi nhận vào lịch sử.');
-      }
+      handleScanFeedbackBanner(res, rawValue);
     } catch {
       showToast('Không đọc được ảnh đã chọn.', true);
     }
@@ -656,34 +715,42 @@
     const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
 
     const buildItemSheet = (rows, statusText) => {
-      const aoa = [['STT', 'Mã sản phẩm', 'Tên sản phẩm', 'SL', 'Trạng thái', 'Người quét', 'Thời gian quét']];
+      const aoa = [['STT', 'Mã sản phẩm', 'Tên sản phẩm', 'SL tồn', 'Đã quét', 'Còn thiếu', 'Trạng thái', 'Người quét', 'Thời gian quét', 'Ghi chú']];
       rows.forEach((it, idx) => {
+        const qty = Math.max(1, Number(it.qty || 1));
+        const sq = Number(it.scanned_qty || (it.displayed ? qty : 0));
+        const rem = Math.max(0, qty - sq);
+        const st = it.displayed ? 'Đã đủ TB' : sq > 0 ? `Thiếu (${sq}/${qty})` : (statusText || 'Chưa trưng bày');
         aoa.push([
           idx + 1,
           it.code,
           it.name,
-          it.qty,
-          statusText || (it.displayed ? 'Đã trưng bày' : 'Chưa trưng bày'),
+          qty,
+          sq,
+          rem,
+          st,
           it.scanned_by_name || '',
           it.scanned_at ? fmtFullDateVN(it.scanned_at) : '',
+          it.note || '',
         ]);
       });
       const ws = window.XLSX.utils.aoa_to_sheet(aoa);
-      ws['!cols'] = [{ wch: 6 }, { wch: 16 }, { wch: 48 }, { wch: 6 }, { wch: 16 }, { wch: 18 }, { wch: 20 }];
+      ws['!cols'] = [{ wch: 6 }, { wch: 16 }, { wch: 46 }, { wch: 8 }, { wch: 9 }, { wch: 10 }, { wch: 16 }, { wch: 18 }, { wch: 20 }, { wch: 26 }];
       return ws;
     };
 
     const buildHistorySheet = () => {
-      const aoa = [['STT', 'Thời gian', 'Mã quét', 'Tên sản phẩm', 'Kết quả', 'Người thực hiện', 'Nội dung QR gốc']];
+      const aoa = [['STT', 'Thời gian', 'Mã quét', 'Tên sản phẩm', 'Kết quả', 'Người thực hiện', 'Ghi chú', 'Nội dung QR gốc']];
       dcState.history.forEach((h, idx) => {
-        const label = h.status === 'displayed' ? 'Đã khớp - Đã TB'
+        const label = h.status === 'displayed' ? 'Đã đủ TB'
+          : h.status === 'partial' ? 'Quét 1 phần (còn thiếu)'
           : h.status === 'duplicate' ? 'Quét trùng'
-          : h.status === 'unchecked' ? 'Bỏ đánh dấu'
+          : h.status === 'unchecked' ? 'Bỏ đánh dấu / -1'
           : 'Không có trong file';
-        aoa.push([idx + 1, fmtFullDateVN(h.created_at), h.product_code, h.product_name || '', label, h.actor_name || '', h.raw_qr || '']);
+        aoa.push([idx + 1, fmtFullDateVN(h.created_at), h.product_code, h.product_name || '', label, h.actor_name || '', h.note || '', h.raw_qr || '']);
       });
       const ws = window.XLSX.utils.aoa_to_sheet(aoa);
-      ws['!cols'] = [{ wch: 6 }, { wch: 20 }, { wch: 16 }, { wch: 44 }, { wch: 20 }, { wch: 18 }, { wch: 24 }];
+      ws['!cols'] = [{ wch: 6 }, { wch: 20 }, { wch: 16 }, { wch: 42 }, { wch: 22 }, { wch: 18 }, { wch: 26 }, { wch: 24 }];
       return ws;
     };
 
@@ -841,11 +908,15 @@
         ctx.font = '600 14px "Be Vietnam Pro", Arial, sans-serif';
         ctx.fillText(truncateCanvasText(ctx, it.name, 500), 256, y + 24);
 
-        ctx.fillText(String(it.qty || 1), 778, y + 24);
+        const qty = Math.max(1, Number(it.qty || 1));
+        const sq = Number(it.scanned_qty || (it.displayed ? qty : 0));
+        ctx.fillText(qty > 1 ? `${sq}/${qty}` : String(qty), 772, y + 24);
 
-        ctx.fillStyle = it.displayed ? '#15803D' : '#DC2626';
+        const stColor = it.displayed ? '#15803D' : sq > 0 ? '#B45309' : '#DC2626';
+        const stText = it.displayed ? '✓ Đã TB' : sq > 0 ? `Thiếu ${qty - sq}` : '✕ Chưa TB';
+        ctx.fillStyle = stColor;
         ctx.font = '700 13px "Be Vietnam Pro", Arial, sans-serif';
-        ctx.fillText(it.displayed ? '✓ Đã TB' : '✕ Chưa TB', 835, y + 24);
+        ctx.fillText(stText, 835, y + 24);
 
         ctx.fillStyle = '#475569';
         ctx.font = '500 13px "Be Vietnam Pro", Arial, sans-serif';
@@ -1046,12 +1117,14 @@
       wrap.innerHTML = hist
         .map((h) => {
           const meta = h.status === 'displayed'
-            ? { cls: 'ok', label: '✅ Đã khớp - Đã TB' }
-            : h.status === 'duplicate'
-              ? { cls: 'dup', label: '🔁 Quét trùng' }
-              : h.status === 'unchecked'
-                ? { cls: 'mute', label: '↩️ Bỏ đánh dấu' }
-                : { cls: 'err', label: '⚠️ Ngoài file' };
+            ? { cls: 'ok', label: '✅ Đã đủ TB' }
+            : h.status === 'partial'
+              ? { cls: 'dup', label: '🟡 Quét 1 phần' }
+              : h.status === 'duplicate'
+                ? { cls: 'dup', label: '🔁 Quét trùng' }
+                : h.status === 'unchecked'
+                  ? { cls: 'mute', label: '↩️ Bỏ / -1' }
+                  : { cls: 'err', label: '⚠️ Ngoài file' };
           return `
             <div class="dc-row dc-hist-row">
               <div class="dc-row-main">
@@ -1061,7 +1134,7 @@
                   <span class="dc-time">${escapeHtml(fmtTimeVN(h.created_at))}</span>
                 </div>
                 <div class="dc-name">${escapeHtml(h.product_name || 'Mã không có trong file tồn kho')}</div>
-                <div class="dc-meta">Thực hiện: <b>${escapeHtml(h.actor_name || '-')}</b>${h.raw_qr && h.raw_qr !== h.product_code ? ` • QR: ${escapeHtml(h.raw_qr.slice(0, 48))}` : ''}</div>
+                <div class="dc-meta">Thực hiện: <b>${escapeHtml(h.actor_name || '-')}</b>${h.note ? ` • ${escapeHtml(h.note)}` : ''}${h.raw_qr && h.raw_qr !== h.product_code ? ` • QR: ${escapeHtml(h.raw_qr.slice(0, 48))}` : ''}</div>
               </div>
             </div>`;
         })
@@ -1087,24 +1160,40 @@
     const cap = 250;
     const sliced = rows.slice(0, cap);
     const html = sliced
-      .map((it) => `
-        <div class="dc-row ${it.displayed ? 'is-displayed' : 'is-missing'}">
+      .map((it) => {
+        const qty = Math.max(1, Number(it.qty || 1));
+        const sq = Number(it.scanned_qty || (it.displayed ? qty : 0));
+        const isFull = sq >= qty;
+        const isPartial = sq > 0 && sq < qty;
+        const rowCls = isFull ? 'is-displayed' : isPartial ? 'is-partial' : 'is-missing';
+        const badgeCls = isFull ? 'ok' : isPartial ? 'dup' : 'err';
+        const badgeTxt = isFull
+          ? (qty > 1 ? `✓ ${sq}/${qty} Đủ` : '✓ Đã TB')
+          : isPartial
+            ? `🟡 ${sq}/${qty} • Thiếu ${qty - sq}`
+            : (qty > 1 ? `✕ 0/${qty} Chưa TB` : '✕ Chưa TB');
+        const actionsHtml = isFull
+          ? `<button type="button" class="btn btn-ghost btn-xs dc-toggle-btn" data-code="${escapeHtml(it.code)}" data-action="${qty > 1 ? 'decrement' : 'uncheck'}" title="${qty > 1 ? 'Giảm 1 cái' : 'Bỏ đánh dấu'}">${qty > 1 ? '−1' : '↩️'}</button>`
+          : isPartial
+            ? `<div style="display:flex;gap:4px">
+                 <button type="button" class="btn btn-ghost btn-xs dc-toggle-btn" data-code="${escapeHtml(it.code)}" data-action="decrement" title="Giảm 1 cái">−1</button>
+                 <button type="button" class="btn btn-primary btn-xs dc-toggle-btn" data-code="${escapeHtml(it.code)}" data-action="manual_check" title="Xác nhận thêm 1 cái">+1</button>
+               </div>`
+            : `<button type="button" class="btn btn-primary btn-xs dc-toggle-btn" data-code="${escapeHtml(it.code)}" data-action="manual_check" title="Đánh dấu đã trưng bày">${qty > 1 ? '+1' : '✓'}</button>`;
+        return `
+        <div class="dc-row ${rowCls}">
           <div class="dc-row-main">
             <div class="dc-row-top">
               <span class="dc-code">${escapeHtml(it.code)}</span>
-              <span class="dc-qty">SL: ${escapeHtml(String(it.qty || 1))}</span>
-              <span class="dc-badge ${it.displayed ? 'ok' : 'err'}">${it.displayed ? '✓ Đã TB' : '✕ Chưa TB'}</span>
+              <span class="dc-qty">SL: ${escapeHtml(String(qty))}</span>
+              <span class="dc-badge ${badgeCls}">${badgeTxt}</span>
             </div>
             <div class="dc-name">${escapeHtml(it.name)}</div>
-            ${it.displayed ? `<div class="dc-meta">Quét bởi: <b>${escapeHtml(it.scanned_by_name || '-')}</b> • ${escapeHtml(fmtTimeVN(it.scanned_at))}</div>` : ''}
+            ${sq > 0 ? `<div class="dc-meta">Quét bởi: <b>${escapeHtml(it.scanned_by_name || '-')}</b> • ${escapeHtml(fmtTimeVN(it.scanned_at))}${it.note ? ` • ${escapeHtml(it.note)}` : ''}</div>` : ''}
           </div>
-          <div class="dc-row-actions">
-            ${it.displayed
-              ? `<button type="button" class="btn btn-ghost btn-xs dc-toggle-btn" data-code="${escapeHtml(it.code)}" data-action="uncheck" title="Bỏ đánh dấu">↩️</button>`
-              : `<button type="button" class="btn btn-primary btn-xs dc-toggle-btn" data-code="${escapeHtml(it.code)}" data-action="manual_check" title="Đánh dấu đã trưng bày">✓</button>`
-            }
-          </div>
-        </div>`)
+          <div class="dc-row-actions">${actionsHtml}</div>
+        </div>`;
+      })
       .join('');
 
     const moreHint = rows.length > cap
@@ -1179,9 +1268,7 @@
       const val = (inp?.value || '').trim();
       if (!val) return;
       const res = await submitScanCode(val, 'scan', true);
-      if (res?.status === 'displayed') showScannerBanner('ok', `✅ ĐÃ TRƯNG BÀY: ${res.item?.code}`, res.item?.name || '');
-      else if (res?.status === 'duplicate') showScannerBanner('dup', `🔁 QUÉT TRÙNG: ${res.item?.code}`, res.item?.name || '');
-      else if (res) showScannerBanner('err', `⚠️ KHÔNG CÓ TRONG FILE: ${res.product_code}`, 'Đã ghi vào lịch sử.');
+      handleScanFeedbackBanner(res, val);
       if (inp) inp.value = '';
     });
 

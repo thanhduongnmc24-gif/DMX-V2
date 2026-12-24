@@ -79,11 +79,26 @@ function createMockDb(users = []) {
                 product_code: args[2],
                 product_name: args[3],
                 raw_qr: args[4],
-                scanned_by: args[5],
-                scanned_by_name: args[6],
-                scanned_at: args[7],
-                note: args[8],
+                scanned_qty: args[5],
+                scanned_by: args[6],
+                scanned_by_name: args[7],
+                scanned_at: args[8],
+                note: args[9],
               });
+            }
+            return { success: true };
+          }
+          if (s.startsWith('UPDATE display_check_records SET scanned_qty =')) {
+            const r = tables.display_check_records.find(
+              (x) => x.tenant_id === args[6] && x.batch_id === args[7] && x.product_code === args[8]
+            );
+            if (r) {
+              r.scanned_qty = args[0];
+              r.raw_qr = args[1];
+              r.scanned_by = args[2];
+              r.scanned_by_name = args[3];
+              r.scanned_at = args[4];
+              r.note = args[5];
             }
             return { success: true };
           }
@@ -299,4 +314,57 @@ test('display-check API enforces roles and tracks full scan lifecycle', async ()
   assert.equal(listData.counts.extra_scans, 1);
   assert.equal(listData.history.length, 3);
   assert.equal(listData.can_manage, false);
+});
+
+test('display-check tracks multi-unit qty (1/2 -> confirm guard -> 2/2 -> duplicate)', async () => {
+  const users = [
+    { id: 1, tenant_id: 'dung', username: 'admin', display_name: 'Admin ST', role: 'admin', account_type: 'admin', can_post: 1, is_active: 1, token_version: 1 },
+    { id: 2, tenant_id: 'dung', username: 'nv01', display_name: 'NV A', role: 'user', account_type: 'user', can_post: 0, is_active: 1, token_version: 1 },
+  ];
+  const env = { DB: createMockDb(users), JWT_SECRET: SECRET };
+  const adminTok = await signJwt({ sub: 1, tv: 1 }, SECRET);
+  const staffTok = await signJwt({ sub: 2, tv: 1 }, SECRET);
+
+  const up = await dcIndex.onRequestPost({
+    request: await makeReq('https://x.test/api/display-check', 'POST', adminTok, {
+      title: 'Test SL=2',
+      items: [{ code: '1033191000001', name: 'Đèn sạc Comet CRL3103S', qty: 2 }],
+    }),
+    env,
+  });
+  const { batch_id: bid } = await up.json();
+
+  // Scan 1 -> partial (1/2, missing 1)
+  const r1 = await (await dcScan.onRequestPost({
+    request: await makeReq('https://x.test/api/display-check/scan', 'POST', staffTok, { batch_id: bid, raw_qr: '1033191000001' }),
+    env,
+  })).json();
+  assert.equal(r1.status, 'partial');
+  assert.equal(r1.item.scanned_qty, 1);
+  assert.equal(r1.item.remaining_qty, 1);
+
+  // Plain camera scan 2 -> blocked behind needs_confirm_extra guard!
+  const r2 = await (await dcScan.onRequestPost({
+    request: await makeReq('https://x.test/api/display-check/scan', 'POST', staffTok, { batch_id: bid, raw_qr: '1033191000001' }),
+    env,
+  })).json();
+  assert.equal(r2.status, 'needs_confirm_extra');
+  assert.equal(r2.needs_confirm, true);
+
+  // Explicit confirm_extra -> 2/2 FULL displayed (flags fast_warning since < 15s!)
+  const r3 = await (await dcScan.onRequestPost({
+    request: await makeReq('https://x.test/api/display-check/scan', 'POST', staffTok, { batch_id: bid, raw_qr: '1033191000001', action: 'confirm_extra' }),
+    env,
+  })).json();
+  assert.equal(r3.status, 'displayed');
+  assert.equal(r3.item.scanned_qty, 2);
+  assert.equal(r3.item.remaining_qty, 0);
+  assert.equal(r3.fast_warning, true);
+
+  // Scan 3 -> true duplicate!
+  const r4 = await (await dcScan.onRequestPost({
+    request: await makeReq('https://x.test/api/display-check/scan', 'POST', staffTok, { batch_id: bid, raw_qr: '1033191000001' }),
+    env,
+  })).json();
+  assert.equal(r4.status, 'duplicate');
 });
