@@ -106,12 +106,12 @@
 
 #login-screen::before {
   content: '';
-  flex: 1 0 88px;
+  flex: 1 0 132px;
 }
 
 #login-screen::after {
   content: '';
-  flex: 1 0 36px;
+  flex: 1 0 28px;
 }
 
 /* Atmosphere backdrop */
@@ -204,14 +204,14 @@
 /* Diagonal yellow marquee ribbon */
 .dmx-lfx-ribbon {
   position: fixed;
-  top: 26px;
+  top: 14px;
   left: -8vw;
   width: 116vw;
   z-index: 2;
   background: #ffd400;
   color: #101010;
-  transform: rotate(-4.5deg);
-  padding: 7px 0;
+  transform: rotate(-2.8deg);
+  padding: 6px 0;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
   overflow: hidden;
   pointer-events: none;
