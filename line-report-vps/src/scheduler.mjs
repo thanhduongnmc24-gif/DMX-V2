@@ -102,7 +102,12 @@ const MAX_TICKS = Math.max(0, Number(process.env.DMX_MAX_TICKS || 0) || 0);
 const MIN_POLL_MS = MAX_TICKS > 0 ? 10 : 5_000;
 const POLL_INTERVAL_MS = Math.max(MIN_POLL_MS, Number(process.env.DMX_POLL_INTERVAL_MS || 10_000) || 10_000);
 const CHAT_REFRESH_MS = Math.max(30_000, Number(process.env.DMX_CHAT_REFRESH_MS || 60_000) || 60_000);
-const R2_RETRY_BACKOFF_MS = 60_000;
+const R2_RETRY_BACKOFF_STEPS_MS = [5 * 60_000, 15 * 60_000, 30 * 60_000, 60 * 60_000];
+const R2_MAX_RETRY_BACKOFF_MS = 60 * 60_000;
+function getR2RetryDelayMs(failCount) {
+  const idx = Math.max(0, Math.min(R2_RETRY_BACKOFF_STEPS_MS.length - 1, Number(failCount || 1) - 1));
+  return R2_RETRY_BACKOFF_STEPS_MS[idx] || R2_MAX_RETRY_BACKOFF_MS;
+}
 const MEMBER_CACHE_TTL_MS = 5 * 60_000;
 const CONTACT_CACHE_TTL_MS = 30 * 60_000;
 
@@ -397,6 +402,7 @@ async function loadStoreDataset(userId, sieuThiId) {
   dataset.tenSieuThi = String(dataset.tenSieuThi || storeRow?.ten_sieu_thi || dataset.donVi || "").trim();
   dataset.maSieuThi = String(storeRow?.ma_sieu_thi || dataset.maSieuThi || "").trim();
   dataset.monthlyStaffDTQD = Array.isArray(monthlyStaffDTQD) ? monthlyStaffDTQD : [];
+  recordDmStaffMidsForStore(`${userId}:${sieuThiId}`, dataset, lastDataVer);
   return dataset;
 }
 
@@ -443,7 +449,8 @@ function buildDatasetFingerprint(dataset) {
 
 let r2SyncInFlight = false;
 let pendingR2Candidates = null;
-let r2RetryAfterMs = 0;
+let lastR2Candidates = null;
+const r2StoreRetryState = new Map(); // storeKey -> { stamp, failCount, nextRetryAt }
 
 async function renderAndUploadBatch(types, { userId, sieuThiId, storeKey, dataset }) {
   let uploaded = 0;
@@ -503,6 +510,7 @@ async function syncUpdatedStoresToR2(preloadedRows = null) {
   if (!Array.isArray(rows) || rows.length === 0) return { hadErrors: false };
 
   const candidates = [];
+  const nowMs = Date.now();
   for (const row of rows) {
     const userId = String(row?.nguoi_dung_id || "").trim();
     const sieuThiId = String(row?.id || "").trim();
@@ -513,7 +521,18 @@ async function syncUpdatedStoresToR2(preloadedRows = null) {
     const dayUpdatedAt = String(row?.day_updated_at || "");
     const storeUpdatedAt = String(row?.store_updated_at || "");
     const quickStamp = `${RENDERER_VERSION}|${latestNgay}|${dayUpdatedAt}|${storeUpdatedAt}`;
-    if (state.renderedVersions?.[storeKey] === quickStamp) continue;
+    if (state.renderedVersions?.[storeKey] === quickStamp) {
+      r2StoreRetryState.delete(storeKey);
+      continue;
+    }
+
+    const prevRetry = r2StoreRetryState.get(storeKey);
+    if (prevRetry && prevRetry.stamp === quickStamp && nowMs < prevRetry.nextRetryAt) {
+      continue;
+    }
+    if (prevRetry && prevRetry.stamp !== quickStamp) {
+      r2StoreRetryState.delete(storeKey);
+    }
 
     const priorityTs = Math.max(
       Date.parse(dayUpdatedAt) || 0,
@@ -544,7 +563,13 @@ async function syncUpdatedStoresToR2(preloadedRows = null) {
     const { userId, sieuThiId, storeKey, quickStamp } = item;
     try {
       const dataset = await loadStoreDataset(userId, sieuThiId);
-      if (dataset.empty) continue;
+      if (dataset.empty) {
+        if (!state.renderedVersions) state.renderedVersions = {};
+        state.renderedVersions[storeKey] = quickStamp;
+        r2StoreRetryState.delete(storeKey);
+        await saveBotState(state).catch(() => {});
+        continue;
+      }
 
       const skTypes = listEmployeeHealthTypes(dataset);
       const total = coreTypes.length + skTypes.length;
@@ -553,19 +578,36 @@ async function syncUpdatedStoresToR2(preloadedRows = null) {
       const uploaded = coreRes.uploaded + skRes.uploaded;
       const failed = coreRes.failed + skRes.failed;
 
-      if (failed > 0) hadErrors = true;
-      if (uploaded > 0 && failed === 0) {
+      if (failed > 0 || uploaded === 0) {
+        hadErrors = true;
+        const prev = r2StoreRetryState.get(storeKey);
+        const failCount = prev && prev.stamp === quickStamp ? prev.failCount + 1 : 1;
+        const delayMs = getR2RetryDelayMs(failCount);
+        r2StoreRetryState.set(storeKey, {
+          stamp: quickStamp,
+          failCount,
+          nextRetryAt: Date.now() + delayMs,
+        });
+        console.warn(`VPS_RENDER_BACKOFF=${storeKey} fail=${failCount} nextMin=${Math.round(delayMs / 60_000)} uploaded=${uploaded}/${total} failed=${failed}`);
+      } else {
+        r2StoreRetryState.delete(storeKey);
         if (!state.renderedVersions) state.renderedVersions = {};
         state.renderedVersions[storeKey] = quickStamp;
         await saveBotState(state).catch(() => {});
         console.log(`VPS_RENDER_SYNCED_R2=${storeKey} count=${uploaded}/${total} ngay=${dataset.ngay}`);
         enqueueStoreCheerPrewarm({ storeKey, dataset, quickStamp });
-      } else if (uploaded > 0) {
-        console.warn(`VPS_RENDER_PARTIAL_R2=${storeKey} uploaded=${uploaded}/${total} failed=${failed}`);
       }
     } catch (error) {
       hadErrors = true;
-      console.error(`R2_SYNC_STORE_ERROR=${storeKey}`, error);
+      const prev = r2StoreRetryState.get(storeKey);
+      const failCount = prev && prev.stamp === quickStamp ? prev.failCount + 1 : 1;
+      const delayMs = getR2RetryDelayMs(failCount);
+      r2StoreRetryState.set(storeKey, {
+        stamp: quickStamp,
+        failCount,
+        nextRetryAt: Date.now() + delayMs,
+      });
+      console.error(`R2_SYNC_STORE_ERROR=${storeKey} fail=${failCount} nextMin=${Math.round(delayMs / 60_000)}`, error);
     }
   }
   return { hadErrors };
@@ -648,10 +690,7 @@ async function drainR2SyncQueue() {
     while (pendingR2Candidates !== null) {
       const batch = pendingR2Candidates;
       pendingR2Candidates = null;
-      const { hadErrors } = await syncUpdatedStoresToR2(batch);
-      if (hadErrors) {
-        r2RetryAfterMs = Date.now() + R2_RETRY_BACKOFF_MS;
-      }
+      await syncUpdatedStoresToR2(batch);
     }
   } finally {
     r2SyncInFlight = false;
@@ -987,7 +1026,34 @@ const warnedEmptyMessageBox = new Set();
 const autoPairAttemptedAt = new Map(); // groupMidLower -> timestamp
 const AUTO_PAIR_RETRY_MS = 30 * 60_000;
 const commandDatasetCache = new Map(); // storeKey -> { dataset, expiresAt, dataVer }
-const COMMAND_DATASET_TTL_MS = 60_000;
+const dmStaffMidsByStore = new Map(); // storeKey -> { mids: string[], dataVer: number }
+const COMMAND_DATASET_TTL_MS = 60 * 60_000; // 60m safety TTL; dataVer change invalidates immediately
+const COMMAND_DATASET_LEGACY_TTL_MS = 5 * 60_000;
+
+function extractStaffLineMidsFromDataset(dataset) {
+  const mids = [];
+  const seen = new Set();
+  const dsNV = Array.isArray(dataset?.caiDat?.danhSachNhanVien) ? dataset.caiDat.danhSachNhanVien : [];
+  for (const nv of dsNV) {
+    const rawLine = String(nv?.taiKhoanLine ?? nv?.tai_khoan_line ?? nv?.lineId ?? "");
+    for (const part of rawLine.split(/[,;\n|]+/)) {
+      const tok = part.trim().replace(/^@+/, "");
+      if (/^u[0-9a-f]{16,64}$/i.test(tok) && (!botMid || tok !== botMid) && !seen.has(tok)) {
+        seen.add(tok);
+        mids.push(tok);
+      }
+    }
+  }
+  return mids;
+}
+
+function recordDmStaffMidsForStore(storeKey, dataset, dataVer = lastDataVer) {
+  if (!storeKey || !dataset) return;
+  dmStaffMidsByStore.set(storeKey, {
+    mids: extractStaffLineMidsFromDataset(dataset),
+    dataVer,
+  });
+}
 
 function buildGroupStoreMap(groups, schedules) {
   const map = new Map();
@@ -1030,9 +1096,10 @@ async function loadDatasetForStaffCommand(userId, sieuThiId) {
     return cached.dataset;
   }
   const dataset = await loadStoreDataset(userId, sieuThiId);
+  const ttl = lastDataVer > 0 ? COMMAND_DATASET_TTL_MS : COMMAND_DATASET_LEGACY_TTL_MS;
   commandDatasetCache.set(storeKey, {
     dataset,
-    expiresAt: now + COMMAND_DATASET_TTL_MS,
+    expiresAt: now + ttl,
     dataVer: lastDataVer,
   });
   return dataset;
@@ -1949,21 +2016,29 @@ async function scanDirectMessages(groupStoreMap, stateChangedRef) {
   const uniqueStores = collectKnownStoreInfos(groupStoreMap);
   if (uniqueStores.length === 0) return;
 
-  // Nạp dataset tất cả siêu thị (có cache 60s) để gom danh sách LINE MID (`u...`) nhân viên đã gắn ở mọi siêu thị
-  const loadedStores = await loadAllKnownStoreEntries(uniqueStores);
-  if (loadedStores.length === 0) return;
+  // Chỉ nạp store chưa có trong dmStaffMidsByStore (lần đầu khởi động); mọi thay đổi dataVer đã tự cập nhật qua syncUpdatedStoresToR2
+  // -> 0 lượt đọc D1 khi rảnh, thay vì nạp lại toàn bộ siêu thị mỗi 60 giây!
+  let loadedStores = null;
+  const ensureLoadedStores = async () => {
+    if (loadedStores === null) {
+      loadedStores = await loadAllKnownStoreEntries(uniqueStores);
+    }
+    return loadedStores;
+  };
 
   const candidateUserMids = new Set();
-  for (const entry of loadedStores) {
-    const dsNV = Array.isArray(entry.dataset?.caiDat?.danhSachNhanVien) ? entry.dataset.caiDat.danhSachNhanVien : [];
-    for (const nv of dsNV) {
-      const rawLine = String(nv?.taiKhoanLine ?? nv?.tai_khoan_line ?? nv?.lineId ?? "");
-      for (const part of rawLine.split(/[,;\n|]+/)) {
-        const tok = part.trim().replace(/^@+/, "");
-        if (/^u[0-9a-f]{16,64}$/i.test(tok) && (!botMid || tok !== botMid)) {
-          candidateUserMids.add(tok);
-        }
+  for (const info of uniqueStores) {
+    const key = `${info.nguoiDungId}:${info.sieuThiId}`;
+    let entry = dmStaffMidsByStore.get(key);
+    if (!entry) {
+      const ds = await loadDatasetForStaffCommand(info.nguoiDungId, info.sieuThiId).catch(() => null);
+      if (ds) {
+        recordDmStaffMidsForStore(key, ds, lastDataVer);
+        entry = dmStaffMidsByStore.get(key);
       }
+    }
+    if (entry?.mids) {
+      for (const tok of entry.mids) candidateUserMids.add(tok);
     }
   }
 
@@ -2032,12 +2107,13 @@ async function scanDirectMessages(groupStoreMap, stateChangedRef) {
       const text = String(message?.text ?? message?.raw?.text ?? "").trim();
       const funCmd = parseFunGroupCommand(text);
       if (funCmd) {
+        const allStores = await ensureLoadedStores();
         await handleFunGroupCommand({
           chat: null,
           senderMid,
           funCmd,
-          groupStoreInfo: loadedStores[0]?.info || null,
-          allLoadedStores: loadedStores,
+          groupStoreInfo: allStores[0]?.info || null,
+          allLoadedStores: allStores,
         });
         continue;
       }
@@ -2045,12 +2121,13 @@ async function scanDirectMessages(groupStoreMap, stateChangedRef) {
       if (!parsedCmd) continue;
       if (parsedCmd.kind === "list_member_ids") parsedCmd.kind = "admin_only";
 
+      const allStores = await ensureLoadedStores();
       await handleStaffInteractiveCommand({
         chat: null,
         senderMid,
         parsedCmd,
-        groupStoreInfo: loadedStores[0]?.info || null,
-        allLoadedStores: loadedStores,
+        groupStoreInfo: allStores[0]?.info || null,
+        allLoadedStores: allStores,
       });
     }
 
@@ -2115,9 +2192,19 @@ async function runSingleTick() {
 
   const chats = await refreshChatsIfNeeded(tickCount === 1);
   const wantR2Sync = DAEMON_MODE && isVpsR2UploadConfigured();
-  if (r2RetryAfterMs > 0 && Date.now() >= r2RetryAfterMs) {
-    lastDataVer = 0;
-    r2RetryAfterMs = 0;
+  // Không reset lastDataVer = 0 nữa! Chỉ xếp hàng thử lại riêng những siêu thị đã hết hạn backoff (dùng danh sách cached)
+  if (wantR2Sync && lastR2Candidates && pendingR2Candidates === null && r2StoreRetryState.size > 0) {
+    const nowMs = Date.now();
+    let hasDueRetry = false;
+    for (const info of r2StoreRetryState.values()) {
+      if (nowMs >= info.nextRetryAt) {
+        hasDueRetry = true;
+        break;
+      }
+    }
+    if (hasDueRetry) {
+      pendingR2Candidates = lastR2Candidates;
+    }
   }
 
   let usedCombinedPoll = false;
@@ -2145,7 +2232,8 @@ async function runSingleTick() {
     }
     if (poll.dataChanged && wantR2Sync) {
       lastDataVer = poll.dataVer;
-      pendingR2Candidates = poll.candidates || [];
+      lastR2Candidates = Array.isArray(poll.candidates) ? poll.candidates : [];
+      pendingR2Candidates = lastR2Candidates;
       commandDatasetCache.clear();
     } else if (poll.dataVer > 0 && poll.dataVer !== lastDataVer) {
       lastDataVer = poll.dataVer;

@@ -209,6 +209,7 @@ export async function vpsLoadStoreDataset(userId, sieuThiId) {
   return {
     store: data?.store || null,
     days: Array.isArray(data?.days) ? data.days : [],
+    monthlyStaffDTQD: Array.isArray(data?.monthlyStaffDTQD) ? data.monthlyStaffDTQD : [],
   };
 }
 

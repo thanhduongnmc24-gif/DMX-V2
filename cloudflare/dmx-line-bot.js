@@ -6816,6 +6816,27 @@ async function handleR2ImageUpload(request, env, url) {
 // INTERNAL VPS API (/api/vps/* - XÁC THỰC BẰNG VPS_R2_UPLOAD_SECRET)
 // ==========================================
 
+function getRecentMonthRangesOA(anchorYmd, count = 6) {
+  const m = /^(\d{4})-(\d{2})/.exec(String(anchorYmd || "").trim());
+  const nowVn = new Date(Date.now() + 7 * 3600 * 1000);
+  let y = m ? Number(m[1]) : nowVn.getUTCFullYear();
+  let mo = m ? Number(m[2]) : nowVn.getUTCMonth() + 1;
+  const ranges = [];
+  for (let i = 0; i < count; i++) {
+    const start = `${y}-${String(mo).padStart(2, "0")}-01`;
+    const ny = mo === 12 ? y + 1 : y;
+    const nm = mo === 12 ? 1 : mo + 1;
+    const end = `${ny}-${String(nm).padStart(2, "0")}-01`;
+    ranges.push({ maThang: `${y}-${String(mo).padStart(2, "0")}`, start, end });
+    mo -= 1;
+    if (mo === 0) {
+      mo = 12;
+      y -= 1;
+    }
+  }
+  return ranges.reverse();
+}
+
 async function handleVpsApi(request, env, url) {
   const expectedSecret = String(env.VPS_R2_UPLOAD_SECRET || "").trim();
   if (!expectedSecret) {
@@ -6963,10 +6984,11 @@ async function handleVpsApi(request, env, url) {
     if (method === "GET" && path === "/api/vps/store-dataset") {
       const userId = String(url.searchParams.get("uid") || "").trim();
       const sieuThiId = String(url.searchParams.get("sid") || "").trim();
+      const includeMonthly = url.searchParams.get("include_monthly") !== "0";
       if (!/^[0-9a-f-]{36}$/i.test(userId) || !/^[0-9a-f-]{36}$/i.test(sieuThiId)) {
         return jsonResponse({ loi: "uid hoặc sid không hợp lệ." }, 400);
       }
-      const [storeRow, daysRes, monthlyRes] = await Promise.all([
+      const [storeRow, daysRes] = await Promise.all([
         db
           .prepare("SELECT id, nguoi_dung_id, ma_sieu_thi, ten_sieu_thi, cai_dat, ngay_cap_nhat FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ? LIMIT 1")
           .bind(sieuThiId, userId)
@@ -6975,24 +6997,6 @@ async function handleVpsApi(request, env, url) {
           .prepare("SELECT ngay, du_lieu, ngay_cap_nhat FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ? AND sieu_thi_id = ? ORDER BY ngay DESC LIMIT 31")
           .bind(userId, sieuThiId)
           .all(),
-        db
-          .prepare(
-            `SELECT d.ngay, d.du_lieu
-             FROM dmx_du_lieu_ngay d
-             INNER JOIN (
-               SELECT MAX(ngay) AS max_ngay
-               FROM dmx_du_lieu_ngay
-               WHERE nguoi_dung_id = ? AND sieu_thi_id = ?
-               GROUP BY SUBSTR(ngay, 1, 7)
-               ORDER BY SUBSTR(ngay, 1, 7) DESC
-               LIMIT 6
-             ) m ON d.ngay = m.max_ngay
-             WHERE d.nguoi_dung_id = ? AND d.sieu_thi_id = ?
-             ORDER BY d.ngay ASC`
-          )
-          .bind(userId, sieuThiId, userId, sieuThiId)
-          .all()
-          .catch(() => ({ results: [] })),
       ]);
       const store = storeRow
         ? { ...storeRow, cai_dat: safeJsonParse(storeRow.cai_dat, {}) }
@@ -7003,12 +7007,54 @@ async function handleVpsApi(request, env, url) {
         if (inheritedKeys[1] && !store.cai_dat.geminiApiKey2) store.cai_dat.geminiApiKey2 = inheritedKeys[1];
         if (inheritedKeys[2] && !store.cai_dat.geminiApiKey3) store.cai_dat.geminiApiKey3 = inheritedKeys[2];
       }
-      const days = (daysRes?.results || []).map(r => ({
+      const dayRowsRaw = daysRes?.results || [];
+      const days = dayRowsRaw.map(r => ({
         ngay: r.ngay,
         du_lieu: safeJsonParse(r.du_lieu, {}),
         ngay_cap_nhat: r.ngay_cap_nhat,
       }));
-      const monthlyStaffDTQD = (monthlyRes?.results || []).map(r => {
+
+      // Lấy ngày chốt mới nhất của 6 tháng gần nhất bằng index lookup (nguoi_dung_id, sieu_thi_id, ngay DESC)
+      // Tái sử dụng trực tiếp các tháng đã nằm trọn trong daysRes (0 extra D1 reads),
+      // các tháng cũ hơn chỉ tốn tối đa 1 row read/tháng thay vì GROUP BY SUBSTR(ngay,1,7) quét toàn bảng (~1.548 rows).
+      const monthlyRows = [];
+      if (includeMonthly && dayRowsRaw.length > 0) {
+        const latestNgay = String(dayRowsRaw[0]?.ngay || "");
+        const oldestNgay = String(dayRowsRaw[dayRowsRaw.length - 1]?.ngay || "");
+        const ranges = getRecentMonthRangesOA(latestNgay, 6);
+        const bestInDays = new Map();
+        for (const r of dayRowsRaw) {
+          const mk = String(r.ngay || "").slice(0, 7);
+          if (mk && !bestInDays.has(mk)) bestInDays.set(mk, r);
+        }
+        const needQueries = [];
+        for (const range of ranges) {
+          const fullyCovered = range.maThang === latestNgay.slice(0, 7) || (oldestNgay && oldestNgay < range.start);
+          if (fullyCovered) {
+            const hit = bestInDays.get(range.maThang);
+            if (hit) monthlyRows.push(hit);
+          } else {
+            needQueries.push(range);
+          }
+        }
+        if (needQueries.length > 0) {
+          const stmts = needQueries.map((range) =>
+            db
+              .prepare(
+                "SELECT ngay, du_lieu FROM dmx_du_lieu_ngay WHERE nguoi_dung_id = ? AND sieu_thi_id = ? AND ngay >= ? AND ngay < ? ORDER BY ngay DESC LIMIT 1"
+              )
+              .bind(userId, sieuThiId, range.start, range.end)
+          );
+          const batchRes = await db.batch(stmts).catch(() => []);
+          for (const res of batchRes || []) {
+            const row = res?.results?.[0];
+            if (row) monthlyRows.push(row);
+          }
+          monthlyRows.sort((a, b) => String(a.ngay || "").localeCompare(String(b.ngay || "")));
+        }
+      }
+
+      const monthlyStaffDTQD = monthlyRows.map(r => {
         const ngayStr = String(r.ngay || "");
         const maThang = ngayStr.slice(0, 7);
         const parts = maThang.split("-");
