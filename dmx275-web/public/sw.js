@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v108-fix-xls-parser';
+const CACHE_NAME = 'dmx275-pwa-v109-display-check-export-ui';
 const APP_SHELL = [
   '/',
   '/index.html',

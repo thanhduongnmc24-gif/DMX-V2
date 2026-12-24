@@ -1679,19 +1679,41 @@
               </div>
             </div>
 
-            <!-- Thanh xuất Excel & Xuất Ảnh từng loại -->
-            <div class="dc-export-row">
-              <span class="dc-export-label">Xuất Excel:</span>
-              <button type="button" id="btn-dc-exp-xlsx-missing" class="btn btn-ghost btn-xs">📊 Chưa TB</button>
-              <button type="button" id="btn-dc-exp-xlsx-displayed" class="btn btn-ghost btn-xs">📊 Đã TB</button>
-              <button type="button" id="btn-dc-exp-xlsx-all" class="btn btn-ghost btn-xs">📊 Tất cả</button>
-              <button type="button" id="btn-dc-exp-xlsx-history" class="btn btn-ghost btn-xs">📊 Lịch sử</button>
-            </div>
-            <div class="dc-export-row">
-              <span class="dc-export-label">Xuất ảnh PNG:</span>
-              <button type="button" id="btn-dc-exp-img-missing" class="btn btn-ghost btn-xs">🖼️ Ảnh Chưa TB</button>
-              <button type="button" id="btn-dc-exp-img-displayed" class="btn btn-ghost btn-xs">🖼️ Ảnh Đã TB</button>
-              <button type="button" id="btn-dc-exp-img-all" class="btn btn-ghost btn-xs">🖼️ Ảnh Tổng hợp</button>
+            <!-- Thanh xuất Excel & Xuất Ảnh gọn gàng chuẩn PWA -->
+            <div class="dc-export-panel">
+              <div class="dc-export-group">
+                <div class="dc-export-head">
+                  <span class="dc-export-title">📊 Xuất Excel (.xlsx)</span>
+                </div>
+                <div class="dc-export-grid dc-grid-4">
+                  <button type="button" id="btn-dc-exp-xlsx-missing" class="dc-exp-btn">Chưa TB</button>
+                  <button type="button" id="btn-dc-exp-xlsx-displayed" class="dc-exp-btn">Đã TB</button>
+                  <button type="button" id="btn-dc-exp-xlsx-all" class="dc-exp-btn">Tất cả</button>
+                  <button type="button" id="btn-dc-exp-xlsx-history" class="dc-exp-btn">Lịch sử</button>
+                </div>
+              </div>
+
+              <div class="dc-export-group">
+                <div class="dc-export-head">
+                  <span class="dc-export-title">🖼️ Xuất ảnh PNG</span>
+                  <label class="dc-rows-picker">
+                    <span>Dòng/ảnh:</span>
+                    <select id="dc-img-rows-select" class="dc-rows-select" aria-label="Số dòng trên một ảnh">
+                      <option value="25">25 dòng</option>
+                      <option value="40">40 dòng</option>
+                      <option value="50" selected>50 dòng</option>
+                      <option value="65">65 dòng</option>
+                      <option value="80">80 dòng</option>
+                      <option value="100">100 dòng</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="dc-export-grid dc-grid-3">
+                  <button type="button" id="btn-dc-exp-img-missing" class="dc-exp-btn img">Chưa TB</button>
+                  <button type="button" id="btn-dc-exp-img-displayed" class="dc-exp-btn img">Đã TB</button>
+                  <button type="button" id="btn-dc-exp-img-all" class="dc-exp-btn img">Tổng hợp</button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -2905,6 +2927,48 @@
           <input type="text" id="dc-modal-manual-code" class="dc-input" placeholder="Hoặc nhập mã SP thủ công..." />
           <button type="button" id="btn-dc-modal-manual-check" class="btn btn-primary btn-sm">Đối chiếu</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Xem trước & Xuất nhiều ảnh PNG phân trang -->
+  <div id="dc-img-export-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="dc-img-export-backdrop"></div>
+    <div class="modal-dialog modal-lg dc-img-export-dialog">
+      <div class="modal-head">
+        <div>
+          <h3 id="dc-img-exp-title" style="margin:0">🖼️ Xuất ảnh PNG</h3>
+          <span id="dc-img-exp-meta" class="muted" style="font-size:0.8rem"></span>
+        </div>
+        <button type="button" class="icon-btn" id="btn-dc-img-exp-close" aria-label="Đóng">&times;</button>
+      </div>
+      <div class="modal-body dc-img-exp-body">
+        <div class="dc-img-exp-controls">
+          <label class="dc-rows-picker">
+            <span>Số dòng/ảnh:</span>
+            <select id="dc-modal-rows-select" class="dc-rows-select">
+              <option value="25">25 dòng</option>
+              <option value="40">40 dòng</option>
+              <option value="50" selected>50 dòng</option>
+              <option value="65">65 dòng</option>
+              <option value="80">80 dòng</option>
+              <option value="100">100 dòng</option>
+            </select>
+          </label>
+          <div class="dc-page-nav">
+            <button type="button" id="btn-dc-img-prev" class="btn btn-ghost btn-xs">◀</button>
+            <span id="dc-img-page-label" class="dc-page-label">Ảnh 1 / 1</span>
+            <button type="button" id="btn-dc-img-next" class="btn btn-ghost btn-xs">▶</button>
+          </div>
+        </div>
+        <div class="dc-img-preview-scroll">
+          <img id="dc-img-exp-preview" class="dc-img-exp-preview" alt="Xem trước ảnh báo cáo" />
+        </div>
+      </div>
+      <div class="modal-foot dc-img-exp-foot">
+        <button type="button" id="btn-dc-img-share" class="btn btn-ghost btn-sm">📤 Chia sẻ</button>
+        <button type="button" id="btn-dc-img-dl-one" class="btn btn-primary btn-sm">⬇️ Tải ảnh này</button>
+        <button type="button" id="btn-dc-img-dl-all" class="btn btn-primary btn-sm hidden">📦 Tải tất cả</button>
       </div>
     </div>
   </div>

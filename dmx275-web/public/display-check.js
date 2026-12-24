@@ -34,6 +34,11 @@
     sessionScannedCount: 0,
     // Export dropdown/modal state
     exportMenuOpen: false,
+    imgExportKind: 'missing',
+    imgRowsPerPage: 50,
+    imgCurrentPage: 1,
+    imgCurrentBlob: null,
+    imgCurrentFilename: '',
   };
 
   function fmtTimeVN(ms) {
@@ -718,16 +723,18 @@
     return out + '…';
   }
 
-  async function exportCategoryImage(kind) {
-    if (!dcState.activeBatch) {
-      showToast('Chưa có dữ liệu để xuất ảnh.', true);
-      return;
-    }
-    const rows = kind === 'missing'
-      ? dcState.items.filter((i) => !i.displayed)
-      : kind === 'displayed'
-        ? dcState.items.filter((i) => i.displayed)
-        : dcState.items;
+  function getExportRowsByKind(kind) {
+    if (kind === 'missing') return dcState.items.filter((i) => !i.displayed);
+    if (kind === 'displayed') return dcState.items.filter((i) => i.displayed);
+    return dcState.items;
+  }
+
+  async function renderCategoryImageBlob(kind, pageIndex, rowsPerPage) {
+    const allRows = getExportRowsByKind(kind);
+    const totalPages = Math.max(1, Math.ceil(allRows.length / rowsPerPage));
+    const safePage = Math.max(1, Math.min(totalPages, pageIndex));
+    const startIdx = (safePage - 1) * rowsPerPage;
+    const drawRows = allRows.slice(startIdx, startIdx + rowsPerPage);
 
     const titleMap = {
       missing: 'DANH SÁCH CHƯA TRƯNG BÀY',
@@ -740,15 +747,11 @@
       all: '#1659E8',
     };
 
-    const MAX_ROWS_PER_IMG = 65;
-    const drawRows = rows.slice(0, MAX_ROWS_PER_IMG);
-    const extraCount = Math.max(0, rows.length - drawRows.length);
-
     const W = 1120;
     const rowH = 38;
     const headerH = 185;
     const tableHeadH = 42;
-    const footerH = extraCount > 0 ? 78 : 54;
+    const footerH = 56;
     const H = headerH + tableHeadH + Math.max(1, drawRows.length) * rowH + footerH;
 
     const canvas = document.createElement('canvas');
@@ -756,11 +759,9 @@
     canvas.height = H;
     const ctx = canvas.getContext('2d');
 
-    // Background
     ctx.fillStyle = '#F8FAFC';
     ctx.fillRect(0, 0, W, H);
 
-    // Header gradient bar
     const grad = ctx.createLinearGradient(0, 0, W, 0);
     grad.addColorStop(0, accentMap[kind] || '#1659E8');
     grad.addColorStop(1, '#0F172A');
@@ -768,14 +769,15 @@
     ctx.fillRect(0, 0, W, 102);
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '800 30px "Be Vietnam Pro", Arial, sans-serif';
-    ctx.fillText(titleMap[kind] || 'KIỂM TRA HÀNG TRƯNG BÀY', 32, 48);
+    ctx.font = '800 28px "Be Vietnam Pro", Arial, sans-serif';
+    const pageSuffix = totalPages > 1 ? ` (TRANG ${safePage}/${totalPages})` : '';
+    ctx.fillText((titleMap[kind] || 'KIỂM TRA HÀNG TRƯNG BÀY') + pageSuffix, 32, 48);
 
     ctx.fillStyle = 'rgba(255,255,255,0.88)';
-    ctx.font = '600 17px "Be Vietnam Pro", Arial, sans-serif';
-    ctx.fillText(`Đợt: ${dcState.activeBatch.title}  •  Xuất lúc: ${fmtFullDateVN(Date.now())}`, 32, 80);
+    ctx.font = '600 16px "Be Vietnam Pro", Arial, sans-serif';
+    const rangeTxt = drawRows.length ? `Dòng ${startIdx + 1}–${startIdx + drawRows.length}/${allRows.length}` : '0 dòng';
+    ctx.fillText(`Đợt: ${dcState.activeBatch.title}  •  ${rangeTxt}  •  ${fmtFullDateVN(Date.now())}`, 32, 80);
 
-    // KPI Cards
     const pct = dcState.counts.total > 0 ? ((dcState.counts.displayed * 100) / dcState.counts.total).toFixed(1) : '0.0';
     const kpis = [
       { label: 'TỔNG MÃ', val: String(dcState.counts.total), color: '#1E293B' },
@@ -799,20 +801,18 @@
       ctx.fillText(k.val, x + 14, 164);
     });
 
-    // Table header
     const ty = headerH;
     ctx.fillStyle = '#1E3A8A';
     ctx.fillRect(24, ty, W - 48, tableHeadH);
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '700 15px "Be Vietnam Pro", Arial, sans-serif';
     ctx.fillText('#', 38, ty + 27);
-    ctx.fillText('Mã SP', 86, ty + 27);
-    ctx.fillText('Tên sản phẩm', 250, ty + 27);
+    ctx.fillText('Mã SP', 92, ty + 27);
+    ctx.fillText('Tên sản phẩm', 256, ty + 27);
     ctx.fillText('SL', 775, ty + 27);
     ctx.fillText('Trạng thái', 835, ty + 27);
     ctx.fillText('Người quét', 965, ty + 27);
 
-    // Rows
     if (!drawRows.length) {
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(24, ty + tableHeadH, W - 48, rowH);
@@ -832,14 +832,14 @@
 
         ctx.fillStyle = '#475569';
         ctx.font = '600 14px "Be Vietnam Pro", Arial, sans-serif';
-        ctx.fillText(String(idx + 1), 38, y + 24);
+        ctx.fillText(String(startIdx + idx + 1), 38, y + 24);
 
         ctx.fillStyle = '#0F172A';
         ctx.font = '700 14px monospace';
-        ctx.fillText(it.code, 86, y + 24);
+        ctx.fillText(it.code, 92, y + 24);
 
         ctx.font = '600 14px "Be Vietnam Pro", Arial, sans-serif';
-        ctx.fillText(truncateCanvasText(ctx, it.name, 505), 250, y + 24);
+        ctx.fillText(truncateCanvasText(ctx, it.name, 500), 256, y + 24);
 
         ctx.fillText(String(it.qty || 1), 778, y + 24);
 
@@ -853,45 +853,118 @@
       });
     }
 
-    // Footer
-    const fy = H - footerH + 26;
-    if (extraCount > 0) {
-      ctx.fillStyle = '#B45309';
-      ctx.font = '700 14px "Be Vietnam Pro", Arial, sans-serif';
-      ctx.fillText(`* Hiển thị ${drawRows.length}/${rows.length} dòng đầu tiên. Vui lòng chọn "Xuất Excel" để xem đủ toàn bộ ${rows.length} mã.`, 32, fy);
-      ctx.fillStyle = '#64748B';
-      ctx.font = '600 13px "Be Vietnam Pro", Arial, sans-serif';
-      ctx.fillText('DMX275 • Hệ thống Kiểm tra Hàng trưng bày QR', 32, fy + 26);
-    } else {
-      ctx.fillStyle = '#64748B';
-      ctx.font = '600 13px "Be Vietnam Pro", Arial, sans-serif';
-      ctx.fillText(`Tổng cộng ${rows.length} mã trong ảnh này  •  DMX275 Kiểm tra Hàng trưng bày QR`, 32, fy + 6);
-    }
+    const fy = H - 22;
+    ctx.fillStyle = '#64748B';
+    ctx.font = '600 13px "Be Vietnam Pro", Arial, sans-serif';
+    ctx.fillText(`Trang ${safePage}/${totalPages}  •  Hiển thị ${drawRows.length}/${allRows.length} mã  •  DMX275 Kiểm tra Hàng trưng bày QR`, 32, fy);
 
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-    if (!blob) {
-      showToast('Không tạo được ảnh PNG.', true);
-      return;
-    }
-    const fname = `TrungBay_${kind}_${Date.now()}.png`;
-    const file = new File([blob], fname, { type: 'image/png' });
+    const kindName = kind === 'missing' ? 'ChuaTB' : kind === 'displayed' ? 'DaTB' : 'TongHop';
+    const filename = totalPages > 1
+      ? `TrungBay_${kindName}_Trang${safePage}-${totalPages}.png`
+      : `TrungBay_${kindName}.png`;
+    return { blob, filename, totalPages, safePage, totalRows: allRows.length };
+  }
 
-    // Trigger download
+  function triggerBlobDownload(blob, filename) {
     const a = document.createElement('a');
     const objUrl = URL.createObjectURL(blob);
     a.href = objUrl;
-    a.download = fname;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(objUrl), 3000);
+  }
 
-    // Also offer mobile share hint
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      showToast(`🖼️ Đã xuất ảnh (${drawRows.length}/${rows.length} mã)!`);
-    } else {
-      showToast(`🖼️ Đã tải ảnh: ${fname}`);
+  async function refreshImageExportModalPreview() {
+    const res = await renderCategoryImageBlob(dcState.imgExportKind, dcState.imgCurrentPage, dcState.imgRowsPerPage);
+    if (!res.blob) {
+      showToast('Không tạo được ảnh PNG.', true);
+      return;
     }
+    dcState.imgCurrentBlob = res.blob;
+    dcState.imgCurrentFilename = res.filename;
+    dcState.imgCurrentPage = res.safePage;
+
+    const imgEl = $('dc-img-exp-preview');
+    if (imgEl) {
+      if (imgEl.dataset.objUrl) URL.revokeObjectURL(imgEl.dataset.objUrl);
+      const nextUrl = URL.createObjectURL(res.blob);
+      imgEl.dataset.objUrl = nextUrl;
+      imgEl.src = nextUrl;
+    }
+
+    const titleMap = { missing: '🖼️ Ảnh Chưa trưng bày', displayed: '🖼️ Ảnh Đã trưng bày', all: '🖼️ Ảnh Tổng hợp' };
+    if ($('dc-img-exp-title')) $('dc-img-exp-title').textContent = titleMap[dcState.imgExportKind] || '🖼️ Xuất ảnh PNG';
+    if ($('dc-img-exp-meta')) {
+      $('dc-img-exp-meta').textContent = `Tổng ${res.totalRows} mã • ${dcState.imgRowsPerPage} dòng/ảnh → ${res.totalPages} ảnh`;
+    }
+    if ($('dc-img-page-label')) $('dc-img-page-label').textContent = `Ảnh ${res.safePage} / ${res.totalPages}`;
+    if ($('btn-dc-img-prev')) $('btn-dc-img-prev').disabled = res.safePage <= 1;
+    if ($('btn-dc-img-next')) $('btn-dc-img-next').disabled = res.safePage >= res.totalPages;
+
+    const dlAllBtn = $('btn-dc-img-dl-all');
+    if (dlAllBtn) {
+      dlAllBtn.classList.toggle('hidden', res.totalPages <= 1);
+      dlAllBtn.textContent = `📦 Tải tất cả (${res.totalPages} ảnh)`;
+    }
+  }
+
+  async function openImageExportModal(kind) {
+    if (!dcState.activeBatch) {
+      showToast('Chưa có dữ liệu để xuất ảnh.', true);
+      return;
+    }
+    dcState.imgExportKind = kind;
+    dcState.imgRowsPerPage = Number($('dc-img-rows-select')?.value || 50);
+    dcState.imgCurrentPage = 1;
+    if ($('dc-modal-rows-select')) $('dc-modal-rows-select').value = String(dcState.imgRowsPerPage);
+    $('dc-img-export-modal')?.classList.remove('hidden');
+    await refreshImageExportModalPreview();
+  }
+
+  function closeImageExportModal() {
+    $('dc-img-export-modal')?.classList.add('hidden');
+  }
+
+  async function downloadAllExportImages() {
+    const allRows = getExportRowsByKind(dcState.imgExportKind);
+    const totalPages = Math.max(1, Math.ceil(allRows.length / dcState.imgRowsPerPage));
+    const btn = $('btn-dc-img-dl-all');
+    if (btn) { btn.disabled = true; btn.textContent = `⏳ Đang xuất 0/${totalPages}...`; }
+    try {
+      for (let p = 1; p <= totalPages; p++) {
+        if (btn) btn.textContent = `⏳ Đang xuất ${p}/${totalPages}...`;
+        const res = await renderCategoryImageBlob(dcState.imgExportKind, p, dcState.imgRowsPerPage);
+        if (res.blob) {
+          triggerBlobDownload(res.blob, res.filename);
+          await new Promise((r) => setTimeout(r, 380));
+        }
+      }
+      showToast(`📦 Đã tải xong ${totalPages} ảnh PNG!`);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = `📦 Tải tất cả (${totalPages} ảnh)`;
+      }
+    }
+  }
+
+  async function shareCurrentExportImage() {
+    if (!dcState.imgCurrentBlob) return;
+    const file = new File([dcState.imgCurrentBlob], dcState.imgCurrentFilename || 'TrungBay.png', { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: dcState.imgCurrentFilename });
+        return;
+      } catch {
+        // User cancelled share
+        return;
+      }
+    }
+    triggerBlobDownload(dcState.imgCurrentBlob, dcState.imgCurrentFilename);
+    showToast(`💾 Đã tải ảnh: ${dcState.imgCurrentFilename}`);
   }
 
   /* ==================== RENDER UI ==================== */
@@ -1140,10 +1213,40 @@
     $('btn-dc-exp-xlsx-displayed')?.addEventListener('click', () => exportExcel('displayed'));
     $('btn-dc-exp-xlsx-history')?.addEventListener('click', () => exportExcel('history'));
 
-    // Export PNG buttons
-    $('btn-dc-exp-img-missing')?.addEventListener('click', () => exportCategoryImage('missing'));
-    $('btn-dc-exp-img-displayed')?.addEventListener('click', () => exportCategoryImage('displayed'));
-    $('btn-dc-exp-img-all')?.addEventListener('click', () => exportCategoryImage('all'));
+    // Export PNG buttons (open paginated preview modal with selectable rows/image)
+    $('btn-dc-exp-img-missing')?.addEventListener('click', () => openImageExportModal('missing'));
+    $('btn-dc-exp-img-displayed')?.addEventListener('click', () => openImageExportModal('displayed'));
+    $('btn-dc-exp-img-all')?.addEventListener('click', () => openImageExportModal('all'));
+
+    $('dc-img-rows-select')?.addEventListener('change', (e) => {
+      dcState.imgRowsPerPage = Number(e.target.value || 50);
+    });
+    $('dc-modal-rows-select')?.addEventListener('change', async (e) => {
+      dcState.imgRowsPerPage = Number(e.target.value || 50);
+      if ($('dc-img-rows-select')) $('dc-img-rows-select').value = String(dcState.imgRowsPerPage);
+      dcState.imgCurrentPage = 1;
+      await refreshImageExportModalPreview();
+    });
+    $('btn-dc-img-prev')?.addEventListener('click', async () => {
+      if (dcState.imgCurrentPage > 1) {
+        dcState.imgCurrentPage -= 1;
+        await refreshImageExportModalPreview();
+      }
+    });
+    $('btn-dc-img-next')?.addEventListener('click', async () => {
+      dcState.imgCurrentPage += 1;
+      await refreshImageExportModalPreview();
+    });
+    $('btn-dc-img-dl-one')?.addEventListener('click', () => {
+      if (dcState.imgCurrentBlob) {
+        triggerBlobDownload(dcState.imgCurrentBlob, dcState.imgCurrentFilename);
+        showToast(`💾 Đã tải ${dcState.imgCurrentFilename}`);
+      }
+    });
+    $('btn-dc-img-dl-all')?.addEventListener('click', downloadAllExportImages);
+    $('btn-dc-img-share')?.addEventListener('click', shareCurrentExportImage);
+    $('btn-dc-img-exp-close')?.addEventListener('click', closeImageExportModal);
+    $('dc-img-export-backdrop')?.addEventListener('click', closeImageExportModal);
 
     // Admin actions
     $('btn-dc-reset-scans')?.addEventListener('click', async () => {
