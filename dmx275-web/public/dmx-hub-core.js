@@ -2138,11 +2138,19 @@
         });
       }
 
+      const staffRankData = computeEmployeeRanking(duLieu, caiDat, { realtime: isRT, sortBy: 'dt_desc' });
+      const staffRankRows = Array.isArray(staffRankData?.rows) ? staffRankData.rows : [];
+      const nvSplitTwo = staffRankRows.length > 8;
+      const nvMaxRows = nvSplitTwo ? Math.ceil(staffRankRows.length / 2) : staffRankRows.length;
+      const nvHeadH = 54;
+      const nvRowH = 38;
+      const nvBlockH = staffRankRows.length > 0 ? nvHeadH + nvMaxRows * nvRowH + 10 : 0;
+
       const bannerH = 112;
       const kpiBlockH = 244; // 122 + 10 + 112 (CumChiSoChinhView cỡ lớn!)
       const tableH = tblHeadH + bodyRowsH;
       const footerH = 38;
-      const H = bannerH + 14 + kpiBlockH + 14 + tableH + footerH;
+      const H = bannerH + 14 + kpiBlockH + 14 + tableH + (nvBlockH > 0 ? 16 + nvBlockH : 0) + footerH;
 
       const canvas = document.createElement('canvas');
       canvas.width = W * 2;
@@ -2355,6 +2363,84 @@
       ctx.strokeStyle = '#D8E0ED';
       ctx.lineWidth = 1.2;
       ctx.stroke();
+
+      // 4. Bảng Xếp Hạng Doanh Thu Nhân Viên (<= 8 NV: 1 bảng; > 8 NV: 2 bảng đặt cạnh nhau)
+      if (staffRankRows.length > 0 && nvBlockH > 0) {
+        const nvTopY = y + tableH + 16;
+        const tongDTDuong = staffRankRows.reduce((s, r) => s + Math.max(0, num(r.dtQD)), 0);
+        const maxDT = staffRankRows.reduce((m, r) => Math.max(m, num(r.dtQD)), 0);
+        const nvGap = 14;
+        const nvCards = nvSplitTwo
+          ? (() => {
+              const mid = Math.ceil(staffRankRows.length / 2);
+              return [
+                { title: `DOANH THU NHÂN VIÊN (1–${mid})`, startRank: 1, list: staffRankRows.slice(0, mid) },
+                { title: `DOANH THU NHÂN VIÊN (${mid + 1}–${staffRankRows.length})`, startRank: mid + 1, list: staffRankRows.slice(mid) },
+              ];
+            })()
+          : [{ title: 'DOANH THU NHÂN VIÊN', startRank: 1, list: staffRankRows }];
+        const nvCardW = nvSplitTwo ? (CW - nvGap) / 2 : CW;
+        const nvPadX = 16;
+        const nvInnerW = nvCardW - nvPadX * 2;
+        const fmtShare1 = (v) => `${num(v).toFixed(1).replace('.', ',')}%`;
+
+        nvCards.forEach((card, cIdx) => {
+          const cx = PAD + cIdx * (nvCardW + nvGap);
+          roundRect(ctx, cx, nvTopY, nvCardW, nvBlockH, 12);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fill();
+          ctx.strokeStyle = '#D8E1EE';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#12357B';
+          ctx.font = `800 ${nvSplitTwo ? 15.5 : 17}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+          ctx.fillText(card.title, cx + nvPadX, nvTopY + 25);
+
+          ctx.fillStyle = '#64748B';
+          ctx.font = '600 11.5px system-ui, -apple-system, "Segoe UI", sans-serif';
+          ctx.fillText('DT QĐ (triệu) · % tỉ trọng · SL', cx + nvPadX, nvTopY + 43);
+
+          card.list.forEach((r, idx) => {
+            const rank = card.startRank + idx;
+            const rowY = nvTopY + nvHeadH + idx * nvRowH;
+            const dtVal = num(r.dtQD);
+            const slVal = num(r.soLuong);
+            const sharePct = tongDTDuong > 0.0001 ? (Math.max(0, dtVal) / tongDTDuong) * 100 : 0;
+            const barRatio = maxDT > 0.0001 ? Math.max(0, Math.min(1, dtVal / maxDT)) : 0;
+
+            const rightTxt = `${fmtNum(dtVal)} · ${fmtShare1(sharePct)} · SL ${fmtNum(slVal)}`;
+            ctx.font = '800 12.5px system-ui, -apple-system, "Segoe UI", sans-serif';
+            const rightW = ctx.measureText(rightTxt).width;
+            ctx.textAlign = 'right';
+            ctx.fillStyle = '#16479C';
+            ctx.fillText(rightTxt, cx + nvCardW - nvPadX, rowY + 15);
+
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#0F172A';
+            ctx.font = '700 13px system-ui, -apple-system, "Segoe UI", sans-serif';
+            const maxLeftW = Math.max(80, nvInnerW - rightW - 10);
+            let leftTxt = `${rank}. ${String(r.hoTen || r.maNV || '').trim()}`;
+            while (leftTxt.length > 6 && ctx.measureText(leftTxt).width > maxLeftW) {
+              leftTxt = `${leftTxt.slice(0, -2)}…`;
+            }
+            ctx.fillText(leftTxt, cx + nvPadX, rowY + 15);
+
+            const barY = rowY + 23;
+            const barH = 7.5;
+            roundRect(ctx, cx + nvPadX, barY, nvInnerW, barH, 3.75);
+            ctx.fillStyle = '#E2E8F0';
+            ctx.fill();
+            if (barRatio > 0.0001) {
+              const fillW = Math.max(8, Math.round(nvInnerW * barRatio));
+              roundRect(ctx, cx + nvPadX, barY, fillW, barH, 3.75);
+              ctx.fillStyle = '#2563EB';
+              ctx.fill();
+            }
+          });
+        });
+      }
 
       // Footer tên siêu thị giống App iOS
       ctx.fillStyle = '#0F3073';

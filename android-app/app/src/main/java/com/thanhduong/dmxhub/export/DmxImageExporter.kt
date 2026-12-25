@@ -91,6 +91,7 @@ object DmxImageExporter {
         realtime: Boolean,
         overview: RevenueOverview,
         board: CompetitionBoardResult,
+        employees: List<EmployeeRankRow> = emptyList(),
     ): Uri? {
         val width = 1080
         val pad = 32f
@@ -100,7 +101,18 @@ object DmxImageExporter {
         val rowH = 74f
         val footerH = 58f
         val rows = board.rows
-        val totalH = (headerH + kpiH + tableHeadH + max(1, rows.size) * (rowH + 6f) + footerH + 40f).toInt()
+        val sortedEmployees = employees.sortedWith(
+            compareByDescending<EmployeeRankRow> { it.dtQD }
+                .thenByDescending { it.soMonDat }
+                .thenBy { it.hoTen.lowercase() }
+        )
+        val nvSplitTwo = sortedEmployees.size > 8
+        val nvMaxRows = if (nvSplitTwo) (sortedEmployees.size + 1) / 2 else sortedEmployees.size
+        val nvHeadH = 76f
+        val nvRowH = 54f
+        val nvBlockH = if (sortedEmployees.isNotEmpty()) nvHeadH + nvMaxRows * nvRowH + 16f else 0f
+        val nvGapTop = if (nvBlockH > 0f) 20f else 0f
+        val totalH = (headerH + kpiH + tableHeadH + max(1, rows.size) * (rowH + 6f) + nvGapTop + nvBlockH + footerH + 40f).toInt()
 
         val bmp = Bitmap.createBitmap(width, totalH, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -234,6 +246,88 @@ object DmxImageExporter {
 
             pText.textAlign = Paint.Align.LEFT
             y += rowH + 6f
+        }
+
+        // Employee Revenue Ranking card(s): 1 card if <= 8 NV, 2 side-by-side cards if > 8 NV
+        if (sortedEmployees.isNotEmpty() && nvBlockH > 0f) {
+            val nvTopY = y + nvGapTop
+            val contentW = width - pad * 2f
+            val cardGap = 16f
+            val cardW = if (nvSplitTwo) (contentW - cardGap) / 2f else contentW
+            val tongDTDuong = sortedEmployees.sumOf { max(0.0, it.dtQD) }
+            val maxDT = sortedEmployees.maxOfOrNull { it.dtQD } ?: 0.0
+            val cardSpecs = if (nvSplitTwo) {
+                val mid = (sortedEmployees.size + 1) / 2
+                listOf(
+                    Triple("DOANH THU NHÂN VIÊN (1–$mid)", 1, sortedEmployees.take(mid)),
+                    Triple("DOANH THU NHÂN VIÊN (${mid + 1}–${sortedEmployees.size})", mid + 1, sortedEmployees.drop(mid)),
+                )
+            } else {
+                listOf(Triple("DOANH THU NHÂN VIÊN", 1, sortedEmployees))
+            }
+
+            val pStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 2f
+                color = Color.parseColor("#D8E1EE")
+            }
+            val cardPadX = if (nvSplitTwo) 18f else 24f
+            val innerW = cardW - cardPadX * 2f
+
+            cardSpecs.forEachIndexed { cIdx, (cardTitle, startRank, list) ->
+                val cx = pad + cIdx * (cardW + cardGap)
+                val rect = RectF(cx, nvTopY, cx + cardW, nvTopY + nvBlockH)
+                pFill.color = Color.WHITE
+                c.drawRoundRect(rect, 16f, 16f, pFill)
+                c.drawRoundRect(rect, 16f, 16f, pStroke)
+
+                pText.textAlign = Paint.Align.LEFT
+                pText.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                pText.textSize = if (nvSplitTwo) 22f else 26f
+                pText.color = Color.parseColor("#12357B")
+                c.drawText(cardTitle, cx + cardPadX, nvTopY + 34f, pText)
+
+                pText.typeface = Typeface.DEFAULT
+                pText.textSize = 17f
+                pText.color = Color.parseColor("#64748B")
+                c.drawText("DT QĐ (triệu) · % tỉ trọng · SL", cx + cardPadX, nvTopY + 58f, pText)
+
+                list.forEachIndexed { idx, emp ->
+                    val rank = startRank + idx
+                    val ry = nvTopY + nvHeadH + idx * nvRowH
+                    val sharePct = if (tongDTDuong > 0.0001) (max(0.0, emp.dtQD) / tongDTDuong) * 100.0 else 0.0
+                    val barRatio = if (maxDT > 0.0001) min(1.0, max(0.0, emp.dtQD / maxDT)).toFloat() else 0f
+                    val shareStr = String.format(java.util.Locale.US, "%.1f%%", sharePct).replace('.', ',')
+                    val valTxt = "${DmxCalculator.fmtNum(emp.dtQD)} · $shareStr · SL ${DmxCalculator.fmtNum(emp.soLuong)}"
+
+                    pText.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    pText.textSize = if (nvSplitTwo) 17.5f else 19.5f
+                    val valW = pText.measureText(valTxt)
+                    pText.textAlign = Paint.Align.RIGHT
+                    pText.color = Color.parseColor("#16479C")
+                    c.drawText(valTxt, cx + cardW - cardPadX, ry + 22f, pText)
+
+                    pText.textAlign = Paint.Align.LEFT
+                    pText.color = Color.parseColor("#0F172A")
+                    pText.textSize = if (nvSplitTwo) 18f else 20f
+                    val maxNameW = max(80f, innerW - valW - 12f)
+                    var leftTxt = "$rank. ${emp.hoTen.ifBlank { emp.maNV }}"
+                    while (leftTxt.length > 6 && pText.measureText(leftTxt) > maxNameW) {
+                        leftTxt = leftTxt.dropLast(2) + "…"
+                    }
+                    c.drawText(leftTxt, cx + cardPadX, ry + 22f, pText)
+
+                    val barTop = ry + 33f
+                    val barH = 10f
+                    pFill.color = Color.parseColor("#E2E8F0")
+                    c.drawRoundRect(RectF(cx + cardPadX, barTop, cx + cardPadX + innerW, barTop + barH), 5f, 5f, pFill)
+                    if (barRatio > 0.0001f) {
+                        val fillW = max(10f, innerW * barRatio)
+                        pFill.color = Color.parseColor("#2563EB")
+                        c.drawRoundRect(RectF(cx + cardPadX, barTop, cx + cardPadX + fillW, barTop + barH), 5f, 5f, pFill)
+                    }
+                }
+            }
         }
 
         // Footer with Store Name

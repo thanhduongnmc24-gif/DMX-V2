@@ -1411,6 +1411,83 @@ function fmtSignedDiff(v) {
   return `-${fmtNum(Math.abs(n))}`;
 }
 
+function fmtSharePctVN(v) {
+  const n = num(v);
+  return `${n.toFixed(1).replace(".", ",")}%`;
+}
+
+/**
+ * Khối Bảng Xếp Hạng Doanh Thu Nhân Viên (mẫu card trắng + thanh tiến độ xanh dương)
+ * nhúng trực tiếp vào ảnh Xuất Thi đua Lũy kế & Realtime.
+ * - <= 8 NV: hiển thị 1 bảng rộng trọn khung.
+ * - > 8 NV: tự động chia 2 bảng đặt cạnh nhau để ảnh gọn đẹp, dễ đọc.
+ */
+function drawEmployeeRevenueRankSection({ x, y, w, dataset, realtime = false }) {
+  const rankData = buildEmployeeRankingData(dataset, { realtime });
+  const rows = Array.isArray(rankData?.rows) ? rankData.rows : [];
+  if (rows.length === 0) return { svg: "", height: 0 };
+
+  const tongDTDuong = rows.reduce((s, r) => s + Math.max(0, num(r.dtQD)), 0);
+  const maxDT = rows.reduce((m, r) => Math.max(m, num(r.dtQD)), 0);
+
+  const splitTwo = rows.length > 8;
+  const gap = 14;
+  const cards = splitTwo
+    ? (() => {
+        const mid = Math.ceil(rows.length / 2);
+        return [
+          { title: `DOANH THU NHÂN VIÊN (1–${mid})`, startRank: 1, list: rows.slice(0, mid) },
+          { title: `DOANH THU NHÂN VIÊN (${mid + 1}–${rows.length})`, startRank: mid + 1, list: rows.slice(mid) },
+        ];
+      })()
+    : [{ title: "DOANH THU NHÂN VIÊN", startRank: 1, list: rows }];
+
+  const cardW = splitTwo ? (w - gap) / 2 : w;
+  const maxRows = Math.max(...cards.map((c) => c.list.length));
+  const padX = 16;
+  const headH = 54;
+  const rowH = 38;
+  const cardH = headH + maxRows * rowH + 10;
+  const innerW = cardW - padX * 2;
+  const nameFont = splitTwo && cardW < 420 ? 12 : 13;
+  const valFont = splitTwo && cardW < 420 ? 11.5 : 12.5;
+  const maxNameChars = splitTwo
+    ? Math.max(16, Math.floor((innerW - 148) / (nameFont * 0.56)))
+    : Math.max(28, Math.floor((innerW - 190) / (nameFont * 0.56)));
+
+  let svg = "";
+  cards.forEach((card, cIdx) => {
+    const cx = x + cIdx * (cardW + gap);
+    svg += `<rect x="${cx}" y="${y}" width="${cardW}" height="${cardH}" rx="12" fill="#FFFFFF" stroke="#D8E1EE" stroke-width="1.2"/>`;
+    svg += `<text x="${cx + padX}" y="${y + 25}" font-size="${splitTwo ? 15.5 : 17}" font-weight="800" fill="#12357B">${esc(card.title)}</text>`;
+    svg += `<text x="${cx + padX}" y="${y + 43}" font-size="11.5" font-weight="600" fill="#64748B">DT QĐ (triệu) · % tỉ trọng · SL</text>`;
+
+    card.list.forEach((r, idx) => {
+      const rank = card.startRank + idx;
+      const ry = y + headH + idx * rowH;
+      const dtVal = num(r.dtQD);
+      const slVal = num(r.soLuong);
+      const sharePct = tongDTDuong > 0.0001 ? (Math.max(0, dtVal) / tongDTDuong) * 100 : 0;
+      const barRatio = maxDT > 0.0001 ? Math.max(0, Math.min(1, dtVal / maxDT)) : 0;
+      const leftLabel = `${rank}. ${trunc(r.hoTen || r.maNV, maxNameChars)}`;
+      const rightLabel = `${fmtNum(dtVal)} · ${fmtSharePctVN(sharePct)} · SL ${fmtNum(slVal)}`;
+
+      svg += `<text x="${cx + padX}" y="${ry + 15}" font-size="${nameFont}" font-weight="700" fill="#0F172A">${esc(leftLabel)}</text>`;
+      svg += `<text x="${cx + cardW - padX}" y="${ry + 15}" text-anchor="end" font-size="${valFont}" font-weight="800" fill="#16479C">${esc(rightLabel)}</text>`;
+
+      const barY = ry + 23;
+      const barH = 7.5;
+      svg += `<rect x="${cx + padX}" y="${barY}" width="${innerW}" height="${barH}" rx="3.75" fill="#E2E8F0"/>`;
+      if (barRatio > 0.0001) {
+        const fillW = Math.max(8, Math.round(innerW * barRatio));
+        svg += `<rect x="${cx + padX}" y="${barY}" width="${fillW}" height="${barH}" rx="3.75" fill="#2563EB"/>`;
+      }
+    });
+  });
+
+  return { svg, height: cardH };
+}
+
 function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }, fontFamily) {
   const W = 980;
   const PAD = 18;
@@ -1629,7 +1706,15 @@ function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }
 
   body += `</g>`;
   body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${tableH}" rx="10" fill="none" stroke="#D8E0ED" stroke-width="1.2"/>`;
-  y += tableH + 22;
+  y += tableH + 16;
+
+  const nvRank = drawEmployeeRevenueRankSection({ x: PAD, y, w: CW, dataset, realtime });
+  if (nvRank.height > 0) {
+    body += nvRank.svg;
+    y += nvRank.height + 18;
+  } else {
+    y += 6;
+  }
 
   if (dataset.donVi) {
     body += `<text x="${W / 2}" y="${y}" text-anchor="middle" font-size="14" font-weight="800" fill="#0F3073">${esc(dataset.donVi)}</text>`;
@@ -1875,7 +1960,15 @@ function renderThiDuaBang8Cot(dataset, items, groups, { realtime, duKien }, font
 
   body += `</g>`;
   body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${tableH}" rx="9" fill="none" stroke="#CBD5E1" stroke-width="1.2"/>`;
-  y += tableH + 20;
+  y += tableH + 16;
+
+  const nvRank = drawEmployeeRevenueRankSection({ x: PAD, y, w: CW, dataset, realtime });
+  if (nvRank.height > 0) {
+    body += nvRank.svg;
+    y += nvRank.height + 18;
+  } else {
+    y += 4;
+  }
 
   if (dataset.donVi) {
     body += `<text x="${W / 2}" y="${y}" text-anchor="middle" font-size="13.5" font-weight="800" fill="#0F3073">${esc(dataset.donVi)}</text>`;
@@ -2089,7 +2182,14 @@ function renderThiDuaTheGon(dataset, items, groups, { realtime, duKien }, fontFa
     });
   }
 
-  y += 10;
+  const nvRank = drawEmployeeRevenueRankSection({ x: PAD, y: y + 4, w: CW, dataset, realtime });
+  if (nvRank.height > 0) {
+    body += nvRank.svg;
+    y += nvRank.height + 22;
+  } else {
+    y += 10;
+  }
+
   if (dataset.donVi) {
     body += `<text x="${W / 2}" y="${y}" text-anchor="middle" font-size="13.5" font-weight="800" fill="#0F3073">${esc(dataset.donVi)}</text>`;
     y += 14;

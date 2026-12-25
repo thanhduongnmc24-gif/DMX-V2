@@ -1221,6 +1221,7 @@ class DmxViewModel(application: Application) : AndroidViewModel(application) {
                     realtime = st.effectiveRealtime,
                     overview = st.revenueOverview,
                     board = st.competitionBoard,
+                    employees = st.employeeRanking.rows,
                 )
             }
             if (uri != null) {

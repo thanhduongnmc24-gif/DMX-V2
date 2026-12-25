@@ -1311,6 +1311,133 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         return khung
     }
 
+    /// Tạo khối Bảng Xếp Hạng Doanh Thu Nhân Viên (mẫu thẻ trắng + thanh tiến độ xanh dương)
+    /// để gắn vào ảnh xuất Thi đua Lũy kế & Realtime.
+    /// - Nếu <= 8 nhân viên: hiển thị 1 bảng rộng trọn khung.
+    /// - Nếu > 8 nhân viên: tự động tách thành 2 bảng đặt cạnh nhau.
+    private func taoKhoiXepHangNhanVienXuatAnh(
+        ngay: Date,
+        cheDo: LoaiCheDoDoanhThu,
+        rong: CGFloat
+    ) -> (view: UIView, chieuCao: CGFloat)? {
+        let dsNV = KhoDuLieu.dungChung.tongHopNhanVien(den: ngay, sapXep: .doanhThuQD, cheDo: cheDo)
+        guard !dsNV.isEmpty else { return nil }
+
+        let tongDTDuong = dsNV.reduce(0.0) { $0 + max(0.0, $1.doanhThuQD) }
+        let maxDT = dsNV.reduce(0.0) { max($0, $1.doanhThuQD) }
+
+        let tach2Bang = dsNV.count > 8
+        let gap: CGFloat = 12
+        let nhomThe: [(tieuDe: String, hangBatDau: Int, ds: [TongHopNhanVien])]
+        if tach2Bang {
+            let mid = Int(ceil(Double(dsNV.count) / 2.0))
+            nhomThe = [
+                ("DOANH THU NHÂN VIÊN (1–\(mid))", 1, Array(dsNV.prefix(mid))),
+                ("DOANH THU NHÂN VIÊN (\(mid + 1)–\(dsNV.count))", mid + 1, Array(dsNV.dropFirst(mid)))
+            ]
+        } else {
+            nhomThe = [("DOANH THU NHÂN VIÊN", 1, dsNV)]
+        }
+
+        let rongThe: CGFloat = tach2Bang ? (rong - gap) / 2.0 : rong
+        let soDongMax = nhomThe.map(\.ds.count).max() ?? 0
+        let padX: CGFloat = tach2Bang ? 12 : 16
+        let caoHeaderThe: CGFloat = 50
+        let caoDong: CGFloat = 36
+        let caoThe: CGFloat = caoHeaderThe + CGFloat(soDongMax) * caoDong + 10
+        let rongBenTrong = rongThe - padX * 2
+
+        let mauTieuDe = UIColor(red: 0.07, green: 0.21, blue: 0.48, alpha: 1.0)
+        let mauPhu = UIColor(red: 0.39, green: 0.45, blue: 0.55, alpha: 1.0)
+        let mauTen = UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1.0)
+        let mauSo = UIColor(red: 0.09, green: 0.28, blue: 0.61, alpha: 1.0)
+        let mauVien = UIColor(red: 0.85, green: 0.88, blue: 0.93, alpha: 1.0)
+        let mauNenThanh = UIColor(red: 0.89, green: 0.91, blue: 0.94, alpha: 1.0)
+        let mauThanhXanh = UIColor(red: 0.15, green: 0.39, blue: 0.92, alpha: 1.0)
+
+        let fontTieuDe = UIFont.systemFont(ofSize: tach2Bang ? 14.0 : 16.0, weight: .heavy)
+        let fontPhu = UIFont.systemFont(ofSize: 11.0, weight: .semibold)
+        let fontTen = UIFont.systemFont(ofSize: tach2Bang ? 11.5 : 12.5, weight: .bold)
+        let fontSo = UIFont.monospacedDigitSystemFont(ofSize: tach2Bang ? 11.0 : 12.0, weight: .bold)
+
+        let khungTong = UIView(frame: CGRect(x: 0, y: 0, width: rong, height: caoThe))
+        khungTong.backgroundColor = .clear
+        khungTong.overrideUserInterfaceStyle = .light
+
+        for (cIdx, theInfo) in nhomThe.enumerated() {
+            let xThe = CGFloat(cIdx) * (rongThe + gap)
+            let the = UIView(frame: CGRect(x: xThe, y: 0, width: rongThe, height: caoThe))
+            the.backgroundColor = .white
+            the.layer.cornerRadius = 12
+            the.layer.borderWidth = 1.1
+            the.layer.borderColor = mauVien.cgColor
+            the.clipsToBounds = true
+
+            let lbTieuDe = UILabel(frame: CGRect(x: padX, y: 10, width: rongBenTrong, height: 20))
+            lbTieuDe.text = theInfo.tieuDe
+            lbTieuDe.font = fontTieuDe
+            lbTieuDe.textColor = mauTieuDe
+            lbTieuDe.adjustsFontSizeToFitWidth = true
+            lbTieuDe.minimumScaleFactor = 0.82
+            the.addSubview(lbTieuDe)
+
+            let lbPhu = UILabel(frame: CGRect(x: padX, y: 31, width: rongBenTrong, height: 15))
+            lbPhu.text = "DT QĐ (triệu) · % tỉ trọng · SL"
+            lbPhu.font = fontPhu
+            lbPhu.textColor = mauPhu
+            the.addSubview(lbPhu)
+
+            for (idx, nv) in theInfo.ds.enumerated() {
+                let hang = theInfo.hangBatDau + idx
+                let yDong = caoHeaderThe + CGFloat(idx) * caoDong
+                let dtVal = nv.doanhThuQD
+                let slVal = nv.soLuongDon
+                let tyTrong = tongDTDuong > 0.0001 ? (max(0.0, dtVal) / tongDTDuong) * 100.0 : 0.0
+                let tyLeThanh = maxDT > 0.0001 ? min(1.0, max(0.0, dtVal / maxDT)) : 0.0
+                let tyTrongStr = String(format: "%.1f%%", tyTrong).replacingOccurrences(of: ".", with: ",")
+                let chuSo = "\(dtVal.chuoiSoVN) · \(tyTrongStr) · SL \(slVal.chuoiSoVN)"
+
+                let rongSoRaw = ceil((chuSo as NSString).size(withAttributes: [.font: fontSo]).width) + 4
+                let rongSo = min(rongSoRaw, rongBenTrong * 0.52)
+                let rongTen = max(60, rongBenTrong - rongSo - 6)
+
+                let lbTen = UILabel(frame: CGRect(x: padX, y: yDong + 2, width: rongTen, height: 17))
+                lbTen.text = "\(hang). \(nv.nhanVien.hoTen)"
+                lbTen.font = fontTen
+                lbTen.textColor = mauTen
+                lbTen.lineBreakMode = .byTruncatingTail
+                the.addSubview(lbTen)
+
+                let lbSo = UILabel(frame: CGRect(x: rongThe - padX - rongSo, y: yDong + 2, width: rongSo, height: 17))
+                lbSo.text = chuSo
+                lbSo.font = fontSo
+                lbSo.textColor = mauSo
+                lbSo.textAlignment = .right
+                lbSo.adjustsFontSizeToFitWidth = true
+                lbSo.minimumScaleFactor = 0.78
+                the.addSubview(lbSo)
+
+                let nenThanh = UIView(frame: CGRect(x: padX, y: yDong + 22, width: rongBenTrong, height: 7))
+                nenThanh.backgroundColor = mauNenThanh
+                nenThanh.layer.cornerRadius = 3.5
+                nenThanh.clipsToBounds = true
+                the.addSubview(nenThanh)
+
+                if tyLeThanh > 0.0001 {
+                    let wFill = max(7, round(rongBenTrong * CGFloat(tyLeThanh)))
+                    let thanhFill = UIView(frame: CGRect(x: 0, y: 0, width: wFill, height: 7))
+                    thanhFill.backgroundColor = mauThanhXanh
+                    thanhFill.layer.cornerRadius = 3.5
+                    nenThanh.addSubview(thanhFill)
+                }
+            }
+
+            khungTong.addSubview(the)
+        }
+
+        return (khungTong, caoThe)
+    }
+
     private func taoAnhMauBangTienDoNhom(
         ngay: Date,
         doanhThu: ThongTinDoanhThu,
@@ -1363,11 +1490,13 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             thongKePhu: chuThongKe
         )
         let chieuCaoDoanhThu: CGFloat = 272
+        let khoiNV = taoKhoiXepHangNhanVienXuatAnh(ngay: ngay, cheDo: cheDoDoanhThu, rong: rongNoiDung)
+        let caoKhoiNV: CGFloat = khoiNV.map { 14 + $0.chieuCao } ?? 0
         let tenDonViChan = thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? KhoDuLieu.dungChung.tenDonViHienThi()
             : thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines)
         let caoFooter: CGFloat = tenDonViChan.isEmpty ? 0 : 30
-        let chieuCaoAnh = banner.chieuCao + 14 + chieuCaoDoanhThu + chieuCaoHeaderCot + tongCaoCacDong + caoFooter + le
+        let chieuCaoAnh = banner.chieuCao + 14 + chieuCaoDoanhThu + chieuCaoHeaderCot + tongCaoCacDong + caoKhoiNV + caoFooter + le
 
         let khungBaoCao = UIView(frame: CGRect(x: 0, y: 0, width: chieuRongAnh, height: chieuCaoAnh))
         khungBaoCao.backgroundColor = .white
@@ -1450,8 +1579,15 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             }
         }
 
+        var ySauBang = khungBang.frame.maxY
+        if let khoiNV {
+            khoiNV.view.frame = CGRect(x: le, y: ySauBang + 14, width: rongNoiDung, height: khoiNV.chieuCao)
+            khungBaoCao.addSubview(khoiNV.view)
+            ySauBang = khoiNV.view.frame.maxY
+        }
+
         if caoFooter > 0 {
-            let lbFooter = UILabel(frame: CGRect(x: le, y: khungBang.frame.maxY + 8, width: rongNoiDung, height: 20))
+            let lbFooter = UILabel(frame: CGRect(x: le, y: ySauBang + 8, width: rongNoiDung, height: 20))
             lbFooter.text = tenDonViChan.uppercased()
             lbFooter.font = .systemFont(ofSize: 13, weight: .heavy)
             lbFooter.textColor = UIColor(red: 0.06, green: 0.19, blue: 0.45, alpha: 1.0)
@@ -1587,11 +1723,13 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         )
         let chieuCaoDoanhThu: CGFloat = 272
         let chieuCaoDongThongKe = caoThongKe + 8
+        let khoiNV = taoKhoiXepHangNhanVienXuatAnh(ngay: ngay, cheDo: cheDoDoanhThu, rong: rongNoiDung)
+        let caoKhoiNV: CGFloat = khoiNV.map { 14 + $0.chieuCao } ?? 0
         let tenDonViChan = thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? KhoDuLieu.dungChung.tenDonViHienThi()
             : thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines)
         let caoFooter: CGFloat = tenDonViChan.isEmpty ? 0 : 30
-        let chieuCaoAnh = banner.chieuCao + 14 + chieuCaoDoanhThu + chieuCaoDongThongKe + chieuCaoHeaderCot + tongCaoCacDong + caoFooter + le
+        let chieuCaoAnh = banner.chieuCao + 14 + chieuCaoDoanhThu + chieuCaoDongThongKe + chieuCaoHeaderCot + tongCaoCacDong + caoKhoiNV + caoFooter + le
 
         let khungBaoCao = UIView(frame: CGRect(x: 0, y: 0, width: chieuRongAnh, height: chieuCaoAnh))
         khungBaoCao.backgroundColor = BangMauBCTD.nenTrang
@@ -1694,8 +1832,15 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             }
         }
 
+        var ySauBang = khungBang.frame.maxY
+        if let khoiNV {
+            khoiNV.view.frame = CGRect(x: le, y: ySauBang + 14, width: rongNoiDung, height: khoiNV.chieuCao)
+            khungBaoCao.addSubview(khoiNV.view)
+            ySauBang = khoiNV.view.frame.maxY
+        }
+
         if caoFooter > 0 {
-            let lbFooter = UILabel(frame: CGRect(x: le, y: khungBang.frame.maxY + 8, width: rongNoiDung, height: 20))
+            let lbFooter = UILabel(frame: CGRect(x: le, y: ySauBang + 8, width: rongNoiDung, height: 20))
             lbFooter.text = tenDonViChan.uppercased()
             lbFooter.font = .systemFont(ofSize: 13.5, weight: .heavy)
             lbFooter.textColor = UIColor(red: 0.06, green: 0.19, blue: 0.45, alpha: 1.0)
@@ -1810,11 +1955,13 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             }
             caoLuoi = tong
         }
+        let khoiNV = taoKhoiXepHangNhanVienXuatAnh(ngay: ngay, cheDo: cheDoDoanhThu, rong: rongNoiDung)
+        let caoKhoiNV: CGFloat = khoiNV.map { 14 + $0.chieuCao } ?? 0
         let tenDonViChan = thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? KhoDuLieu.dungChung.tenDonViHienThi()
             : thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines)
         let caoFooter: CGFloat = tenDonViChan.isEmpty ? 0 : 30
-        let caoAnh = banner.chieuCao + 14 + caoPhanDoanhThu + caoDongThongKe + caoLuoi + caoFooter + le
+        let caoAnh = banner.chieuCao + 14 + caoPhanDoanhThu + caoDongThongKe + caoLuoi + caoKhoiNV + caoFooter + le
 
         let khung = UIView(frame: CGRect(x: 0, y: 0, width: rongAnh, height: caoAnh))
         khung.backgroundColor = BangMauBCTD.nenTrang
@@ -1896,8 +2043,15 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             }
         }
 
+        var ySauLuoi = yHienTai + caoLuoi
+        if let khoiNV {
+            khoiNV.view.frame = CGRect(x: le, y: ySauLuoi + 14, width: rongNoiDung, height: khoiNV.chieuCao)
+            khung.addSubview(khoiNV.view)
+            ySauLuoi = khoiNV.view.frame.maxY
+        }
+
         if caoFooter > 0 {
-            let lbFooter = UILabel(frame: CGRect(x: le, y: yHienTai + caoLuoi + 8, width: rongNoiDung, height: 20))
+            let lbFooter = UILabel(frame: CGRect(x: le, y: ySauLuoi + 8, width: rongNoiDung, height: 20))
             lbFooter.text = tenDonViChan.uppercased()
             lbFooter.font = .systemFont(ofSize: 13.5, weight: .heavy)
             lbFooter.textColor = UIColor(red: 0.06, green: 0.19, blue: 0.45, alpha: 1.0)
