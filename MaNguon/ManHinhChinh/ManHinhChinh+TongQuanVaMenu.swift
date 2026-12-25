@@ -2471,7 +2471,7 @@ extension ManHinhChinh {
         let chuoiNgay = "\(laThangHienTai ? "📅" : "📂") \(TienIchNgay.hienThiNgay.string(from: ngayHienTai)) ▾"
         if nutNgay.title(for: .normal) != chuoiNgay {
             nutNgay.setTitle(chuoiNgay, for: .normal)
-            nutNgay.sizeToFit()
+            nutNgay.invalidateIntrinsicContentSize()
         }
         if laThangHienTai {
             nutNgay.backgroundColor = BangMauBCTD.nenThe

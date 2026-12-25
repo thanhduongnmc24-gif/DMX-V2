@@ -1621,11 +1621,6 @@ extension ManHinhChinh {
                       ) else { return }
                 self.chiaSe([anh])
             },
-            MucChonDMX(tieuDe: "🖼️ Ảnh gộp chi tiết \(dsNV.count) NV (\(cheDoNV.tieuDe))") { [weak self] in
-                guard let self = self,
-                      let anhGop = ManHinhChiTietNhanVien.taoAnhGopTatCaSucKhoe(cho: self.ngayHienTai, cheDo: cheDoNV) else { return }
-                self.chiaSe([anhGop])
-            },
             MucChonDMX(tieuDe: "📚 Xuất bộ \(dsNV.count) ảnh rời từng NV (\(cheDoNV.tieuDe))") { [weak self] in
                 guard let self = self else { return }
                 let cacAnh = ManHinhChiTietNhanVien.taoTatCaAnhSucKhoe(cho: self.ngayHienTai, cheDo: cheDoNV)
@@ -1774,7 +1769,7 @@ extension ManHinhChinh {
     func hienBangNutXuatAnh() {
         let cheDoNV = cheDoDoanhThu
         var cacNut: [(tieuDe: String, hanhDong: () -> Void)] = []
-        cacNut.append(contentsOf: LoaiBaoCaoXuatAnh.allCases.map { loai in
+        cacNut.append(contentsOf: LoaiBaoCaoXuatAnh.danhSachNutXuatAnh.map { loai in
             (tieuDe: loai.tieuDeNgan, hanhDong: { [weak self] in
                 guard let self, let anh = self.taoAnhTheoLoaiBaoCao(loai) else { return }
                 self.chiaSe([anh])
@@ -1866,11 +1861,6 @@ extension ManHinhChinh {
                 let cacAnh = ManHinhChiTietNhanVien.taoTatCaAnhSucKhoe(cho: self.ngayHienTai, cheDo: cheDo)
                 guard !cacAnh.isEmpty else { return }
                 self.chiaSe(cacAnh)
-            },
-            MucChonDMX(tieuDe: "🖼️ Xuất 1 ảnh gộp tất cả \(dsNV.count) NV") { [weak self] in
-                guard let self = self,
-                      let anhGop = ManHinhChiTietNhanVien.taoAnhGopTatCaSucKhoe(cho: self.ngayHienTai, cheDo: cheDo) else { return }
-                self.chiaSe([anhGop])
             }
         ]
 

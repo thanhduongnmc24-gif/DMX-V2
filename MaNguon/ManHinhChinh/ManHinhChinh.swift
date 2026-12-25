@@ -304,6 +304,8 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         navigationController?.setNavigationBarHidden(true, animated: animated)
         capNhatNgayMoiNeuQuaNgay()
         napDuLieu()
+        nutNgay.invalidateIntrinsicContentSize()
+        khungThanhDieuHuong.setNeedsLayout()
     }
 
     override func viewDidLayoutSubviews() {
@@ -391,35 +393,47 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     // MARK: - Thanh điều hướng trên cùng (Nút mở Menu + Chọn ngày + Nhập số / Xuất ảnh / Cài đặt)
 
     func cauHinhThanhDieuHuong() {
-        let cfgMenu = UIImage.SymbolConfiguration(pointSize: 14.5, weight: .bold)
+        let cfgMenu = UIImage.SymbolConfiguration(pointSize: 14.0, weight: .bold)
         nutMoMenu.setImage(UIImage(systemName: "line.3.horizontal", withConfiguration: cfgMenu), for: .normal)
         nutMoMenu.setTitle(" Menu", for: .normal)
-        nutMoMenu.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .bold)
-        nutMoMenu.titleLabel?.numberOfLines = 0
-        nutMoMenu.titleLabel?.lineBreakMode = .byWordWrapping
-        nutMoMenu.titleLabel?.adjustsFontSizeToFitWidth = false
+        nutMoMenu.titleLabel?.font = .systemFont(ofSize: 12.0, weight: .bold)
+        nutMoMenu.titleLabel?.numberOfLines = 1
+        nutMoMenu.titleLabel?.lineBreakMode = .byClipping
+        nutMoMenu.titleLabel?.adjustsFontSizeToFitWidth = true
+        nutMoMenu.titleLabel?.minimumScaleFactor = 0.82
         nutMoMenu.tintColor = BangMauBCTD.vangSang
         nutMoMenu.setTitleColor(.white, for: .normal)
         nutMoMenu.backgroundColor = BangMauBCTD.xanhChuDao
         nutMoMenu.layer.cornerRadius = 9
-        nutMoMenu.contentEdgeInsets = UIEdgeInsets(top: 6, left: 9, bottom: 6, right: 10)
+        nutMoMenu.clipsToBounds = true
+        nutMoMenu.contentEdgeInsets = UIEdgeInsets(top: 5, left: 8, bottom: 5, right: 9)
+        nutMoMenu.translatesAutoresizingMaskIntoConstraints = false
+        nutMoMenu.heightAnchor.constraint(equalToConstant: 31).isActive = true
+        nutMoMenu.setContentHuggingPriority(.required, for: .horizontal)
+        nutMoMenu.setContentCompressionResistancePriority(UILayoutPriority(900), for: .horizontal)
         nutMoMenu.addTarget(self, action: #selector(bamNutMenu), for: .touchUpInside)
 
-        nutNgay.titleLabel?.font = .systemFont(ofSize: 12.0, weight: .bold)
-        nutNgay.titleLabel?.numberOfLines = 0
-        nutNgay.titleLabel?.lineBreakMode = .byWordWrapping
-        nutNgay.titleLabel?.adjustsFontSizeToFitWidth = false
+        nutNgay.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
+        nutNgay.titleLabel?.numberOfLines = 1
+        nutNgay.titleLabel?.lineBreakMode = .byClipping
+        nutNgay.titleLabel?.adjustsFontSizeToFitWidth = true
+        nutNgay.titleLabel?.minimumScaleFactor = 0.75
         nutNgay.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
         nutNgay.backgroundColor = BangMauBCTD.nenThe
         nutNgay.layer.cornerRadius = 8
         nutNgay.layer.borderWidth = 1
         nutNgay.layer.borderColor = BangMauBCTD.vienDam.cgColor
-        nutNgay.contentEdgeInsets = UIEdgeInsets(top: 5, left: 8, bottom: 5, right: 8)
+        nutNgay.clipsToBounds = true
+        nutNgay.contentEdgeInsets = UIEdgeInsets(top: 5, left: 7, bottom: 5, right: 7)
+        nutNgay.translatesAutoresizingMaskIntoConstraints = false
+        nutNgay.heightAnchor.constraint(equalToConstant: 31).isActive = true
+        nutNgay.setContentHuggingPriority(.required, for: .horizontal)
+        nutNgay.setContentCompressionResistancePriority(UILayoutPriority(950), for: .horizontal)
         nutNgay.addTarget(self, action: #selector(moLichSuNgay), for: .touchUpInside)
 
         let cumTrai = UIStackView(arrangedSubviews: [nutMoMenu, nutNgay, nutCopyTongQuanNav, nutXoaNav, nutQuanLyNhanVienNav, nutXuatAnhTonKhoNav])
         cumTrai.axis = .horizontal
-        cumTrai.spacing = 6
+        cumTrai.spacing = 5
         cumTrai.alignment = .center
         cumTrai.translatesAutoresizingMaskIntoConstraints = false
 
@@ -429,7 +443,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
         let hangDieuHuong = UIStackView(arrangedSubviews: [cumTrai, khoangTrongNav, nutNguonDonHangXaNav, nutNhapTatCa, nutXuatNav])
         hangDieuHuong.axis = .horizontal
-        hangDieuHuong.spacing = 6
+        hangDieuHuong.spacing = 5
         hangDieuHuong.alignment = .center
         hangDieuHuong.translatesAutoresizingMaskIntoConstraints = false
 
@@ -507,9 +521,10 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         nutQuanLyNhanVienNav.setImage(iconQuanTriNV, for: .normal)
         nutQuanLyNhanVienNav.setTitle(" Quản trị", for: .normal)
         nutQuanLyNhanVienNav.titleLabel?.font = .systemFont(ofSize: 12.0, weight: .bold)
-        nutQuanLyNhanVienNav.titleLabel?.numberOfLines = 0
-        nutQuanLyNhanVienNav.titleLabel?.lineBreakMode = .byWordWrapping
-        nutQuanLyNhanVienNav.titleLabel?.adjustsFontSizeToFitWidth = false
+        nutQuanLyNhanVienNav.titleLabel?.numberOfLines = 1
+        nutQuanLyNhanVienNav.titleLabel?.lineBreakMode = .byClipping
+        nutQuanLyNhanVienNav.titleLabel?.adjustsFontSizeToFitWidth = true
+        nutQuanLyNhanVienNav.titleLabel?.minimumScaleFactor = 0.82
         nutQuanLyNhanVienNav.tintColor = .white
         nutQuanLyNhanVienNav.setTitleColor(.white, for: .normal)
         nutQuanLyNhanVienNav.setTitleColor(.white, for: .highlighted)
@@ -518,11 +533,12 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         nutQuanLyNhanVienNav.layer.cornerRadius = 9
         nutQuanLyNhanVienNav.layer.borderWidth = 1
         nutQuanLyNhanVienNav.layer.borderColor = BangMauBCTD.xanhChuDaoDam.cgColor
-        nutQuanLyNhanVienNav.contentEdgeInsets = UIEdgeInsets(top: 6, left: 9, bottom: 6, right: 10)
+        nutQuanLyNhanVienNav.clipsToBounds = true
+        nutQuanLyNhanVienNav.contentEdgeInsets = UIEdgeInsets(top: 5, left: 8, bottom: 5, right: 9)
         nutQuanLyNhanVienNav.translatesAutoresizingMaskIntoConstraints = false
         nutQuanLyNhanVienNav.heightAnchor.constraint(equalToConstant: 31).isActive = true
         nutQuanLyNhanVienNav.setContentHuggingPriority(.required, for: .horizontal)
-        nutQuanLyNhanVienNav.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nutQuanLyNhanVienNav.setContentCompressionResistancePriority(UILayoutPriority(850), for: .horizontal)
         nutQuanLyNhanVienNav.accessibilityLabel = "Quản trị nhân viên"
         nutQuanLyNhanVienNav.menu = UIMenu(title: "Quản trị nhân viên", children: [
             UIAction(title: "Chia target mặt hàng", image: UIImage(systemName: "target")) { [weak self] _ in

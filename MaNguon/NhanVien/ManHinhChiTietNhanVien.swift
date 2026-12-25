@@ -268,10 +268,6 @@ final class ManHinhChiTietNhanVien: UIViewController {
                 guard !cacAnh.isEmpty else { return }
                 self.hienChiaSe(cacAnh)
             })
-            cacMuc.append(MucChonDMX(tieuDe: "🖼️ Xuất 1 ảnh gộp tất cả \(dsNV.count) NV") { [weak self] in
-                guard let self = self, let anhGop = Self.taoAnhGopTatCaSucKhoe(cho: self.ngay, cheDo: self.cheDo) else { return }
-                self.hienChiaSe([anhGop])
-            })
         }
         cacMuc.append(MucChonDMX(tieuDe: "Đóng", kieu: .huy))
 

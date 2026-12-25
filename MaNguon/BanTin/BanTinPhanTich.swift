@@ -59,6 +59,11 @@ enum LoaiBaoCaoXuatAnh: Int, CaseIterable {
     case bieuDoRealtimeThang = 6
     case chiTiet16NV = 7
 
+    /// Danh sách loại báo cáo hiển thị trong nút Xuất ảnh nhanh
+    static var danhSachNutXuatAnh: [LoaiBaoCaoXuatAnh] {
+        allCases.filter { $0 != .luyKeDuKien && $0 != .chiTiet16NV }
+    }
+
     var tieuDeNgan: String {
         switch self {
         case .doanhThuThiDuaLuyKe: return "📊 Doanh thu & Thi đua Lũy kế"
