@@ -1,5 +1,6 @@
 import { jsonResponse, requireStaff } from '../../_lib/auth.js';
 import {
+  classifyDisplayCategory,
   ensureDisplayCheckSchema,
   getItemImeis,
   matchScannedCode,
@@ -66,6 +67,7 @@ export async function onRequestPost(context) {
   const buildItemPayload = (extra) => ({
     code: match.code,
     name: match.item.name || match.code,
+    category: String(match.item.cat || match.item.category || '').trim() || classifyDisplayCategory(match.code, match.item.name || match.code, match.item.nhom_hang || '', match.item.nganh_hang || ''),
     imei: primaryImei,
     imeis: itemImeis,
     matched_imei: match.matchedImei || '',

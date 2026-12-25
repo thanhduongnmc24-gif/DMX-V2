@@ -1876,7 +1876,7 @@
             </div>
           </div>
 
-          <!-- Bộ lọc Tab + Tìm kiếm -->
+          <!-- Bộ lọc Tab + Phân loại + Tìm kiếm -->
           <div class="dc-filter-card">
             <div class="dc-tabs">
               <button type="button" class="dc-tab-btn active" data-tab="missing">Chưa TB (<span id="dc-tab-missing-cnt">0</span>)</button>
@@ -1884,7 +1884,14 @@
               <button type="button" class="dc-tab-btn" data-tab="all">Tất cả (<span id="dc-tab-all-cnt">0</span>)</button>
               <button type="button" class="dc-tab-btn" data-tab="history">Lịch sử (<span id="dc-tab-history-cnt">0</span>)</button>
             </div>
-            <input type="search" id="dc-search-input" class="dc-input dc-search" placeholder="🔎 Tìm nhanh mã sản phẩm, tên sản phẩm, IMEI_1, người quét..." />
+            <div class="dc-filter-row">
+              <select id="dc-category-select" class="dc-select dc-category-select" aria-label="Lọc theo loại sản phẩm">
+                <option value="">Tất cả loại</option>
+              </select>
+              <input type="search" id="dc-search-input" class="dc-input dc-search" placeholder="🔎 Tìm nhanh mã SP, tên SP, IMEI_1, loại, người quét..." />
+            </div>
+            <div id="dc-category-chips" class="dc-category-chips"></div>
+            <div id="dc-category-summary" class="dc-category-summary hidden"></div>
           </div>
 
           <!-- Danh sách kết quả -->

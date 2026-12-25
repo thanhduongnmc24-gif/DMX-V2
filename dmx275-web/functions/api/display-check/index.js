@@ -1,5 +1,6 @@
 import { jsonResponse, requireManagerOrAdmin, requireStaff } from '../../_lib/auth.js';
 import {
+  classifyDisplayCategory,
   ensureDisplayCheckSchema,
   getItemImeis,
   isManagerOrAdminUser,
@@ -102,6 +103,7 @@ export async function onRequestGet(context) {
   let totalQty = 0;
   let displayedQty = 0;
 
+  const catMap = new Map();
   const items = rawItems.map((it) => {
     const qty = Math.max(1, Number(it.qty || 1));
     totalQty += qty;
@@ -113,9 +115,23 @@ export async function onRequestGet(context) {
     else if (isPartial) partial += 1;
     displayedQty += scannedQty;
     const imeis = getItemImeis(it);
+    const category = String(it.cat || it.category || '').trim() || classifyDisplayCategory(it.code, it.name || it.code, it.nhom_hang || '', it.nganh_hang || '');
+    if (!catMap.has(category)) {
+      catMap.set(category, { name: category, total: 0, displayed: 0, partial: 0, missing: 0, total_qty: 0, displayed_qty: 0 });
+    }
+    const cs = catMap.get(category);
+    cs.total += 1;
+    cs.total_qty += qty;
+    cs.displayed_qty += scannedQty;
+    if (isFull) cs.displayed += 1;
+    else {
+      cs.missing += 1;
+      if (isPartial) cs.partial += 1;
+    }
     return {
       code: String(it.code),
       name: String(it.name || it.code),
+      category,
       imei: imeis[0] || '',
       imeis,
       qty,
@@ -129,6 +145,8 @@ export async function onRequestGet(context) {
       note: rec?.note || '',
     };
   });
+
+  const categories = Array.from(catMap.values()).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'vi'));
 
   const extraScans = (historyRows || []).filter((h) => h.status === 'not_in_file').length;
 
@@ -148,6 +166,7 @@ export async function onRequestGet(context) {
         }
       : null,
     items,
+    categories,
     history: (historyRows || []).map((h) => ({
       id: h.id,
       product_code: h.product_code,

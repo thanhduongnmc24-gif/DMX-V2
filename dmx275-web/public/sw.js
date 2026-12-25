@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v125-display-check-imei';
+const CACHE_NAME = 'dmx275-pwa-v126-display-check-categories';
 const APP_SHELL = [
   '/',
   '/index.html',
