@@ -987,9 +987,10 @@ function drawAppMetricCard({
 /**
  * Cụm 7 thẻ KPI "Chỉ Số Chính" giống 100% `CumChiSoChinhView` trên App iOS (Hàng 1: 3 thẻ, Hàng 2: 4 thẻ).
  */
-function drawAppCumChiSoChinh({ x, y, w, rev, scaleTarget, soDat, soDatDuKien = null, tongMon, realtime = false }) {
+function drawAppCumChiSoChinh({ x, y, w, totalH = 0, rev, scaleTarget, soDat, soDatDuKien = null, tongMon, realtime = false }) {
   const gap = 10;
-  const rowH = 100;
+  const rowH = totalH > 0 ? Math.max(100, Math.floor((totalH - gap) / 2)) : 100;
+  const row2H = totalH > 0 ? Math.max(100, totalH - gap - rowH) : rowH;
   const dtThuc = num(rev.doanhThuThuc);
   const dtQD = num(rev.doanhThuQuyDoi);
   const tgQD = num(rev.targetQuyDoi) * scaleTarget;
@@ -1067,7 +1068,7 @@ function drawAppCumChiSoChinh({ x, y, w, rev, scaleTarget, soDat, soDatDuKien = 
     x,
     y: y2,
     w: w2,
-    h: rowH,
+    h: row2H,
     label: "% TRẢ GÓP",
     mainVal: fmtPct(ptTG),
     subVal: `DT: ${fmtNum(dtTG)}`,
@@ -1079,7 +1080,7 @@ function drawAppCumChiSoChinh({ x, y, w, rev, scaleTarget, soDat, soDatDuKien = 
     x: x + w2 + gap,
     y: y2,
     w: w2,
-    h: rowH,
+    h: row2H,
     label: "LƯỢT KHÁCH",
     mainVal: fmtInt(luotKhach),
     subVal: `BILL: ${fmtInt(soBill)} | PVTC: ${fmtPct(ptPVTC)}`,
@@ -1091,7 +1092,7 @@ function drawAppCumChiSoChinh({ x, y, w, rev, scaleTarget, soDat, soDatDuKien = 
     x: x + (w2 + gap) * 2,
     y: y2,
     w: w2,
-    h: rowH,
+    h: row2H,
     label: "% QUY ĐỔI",
     mainVal: fmtPct(ptQDRatio),
     subVal: "MỤC TIÊU: 50%",
@@ -1103,7 +1104,7 @@ function drawAppCumChiSoChinh({ x, y, w, rev, scaleTarget, soDat, soDatDuKien = 
     x: x + (w2 + gap) * 3,
     y: y2,
     w: w2,
-    h: rowH,
+    h: row2H,
     label: "TĂNG/GIẢM CÙNG KỲ",
     mainVal: `${dauTG}${fmtPct(tangGiam)}`,
     subVal: `TB3T: ${fmtNum(tb3T)}`,
@@ -1112,7 +1113,7 @@ function drawAppCumChiSoChinh({ x, y, w, rev, scaleTarget, soDat, soDatDuKien = 
     mainColor: tgColor,
   });
 
-  return { svg, height: rowH * 2 + gap };
+  return { svg, height: rowH + gap + row2H };
 }
 
 function drawHeader({ width, kicker, title, subtitle, pillText = "", pillColor = "#FACC15", pillTextColor = "#0F172A" }) {
@@ -1417,21 +1418,40 @@ function fmtSharePctVN(v) {
 }
 
 /**
- * Khối Bảng Xếp Hạng Doanh Thu Nhân Viên (mẫu card trắng + thanh tiến độ xanh dương)
- * nhúng trực tiếp vào ảnh Xuất Thi đua Lũy kế & Realtime.
- * - <= 8 NV: hiển thị 1 bảng rộng trọn khung.
- * - > 8 NV: tự động chia 2 bảng đặt cạnh nhau để ảnh gọn đẹp, dễ đọc.
+ * Tính toán bố cục phần đầu báo cáo Thi đua (Trái: Cụm 7 thẻ KPI • Phải: Bảng DOANH THU NHÂN VIÊN).
+ * - Không có NV: giữ nguyên bề rộng gốc, KPI chiếm trọn chiều ngang.
+ * - 1..9 NV: nới rộng ảnh lên >= 1220px, 1 bảng nhân viên đặt ngay bên phải cụm KPI.
+ * - > 9 NV: nới rộng ảnh lên >= 1400px, tách 2 bảng nhân viên đặt cạnh nhau ngay bên phải cụm KPI.
  */
-function drawEmployeeRevenueRankSection({ x, y, w, dataset, realtime = false }) {
+function resolveCompetitionHeroLayout(baseW, dataset, realtime = false) {
   const rankData = buildEmployeeRankingData(dataset, { realtime });
   const rows = Array.isArray(rankData?.rows) ? rankData.rows : [];
-  if (rows.length === 0) return { svg: "", height: 0 };
+  if (rows.length === 0) {
+    return { width: baseW, rows: [], splitTwo: false, staffPanelW: 0, heroGap: 0 };
+  }
+  const splitTwo = rows.length > 9;
+  const targetW = splitTwo ? Math.max(baseW, 1400) : Math.max(baseW, 1220);
+  const staffPanelW = splitTwo ? 660 : 450;
+  return {
+    width: targetW,
+    rows,
+    splitTwo,
+    staffPanelW,
+    heroGap: 14,
+  };
+}
+
+/**
+ * Vẽ khối Bảng Xếp Hạng Doanh Thu Nhân Viên (mẫu card trắng + thanh tiến độ xanh dương)
+ * đặt bên phải cụm KPI trong ảnh Xuất Thi đua Lũy kế & Realtime.
+ */
+function drawEmployeeRevenueRankSection({ x, y, w, rows, splitTwo = false, minH = 0 }) {
+  if (!Array.isArray(rows) || rows.length === 0) return { svg: "", height: 0 };
 
   const tongDTDuong = rows.reduce((s, r) => s + Math.max(0, num(r.dtQD)), 0);
   const maxDT = rows.reduce((m, r) => Math.max(m, num(r.dtQD)), 0);
 
-  const splitTwo = rows.length > 8;
-  const gap = 14;
+  const gap = 10;
   const cards = splitTwo
     ? (() => {
         const mid = Math.ceil(rows.length / 2);
@@ -1444,23 +1464,26 @@ function drawEmployeeRevenueRankSection({ x, y, w, dataset, realtime = false }) 
 
   const cardW = splitTwo ? (w - gap) / 2 : w;
   const maxRows = Math.max(...cards.map((c) => c.list.length));
-  const padX = 16;
-  const headH = 54;
-  const rowH = 38;
-  const cardH = headH + maxRows * rowH + 10;
+  const padX = splitTwo ? 12 : 16;
+  const headH = splitTwo ? 44 : 48;
+  const rowH = splitTwo ? 29 : 31;
+  const naturalH = headH + maxRows * rowH + 10;
+  const cardH = Math.max(naturalH, minH);
   const innerW = cardW - padX * 2;
-  const nameFont = splitTwo && cardW < 420 ? 12 : 13;
-  const valFont = splitTwo && cardW < 420 ? 11.5 : 12.5;
+  const titleFont = splitTwo ? 13.5 : 16.5;
+  const subFont = splitTwo ? 10.5 : 11.5;
+  const nameFont = splitTwo ? 11.2 : 12.5;
+  const valFont = splitTwo ? 10.8 : 12;
   const maxNameChars = splitTwo
-    ? Math.max(16, Math.floor((innerW - 148) / (nameFont * 0.56)))
-    : Math.max(28, Math.floor((innerW - 190) / (nameFont * 0.56)));
+    ? Math.max(15, Math.floor((innerW - 122) / (nameFont * 0.56)))
+    : Math.max(20, Math.floor((innerW - 155) / (nameFont * 0.56)));
 
   let svg = "";
   cards.forEach((card, cIdx) => {
     const cx = x + cIdx * (cardW + gap);
     svg += `<rect x="${cx}" y="${y}" width="${cardW}" height="${cardH}" rx="12" fill="#FFFFFF" stroke="#D8E1EE" stroke-width="1.2"/>`;
-    svg += `<text x="${cx + padX}" y="${y + 25}" font-size="${splitTwo ? 15.5 : 17}" font-weight="800" fill="#12357B">${esc(card.title)}</text>`;
-    svg += `<text x="${cx + padX}" y="${y + 43}" font-size="11.5" font-weight="600" fill="#64748B">DT QĐ (triệu) · % tỉ trọng · SL</text>`;
+    svg += `<text x="${cx + padX}" y="${y + (splitTwo ? 21 : 24)}" font-size="${titleFont}" font-weight="800" fill="#12357B">${esc(card.title)}</text>`;
+    svg += `<text x="${cx + padX}" y="${y + (splitTwo ? 36 : 40)}" font-size="${subFont}" font-weight="600" fill="#64748B">DT QĐ (triệu) · % tỉ trọng · SL</text>`;
 
     card.list.forEach((r, idx) => {
       const rank = card.startRank + idx;
@@ -1472,15 +1495,15 @@ function drawEmployeeRevenueRankSection({ x, y, w, dataset, realtime = false }) 
       const leftLabel = `${rank}. ${trunc(r.hoTen || r.maNV, maxNameChars)}`;
       const rightLabel = `${fmtNum(dtVal)} · ${fmtSharePctVN(sharePct)} · SL ${fmtNum(slVal)}`;
 
-      svg += `<text x="${cx + padX}" y="${ry + 15}" font-size="${nameFont}" font-weight="700" fill="#0F172A">${esc(leftLabel)}</text>`;
-      svg += `<text x="${cx + cardW - padX}" y="${ry + 15}" text-anchor="end" font-size="${valFont}" font-weight="800" fill="#16479C">${esc(rightLabel)}</text>`;
+      svg += `<text x="${cx + padX}" y="${ry + 13}" font-size="${nameFont}" font-weight="700" fill="#0F172A">${esc(leftLabel)}</text>`;
+      svg += `<text x="${cx + cardW - padX}" y="${ry + 13}" text-anchor="end" font-size="${valFont}" font-weight="800" fill="#16479C">${esc(rightLabel)}</text>`;
 
-      const barY = ry + 23;
-      const barH = 7.5;
-      svg += `<rect x="${cx + padX}" y="${barY}" width="${innerW}" height="${barH}" rx="3.75" fill="#E2E8F0"/>`;
+      const barY = ry + 19;
+      const barH = 6.5;
+      svg += `<rect x="${cx + padX}" y="${barY}" width="${innerW}" height="${barH}" rx="3.25" fill="#E2E8F0"/>`;
       if (barRatio > 0.0001) {
-        const fillW = Math.max(8, Math.round(innerW * barRatio));
-        svg += `<rect x="${cx + padX}" y="${barY}" width="${fillW}" height="${barH}" rx="3.75" fill="#2563EB"/>`;
+        const fillW = Math.max(7, Math.round(innerW * barRatio));
+        svg += `<rect x="${cx + padX}" y="${barY}" width="${fillW}" height="${barH}" rx="3.25" fill="#2563EB"/>`;
       }
     });
   });
@@ -1488,10 +1511,60 @@ function drawEmployeeRevenueRankSection({ x, y, w, dataset, realtime = false }) 
   return { svg, height: cardH };
 }
 
+function drawCompetitionHeroRow({ x, y, cw, hero, rev, scaleTarget, soDat, soDatDuKien, tongMon, realtime }) {
+  if (!hero.rows.length) {
+    return drawAppCumChiSoChinh({
+      x,
+      y,
+      w: cw,
+      rev,
+      scaleTarget,
+      soDat,
+      soDatDuKien,
+      tongMon,
+      realtime,
+    });
+  }
+  const staffPre = drawEmployeeRevenueRankSection({
+    x: 0,
+    y: 0,
+    w: hero.staffPanelW,
+    rows: hero.rows,
+    splitTwo: hero.splitTwo,
+  });
+  const heroH = Math.max(248, staffPre.height);
+  const kpiW = cw - hero.staffPanelW - hero.heroGap;
+  const kpi = drawAppCumChiSoChinh({
+    x,
+    y,
+    w: kpiW,
+    totalH: heroH,
+    rev,
+    scaleTarget,
+    soDat,
+    soDatDuKien,
+    tongMon,
+    realtime,
+  });
+  const staff = drawEmployeeRevenueRankSection({
+    x: x + kpiW + hero.heroGap,
+    y,
+    w: hero.staffPanelW,
+    rows: hero.rows,
+    splitTwo: hero.splitTwo,
+    minH: kpi.height,
+  });
+  return {
+    svg: kpi.svg + staff.svg,
+    height: Math.max(kpi.height, staff.height),
+  };
+}
+
 function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }, fontFamily) {
-  const W = 980;
+  const hero = resolveCompetitionHeroLayout(980, dataset, realtime);
+  const W = hero.width;
   const PAD = 18;
-  const CW = W - PAD * 2; // 944
+  const CW = W - PAD * 2;
   const dl = dataset.duLieu;
   const cd = dataset.caiDat || {};
   const rev = obj(realtime ? dl.doanhThuRealtime : dl.doanhThu);
@@ -1519,10 +1592,11 @@ function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }
 
   const soDatThucTe = items.filter((d) => d.daDat).length;
   const soDatDuKienCount = items.filter((d) => d.daHoanThanhDuBao).length;
-  const kpi = drawAppCumChiSoChinh({
+  const kpi = drawCompetitionHeroRow({
     x: PAD,
     y,
-    w: CW,
+    cw: CW,
+    hero,
     rev,
     scaleTarget,
     soDat: soDatThucTe,
@@ -1534,7 +1608,16 @@ function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }
   y += kpi.height + 14;
 
   // 6 cột: STT | Môn thi đua | Thực hiện / Target | Thừa / Thiếu | Hoàn thành | DK cuối tháng (hoặc Thừa/Thiếu LK ở Realtime)
-  const colW = [44, 290, 206, 128, 126, 150]; // sum = 944
+  const extraW = Math.max(0, CW - 944);
+  const colW = [
+    44,
+    290 + Math.round(extraW * 0.62),
+    206 + Math.round(extraW * 0.16),
+    128 + Math.round(extraW * 0.08),
+    126 + Math.round(extraW * 0.06),
+    0,
+  ];
+  colW[5] = CW - colW[0] - colW[1] - colW[2] - colW[3] - colW[4];
   const colX = [];
   let cx = PAD;
   for (const w of colW) {
@@ -1546,7 +1629,7 @@ function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }
   const groupH = 34;
 
   const measureRow = (d) => {
-    const maxChars = d.coSao ? 28 : 31;
+    const maxChars = Math.max(28, Math.floor((colW[1] - (d.coSao ? 32 : 18)) / 8.2));
     const lines = wrapLines(d.ten, maxChars, 3);
     const h = Math.max(48, lines.length * 17 + 22);
     return { lines, h };
@@ -1706,15 +1789,7 @@ function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }
 
   body += `</g>`;
   body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${tableH}" rx="10" fill="none" stroke="#D8E0ED" stroke-width="1.2"/>`;
-  y += tableH + 16;
-
-  const nvRank = drawEmployeeRevenueRankSection({ x: PAD, y, w: CW, dataset, realtime });
-  if (nvRank.height > 0) {
-    body += nvRank.svg;
-    y += nvRank.height + 18;
-  } else {
-    y += 6;
-  }
+  y += tableH + 22;
 
   if (dataset.donVi) {
     body += `<text x="${W / 2}" y="${y}" text-anchor="middle" font-size="14" font-weight="800" fill="#0F3073">${esc(dataset.donVi)}</text>`;
@@ -1724,9 +1799,11 @@ function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }
 }
 
 function renderThiDuaBang8Cot(dataset, items, groups, { realtime, duKien }, fontFamily) {
-  const W = duKien ? 1040 : 940;
+  const baseW = duKien ? 1040 : 940;
+  const hero = resolveCompetitionHeroLayout(baseW, dataset, realtime);
+  const W = hero.width;
   const PAD = 18;
-  const CW = W - PAD * 2; // 1004 when duKien (9 cols), 904 otherwise (8 cols)
+  const CW = W - PAD * 2;
   const dl = dataset.duLieu;
   const cd = dataset.caiDat || {};
   const rev = obj(realtime ? dl.doanhThuRealtime : dl.doanhThu);
@@ -1754,10 +1831,11 @@ function renderThiDuaBang8Cot(dataset, items, groups, { realtime, duKien }, font
 
   const soDatThucTe = items.filter((d) => d.daDat).length;
   const soDatDuKienCount = items.filter((d) => d.daHoanThanhDuBao).length;
-  const kpi = drawAppCumChiSoChinh({
+  const kpi = drawCompetitionHeroRow({
     x: PAD,
     y,
-    w: CW,
+    cw: CW,
+    hero,
     rev,
     scaleTarget,
     soDat: soDatThucTe,
@@ -1771,9 +1849,11 @@ function renderThiDuaBang8Cot(dataset, items, groups, { realtime, duKien }, font
   body += `<text x="${PAD}" y="${y + 4}" font-size="13" font-weight="700" fill="#475569">${esc(statsText)}</text>`;
   y += 16;
 
+  const baseCW = baseW - PAD * 2;
+  const extraW = Math.max(0, CW - baseCW);
   const colW = duKien
-    ? [44, 266, 54, 106, 106, 110, 102, 114, 102] // 9 cột (có đủ THỪA/THIẾU + DT/SL DỰ KIẾN + % DỰ KIẾN)
-    : [46, 268, 56, 108, 108, 114, 102, 102]; // 8 cột
+    ? [44, 266 + extraW, 54, 106, 106, 110, 102, 114, 102] // 9 cột
+    : [46, 268 + extraW, 56, 108, 108, 114, 102, 102]; // 8 cột
   const colX = [];
   let cx = PAD;
   for (const w of colW) {
@@ -1784,7 +1864,8 @@ function renderThiDuaBang8Cot(dataset, items, groups, { realtime, duKien }, font
   const headerH = 44;
   const groupH = 36;
   const measureRow = (d) => {
-    const lines = wrapLines(d.ten, d.coSao ? 25 : 28, 3);
+    const maxChars = Math.max(25, Math.floor((colW[1] - (d.coSao ? 32 : 18)) / 8.2));
+    const lines = wrapLines(d.ten, maxChars, 3);
     const h = Math.max(48, lines.length * 18 + 20);
     return { lines, h };
   };
@@ -1960,15 +2041,7 @@ function renderThiDuaBang8Cot(dataset, items, groups, { realtime, duKien }, font
 
   body += `</g>`;
   body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${tableH}" rx="9" fill="none" stroke="#CBD5E1" stroke-width="1.2"/>`;
-  y += tableH + 16;
-
-  const nvRank = drawEmployeeRevenueRankSection({ x: PAD, y, w: CW, dataset, realtime });
-  if (nvRank.height > 0) {
-    body += nvRank.svg;
-    y += nvRank.height + 18;
-  } else {
-    y += 4;
-  }
+  y += tableH + 20;
 
   if (dataset.donVi) {
     body += `<text x="${W / 2}" y="${y}" text-anchor="middle" font-size="13.5" font-weight="800" fill="#0F3073">${esc(dataset.donVi)}</text>`;
@@ -2095,7 +2168,9 @@ function renderThiDuaTheGon(dataset, items, groups, { realtime, duKien }, fontFa
   const PAD = 18;
   const gap = 12;
   const baseCardW = soCot === 1 ? 760 : soCot === 2 ? 430 : soCot === 3 ? 330 : 275;
-  const W = Math.max(820, PAD * 2 + soCot * baseCardW + (soCot - 1) * gap);
+  const baseW = Math.max(820, PAD * 2 + soCot * baseCardW + (soCot - 1) * gap);
+  const hero = resolveCompetitionHeroLayout(baseW, dataset, realtime);
+  const W = hero.width;
   const CW = W - PAD * 2;
   const cardW = (CW - (soCot - 1) * gap) / soCot;
   const cardH = duKien ? 168 : 98;
@@ -2120,10 +2195,11 @@ function renderThiDuaTheGon(dataset, items, groups, { realtime, duKien }, fontFa
 
   const soDatThucTe = items.filter((d) => d.daDat).length;
   const soDatDuKienCount = items.filter((d) => d.daHoanThanhDuBao).length;
-  const kpi = drawAppCumChiSoChinh({
+  const kpi = drawCompetitionHeroRow({
     x: PAD,
     y,
-    w: CW,
+    cw: CW,
+    hero,
     rev,
     scaleTarget,
     soDat: soDatThucTe,
@@ -2182,14 +2258,7 @@ function renderThiDuaTheGon(dataset, items, groups, { realtime, duKien }, fontFa
     });
   }
 
-  const nvRank = drawEmployeeRevenueRankSection({ x: PAD, y: y + 4, w: CW, dataset, realtime });
-  if (nvRank.height > 0) {
-    body += nvRank.svg;
-    y += nvRank.height + 22;
-  } else {
-    y += 10;
-  }
-
+  y += 10;
   if (dataset.donVi) {
     body += `<text x="${W / 2}" y="${y}" text-anchor="middle" font-size="13.5" font-weight="800" fill="#0F3073">${esc(dataset.donVi)}</text>`;
     y += 14;

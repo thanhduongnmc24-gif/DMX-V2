@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v128-comp-export-staff-rank';
+const CACHE_NAME = 'dmx275-pwa-v129-comp-export-side-staff';
 const APP_SHELL = [
   '/',
   '/index.html',

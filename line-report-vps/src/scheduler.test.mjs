@@ -1443,6 +1443,7 @@ test("Competition SVG exports (Lũy kế & Realtime) embed DOANH THU NHÂN VIÊN
     },
   };
   const svgRT8 = renderReportSvg("doanhthu_thidua_realtime", dsRT8).svg;
+  assert.match(svgRT8, /width="1220"/);
   assert.match(svgRT8, />DOANH THU NHÂN VIÊN<\/text>/);
   assert.doesNotMatch(svgRT8, /DOANH THU NHÂN VIÊN \(1–/);
   assert.match(svgRT8, /DT QĐ \(triệu\) · % tỉ trọng · SL/);
@@ -1450,7 +1451,7 @@ test("Competition SVG exports (Lũy kế & Realtime) embed DOANH THU NHÂN VIÊN
   assert.match(svgRT8, /20 · 100,0% · SL 10/);
   assert.match(svgRT8, /0 · 0,0% · SL 0/);
 
-  // 2. 14 NV (Lũy kế) across all 3 kieuHienThi -> tự động tách 2 bảng (1–7) và (8–14)
+  // 2. 14 NV (Lũy kế) across all 3 kieuHienThi -> nới rộng >=1400 & tách 2 bảng (1–7) và (8–14) bên phải KPI
   const lk14 = mkStaff(14).map((x, i) => ({ ...x, doanhThuQD: 30 - i, soLuong: Math.max(1, 15 - i) }));
   for (const kieu of ["bangTienDoNhom", "bangChiTiet", "theGon"]) {
     const dsLK14 = {
@@ -1467,6 +1468,7 @@ test("Competition SVG exports (Lũy kế & Realtime) embed DOANH THU NHÂN VIÊN
       },
     };
     const svgLK14 = renderReportSvg("doanhthu_thidua_luyke", dsLK14).svg;
+    assert.match(svgLK14, /width="1400"/);
     assert.match(svgLK14, /DOANH THU NHÂN VIÊN \(1–7\)/);
     assert.match(svgLK14, /DOANH THU NHÂN VIÊN \(8–14\)/);
     assert.match(svgLK14, /1\. Bùi Thị Kim Thoa/);
