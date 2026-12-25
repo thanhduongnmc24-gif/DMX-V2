@@ -204,7 +204,53 @@ function syncDrawerAriaState() {
   }
 }
 
+function getDefaultDrawerGroupForRole(user = state.user) {
+  const role = user?.role;
+  if (role === 'admin' || role === 'manager' || user?.is_super_admin === true) return 'dmxhub';
+  if (role === 'guest' || role === 'pg_manager') return 'ops';
+  if (role === 'user') return 'sales';
+  return null;
+}
+
+function applyDefaultDrawerGroup(user = state.user) {
+  const targetGroup = getDefaultDrawerGroupForRole(user);
+  document.querySelectorAll('.drawer-group').forEach((grp) => {
+    const isHidden = grp.classList.contains('hidden');
+    const shouldExpand = !isHidden && Boolean(targetGroup) && grp.dataset.group === targetGroup;
+    grp.classList.toggle('collapsed', !shouldExpand);
+    const toggleBtn = grp.querySelector('.drawer-group-toggle');
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', shouldExpand ? 'true' : 'false');
+  });
+}
+
+function syncDrawerHubMyCardPlacement(isStaffUser) {
+  const myCardBtn = $('nav-hub-my-card');
+  const navHome = $('nav-home');
+  const hubGroupItems = document.querySelector('.drawer-group[data-group="dmxhub"] .drawer-group-items');
+  if (!myCardBtn || !navHome || !hubGroupItems) return;
+
+  if (isStaffUser) {
+    // Nhân viên chỉ có 1 mục Hub là "Thành tích Cá nhân" -> đưa ra ngoài ngay dưới Trang chủ và ẩn mục nhóm ĐMX Hub Điều hành
+    myCardBtn.classList.remove('drawer-subitem');
+    if (myCardBtn.parentElement !== navHome.parentElement || myCardBtn.previousElementSibling !== navHome) {
+      navHome.insertAdjacentElement('afterend', myCardBtn);
+    }
+  } else {
+    // Admin / Quản trị viên / PG -> giữ lại bên trong nhóm ĐMX Hub Điều hành (đúng vị trí trước LINE Bot)
+    myCardBtn.classList.add('drawer-subitem');
+    const automationBtn = $('nav-hub-automation');
+    if (myCardBtn.parentElement !== hubGroupItems) {
+      if (automationBtn && automationBtn.parentElement === hubGroupItems) {
+        hubGroupItems.insertBefore(myCardBtn, automationBtn);
+      } else {
+        hubGroupItems.appendChild(myCardBtn);
+      }
+    }
+  }
+}
+
 function openDrawer() {
+  applyDefaultDrawerGroup(state.user);
   $('side-drawer').classList.add('open');
   $('side-drawer').setAttribute('aria-hidden', 'false');
   if (!isDesktopSidebarPinned()) {
@@ -240,12 +286,9 @@ function syncDrawerGroups() {
       (btn) => !btn.classList.contains('hidden')
     );
     grp.classList.toggle('hidden', !hasVisibleChild);
-    if (!hasVisibleChild) return;
-    // Mặc định thu gọn TẤT CẢ các nhóm menu cho gọn gàng, bấm vào nhóm nào mới mở nhóm đó
-    grp.classList.add('collapsed');
-    const toggleBtn = grp.querySelector('.drawer-group-toggle');
-    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
   });
+  // Mở rộng sẵn nhóm mặc định theo phân quyền (Admin/QL: Hub Điều hành, Nhân viên: Bán hàng & Công cụ, PG: Lịch & Thị trường)
+  applyDefaultDrawerGroup(state.user);
 }
 
 document.querySelectorAll('.drawer-group-toggle').forEach((btn) => {
@@ -500,6 +543,7 @@ function enterApp() {
   $('nav-hub-automation')?.classList.toggle('hidden', !isAdmin);
   if (window.DMXHubUI) window.DMXHubUI.resetForUser();
 
+  syncDrawerHubMyCardPlacement(isStaffUser);
   syncDrawerGroups();
   const settingsLbl = $('nav-settings-label');
   if (settingsLbl) settingsLbl.textContent = isGuest ? 'Cài đặt giao diện' : 'Cài đặt';

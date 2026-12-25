@@ -2594,3 +2594,223 @@ test('Overview 1-Line Notice: global Thư ký Điều hành & Bản tin Sáng po
   assert.equal(cssCode.includes('.hub-ov-oneline-notice'), true);
   assert.equal(cssCode.includes('white-space: nowrap;'), true);
 });
+
+test('Side Drawer: expands role-specific default group on open and flattens Thành tích Cá nhân for staff', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const vm = await import('node:vm');
+  const appCode = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const cssCode = await readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
+
+  // CSS generalizes top-level drawer card styles beyond #nav-home
+  assert.equal(cssCode.includes('.drawer-nav > .drawer-item {'), true);
+  assert.equal(cssCode.includes('.drawer-nav > .drawer-item.active {'), true);
+  assert.equal(cssCode.includes('.drawer-nav > #nav-home'), false);
+
+  // Extract drawer helpers from app.js and run against a lightweight mock DOM
+  const startIdx = appCode.indexOf('function getDefaultDrawerGroupForRole(');
+  const endIdx = appCode.indexOf('document.querySelectorAll(\'.drawer-group-toggle\')');
+  assert.ok(startIdx > 0 && endIdx > startIdx, 'Drawer helper block should exist in app.js');
+  const snippet = appCode.slice(startIdx, endIdx);
+
+  function createEl(id, { classes = [], dataset = {} } = {}) {
+    const cls = new Set(classes);
+    const attrs = {};
+    const el = {
+      id,
+      dataset,
+      children: [],
+      parentElement: null,
+      attrs,
+      classList: {
+        add: (...names) => names.forEach((n) => cls.add(n)),
+        remove: (...names) => names.forEach((n) => cls.delete(n)),
+        contains: (n) => cls.has(n),
+        toggle: (n, force) => {
+          const next = force === undefined ? !cls.has(n) : Boolean(force);
+          if (next) cls.add(n);
+          else cls.delete(n);
+          return next;
+        },
+      },
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      },
+      getAttribute: (k) => attrs[k],
+      get previousElementSibling() {
+        if (!this.parentElement) return null;
+        const idx = this.parentElement.children.indexOf(this);
+        return idx > 0 ? this.parentElement.children[idx - 1] : null;
+      },
+      appendChild(child) {
+        if (child.parentElement) {
+          const oldIdx = child.parentElement.children.indexOf(child);
+          if (oldIdx >= 0) child.parentElement.children.splice(oldIdx, 1);
+        }
+        child.parentElement = this;
+        this.children.push(child);
+        return child;
+      },
+      insertBefore(child, refNode) {
+        if (child.parentElement) {
+          const oldIdx = child.parentElement.children.indexOf(child);
+          if (oldIdx >= 0) child.parentElement.children.splice(oldIdx, 1);
+        }
+        const idx = this.children.indexOf(refNode);
+        child.parentElement = this;
+        if (idx >= 0) this.children.splice(idx, 0, child);
+        else this.children.push(child);
+        return child;
+      },
+      insertAdjacentElement(pos, child) {
+        if (pos !== 'afterend' || !this.parentElement) return null;
+        if (child.parentElement) {
+          const oldIdx = child.parentElement.children.indexOf(child);
+          if (oldIdx >= 0) child.parentElement.children.splice(oldIdx, 1);
+        }
+        const idx = this.parentElement.children.indexOf(this);
+        child.parentElement = this.parentElement;
+        this.parentElement.children.splice(idx + 1, 0, child);
+        return child;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (node) => {
+          for (const c of node.children) {
+            if (sel === '.drawer-item' && c.classList.contains('drawer-item')) out.push(c);
+            walk(c);
+          }
+        };
+        walk(this);
+        return out;
+      },
+      querySelector(sel) {
+        if (sel === '.drawer-group-toggle') return this.children.find((c) => c.classList.contains('drawer-group-toggle')) || null;
+        return null;
+      },
+    };
+    return el;
+  }
+
+  const drawerNav = createEl('drawer-nav', { classes: ['drawer-nav'] });
+  const navHome = createEl('nav-home', { classes: ['drawer-item'] });
+  drawerNav.appendChild(navHome);
+
+  function buildGroup(name, itemIds) {
+    const grp = createEl(`grp-${name}`, { classes: ['drawer-group', 'collapsed'], dataset: { group: name } });
+    const toggle = createEl(`toggle-${name}`, { classes: ['drawer-group-toggle'] });
+    const itemsWrap = createEl(`items-${name}`, { classes: ['drawer-group-items'] });
+    grp.appendChild(toggle);
+    grp.appendChild(itemsWrap);
+    for (const id of itemIds) {
+      itemsWrap.appendChild(createEl(id, { classes: ['drawer-item', 'drawer-subitem'] }));
+    }
+    drawerNav.appendChild(grp);
+    return { grp, toggle, itemsWrap };
+  }
+
+  const hubGroup = buildGroup('dmxhub', ['nav-hub-overview', 'nav-hub-ocr', 'nav-hub-competition', 'nav-hub-staff', 'nav-hub-my-card', 'nav-hub-automation']);
+  const salesGroup = buildGroup('sales', ['nav-coupons', 'nav-orders']);
+  const opsGroup = buildGroup('ops', ['nav-staff-schedule', 'nav-pg-schedule', 'nav-checkin']);
+  const sideDrawer = createEl('side-drawer', { classes: ['side-drawer'] });
+  const backdrop = createEl('drawer-backdrop', { classes: ['hidden'] });
+
+  const byId = new Map();
+  const register = (el) => {
+    byId.set(el.id, el);
+    for (const c of el.children) register(c);
+  };
+  register(drawerNav);
+  register(sideDrawer);
+  register(backdrop);
+
+  const ctx = {
+    state: { user: null },
+    $: (id) => byId.get(id) || null,
+    isDesktopSidebarPinned: () => false,
+    syncDrawerAriaState: () => {},
+    localStorage: { getItem: () => null, setItem: () => {} },
+    document: {
+      querySelectorAll: (sel) => (sel === '.drawer-group' ? [hubGroup.grp, salesGroup.grp, opsGroup.grp] : []),
+      querySelector: (sel) => (sel === '.drawer-group[data-group="dmxhub"] .drawer-group-items' ? hubGroup.itemsWrap : null),
+    },
+  };
+
+  vm.runInNewContext(snippet, ctx);
+
+  // 1) Admin -> dmxhub expanded, Thành tích Cá nhân stays inside dmxhub
+  ctx.state.user = { role: 'admin' };
+  for (const id of ['nav-hub-overview', 'nav-hub-ocr', 'nav-hub-competition', 'nav-hub-staff', 'nav-hub-my-card', 'nav-hub-automation', 'nav-coupons', 'nav-orders', 'nav-staff-schedule', 'nav-pg-schedule', 'nav-checkin']) {
+    byId.get(id).classList.remove('hidden');
+  }
+  ctx.syncDrawerHubMyCardPlacement(false);
+  ctx.syncDrawerGroups();
+  assert.equal(hubGroup.grp.classList.contains('hidden'), false);
+  assert.equal(hubGroup.grp.classList.contains('collapsed'), false);
+  assert.equal(hubGroup.toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(salesGroup.grp.classList.contains('collapsed'), true);
+  assert.equal(opsGroup.grp.classList.contains('collapsed'), true);
+  assert.equal(byId.get('nav-hub-my-card').parentElement, hubGroup.itemsWrap);
+  assert.equal(byId.get('nav-hub-my-card').classList.contains('drawer-subitem'), true);
+
+  // If Admin manually switched accordion to sales, pressing openDrawer() re-expands dmxhub
+  hubGroup.grp.classList.add('collapsed');
+  salesGroup.grp.classList.remove('collapsed');
+  ctx.openDrawer();
+  assert.equal(hubGroup.grp.classList.contains('collapsed'), false);
+  assert.equal(salesGroup.grp.classList.contains('collapsed'), true);
+
+  // 2) Staff ('user') -> Thành tích Cá nhân promoted right after Trang chủ, dmxhub hidden, sales expanded
+  ctx.state.user = { role: 'user' };
+  for (const id of ['nav-hub-overview', 'nav-hub-ocr', 'nav-hub-competition', 'nav-hub-staff', 'nav-hub-automation']) {
+    byId.get(id).classList.add('hidden');
+  }
+  byId.get('nav-hub-my-card').classList.remove('hidden');
+  ctx.syncDrawerHubMyCardPlacement(true);
+  ctx.syncDrawerGroups();
+  assert.equal(byId.get('nav-hub-my-card').parentElement, drawerNav);
+  assert.equal(byId.get('nav-hub-my-card').previousElementSibling, navHome);
+  assert.equal(byId.get('nav-hub-my-card').classList.contains('drawer-subitem'), false);
+  assert.equal(hubGroup.grp.classList.contains('hidden'), true);
+  assert.equal(salesGroup.grp.classList.contains('collapsed'), false);
+  assert.equal(salesGroup.toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(opsGroup.grp.classList.contains('collapsed'), true);
+
+  // Re-opening menu for Staff expands sales
+  salesGroup.grp.classList.add('collapsed');
+  opsGroup.grp.classList.remove('collapsed');
+  ctx.openDrawer();
+  assert.equal(salesGroup.grp.classList.contains('collapsed'), false);
+  assert.equal(opsGroup.grp.classList.contains('collapsed'), true);
+
+  // 3) PG ('guest' & 'pg_manager') -> ops expanded, dmxhub & sales hidden, my-card restored into dmxhub
+  for (const pgRole of ['guest', 'pg_manager']) {
+    ctx.state.user = { role: pgRole };
+    for (const id of ['nav-hub-my-card', 'nav-coupons', 'nav-orders', 'nav-staff-schedule']) {
+      byId.get(id).classList.add('hidden');
+    }
+    ctx.syncDrawerHubMyCardPlacement(false);
+    ctx.syncDrawerGroups();
+    assert.equal(byId.get('nav-hub-my-card').parentElement, hubGroup.itemsWrap);
+    assert.equal(hubGroup.grp.classList.contains('hidden'), true);
+    assert.equal(salesGroup.grp.classList.contains('hidden'), true);
+    assert.equal(opsGroup.grp.classList.contains('hidden'), false);
+    assert.equal(opsGroup.grp.classList.contains('collapsed'), false);
+    assert.equal(opsGroup.toggle.getAttribute('aria-expanded'), 'true');
+  }
+
+  // 4) Switching back to Admin restores my-card inside dmxhub right before nav-hub-automation
+  ctx.state.user = { role: 'admin' };
+  for (const id of ['nav-hub-overview', 'nav-hub-my-card', 'nav-hub-automation', 'nav-coupons']) {
+    byId.get(id).classList.remove('hidden');
+  }
+  ctx.syncDrawerHubMyCardPlacement(false);
+  ctx.syncDrawerGroups();
+  assert.equal(byId.get('nav-hub-my-card').parentElement, hubGroup.itemsWrap);
+  assert.equal(
+    hubGroup.itemsWrap.children.indexOf(byId.get('nav-hub-my-card')) + 1,
+    hubGroup.itemsWrap.children.indexOf(byId.get('nav-hub-automation'))
+  );
+  assert.equal(hubGroup.grp.classList.contains('hidden'), false);
+  assert.equal(hubGroup.grp.classList.contains('collapsed'), false);
+});
+

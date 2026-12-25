@@ -566,7 +566,7 @@ html[data-theme='dark-neon'] .drawer-brand-foot strong {
   transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
-.drawer-nav > #nav-home {
+.drawer-nav > .drawer-item {
   border: 1px solid #c2d4e8;
   border-left: 4px solid #0077d4;
   border-radius: 11px;
@@ -615,7 +615,7 @@ html[data-theme='dark-neon'] .drawer-item:hover {
   box-shadow: 0 3px 8px rgba(0, 82, 163, 0.24);
 }
 
-.drawer-nav > #nav-home.active {
+.drawer-nav > .drawer-item.active {
   background: linear-gradient(90deg, #0077d4 0%, #0055b8 100%);
   border-color: #004c9e;
   border-left: 4px solid #ffd400;
@@ -623,7 +623,7 @@ html[data-theme='dark-neon'] .drawer-item:hover {
 }
 
 html[data-theme='dark-neon'] .drawer-item.active,
-html[data-theme='dark-neon'] .drawer-nav > #nav-home.active {
+html[data-theme='dark-neon'] .drawer-nav > .drawer-item.active {
   background: linear-gradient(90deg, rgba(0, 119, 212, 0.55) 0%, rgba(24, 34, 96, 0.9) 100%);
   border-color: rgba(255, 224, 27, 0.45);
   border-left: 4px solid #ffe01b;
@@ -7840,7 +7840,7 @@ html[data-shell='pc'] .drawer-icon {
 }
 
 html[data-theme='dark-neon'] .drawer-group,
-html[data-theme='dark-neon'] .drawer-nav > #nav-home,
+html[data-theme='dark-neon'] .drawer-nav > .drawer-item,
 html[data-theme='dark-neon'] .drawer-footer .drawer-item {
   border-color: rgba(148, 163, 184, 0.28);
   background: rgba(15, 23, 42, 0.72);
@@ -8062,7 +8062,7 @@ html[data-shell='pc'] .hub-ctx-right {
     padding: 8.5px 11px;
     font-size: 0.78rem;
   }
-  .drawer-nav > #nav-home {
+  .drawer-nav > .drawer-item {
     padding: 9px 11px;
     font-size: 0.9rem;
   }
