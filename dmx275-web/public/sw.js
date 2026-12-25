@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v129-comp-export-side-staff';
+const CACHE_NAME = 'dmx275-pwa-v127-group-sk-toggle';
 const APP_SHELL = [
   '/',
   '/index.html',

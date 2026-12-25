@@ -1696,10 +1696,10 @@
    * Hàng 1: 3 thẻ lớn (DT Quy đổi, % HT QĐ Dự kiến / Target Ngày, Thi đua hoàn thành)
    * Hàng 2: 4 thẻ chỉ số phụ (% Trả góp, Lượt khách & Bill/PVTC, % Quy đổi, Tăng/giảm cùng kỳ & TB3T)
    */
-  function drawAppCumChiSoChinhCanvas(ctx, { x, y, w, totalH = 0, ov, soDat, tongMon, isRT }) {
+  function drawAppCumChiSoChinhCanvas(ctx, { x, y, w, ov, soDat, tongMon, isRT }) {
     const gap = 10;
-    const row1H = totalH > 0 ? Math.max(116, Math.round((totalH - gap) * 0.52)) : 122;
-    const row2H = totalH > 0 ? Math.max(108, totalH - gap - row1H) : 112;
+    const row1H = 122;
+    const row2H = 112;
     const w1 = (w - gap * 2) / 3;
     const w2 = (w - gap * 3) / 4;
     const y2 = y + row1H + gap;
@@ -2087,33 +2087,12 @@
         }
       }
 
-      const staffRankData = computeEmployeeRanking(duLieu, caiDat, { realtime: isRT, sortBy: 'dt_desc' });
-      const staffRankRows = Array.isArray(staffRankData?.rows) ? staffRankData.rows : [];
-      const hasStaffHero = staffRankRows.length > 0;
-      const nvSplitTwo = staffRankRows.length > 9;
-      const nvMaxRows = nvSplitTwo ? Math.ceil(staffRankRows.length / 2) : staffRankRows.length;
-      const nvHeadH = nvSplitTwo ? 44 : 48;
-      const nvRowH = nvSplitTwo ? 29 : 31;
-      const nvNaturalH = hasStaffHero ? nvHeadH + nvMaxRows * nvRowH + 10 : 0;
-
-      const W = !hasStaffHero ? 980 : nvSplitTwo ? 1400 : 1220;
+      const W = 980;
       const PAD = 18;
-      const CW = W - PAD * 2;
-      const heroGap = hasStaffHero ? 14 : 0;
-      const staffPanelW = !hasStaffHero ? 0 : nvSplitTwo ? 660 : 450;
-      const kpiW = CW - staffPanelW - heroGap;
-
-      // 6 cột đồng bộ với VPS renderer.mjs (mở rộng thoáng cột tên ngành hàng khi ảnh rộng hơn):
-      const extraW = Math.max(0, CW - 944);
-      const colW = [
-        44,
-        290 + Math.round(extraW * 0.62),
-        206 + Math.round(extraW * 0.16),
-        128 + Math.round(extraW * 0.08),
-        126 + Math.round(extraW * 0.06),
-        0,
-      ];
-      colW[5] = CW - colW[0] - colW[1] - colW[2] - colW[3] - colW[4];
+      const CW = W - PAD * 2; // 944
+      // 6 cột đồng bộ với VPS renderer.mjs (có thêm cột Thừa / Thiếu):
+      // STT (44) | Môn thi đua (290) | Thực hiện / Target (206) | Thừa / Thiếu (128) | Hoàn thành (126) | DK cuối tháng / Thừa-Thiếu LK (150)
+      const colW = [44, 290, 206, 128, 126, 150];
       const colX = [];
       let cxPos = PAD;
       for (const cw of colW) {
@@ -2160,7 +2139,7 @@
       }
 
       const bannerH = 112;
-      const kpiBlockH = hasStaffHero ? Math.max(248, nvNaturalH) : 244;
+      const kpiBlockH = 244; // 122 + 10 + 112 (CumChiSoChinhView cỡ lớn!)
       const tableH = tblHeadH + bodyRowsH;
       const footerH = 38;
       const H = bannerH + 14 + kpiBlockH + 14 + tableH + footerH;
@@ -2182,95 +2161,17 @@
         subtitle: `Tổng: ${rows.length} môn   •   ${dungDK ? 'DK đạt' : 'Đạt'}: ${soDat}   •   ${dungDK ? 'DK chưa đạt' : 'Chưa đạt'}: ${soKhongDat}`,
       });
 
-      // 2. Hàng Hero: Cụm 7 thẻ KPI bên trái + Bảng Xếp Hạng DOANH THU NHÂN VIÊN bên phải (1 bảng <=9 NV, 2 bảng >9 NV)
+      // 2. Cụm 7 thẻ Doanh thu cỡ lớn (đầy đủ 100% thông tin như App iOS)
       let y = bannerH + 14;
       drawAppCumChiSoChinhCanvas(ctx, {
         x: PAD,
         y,
-        w: kpiW,
-        totalH: hasStaffHero ? kpiBlockH : 0,
+        w: CW,
         ov,
         soDat,
         tongMon: rows.length,
         isRT,
       });
-
-      if (hasStaffHero) {
-        const staffX = PAD + kpiW + heroGap;
-        const tongDTDuong = staffRankRows.reduce((s, r) => s + Math.max(0, num(r.dtQD)), 0);
-        const maxDT = staffRankRows.reduce((m, r) => Math.max(m, num(r.dtQD)), 0);
-        const nvGap = 10;
-        const nvCards = nvSplitTwo
-          ? (() => {
-              const mid = Math.ceil(staffRankRows.length / 2);
-              return [
-                { title: `DOANH THU NHÂN VIÊN (1–${mid})`, startRank: 1, list: staffRankRows.slice(0, mid) },
-                { title: `DOANH THU NHÂN VIÊN (${mid + 1}–${staffRankRows.length})`, startRank: mid + 1, list: staffRankRows.slice(mid) },
-              ];
-            })()
-          : [{ title: 'DOANH THU NHÂN VIÊN', startRank: 1, list: staffRankRows }];
-        const nvCardW = nvSplitTwo ? (staffPanelW - nvGap) / 2 : staffPanelW;
-        const nvPadX = nvSplitTwo ? 12 : 16;
-        const nvInnerW = nvCardW - nvPadX * 2;
-        const fmtShare1 = (v) => `${num(v).toFixed(1).replace('.', ',')}%`;
-
-        nvCards.forEach((card, cIdx) => {
-          const cx = staffX + cIdx * (nvCardW + nvGap);
-          roundRect(ctx, cx, y, nvCardW, kpiBlockH, 12);
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fill();
-          ctx.strokeStyle = '#D8E1EE';
-          ctx.lineWidth = 1.2;
-          ctx.stroke();
-
-          ctx.textAlign = 'left';
-          ctx.fillStyle = '#12357B';
-          ctx.font = `800 ${nvSplitTwo ? 13.5 : 16.5}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-          ctx.fillText(card.title, cx + nvPadX, y + (nvSplitTwo ? 21 : 24));
-
-          ctx.fillStyle = '#64748B';
-          ctx.font = `600 ${nvSplitTwo ? 10.5 : 11.5}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-          ctx.fillText('DT QĐ (triệu) · % tỉ trọng · SL', cx + nvPadX, y + (nvSplitTwo ? 36 : 40));
-
-          card.list.forEach((r, idx) => {
-            const rank = card.startRank + idx;
-            const rowY = y + nvHeadH + idx * nvRowH;
-            const dtVal = num(r.dtQD);
-            const slVal = num(r.soLuong);
-            const sharePct = tongDTDuong > 0.0001 ? (Math.max(0, dtVal) / tongDTDuong) * 100 : 0;
-            const barRatio = maxDT > 0.0001 ? Math.max(0, Math.min(1, dtVal / maxDT)) : 0;
-
-            const rightTxt = `${fmtNum(dtVal)} · ${fmtShare1(sharePct)} · SL ${fmtNum(slVal)}`;
-            ctx.font = `800 ${nvSplitTwo ? 10.8 : 12}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-            const rightW = ctx.measureText(rightTxt).width;
-            ctx.textAlign = 'right';
-            ctx.fillStyle = '#16479C';
-            ctx.fillText(rightTxt, cx + nvCardW - nvPadX, rowY + 13);
-
-            ctx.textAlign = 'left';
-            ctx.fillStyle = '#0F172A';
-            ctx.font = `700 ${nvSplitTwo ? 11.2 : 12.5}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-            const maxLeftW = Math.max(70, nvInnerW - rightW - 8);
-            let leftTxt = `${rank}. ${String(r.hoTen || r.maNV || '').trim()}`;
-            while (leftTxt.length > 6 && ctx.measureText(leftTxt).width > maxLeftW) {
-              leftTxt = `${leftTxt.slice(0, -2)}…`;
-            }
-            ctx.fillText(leftTxt, cx + nvPadX, rowY + 13);
-
-            const barY = rowY + 19;
-            const barH = 6.5;
-            roundRect(ctx, cx + nvPadX, barY, nvInnerW, barH, 3.25);
-            ctx.fillStyle = '#E2E8F0';
-            ctx.fill();
-            if (barRatio > 0.0001) {
-              const fillW = Math.max(7, Math.round(nvInnerW * barRatio));
-              roundRect(ctx, cx + nvPadX, barY, fillW, barH, 3.25);
-              ctx.fillStyle = '#2563EB';
-              ctx.fill();
-            }
-          });
-        });
-      }
       y += kpiBlockH + 14;
 
       // 3. Bảng 5 cột tiến độ theo nhóm (y hệt App iOS)

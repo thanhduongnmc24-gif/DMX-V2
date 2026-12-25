@@ -1311,164 +1311,6 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         return khung
     }
 
-    private struct BoCucHeroXuatAnh {
-        let rongNoiDung: CGFloat
-        let rongKPI: CGFloat
-        let rongKhoiNV: CGFloat
-        let khoangCachHero: CGFloat
-        let chieuCaoHero: CGFloat
-        let khoiNVView: UIView?
-    }
-
-    /// Tạo khối Bảng Xếp Hạng Doanh Thu Nhân Viên (mẫu thẻ trắng + thanh tiến độ xanh dương)
-    /// đặt ngay bên phải Cụm 7 thẻ KPI trong ảnh xuất Thi đua Lũy kế & Realtime.
-    /// - Không có NV: giữ nguyên bề rộng gốc.
-    /// - 1..9 NV: nới rộng ảnh (>= 1100pt), 1 bảng nhân viên đặt bên phải cụm KPI.
-    /// - > 9 NV: nới rộng ảnh (>= 1300pt), tách 2 bảng nhân viên đặt cạnh nhau bên phải cụm KPI.
-    private func tinhBoCucHeroXuatAnh(
-        rongGoc: CGFloat,
-        ngay: Date,
-        cheDo: LoaiCheDoDoanhThu
-    ) -> BoCucHeroXuatAnh {
-        let dsNV = KhoDuLieu.dungChung.tongHopNhanVien(den: ngay, sapXep: .doanhThuQD, cheDo: cheDo)
-        guard !dsNV.isEmpty else {
-            return BoCucHeroXuatAnh(
-                rongNoiDung: rongGoc,
-                rongKPI: rongGoc,
-                rongKhoiNV: 0,
-                khoangCachHero: 0,
-                chieuCaoHero: 260,
-                khoiNVView: nil
-            )
-        }
-
-        let tach2Bang = dsNV.count > 9
-        let rongNoiDung = max(rongGoc, tach2Bang ? 1300 : 1100)
-        let khoangCachHero: CGFloat = 12
-        let rongKhoiNV: CGFloat = tach2Bang ? 620 : 420
-        let rongKPI = rongNoiDung - rongKhoiNV - khoangCachHero
-
-        let tongDTDuong = dsNV.reduce(0.0) { $0 + max(0.0, $1.doanhThuQD) }
-        let maxDT = dsNV.reduce(0.0) { max($0, $1.doanhThuQD) }
-
-        let gapThe: CGFloat = 10
-        let nhomThe: [(tieuDe: String, hangBatDau: Int, ds: [TongHopNhanVien])]
-        if tach2Bang {
-            let mid = Int(ceil(Double(dsNV.count) / 2.0))
-            nhomThe = [
-                ("DOANH THU NHÂN VIÊN (1–\(mid))", 1, Array(dsNV.prefix(mid))),
-                ("DOANH THU NHÂN VIÊN (\(mid + 1)–\(dsNV.count))", mid + 1, Array(dsNV.dropFirst(mid)))
-            ]
-        } else {
-            nhomThe = [("DOANH THU NHÂN VIÊN", 1, dsNV)]
-        }
-
-        let rongThe: CGFloat = tach2Bang ? (rongKhoiNV - gapThe) / 2.0 : rongKhoiNV
-        let soDongMax = nhomThe.map(\.ds.count).max() ?? 0
-        let padX: CGFloat = tach2Bang ? 10 : 14
-        let caoHeaderThe: CGFloat = tach2Bang ? 44 : 48
-        let caoDong: CGFloat = tach2Bang ? 29 : 31
-        let chieuCaoHero: CGFloat = max(260, caoHeaderThe + CGFloat(soDongMax) * caoDong + 10)
-        let rongBenTrong = rongThe - padX * 2
-
-        let mauTieuDe = UIColor(red: 0.07, green: 0.21, blue: 0.48, alpha: 1.0)
-        let mauPhu = UIColor(red: 0.39, green: 0.45, blue: 0.55, alpha: 1.0)
-        let mauTen = UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1.0)
-        let mauSo = UIColor(red: 0.09, green: 0.28, blue: 0.61, alpha: 1.0)
-        let mauVien = UIColor(red: 0.85, green: 0.88, blue: 0.93, alpha: 1.0)
-        let mauNenThanh = UIColor(red: 0.89, green: 0.91, blue: 0.94, alpha: 1.0)
-        let mauThanhXanh = UIColor(red: 0.15, green: 0.39, blue: 0.92, alpha: 1.0)
-
-        let fontTieuDe = UIFont.systemFont(ofSize: tach2Bang ? 13.0 : 15.5, weight: .heavy)
-        let fontPhu = UIFont.systemFont(ofSize: tach2Bang ? 10.0 : 11.0, weight: .semibold)
-        let fontTen = UIFont.systemFont(ofSize: tach2Bang ? 11.0 : 12.0, weight: .bold)
-        let fontSo = UIFont.monospacedDigitSystemFont(ofSize: tach2Bang ? 10.5 : 11.5, weight: .bold)
-
-        let khungTong = UIView(frame: CGRect(x: 0, y: 0, width: rongKhoiNV, height: chieuCaoHero))
-        khungTong.backgroundColor = .clear
-        khungTong.overrideUserInterfaceStyle = .light
-
-        for (cIdx, theInfo) in nhomThe.enumerated() {
-            let xThe = CGFloat(cIdx) * (rongThe + gapThe)
-            let the = UIView(frame: CGRect(x: xThe, y: 0, width: rongThe, height: chieuCaoHero))
-            the.backgroundColor = .white
-            the.layer.cornerRadius = 12
-            the.layer.borderWidth = 1.1
-            the.layer.borderColor = mauVien.cgColor
-            the.clipsToBounds = true
-
-            let lbTieuDe = UILabel(frame: CGRect(x: padX, y: 9, width: rongBenTrong, height: 18))
-            lbTieuDe.text = theInfo.tieuDe
-            lbTieuDe.font = fontTieuDe
-            lbTieuDe.textColor = mauTieuDe
-            lbTieuDe.adjustsFontSizeToFitWidth = true
-            lbTieuDe.minimumScaleFactor = 0.80
-            the.addSubview(lbTieuDe)
-
-            let lbPhu = UILabel(frame: CGRect(x: padX, y: 27, width: rongBenTrong, height: 14))
-            lbPhu.text = "DT QĐ (triệu) · % tỉ trọng · SL"
-            lbPhu.font = fontPhu
-            lbPhu.textColor = mauPhu
-            the.addSubview(lbPhu)
-
-            for (idx, nv) in theInfo.ds.enumerated() {
-                let hang = theInfo.hangBatDau + idx
-                let yDong = caoHeaderThe + CGFloat(idx) * caoDong
-                let dtVal = nv.doanhThuQD
-                let slVal = nv.soLuongDon
-                let tyTrong = tongDTDuong > 0.0001 ? (max(0.0, dtVal) / tongDTDuong) * 100.0 : 0.0
-                let tyLeThanh = maxDT > 0.0001 ? min(1.0, max(0.0, dtVal / maxDT)) : 0.0
-                let tyTrongStr = String(format: "%.1f%%", tyTrong).replacingOccurrences(of: ".", with: ",")
-                let chuSo = "\(dtVal.chuoiSoVN) · \(tyTrongStr) · SL \(slVal.chuoiSoVN)"
-
-                let rongSoRaw = ceil((chuSo as NSString).size(withAttributes: [.font: fontSo]).width) + 4
-                let rongSo = min(rongSoRaw, rongBenTrong * 0.50)
-                let rongTen = max(60, rongBenTrong - rongSo - 6)
-
-                let lbTen = UILabel(frame: CGRect(x: padX, y: yDong + 1, width: rongTen, height: 15))
-                lbTen.text = "\(hang). \(nv.nhanVien.hoTen)"
-                lbTen.font = fontTen
-                lbTen.textColor = mauTen
-                lbTen.lineBreakMode = .byTruncatingTail
-                the.addSubview(lbTen)
-
-                let lbSo = UILabel(frame: CGRect(x: rongThe - padX - rongSo, y: yDong + 1, width: rongSo, height: 15))
-                lbSo.text = chuSo
-                lbSo.font = fontSo
-                lbSo.textColor = mauSo
-                lbSo.textAlignment = .right
-                lbSo.adjustsFontSizeToFitWidth = true
-                lbSo.minimumScaleFactor = 0.78
-                the.addSubview(lbSo)
-
-                let nenThanh = UIView(frame: CGRect(x: padX, y: yDong + 18, width: rongBenTrong, height: 6.5))
-                nenThanh.backgroundColor = mauNenThanh
-                nenThanh.layer.cornerRadius = 3.25
-                nenThanh.clipsToBounds = true
-                the.addSubview(nenThanh)
-
-                if tyLeThanh > 0.0001 {
-                    let wFill = max(6.5, round(rongBenTrong * CGFloat(tyLeThanh)))
-                    let thanhFill = UIView(frame: CGRect(x: 0, y: 0, width: wFill, height: 6.5))
-                    thanhFill.backgroundColor = mauThanhXanh
-                    thanhFill.layer.cornerRadius = 3.25
-                    nenThanh.addSubview(thanhFill)
-                }
-            }
-
-            khungTong.addSubview(the)
-        }
-
-        return BoCucHeroXuatAnh(
-            rongNoiDung: rongNoiDung,
-            rongKPI: rongKPI,
-            rongKhoiNV: rongKhoiNV,
-            khoangCachHero: khoangCachHero,
-            chieuCaoHero: chieuCaoHero,
-            khoiNVView: khungTong
-        )
-    }
-
     private func taoAnhMauBangTienDoNhom(
         ngay: Date,
         doanhThu: ThongTinDoanhThu,
@@ -1489,8 +1331,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             : "REALTIME (TIẾN ĐỘ THEO NHÓM)"
 
         let le: CGFloat = 16
-        let hero = tinhBoCucHeroXuatAnh(rongGoc: rongBangTienDoXuatAnh, ngay: ngay, cheDo: cheDoDoanhThu)
-        let rongBang = hero.rongNoiDung
+        let rongBang = rongBangTienDoXuatAnh
         let chieuRongAnh = rongBang + le * 2
         let rongNoiDung = rongBang
         let chieuCaoHeaderCot: CGFloat = 40
@@ -1521,7 +1362,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             tieuDe: chuTieuDe,
             thongKePhu: chuThongKe
         )
-        let chieuCaoDoanhThu: CGFloat = hero.chieuCaoHero + 12
+        let chieuCaoDoanhThu: CGFloat = 272
         let tenDonViChan = thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? KhoDuLieu.dungChung.tenDonViHienThi()
             : thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1537,22 +1378,12 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
 
         let cumChiSo = CumChiSoChinhView(coLon: true, anHangNutCheDo: true)
         cumChiSo.overrideUserInterfaceStyle = .light
-        cumChiSo.frame = CGRect(x: le, y: yHienTai, width: hero.rongKPI, height: hero.chieuCaoHero)
+        cumChiSo.frame = CGRect(x: le, y: yHienTai, width: rongNoiDung, height: 260)
         let soDatThucTe = ds.filter { $0.daDat }.count
         let soDatDuKien: Int? = (cheDoDoanhThu == .luyKe) ? ds.filter { $0.daHoanThanhDuBao }.count : nil
         cumChiSo.capNhat(doanhThu: doanhThu, soNganhDat: soDatThucTe, tongSoNganh: ds.count, ngay: ngay, cheDo: cheDoDoanhThu, soNganhDatDuKien: soDatDuKien)
         cumChiSo.layoutIfNeeded()
         khungBaoCao.addSubview(cumChiSo)
-
-        if let khoiNVView = hero.khoiNVView {
-            khoiNVView.frame = CGRect(
-                x: le + hero.rongKPI + hero.khoangCachHero,
-                y: yHienTai,
-                width: hero.rongKhoiNV,
-                height: hero.chieuCaoHero
-            )
-            khungBaoCao.addSubview(khoiNVView)
-        }
         yHienTai += chieuCaoDoanhThu
 
         let khungBang = UIView(frame: CGRect(
@@ -1699,9 +1530,8 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             : "REALTIME"
 
         let le: CGFloat = 16
-        let hero = tinhBoCucHeroXuatAnh(rongGoc: tongChieuRongBang, ngay: ngay, cheDo: cheDoDoanhThu)
-        let rongNoiDung = hero.rongNoiDung
-        let chieuRongAnh = rongNoiDung + le * 2
+        let chieuRongAnh = tongChieuRongBang + le * 2
+        let rongNoiDung = chieuRongAnh - le * 2
         let chieuCaoHeaderCot: CGFloat = 42
         let chieuCaoHeaderNhom: CGFloat = 36
         let cacNhom = gomNhom(ds)
@@ -1755,7 +1585,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             tieuDe: chuTieuDe,
             thongKePhu: chuThongKe
         )
-        let chieuCaoDoanhThu: CGFloat = hero.chieuCaoHero + 12
+        let chieuCaoDoanhThu: CGFloat = 272
         let chieuCaoDongThongKe = caoThongKe + 8
         let tenDonViChan = thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? KhoDuLieu.dungChung.tenDonViHienThi()
@@ -1772,22 +1602,12 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
 
         let cumChiSo = CumChiSoChinhView(coLon: true, anHangNutCheDo: true)
         cumChiSo.overrideUserInterfaceStyle = .light
-        cumChiSo.frame = CGRect(x: le, y: yHienTai, width: hero.rongKPI, height: hero.chieuCaoHero)
+        cumChiSo.frame = CGRect(x: le, y: yHienTai, width: rongNoiDung, height: 260)
         let soDatThucTe = ds.filter { $0.daDat }.count
         let soDatDuKien: Int? = (cheDoDoanhThu == .luyKe) ? ds.filter { $0.daHoanThanhDuBao }.count : nil
         cumChiSo.capNhat(doanhThu: doanhThu, soNganhDat: soDatThucTe, tongSoNganh: ds.count, ngay: ngay, cheDo: cheDoDoanhThu, soNganhDatDuKien: soDatDuKien)
         cumChiSo.layoutIfNeeded()
         khungBaoCao.addSubview(cumChiSo)
-
-        if let khoiNVView = hero.khoiNVView {
-            khoiNVView.frame = CGRect(
-                x: le + hero.rongKPI + hero.khoangCachHero,
-                y: yHienTai,
-                width: hero.rongKhoiNV,
-                height: hero.chieuCaoHero
-            )
-            khungBaoCao.addSubview(khoiNVView)
-        }
         yHienTai += chieuCaoDoanhThu
 
         let dongThongKe = UILabel(frame: CGRect(x: le, y: yHienTai, width: rongNoiDung, height: caoThongKe))
@@ -1801,9 +1621,8 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
 
         yHienTai += chieuCaoDongThongKe
 
-        let xBang8Cot = le + max(0, (rongNoiDung - tongChieuRongBang) / 2.0)
         let khungBang = UIView(frame: CGRect(
-            x: xBang8Cot,
+            x: le,
             y: yHienTai,
             width: tongChieuRongBang,
             height: chieuCaoHeaderCot + tongCaoCacDong
@@ -1908,12 +1727,9 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let soCot = max(1, min(4, KhoDuLieu.dungChung.caiDat.soCotXuatAnh))
         let le: CGFloat = 16
         let khoangCachO: CGFloat = 12
-        let rongOGoc: CGFloat = 330
-        let rongNoiDungGoc = max(780 - le * 2, CGFloat(soCot) * rongOGoc + CGFloat(soCot - 1) * khoangCachO)
-        let hero = tinhBoCucHeroXuatAnh(rongGoc: rongNoiDungGoc, ngay: ngay, cheDo: cheDoDoanhThu)
-        let rongNoiDung = hero.rongNoiDung
-        let rongAnh = rongNoiDung + le * 2
-        let rongO = floor((rongNoiDung - CGFloat(soCot - 1) * khoangCachO) / CGFloat(soCot))
+        let rongO: CGFloat = 330
+        let rongAnh = max(780, le * 2 + CGFloat(soCot) * rongO + CGFloat(soCot - 1) * khoangCachO)
+        let rongNoiDung = rongAnh - le * 2
 
         let cacNhom = gomNhom(ds)
         let chieuCaoHeaderNhom: CGFloat = 36
@@ -1976,7 +1792,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             tieuDe: chuDau,
             thongKePhu: chuThongKe
         )
-        let caoPhanDoanhThu: CGFloat = hero.chieuCaoHero + 12
+        let caoPhanDoanhThu: CGFloat = 272
         let caoDongThongKe = caoThongKe + 8
         let caoLuoi: CGFloat
         if ds.isEmpty {
@@ -2009,22 +1825,12 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
 
         let cumChiSo = CumChiSoChinhView(coLon: true, anHangNutCheDo: true)
         cumChiSo.overrideUserInterfaceStyle = .light
-        cumChiSo.frame = CGRect(x: le, y: yHienTai, width: hero.rongKPI, height: hero.chieuCaoHero)
+        cumChiSo.frame = CGRect(x: le, y: yHienTai, width: rongNoiDung, height: 260)
         let soDatThucTe = ds.filter { $0.daDat }.count
         let soDatDuKien: Int? = (cheDoDoanhThu == .luyKe) ? ds.filter { $0.daHoanThanhDuBao }.count : nil
         cumChiSo.capNhat(doanhThu: doanhThu, soNganhDat: soDatThucTe, tongSoNganh: ds.count, ngay: ngay, cheDo: cheDoDoanhThu, soNganhDatDuKien: soDatDuKien)
         cumChiSo.layoutIfNeeded()
         khung.addSubview(cumChiSo)
-
-        if let khoiNVView = hero.khoiNVView {
-            khoiNVView.frame = CGRect(
-                x: le + hero.rongKPI + hero.khoangCachHero,
-                y: yHienTai,
-                width: hero.rongKhoiNV,
-                height: hero.chieuCaoHero
-            )
-            khung.addSubview(khoiNVView)
-        }
         yHienTai += caoPhanDoanhThu
 
         let dongThongKe = UILabel(frame: CGRect(x: le, y: yHienTai, width: rongNoiDung, height: caoThongKe))
