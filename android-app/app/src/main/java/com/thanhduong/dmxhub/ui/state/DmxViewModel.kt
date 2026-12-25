@@ -773,6 +773,20 @@ class DmxViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setAllowGroupSkReport(enabled: Boolean) {
+        val sid = _uiState.value.selectedStoreId
+        val snap = _uiState.value.snapshot ?: return
+        if (sid.isBlank()) return
+        val cur = snap.caiDat ?: CaiDatDMX()
+        val updated = cur.copy(choPhepBaoSucKhoeTrongNhom = enabled)
+        val msg = if (enabled) {
+            "Đã bật: Bot sẽ báo kết quả sức khỏe (sk) trực tiếp trong nhóm LINE."
+        } else {
+            "Đã tắt: Bot chỉ gửi kết quả sức khỏe (sk) qua tin nhắn riêng (DM)."
+        }
+        persistAndPushSettings(sid, snap, updated, successMessage = msg)
+    }
+
     private fun persistAndPushSettings(
         storeId: String,
         currentSnap: DuLieuDamMay,

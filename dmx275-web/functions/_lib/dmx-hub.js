@@ -1146,6 +1146,7 @@ const ADMIN_ONLY_CAIDAT_KEYS = new Set([
   'mucTieuDoanhThuQDThang',
   'danhSachNhanVien',
   'lenhBotNhanVienDuocDung',
+  'choPhepBaoSucKhoeTrongNhom',
   'geminiApiKey',
   'geminiApiKey2',
   'geminiApiKey3',
@@ -1277,6 +1278,10 @@ export async function patchStoreDayAndSettings(env, user, payload) {
             (Array.isArray(val) ? val : []).map((x) => String(x || '').trim().toLowerCase()).filter(Boolean)
           );
           currentCaiDat.lenhBotNhanVienDuocDung = VALID_BOT_CMDS.filter((cmd) => wanted.has(cmd));
+          continue;
+        }
+        if (k === 'choPhepBaoSucKhoeTrongNhom') {
+          currentCaiDat.choPhepBaoSucKhoeTrongNhom = Boolean(val);
           continue;
         }
         currentCaiDat[k] = val;

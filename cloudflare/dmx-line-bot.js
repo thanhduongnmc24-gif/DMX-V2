@@ -5263,6 +5263,22 @@ async function handleLineEvent(event, env) {
         }
       }
 
+      if (personalReport.choPhepBaoSucKhoeTrongNhom) {
+        await appendAiCheerToGroupPersonalReportOA(env, personalReport, { cmdKind }).catch(() => null);
+        await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, personalReport);
+        if (personalReport.userId && personalReport.sieuThiId && resolvedMa) {
+          await recordSkLookupLogOA(env, {
+            nguoiDungId: personalReport.userId,
+            sieuThiId: personalReport.sieuThiId,
+            maNV: resolvedMa,
+            hoTen: resolvedName,
+            nguon: "oa_group",
+          });
+        }
+        console.log("GROUP_SK_PUBLIC_REPLY", { groupId, maNV: resolvedMa, hasImage: Boolean(personalReport.imageUrl) });
+        return;
+      }
+
       if (!lineUserId || !isFriendWithOA) {
         console.log("GROUP_SK_NOT_FRIEND", { groupId, maNV: resolvedMa, hasUserId: Boolean(lineUserId) });
         await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, {
@@ -6106,6 +6122,7 @@ async function taoBaoCaoBot(env, loai, userId, sieuThiId, maNV = "") {
         donVi,
         maNV: item.maNV,
         hoTen: item.hoTen,
+        choPhepBaoSucKhoeTrongNhom: Boolean(caiDat?.choPhepBaoSucKhoeTrongNhom),
         tieuDe: `SỨC KHỎE ${item.hoTen.toUpperCase()} (${item.maNV})`,
         noiDung: [
           `SỨC KHỎE NHÂN VIÊN ${item.hoTen} (${item.maNV})`,
@@ -6264,6 +6281,7 @@ async function loadDmxReport(env, reportType, lineUserId = "", dmxUserId = "", m
       sieuThiId,
       maNV: String(baoCao.maNV || ""),
       hoTen: String(baoCao.hoTen || ""),
+      choPhepBaoSucKhoeTrongNhom: Boolean(baoCao.choPhepBaoSucKhoeTrongNhom),
       imageVersion: [finalReportType, reportDate, updatedAt, updatedAt ? "" : urlAnhCuoi].join("|"),
     };
   } catch (error) {

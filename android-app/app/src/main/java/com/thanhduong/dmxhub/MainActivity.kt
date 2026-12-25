@@ -280,6 +280,7 @@ private fun TongHopDmxRoot(
                                 state = state,
                                 onSelectStore = vm::selectStore,
                                 onToggleDarkNeon = vm::setDarkNeon,
+                                onToggleAllowGroupSk = vm::setAllowGroupSkReport,
                                 onSaveGeminiKeys = vm::saveGeminiApiKeys,
                                 onOpenStaffRoster = { showStaffRosterDialog = true },
                                 onOpenChangePassword = { showChangePasswordDialog = true },

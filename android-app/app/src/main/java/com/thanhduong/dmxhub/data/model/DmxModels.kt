@@ -210,6 +210,7 @@ data class CaiDatDMX(
     val soCotXuatAnh: Int = 3,
     val danhSachNhanVien: List<NhanVienQuanLy> = emptyList(),
     val lenhBotNhanVienDuocDung: List<String> = emptyList(),
+    val choPhepBaoSucKhoeTrongNhom: Boolean = false,
     val chiaTargetNganhHang: Map<String, List<String>> = emptyMap(),
     val mucTieuDoanhThuQDThang: Map<String, Double> = emptyMap(),
     val phanTramTargetLuyKe: Double = 100.0,

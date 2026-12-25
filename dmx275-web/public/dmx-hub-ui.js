@@ -3600,6 +3600,12 @@
               </label>
             </div>
             <div class="field" style="grid-column:1/-1">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+                <input type="checkbox" id="set-allow-group-sk" ${cd.choPhepBaoSucKhoeTrongNhom ? 'checked' : ''} />
+                <span>Cho phép Bot báo kết quả sức khỏe nhân viên (<code>sk</code>) trực tiếp trong nhóm LINE <small class="muted">(Tắt = chỉ gửi qua tin nhắn riêng DM)</small></span>
+              </label>
+            </div>
+            <div class="field" style="grid-column:1/-1">
               <div class="hub-roster-jump-box">
                 <div>
                   <strong>👥 Danh sách Nhân viên, ID LINE &amp; Quyền lệnh Bot (${dsNV.length} NV)</strong>
@@ -5547,6 +5553,7 @@
       const gKey2 = (el('set-gemini-key2')?.value || '').trim();
       const gKey3 = (el('set-gemini-key3')?.value || '').trim();
       const allowBoard = Boolean(el('set-allow-staff-board')?.checked);
+      const allowGroupSk = Boolean(el('set-allow-group-sk')?.checked);
 
       await window.apiFetch('/api/hub/stores', {
         method: 'POST',
@@ -5559,6 +5566,7 @@
         caiDatPatch: {
           phanTramTargetLuyKe: ptLK,
           phanTramTargetRealtime: ptRT,
+          choPhepBaoSucKhoeTrongNhom: allowGroupSk,
           geminiApiKey: gKey ? gKey : '__KEEP__',
           geminiApiKey2: gKey2 ? gKey2 : '__KEEP__',
           geminiApiKey3: gKey3 ? gKey3 : '__KEEP__',

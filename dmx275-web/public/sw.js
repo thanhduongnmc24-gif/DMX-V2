@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v126-display-check-categories';
+const CACHE_NAME = 'dmx275-pwa-v127-group-sk-toggle';
 const APP_SHELL = [
   '/',
   '/index.html',

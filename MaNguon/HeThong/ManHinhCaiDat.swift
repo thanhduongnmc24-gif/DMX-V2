@@ -12,6 +12,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
 
     private let chonKieuHienThi = UISegmentedControl(items: ["Bảng 8 cột", "Thẻ tiến độ", "Bảng tiến độ"])
     private let chonSoCotXuat = UISegmentedControl(items: ["1 cột", "2 cột", "3 cột", "4 cột"])
+    private let congTacBaoSucKhoeTrongNhom = UISwitch()
 
     // Cấu hình 3 ô nhập Gemini Flash API Key (nhập 1 dùng 1, nhập 2 dùng 2, nhập 3 dùng 3)
     private let nhanTrangThaiGeminiKey = UILabel()
@@ -55,6 +56,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         capNhatHienThiSieuThi()
         danhSachCumTu = cd.danhSachCumTuLocBo
         chonSoCotXuat.selectedSegmentIndex = max(0, min(3, cd.soCotXuatAnh - 1))
+        congTacBaoSucKhoeTrongNhom.isOn = cd.choPhepBaoSucKhoeTrongNhom
         capNhatHienThiGeminiKey(tu: cd)
         napCauHinhKhoAnh()
         bangCumTu.reloadData()
@@ -71,6 +73,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         view.backgroundColor = BangMauBCTD.nenTrang
         chonKieuHienThi.addTarget(self, action: #selector(thayDoiTuyChonHienThi), for: .valueChanged)
         chonSoCotXuat.addTarget(self, action: #selector(thayDoiTuyChonHienThi), for: .valueChanged)
+        congTacBaoSucKhoeTrongNhom.addTarget(self, action: #selector(thayDoiTuyChonHienThi), for: .valueChanged)
         [oNhapGeminiKey, oNhapGeminiKey2, oNhapGeminiKey3].forEach { tf in
             tf.addTarget(self, action: #selector(dangGoGeminiKey), for: .editingChanged)
             tf.addTarget(self, action: #selector(thayDoiGeminiKey), for: .editingDidEnd)
@@ -90,6 +93,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         danhSachCumTu = cd.danhSachCumTuLocBo
         let chiSoCot = max(0, min(3, cd.soCotXuatAnh - 1))
         chonSoCotXuat.selectedSegmentIndex = chiSoCot
+        congTacBaoSucKhoeTrongNhom.isOn = cd.choPhepBaoSucKhoeTrongNhom
 
         taoGiaoDien()
         capNhatHienThiGeminiKey(tu: cd)
@@ -281,6 +285,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         moi.kieuHienThi = kieu
         moi.danhSachCumTuLocBo = danhSachCumTu
         moi.soCotXuatAnh = soCot
+        moi.choPhepBaoSucKhoeTrongNhom = congTacBaoSucKhoeTrongNhom.isOn
         moi.geminiApiKey = keyNhap1.isEmpty ? CaiDatDMX.geminiKeyMacDinh : keyNhap1
         moi.geminiApiKey2 = keyNhap2
         moi.geminiApiKey3 = keyNhap3
@@ -480,6 +485,41 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         nganSieuThi.translatesAutoresizingMaskIntoConstraints = false
         khungSieuThi.addSubview(nganSieuThi)
         capNhatHienThiSieuThi()
+
+        // 0.6 BOT LINE & SỨC KHỎE NHÂN VIÊN TRONG NHÓM
+        let tieuDeBotNhom = taoTieuDeNhom("🤖 BOT LINE & SỨC KHỎE NHÂN VIÊN")
+        let khungBotNhom = UIView()
+        khungBotNhom.backgroundColor = BangMauBCTD.nenThe
+        khungBotNhom.layer.cornerRadius = 12
+        khungBotNhom.layer.borderWidth = 1
+        khungBotNhom.layer.borderColor = BangMauBCTD.vienThe.cgColor
+
+        let nhanTieuDeBaoSKNhom = UILabel()
+        nhanTieuDeBaoSKNhom.text = "Cho phép báo kết quả sức khỏe NV trong nhóm"
+        nhanTieuDeBaoSKNhom.font = .systemFont(ofSize: 13.5, weight: .bold)
+        nhanTieuDeBaoSKNhom.textColor = BangMauBCTD.chuChinh
+        nhanTieuDeBaoSKNhom.numberOfLines = 0
+
+        let nhanMoTaBaoSKNhom = UILabel()
+        nhanMoTaBaoSKNhom.text = "Bật = Bot (OA & VPS) trả kết quả lệnh sk thẳng vào nhóm LINE. Tắt = chỉ gửi qua tin nhắn riêng (DM)."
+        nhanMoTaBaoSKNhom.font = .systemFont(ofSize: 12, weight: .regular)
+        nhanMoTaBaoSKNhom.textColor = BangMauBCTD.chuMo
+        nhanMoTaBaoSKNhom.numberOfLines = 0
+
+        let cotChuBaoSKNhom = UIStackView(arrangedSubviews: [nhanTieuDeBaoSKNhom, nhanMoTaBaoSKNhom])
+        cotChuBaoSKNhom.axis = .vertical
+        cotChuBaoSKNhom.spacing = 3
+
+        congTacBaoSucKhoeTrongNhom.onTintColor = BangMauBCTD.xanhChuDao
+        congTacBaoSucKhoeTrongNhom.setContentHuggingPriority(.required, for: .horizontal)
+        congTacBaoSucKhoeTrongNhom.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let nganBotNhom = UIStackView(arrangedSubviews: [cotChuBaoSKNhom, congTacBaoSucKhoeTrongNhom])
+        nganBotNhom.axis = .horizontal
+        nganBotNhom.alignment = .center
+        nganBotNhom.spacing = 10
+        nganBotNhom.translatesAutoresizingMaskIntoConstraints = false
+        khungBotNhom.addSubview(nganBotNhom)
 
         // 0. CHỌN GIAO DIỆN HIỂN THỊ (Sáng / Tối Neon)
         let tieuDeGiaoDien = taoTieuDeNhom("CHỌN GIAO DIỆN HIỂN THỊ")
@@ -765,6 +805,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
 
         [
             tieuDeSieuThi, khungSieuThi,
+            tieuDeBotNhom, khungBotNhom,
             tieuDeGiaoDien, nganChonGiaoDien,
             tieuDeKieu, khungKieu,
             tieuDeKhoAnh, khungKhoAnh,
@@ -795,6 +836,11 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
             nganSieuThi.leadingAnchor.constraint(equalTo: khungSieuThi.leadingAnchor, constant: 12),
             nganSieuThi.trailingAnchor.constraint(equalTo: khungSieuThi.trailingAnchor, constant: -12),
             nganSieuThi.bottomAnchor.constraint(equalTo: khungSieuThi.bottomAnchor, constant: -10),
+
+            nganBotNhom.topAnchor.constraint(equalTo: khungBotNhom.topAnchor, constant: 10),
+            nganBotNhom.leadingAnchor.constraint(equalTo: khungBotNhom.leadingAnchor, constant: 12),
+            nganBotNhom.trailingAnchor.constraint(equalTo: khungBotNhom.trailingAnchor, constant: -12),
+            nganBotNhom.bottomAnchor.constraint(equalTo: khungBotNhom.bottomAnchor, constant: -10),
 
             nganHopThu.topAnchor.constraint(equalTo: khungHopThu.topAnchor, constant: 10),
             nganHopThu.leadingAnchor.constraint(equalTo: khungHopThu.leadingAnchor, constant: 12),

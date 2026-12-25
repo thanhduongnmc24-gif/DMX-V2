@@ -3073,6 +3073,51 @@ test("Unified 1-command /gannhom binds both Bot OA & Bot VPS, auto-pairs existin
     const rAdminGrp = replies.find((r) => r.replyToken === "rt-admin-grp");
     assert.ok(rAdminGrp);
     assert.match(rAdminGrp.messages[0].text, /SỨC KHỎE NHÂN VIÊN Nguyễn An \(54453\)/);
+
+    // 8. Khi bật tùy chọn choPhepBaoSucKhoeTrongNhom = true trong Cài đặt:
+    // Nhân viên (kể cả chưa kết bạn Bot OA như U_EMP_AN) gõ sk 54453 trong nhóm -> trả thẳng kết quả trong nhóm (không push DM),
+    // nhưng vẫn giữ nguyên bảo mật chặn xem mã nhân viên khác (sk 285688).
+    const stRow = await DB.prepare("SELECT id, cai_dat FROM dmx_sieu_thi LIMIT 1").first();
+    const curCd = JSON.parse(stRow.cai_dat || "{}");
+    curCd.choPhepBaoSucKhoeTrongNhom = true;
+    await DB.prepare("UPDATE dmx_sieu_thi SET cai_dat = ? WHERE id = ?").bind(JSON.stringify(curCd), stRow.id).run();
+
+    const pushesBeforePublic = pushes.length;
+    const publicSkBody = JSON.stringify({
+      events: [
+        {
+          type: "message",
+          replyToken: "rt-emp-public-self",
+          source: { type: "group", groupId: "C11111111111111111111111111111111", userId: "U_EMP_AN" },
+          message: { type: "text", text: "sk 54453" },
+        },
+        {
+          type: "message",
+          replyToken: "rt-emp-public-peek",
+          source: { type: "group", groupId: "C11111111111111111111111111111111", userId: "U_EMP_AN" },
+          message: { type: "text", text: "sk 285688" },
+        },
+      ],
+    });
+    const tasks4 = [];
+    await worker.fetch(
+      new Request("https://dmx-line-bot.example/webhook", {
+        method: "POST",
+        headers: { "x-line-signature": await signLineBody(publicSkBody, LINE_SECRET) },
+        body: publicSkBody,
+      }),
+      env,
+      { waitUntil: (p) => tasks4.push(p) }
+    );
+    await Promise.all(tasks4);
+
+    assert.equal(pushes.length, pushesBeforePublic);
+    const rPublicSelf = replies.find((r) => r.replyToken === "rt-emp-public-self");
+    assert.ok(rPublicSelf);
+    assert.match(rPublicSelf.messages[0].text, /SỨC KHỎE NHÂN VIÊN Nguyễn An \(54453\)/);
+    const rPublicPeek = replies.find((r) => r.replyToken === "rt-emp-public-peek");
+    assert.ok(rPublicPeek);
+    assert.match(rPublicPeek.messages[0].text, /bảo mật số liệu cá nhân|khóa chính chủ/i);
   } finally {
     globalThis.fetch = oldFetch;
   }

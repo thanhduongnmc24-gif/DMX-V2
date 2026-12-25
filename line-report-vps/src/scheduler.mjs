@@ -1545,6 +1545,35 @@ async function handleStaffInteractiveCommand({
   });
 
   if (parsedCmd.permKey === "sk") {
+    const primaryGroupStore = preferredStoreKey
+      ? validStores.find((m) => m.storeKey === preferredStoreKey)
+      : null;
+    const allowGroupSkReply = Boolean(
+      chat?.mid &&
+        (primaryGroupStore
+          ? primaryGroupStore.dataset?.caiDat?.choPhepBaoSucKhoeTrongNhom
+          : typeof primaryDataset?.caiDat?.choPhepBaoSucKhoeTrongNhom === "boolean"
+            ? primaryDataset.caiDat.choPhepBaoSucKhoeTrongNhom
+            : validStores.some((m) => Boolean(m.dataset?.caiDat?.choPhepBaoSucKhoeTrongNhom)))
+    );
+    const skReplyTarget = allowGroupSkReply ? chat.mid : replyTarget;
+    const sendSkResult = allowGroupSkReply
+      ? async (text, jpegBuffer = null, imageFilename = "report.jpg") => {
+          try {
+            if (jpegBuffer) {
+              await sendImageToTarget(chat.mid, jpegBuffer, imageFilename);
+            }
+            if (text) {
+              await sendTextToTarget(chat.mid, text);
+            }
+            return true;
+          } catch (err) {
+            console.error(`STAFF_GROUP_SK_FAILED=${chat.mid} nv=${employee.maNV}`, err);
+            return false;
+          }
+        }
+      : sendPrivateOrHint;
+
     const cheerText = await generateStaffRankCheerMessage({
       employee,
       storeEntries: validStores,
@@ -1574,12 +1603,12 @@ async function handleStaffInteractiveCommand({
       let sentOk = false;
       if (only.rendered?.buffer) {
         const caption = formatPersonalHealthCaptionText(storeEvaluations, { cheerText });
-        sentOk = await sendPrivateOrHint(caption, only.rendered.buffer, `${only.reportKey}.jpg`);
-        console.log(`STAFF_CMD_SENT_SK=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${replyTarget}`);
+        sentOk = await sendSkResult(caption, only.rendered.buffer, `${only.reportKey}.jpg`);
+        console.log(`STAFF_CMD_SENT_SK=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${skReplyTarget}`);
       } else {
         const fallbackText = formatMultiStorePersonalRevenueText(validStores, { realtimeOnly: false, cheerText });
-        sentOk = await sendPrivateOrHint(fallbackText);
-        console.log(`STAFF_CMD_SENT_SK_TEXT_FALLBACK=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${replyTarget}`);
+        sentOk = await sendSkResult(fallbackText);
+        console.log(`STAFF_CMD_SENT_SK_TEXT_FALLBACK=${sourceGroupMid || "DM"} nv=${employee.maNV} to=${skReplyTarget}`);
       }
       if (sentOk && isVpsR2UploadConfigured() && typeof vpsApi.vpsRecordSkLookup === "function") {
         vpsApi.vpsRecordSkLookup([{
@@ -1590,7 +1619,7 @@ async function handleStaffInteractiveCommand({
           nguon: chat ? "vps_group" : "vps_dm",
         }]).catch(() => {});
       }
-      if (sentOk && chat && replyTarget !== chat.mid) {
+      if (!allowGroupSkReply && sentOk && chat && replyTarget !== chat.mid) {
         const teaser = buildGroupPrivateSentTeaser(employee.hoTen, { scopeKey: chat.mid });
         await sendGroupTextWithMentions(chat, teaser).catch(() => {});
       }
@@ -1604,7 +1633,7 @@ async function handleStaffInteractiveCommand({
         const item = withBuffer[i];
         const isLast = i === withBuffer.length - 1;
         const textAfter = isLast ? formatPersonalHealthCaptionText(storeEvaluations, { cheerText }) : "";
-        const sent = await sendPrivateOrHint(textAfter, item.rendered.buffer, `${item.reportKey}_${i + 1}.jpg`);
+        const sent = await sendSkResult(textAfter, item.rendered.buffer, `${item.reportKey}_${i + 1}.jpg`);
         if (!sent) break;
         anySent = true;
       }
@@ -1619,19 +1648,19 @@ async function handleStaffInteractiveCommand({
           }))
         ).catch(() => {});
       }
-      if (anySent && chat && replyTarget !== chat.mid) {
+      if (!allowGroupSkReply && anySent && chat && replyTarget !== chat.mid) {
         const teaser = buildGroupPrivateSentTeaser(employee.hoTen, { scopeKey: chat.mid });
         await sendGroupTextWithMentions(chat, teaser).catch(() => {});
       }
-      console.log(`STAFF_CMD_SENT_MULTI_SK=${sourceGroupMid || "DM"} nv=${employee.maNV} stores=${validStores.length} images=${withBuffer.length}`);
+      console.log(`STAFF_CMD_SENT_MULTI_SK=${sourceGroupMid || "DM"} nv=${employee.maNV} stores=${validStores.length} images=${withBuffer.length} to=${skReplyTarget}`);
     } else {
       const fallbackText = formatMultiStorePersonalRevenueText(validStores, { realtimeOnly: false, cheerText });
-      const sentOk = await sendPrivateOrHint(fallbackText);
-      if (sentOk && chat && replyTarget !== chat.mid) {
+      const sentOk = await sendSkResult(fallbackText);
+      if (!allowGroupSkReply && sentOk && chat && replyTarget !== chat.mid) {
         const teaser = buildGroupPrivateSentTeaser(employee.hoTen, { scopeKey: chat.mid });
         await sendGroupTextWithMentions(chat, teaser).catch(() => {});
       }
-      console.log(`STAFF_CMD_SENT_MULTI_SK_TEXT_FALLBACK=${sourceGroupMid || "DM"} nv=${employee.maNV} stores=${validStores.length}`);
+      console.log(`STAFF_CMD_SENT_MULTI_SK_TEXT_FALLBACK=${sourceGroupMid || "DM"} nv=${employee.maNV} stores=${validStores.length} to=${skReplyTarget}`);
     }
     return;
   }

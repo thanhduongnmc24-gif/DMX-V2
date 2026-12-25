@@ -622,6 +622,8 @@ struct CaiDatDMX: Codable {
     var danhSachNhanVien: [NhanVienQuanLy] = CaiDatDMX.nhanVienMau
     /// Danh sách mã lệnh Bot (OA & VPS) nhân viên được phép dùng (tick chọn trong Quản lý nhân viên).
     var lenhBotNhanVienDuocDung: [String] = CaiDatDMX.lenhBotNhanVienMacDinh
+    /// Cho phép Bot (OA & VPS) trả kết quả sức khỏe nhân viên (`sk`) trực tiếp trong nhóm LINE thay vì chỉ gửi riêng (DM).
+    var choPhepBaoSucKhoeTrongNhom: Bool = false
     var chiaTargetNganhHang: [String: [String]] = [:]
     var mucTieuDoanhThuQDThang: [String: Double] = [:]
     var phanTramTargetLuyKe: Double = 100
@@ -654,6 +656,7 @@ struct CaiDatDMX: Codable {
         case soCotXuatAnh
         case danhSachNhanVien
         case lenhBotNhanVienDuocDung
+        case choPhepBaoSucKhoeTrongNhom
         case chiaTargetNganhHang
         case mucTieuDoanhThuQDThang
         case phanTramTargetLuyKe
@@ -720,6 +723,7 @@ struct CaiDatDMX: Codable {
         soCotXuatAnh: Int = 3,
         danhSachNhanVien: [NhanVienQuanLy] = CaiDatDMX.nhanVienMau,
         lenhBotNhanVienDuocDung: [String] = CaiDatDMX.lenhBotNhanVienMacDinh,
+        choPhepBaoSucKhoeTrongNhom: Bool = false,
         chiaTargetNganhHang: [String: [String]] = [:],
         mucTieuDoanhThuQDThang: [String: Double] = [:],
         phanTramTargetLuyKe: Double = 100,
@@ -759,6 +763,7 @@ struct CaiDatDMX: Codable {
         }
         self.danhSachNhanVien = NhanVienQuanLy.sapXepAZ(dsNV)
         self.lenhBotNhanVienDuocDung = lenhBotNhanVienDuocDung
+        self.choPhepBaoSucKhoeTrongNhom = choPhepBaoSucKhoeTrongNhom
         self.chiaTargetNganhHang = chiaTargetNganhHang
         self.mucTieuDoanhThuQDThang = mucTieuDoanhThuQDThang
         self.phanTramTargetLuyKe = min(200, max(50, phanTramTargetLuyKe))
@@ -812,6 +817,7 @@ struct CaiDatDMX: Codable {
         } else {
             lenhBotNhanVienDuocDung = Self.lenhBotNhanVienMacDinh
         }
+        choPhepBaoSucKhoeTrongNhom = (try? c.decode(Bool.self, forKey: .choPhepBaoSucKhoeTrongNhom)) ?? false
         chiaTargetNganhHang = (try? c.decode([String: [String]].self, forKey: .chiaTargetNganhHang)) ?? [:]
         mucTieuDoanhThuQDThang = (try? c.decode([String: Double].self, forKey: .mucTieuDoanhThuQDThang)) ?? [:]
         phanTramTargetLuyKe = min(200, max(50, (try? c.decode(Double.self, forKey: .phanTramTargetLuyKe)) ?? 100))

@@ -1442,3 +1442,190 @@ test("Turn 6: parseFunGroupCommand, colleague targeting (Tuấn -> Ánh), promo 
   const buzzNoTarget = detectAnonymousGroupBuzz({ dataset: mockDataset, storeKey: "u1:s1", storeLabel: "ĐMX 275", buzzState, now: openHours });
   assert.equal(buzzNoTarget.length, 0, "target milestones removed — must not fire 50%/80%/100% target messages");
 });
+
+test("Bot VPS scheduler respects choPhepBaoSucKhoeTrongNhom: true sends /sk directly to group without DM/teaser; false sends via DM + teaser", async () => {
+  const { mkdtemp, cp, writeFile, readFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const { spawnSync } = await import("node:child_process");
+
+  const srcDir = dirname(fileURLToPath(import.meta.url));
+  const runScenario = async (allowGroupSk) => {
+    const folder = await mkdtemp(join(tmpdir(), "dmx-vps-group-sk-"));
+    try {
+      for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs", "staff-commands.mjs", "ai-reports.mjs", "gemini-scanner.mjs"]) {
+        await cp(join(srcDir, file), join(folder, file));
+      }
+
+      const now = Date.now();
+      const stateFile = join(folder, "state.json");
+      await writeFile(
+        stateFile,
+        JSON.stringify({
+          groupBinders: {
+            "c-grp-sk": { binderMid: "ua0000000000000000000000000000001", binderName: "QL 275", groupName: "ĐMX 275" },
+          },
+          groupLastSeen: {},
+          groupCommandLastSeen: {
+            "c-grp-sk": { createdTime: now - 60_000, messageId: "m0" },
+          },
+          dmCommandLastSeen: {},
+          trackedMentions: [],
+        })
+      );
+
+      await writeFile(
+        join(folder, "renderer.mjs"),
+        `
+        export const CORE_REPORT_TYPES = ["luyke_du_kien"];
+        export function listEmployeeHealthTypes() { return []; }
+        export function normalizeReportType(v) { return String(v || "").trim().toLowerCase(); }
+        export function mergeMonthDataset(days, store) {
+          return {
+            empty: false,
+            ngay: days[0]?.ngay || "2026-12-17",
+            tenSieuThi: store?.ten_sieu_thi || "",
+            maSieuThi: store?.ma_sieu_thi || "",
+            caiDat: store?.cai_dat || {},
+            duLieu: days[0]?.du_lieu || {},
+          };
+        }
+        export async function renderReportJpeg(type) {
+          return { reportType: type, date: "2026-12-17", buffer: Buffer.from("fake-jpg-" + type), text: type };
+        }
+      `
+      );
+
+      await writeFile(
+        join(folder, "api.mjs"),
+        `
+        export function isVpsR2UploadConfigured() { return false; }
+        export async function uploadRenderedImageToR2() { return { ok: false, skipped: true }; }
+        export async function vpsFetchSchedulesAndReminders() {
+          return {
+            schedules: [],
+            reminders: [],
+            groups: [
+              { line_group_id: "c-grp-sk", nguoi_dung_id: "uid-275", sieu_thi_id: "sid-275", ten_nhom: "Nhóm ĐMX 275" },
+            ],
+            stores: [
+              { nguoi_dung_id: "uid-275", sieu_thi_id: "sid-275", ma_sieu_thi: "275QT", ten_sieu_thi: "ĐMX 275 Quang Trung" },
+            ],
+          };
+        }
+        export async function vpsCheckScheduleActive() { return false; }
+        export async function vpsMarkScheduleSent() {}
+        export async function vpsBindGroup() { throw new Error("Unexpected"); }
+        export async function vpsCheckSentImage() { return null; }
+        export async function vpsMarkSentImage() {}
+        export async function vpsFetchSyncCandidates() { return []; }
+        export async function vpsLoadStoreDataset() {
+          return {
+            store: {
+              id: "sid-275",
+              ma_sieu_thi: "275QT",
+              ten_sieu_thi: "ĐMX 275 Quang Trung",
+              cai_dat: {
+                choPhepBaoSucKhoeTrongNhom: ${allowGroupSk ? "true" : "false"},
+                lenhBotNhanVienDuocDung: ["sk", "dt", "rt", "myid"],
+                danhSachNhanVien: [
+                  { maNV: "24939", hoTen: "Phan Hoàng Sơn", taiKhoanLine: "ub0000000000000000000000000000099" },
+                ],
+              },
+            },
+            days: [{
+              ngay: "2026-12-17",
+              du_lieu: {
+                doanhThuNhanVien: [
+                  { maNV: "24939", hoTen: "Phan Hoàng Sơn", doanhThuQD: 210.5, target: 200, soLuong: 25 },
+                ],
+              },
+            }],
+          };
+        }
+      `
+      );
+
+      await writeFile(
+        join(folder, "client.mjs"),
+        `
+        import { appendFileSync } from "node:fs";
+        const sentTexts = [];
+        const sentImages = [];
+        process.on("exit", () => appendFileSync(process.env.DMX_TEST_OUT, JSON.stringify({ sentTexts, sentImages }) + "\\n"));
+        const now = ${now};
+        export async function createLineClient() {
+          const chat = {
+            mid: "c-grp-sk",
+            name: "Nhóm ĐMX 275",
+            raw: { extra: { groupExtra: { memberMids: { u_bot: 1, ub0000000000000000000000000000099: 1 } } } },
+            fetchMessages: async () => [
+              {
+                id: "m-sk-1",
+                text: "/sk",
+                from: { id: "ub0000000000000000000000000000099" },
+                raw: { id: "m-sk-1", from: "ub0000000000000000000000000000099", createdTime: now - 10_000 },
+                createdTime: now - 10_000,
+              },
+            ],
+            send: async (input) => {
+              sentTexts.push({ to: "c-grp-sk", text: typeof input === "string" ? input : input?.text || "" });
+              return {};
+            },
+          };
+          return {
+            base: {
+              profile: { mid: "u_bot" },
+              talk: {
+                getAllChatMids: async () => ({ invitedChatMids: [] }),
+                getAllContactIds: async () => ["ub0000000000000000000000000000099"],
+                getContacts: async () => [
+                  { mid: "ub0000000000000000000000000000099", displayName: "QNG/275/Sơn/24939" },
+                ],
+                getRecentMessagesV2: async () => [],
+                sendMessage: async (input) => { sentTexts.push(input); return {}; },
+              },
+              obs: {
+                uploadMediaByE2EE: async (input) => { sentImages.push({ to: input.to, filename: input.filename }); return {}; },
+              },
+            },
+            client: { fetchJoinedChats: async () => [chat] },
+          };
+        }
+      `
+      );
+
+      const output = join(folder, "result.jsonl");
+      const run = spawnSync(process.execPath, [join(folder, "scheduler.mjs"), "--once"], {
+        encoding: "utf8",
+        env: { ...process.env, DMX_TEST_OUT: output, DMX_STATE_PATH: stateFile },
+        timeout: 10_000,
+      });
+      assert.equal(run.status, 0, run.stderr);
+      return JSON.parse((await readFile(output, "utf8")).trim());
+    } finally {
+      if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
+    }
+  };
+
+  // 1. Khi bật choPhepBaoSucKhoeTrongNhom = true -> gửi ảnh + caption thẳng vào nhóm c-grp-sk, KHÔNG gửi DM
+  const resPublic = await runScenario(true);
+  assert.equal(resPublic.sentImages.length, 1);
+  assert.equal(resPublic.sentImages[0].to, "c-grp-sk");
+  assert.equal(resPublic.sentTexts.filter((m) => m.to === "ub0000000000000000000000000000099").length, 0);
+  const grpPublicTexts = resPublic.sentTexts.filter((m) => m.to === "c-grp-sk");
+  assert.equal(grpPublicTexts.length, 1);
+  assert.match(grpPublicTexts[0].text, /Hồ sơ sức khỏe cá nhân: Phan Hoàng Sơn/);
+
+  // 2. Khi tắt choPhepBaoSucKhoeTrongNhom = false -> gửi ảnh + caption qua DM, nhóm chỉ nhận teaser
+  const resPrivate = await runScenario(false);
+  assert.equal(resPrivate.sentImages.length, 1);
+  assert.equal(resPrivate.sentImages[0].to, "ub0000000000000000000000000000099");
+  assert.equal(resPrivate.sentTexts.filter((m) => m.to === "ub0000000000000000000000000000099").length, 1);
+  const grpPrivateTexts = resPrivate.sentTexts.filter((m) => m.to === "c-grp-sk");
+  assert.equal(grpPrivateTexts.length, 1);
+  assert.doesNotMatch(grpPrivateTexts[0].text, /Hồ sơ sức khỏe cá nhân/);
+});
+
+

@@ -2530,17 +2530,32 @@ test('Admin-only Staff Roster, LINE ID (/layid quick-paste & duplicate guard), a
   });
   assert.equal(mgrRes.error.status, 403);
 
-  // Admin succeeds, cleans orphan chiaTargetNganhHang ('00001' removed), and filters bot commands
+  const mgrGroupSkRes = await patchStoreDayAndSettings(mockEnv, { username: 'ql1', role: 'manager', tenant_id: 'dung' }, {
+    store_id: 'st-1',
+    cai_dat_patch: { choPhepBaoSucKhoeTrongNhom: true },
+  });
+  assert.equal(mgrGroupSkRes.error.status, 403);
+
+  // Admin succeeds, cleans orphan chiaTargetNganhHang ('00001' removed), filters bot commands & toggles choPhepBaoSucKhoeTrongNhom
   const admRes = await patchStoreDayAndSettings(mockEnv, { username: 'dung', role: 'admin', tenant_id: 'dung' }, {
     store_id: 'st-1',
     cai_dat_patch: {
       danhSachNhanVien: pasted.roster,
       lenhBotNhanVienDuocDung: ['sk', 'dt', 'rt', 'myid', 'nhanvien', 'nvrealtime', 'invalid_cmd'],
+      choPhepBaoSucKhoeTrongNhom: true,
     },
   });
   assert.ok(!admRes.error);
   assert.deepEqual(admRes.data.cai_dat.lenhBotNhanVienDuocDung, ['sk', 'dt', 'rt', 'myid', 'nhanvien', 'nvrealtime']);
+  assert.equal(admRes.data.cai_dat.choPhepBaoSucKhoeTrongNhom, true);
   assert.deepEqual(admRes.data.cai_dat.chiaTargetNganhHang.TIVI, ['24939']);
+
+  const admOffRes = await patchStoreDayAndSettings(mockEnv, { username: 'dung', role: 'admin', tenant_id: 'dung' }, {
+    store_id: 'st-1',
+    cai_dat_patch: { choPhepBaoSucKhoeTrongNhom: false },
+  });
+  assert.ok(!admOffRes.error);
+  assert.equal(admOffRes.data.cai_dat.choPhepBaoSucKhoeTrongNhom, false);
 
   // Duplicate LINE ID across 2 staff rejected with 400
   const dupRes = await patchStoreDayAndSettings(mockEnv, { username: 'dung', role: 'admin', tenant_id: 'dung' }, {

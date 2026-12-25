@@ -59,6 +59,7 @@ fun SettingsScreen(
     state: DmxUiState,
     onSelectStore: (String) -> Unit,
     onToggleDarkNeon: (Boolean) -> Unit,
+    onToggleAllowGroupSk: (Boolean) -> Unit,
     onSaveGeminiKeys: (String, String, String) -> Unit,
     onOpenStaffRoster: () -> Unit,
     onOpenChangePassword: () -> Unit,
@@ -168,6 +169,43 @@ fun SettingsScreen(
                     Switch(
                         checked = state.darkNeon,
                         onCheckedChange = onToggleDarkNeon,
+                    )
+                }
+            }
+        }
+
+        // Group SK report toggle card
+        item {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = c.surface,
+                border = BorderStroke(1.dp, c.border),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Groups, contentDescription = null, tint = c.primary)
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Báo sức khỏe NV trực tiếp trong nhóm",
+                            color = c.title,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Bật = Bot trả kết quả sk thẳng vào nhóm LINE. Tắt = chỉ gửi tin nhắn riêng (DM).",
+                            color = c.muted,
+                            fontSize = 11.5.sp,
+                        )
+                    }
+                    Switch(
+                        checked = state.settings.choPhepBaoSucKhoeTrongNhom,
+                        onCheckedChange = onToggleAllowGroupSk,
                     )
                 }
             }
