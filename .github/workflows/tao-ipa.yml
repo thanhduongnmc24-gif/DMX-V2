@@ -17,10 +17,14 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: tao-ipa-va-release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   tao-ipa-va-release:
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: write
 
