@@ -1274,6 +1274,14 @@ export default {
       return handleWebHubBridgeApi(request, env, url);
     }
 
+    if (request.method === "POST" && url.pathname === "/api/dmx/app-release/upload") {
+      return handleAppReleaseUpload(request, env, url);
+    }
+
+    if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/api/dmx/app-release/download") {
+      return handleAppReleaseDownload(request, env, url);
+    }
+
     if (url.pathname.startsWith("/api/dmx/")) {
       return handleDmxApi(request, env, url, ctx);
     }
@@ -9929,6 +9937,10 @@ async function handleDmxApi(request, env, url, ctx = null) {
       return handleDmxFeedbackApi(request, env, url, user);
     }
 
+    if (method === "GET" && path === "/api/dmx/app-release/latest") {
+      return handleAppReleaseLatest(request, env, url);
+    }
+
     return jsonResponse({ loi: "Không tìm thấy API yêu cầu." }, 404);
   } catch (error) {
     console.error("DMX API error", error);
@@ -14087,4 +14099,303 @@ async function handleDmxFeedbackApi(request, env, url, user) {
 
   return jsonResponse({ loi: "Không tìm thấy API góp ý." }, 404);
 }
+
+const appReleaseTableReadyDbs = new WeakSet();
+const MAX_APP_RELEASE_IPA_BYTES = 100 * 1024 * 1024;
+
+async function ensureAppReleaseTable(db) {
+  if (!db || appReleaseTableReadyDbs.has(db)) return;
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS dmx_app_release (
+        platform TEXT PRIMARY KEY,
+        app_version TEXT NOT NULL DEFAULT '',
+        build_number INTEGER NOT NULL DEFAULT 0,
+        tag_name TEXT NOT NULL DEFAULT '',
+        release_notes TEXT NOT NULL DEFAULT '',
+        ipa_r2_key TEXT NOT NULL DEFAULT '',
+        ipa_filename TEXT NOT NULL DEFAULT '',
+        ipa_size_bytes INTEGER NOT NULL DEFAULT 0,
+        release_url TEXT NOT NULL DEFAULT '',
+        released_at TEXT NOT NULL DEFAULT ''
+      )`
+    )
+    .run();
+  appReleaseTableReadyDbs.add(db);
+}
+
+function verifyAppReleaseUploadSecret(request, env) {
+  const candidates = [
+    String(env.DMX_SYNC_SECRET || "").trim(),
+    String(env.VPS_R2_UPLOAD_SECRET || "").trim(),
+  ].filter(Boolean);
+  if (!candidates.length) return false;
+  const authHeader = String(request.headers.get("Authorization") || "").trim();
+  const bearer = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
+  const supplied =
+    String(request.headers.get("X-DMX-Sync-Secret") || "").trim() ||
+    String(request.headers.get("X-VPS-Upload-Secret") || "").trim() ||
+    bearer;
+  if (!supplied) return false;
+  return candidates.some((secret) => {
+    if (secret.length !== supplied.length) return false;
+    let diff = 0;
+    for (let i = 0; i < secret.length; i++) {
+      diff |= secret.charCodeAt(i) ^ supplied.charCodeAt(i);
+    }
+    return diff === 0;
+  });
+}
+
+async function computeAppReleaseSig(secret, platform, r2Key, expSec) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(String(secret || "")),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(`app-release|${platform}|${r2Key}|${expSec}`));
+  return Array.from(new Uint8Array(sigBuf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function decodeHeaderSafe(val, maxLen = 500) {
+  const raw = String(val || "").trim();
+  if (!raw) return "";
+  try {
+    return decodeURIComponent(raw).slice(0, maxLen);
+  } catch {
+    return raw.slice(0, maxLen);
+  }
+}
+
+async function handleAppReleaseUpload(request, env, url) {
+  if (!verifyAppReleaseUploadSecret(request, env)) {
+    return jsonResponse({ loi: "Khóa xác thực tải lên bản phát hành không hợp lệ." }, 401);
+  }
+  if (!env.R2_IMAGES) {
+    return jsonResponse({ loi: "Chưa gắn R2_IMAGES trên Worker." }, 503);
+  }
+
+  const platform = String(request.headers.get("X-DMX-Platform") || "ios")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "") || "ios";
+  const appVersion = String(request.headers.get("X-DMX-App-Version") || "").trim().slice(0, 40);
+  const buildNumber = Math.max(0, Number.parseInt(String(request.headers.get("X-DMX-Build-Number") || "0"), 10) || 0);
+  const tagName = String(request.headers.get("X-DMX-Tag-Name") || (appVersion ? `v${appVersion}` : "")).trim().slice(0, 60);
+  const releaseUrl = decodeHeaderSafe(request.headers.get("X-DMX-Release-Url"), 400);
+  const releaseNotes = decodeHeaderSafe(request.headers.get("X-DMX-Release-Notes"), 1000);
+  const rawFilename = decodeHeaderSafe(request.headers.get("X-DMX-Filename"), 120);
+  const baseFilename = (rawFilename || `TongHopDMX-${tagName || `b${buildNumber || Date.now()}`}.ipa`)
+    .replace(/[^A-Za-z0-9._-]/g, "_");
+  const safeFilename = baseFilename.toLowerCase().endsWith(".ipa") ? baseFilename : `${baseFilename}.ipa`;
+
+  if (!appVersion || buildNumber <= 0) {
+    return jsonResponse({ loi: "Thiếu X-DMX-App-Version hoặc X-DMX-Build-Number hợp lệ." }, 400);
+  }
+
+  const ipaBytes = new Uint8Array(await request.arrayBuffer());
+  if (ipaBytes.byteLength < 100) {
+    return jsonResponse({ loi: "File IPA tải lên trống hoặc không hợp lệ." }, 400);
+  }
+  if (ipaBytes.byteLength > MAX_APP_RELEASE_IPA_BYTES) {
+    return jsonResponse({ loi: "File IPA vượt quá giới hạn 100MB." }, 413);
+  }
+  // File .ipa chuẩn phải có header ZIP (PK\x03\x04)
+  if (!(ipaBytes[0] === 0x50 && ipaBytes[1] === 0x4b && ipaBytes[2] === 0x03 && ipaBytes[3] === 0x04)) {
+    return jsonResponse({ loi: "File tải lên không đúng định dạng IPA (ZIP)." }, 400);
+  }
+
+  const db = getDb(env);
+  await ensureAppReleaseTable(db);
+
+  const prevRow = await db
+    .prepare("SELECT ipa_r2_key FROM dmx_app_release WHERE platform = ? LIMIT 1")
+    .bind(platform)
+    .first()
+    .catch(() => null);
+
+  const prefix = `app-releases/${platform}/`;
+  const newKey = `${prefix}b${buildNumber}-${safeFilename}`;
+
+  // 1. Tải bản mới lên R2 trước để không bao giờ bị gián đoạn khi tải
+  await env.R2_IMAGES.put(newKey, ipaBytes, {
+    httpMetadata: {
+      contentType: "application/octet-stream",
+      contentDisposition: `attachment; filename="${safeFilename}"`,
+    },
+    customMetadata: {
+      platform,
+      appVersion,
+      buildNumber: String(buildNumber),
+      tagName,
+    },
+  });
+
+  // 2. Cập nhật metadata phiên bản mới nhất vào D1
+  const isoNow = new Date().toISOString();
+  await db
+    .prepare(
+      `INSERT INTO dmx_app_release (platform, app_version, build_number, tag_name, release_notes, ipa_r2_key, ipa_filename, ipa_size_bytes, release_url, released_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(platform) DO UPDATE SET
+         app_version = excluded.app_version,
+         build_number = excluded.build_number,
+         tag_name = excluded.tag_name,
+         release_notes = excluded.release_notes,
+         ipa_r2_key = excluded.ipa_r2_key,
+         ipa_filename = excluded.ipa_filename,
+         ipa_size_bytes = excluded.ipa_size_bytes,
+         release_url = excluded.release_url,
+         released_at = excluded.released_at`
+    )
+    .bind(
+      platform,
+      appVersion,
+      buildNumber,
+      tagName,
+      releaseNotes,
+      newKey,
+      safeFilename,
+      ipaBytes.byteLength,
+      releaseUrl,
+      isoNow
+    )
+    .run();
+
+  // 3. Tự động xóa toàn bộ bản IPA cũ trên R2 (giữ lại duy nhất bản mới nhất)
+  const keysToDelete = new Set();
+  if (prevRow?.ipa_r2_key && String(prevRow.ipa_r2_key) !== newKey) {
+    keysToDelete.add(String(prevRow.ipa_r2_key));
+  }
+  if (typeof env.R2_IMAGES.list === "function") {
+    let cursor;
+    do {
+      const listed = await env.R2_IMAGES.list({ prefix, cursor }).catch(() => null);
+      for (const obj of listed?.objects || []) {
+        if (obj?.key && obj.key !== newKey) {
+          keysToDelete.add(obj.key);
+        }
+      }
+      cursor = listed?.truncated ? listed.cursor : undefined;
+    } while (cursor);
+  }
+  const deletedOldKeys = [];
+  for (const oldKey of keysToDelete) {
+    await env.R2_IMAGES.delete(oldKey).catch(() => {});
+    deletedOldKeys.push(oldKey);
+  }
+
+  return jsonResponse(
+    {
+      ok: true,
+      platform,
+      app_version: appVersion,
+      build_number: buildNumber,
+      tag_name: tagName,
+      ipa_r2_key: newKey,
+      ipa_filename: safeFilename,
+      ipa_size_bytes: ipaBytes.byteLength,
+      deleted_old_keys: deletedOldKeys,
+      released_at: isoNow,
+    },
+    201
+  );
+}
+
+async function handleAppReleaseLatest(request, env, url) {
+  const db = getDb(env);
+  await ensureAppReleaseTable(db);
+  const platform = String(url.searchParams.get("platform") || "ios")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "") || "ios";
+
+  const row = await db
+    .prepare(
+      `SELECT platform, app_version, build_number, tag_name, release_notes, ipa_r2_key, ipa_filename, ipa_size_bytes, release_url, released_at
+       FROM dmx_app_release
+       WHERE platform = ?
+       LIMIT 1`
+    )
+    .bind(platform)
+    .first();
+
+  if (!row || !row.ipa_r2_key) {
+    return jsonResponse({ ok: true, release: null });
+  }
+
+  const secret = String(env.JWT_SECRET || env.DMX_SYNC_SECRET || "").trim();
+  const expSec = Math.floor(Date.now() / 1000) + 2 * 3600;
+  const sig = secret ? await computeAppReleaseSig(secret, platform, String(row.ipa_r2_key), expSec) : "";
+  const downloadUrl = sig
+    ? `${url.origin}/api/dmx/app-release/download?platform=${encodeURIComponent(platform)}&key=${encodeURIComponent(String(row.ipa_r2_key))}&exp=${expSec}&sig=${sig}`
+    : String(row.release_url || "");
+
+  return jsonResponse({
+    ok: true,
+    release: {
+      platform: String(row.platform),
+      app_version: String(row.app_version || ""),
+      build_number: Number(row.build_number || 0),
+      tag_name: String(row.tag_name || ""),
+      release_notes: String(row.release_notes || ""),
+      ipa_filename: String(row.ipa_filename || "TongHopDMX.ipa"),
+      ipa_size_bytes: Number(row.ipa_size_bytes || 0),
+      download_url: downloadUrl,
+      release_url: String(row.release_url || ""),
+      released_at: String(row.released_at || ""),
+    },
+  });
+}
+
+async function handleAppReleaseDownload(request, env, url) {
+  if (!env.R2_IMAGES) {
+    return new Response("R2 storage is not bound", { status: 503 });
+  }
+  const platform = String(url.searchParams.get("platform") || "ios")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "") || "ios";
+  const key = String(url.searchParams.get("key") || "").trim();
+  const expSec = Number.parseInt(String(url.searchParams.get("exp") || "0"), 10) || 0;
+  const sig = String(url.searchParams.get("sig") || "").trim().toLowerCase();
+
+  if (!key || !key.startsWith(`app-releases/${platform}/`) || key.includes("..") || !key.toLowerCase().endsWith(".ipa")) {
+    return new Response("Invalid key", { status: 400 });
+  }
+  if (!expSec || expSec < Math.floor(Date.now() / 1000)) {
+    return new Response("Link tải đã hết hạn, vui lòng mở lại ứng dụng để lấy link mới.", { status: 403 });
+  }
+
+  const secret = String(env.JWT_SECRET || env.DMX_SYNC_SECRET || "").trim();
+  if (!secret || !sig) return new Response("Forbidden", { status: 403 });
+  const expectedSig = await computeAppReleaseSig(secret, platform, key, expSec);
+  if (expectedSig.length !== sig.length) return new Response("Forbidden", { status: 403 });
+  let diff = 0;
+  for (let i = 0; i < expectedSig.length; i++) {
+    diff |= expectedSig.charCodeAt(i) ^ sig.charCodeAt(i);
+  }
+  if (diff !== 0) return new Response("Forbidden", { status: 403 });
+
+  const isHead = request.method === "HEAD";
+  const obj = isHead && typeof env.R2_IMAGES.head === "function"
+    ? await env.R2_IMAGES.head(key)
+    : await env.R2_IMAGES.get(key);
+  if (!obj) return new Response("Không tìm thấy file IPA.", { status: 404 });
+
+  const filename = key.split("/").pop().replace(/^b\d+-/, "") || "TongHopDMX.ipa";
+  const headers = new Headers();
+  headers.set("Content-Type", "application/octet-stream");
+  headers.set("Content-Disposition", `attachment; filename="${filename}"`);
+  if (typeof obj.size === "number") headers.set("Content-Length", String(obj.size));
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Cache-Control", "no-store");
+  return new Response(isHead ? null : obj.body, { status: 200, headers });
+}
+
 

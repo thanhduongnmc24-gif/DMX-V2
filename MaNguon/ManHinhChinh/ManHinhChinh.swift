@@ -296,6 +296,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { [weak self] in
             self?.kiemTraBanTinSangMoi(hienPopupNeuMoi: false)
             self?.kiemTraKetQuaBaoCaoAIVPSChuaXem()
+            self?.kiemTraVaThongBaoBanCapNhatApp(chuDong: false)
         }
     }
 
@@ -388,6 +389,61 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         kiemTraVaHienPopupKetQuaQuetVPS()
         kiemTraBanTinSangMoi(hienPopupNeuMoi: false)
         kiemTraKetQuaBaoCaoAIVPSChuaXem()
+        kiemTraVaThongBaoBanCapNhatApp(chuDong: false)
+    }
+
+    func kiemTraVaThongBaoBanCapNhatApp(chuDong: Bool) {
+        DichVuDongBo.dungChung.kiemTraBanCapNhatApp { [weak self] banMoi in
+            guard let self else { return }
+            let buildHienTai = DichVuDongBo.soBuildHienTai
+            guard let ban = banMoi, let urlTai = ban.urlTaiVe else {
+                if chuDong {
+                    let ac = UIAlertController(
+                        title: "Kiểm tra cập nhật",
+                        message: "Hiện chưa có bản IPA mới nào trên máy chủ R2. Phiên bản hiện tại: \(BangMauBCTD.phienBanApp) (Build \(buildHienTai)).",
+                        preferredStyle: .alert
+                    )
+                    ac.addAction(UIAlertAction(title: "Đóng", style: .default))
+                    self.present(ac, animated: true)
+                }
+                return
+            }
+
+            let coBanMoi = ban.build_number > buildHienTai
+            let khoaBoQua = "dmx.daBoQuaBuildCapNhat"
+            if !chuDong {
+                guard coBanMoi else { return }
+                let daBoQua = UserDefaults.standard.integer(forKey: khoaBoQua)
+                guard ban.build_number > daBoQua else { return }
+                guard self.presentedViewController == nil else { return }
+            }
+
+            let tieuDe = coBanMoi
+                ? "🆕 Có phiên bản mới \(ban.tag_name.isEmpty ? ban.app_version : ban.tag_name)"
+                : "⬇️ Tải bản IPA mới nhất (\(ban.tag_name.isEmpty ? ban.app_version : ban.tag_name))"
+            var dongMoTa: [String] = []
+            var dongPhienBan = "Bản mới: \(ban.app_version) (Build \(ban.build_number))"
+            if !ban.dungLuongMBText.isEmpty { dongPhienBan += " · \(ban.dungLuongMBText)" }
+            dongMoTa.append(dongPhienBan)
+            if !coBanMoi {
+                dongMoTa.append("Bạn đang dùng bản mới nhất (\(BangMauBCTD.phienBanApp) · Build \(buildHienTai)), vẫn có thể tải lại file IPA nếu cần.")
+            }
+            if !ban.release_notes.isEmpty {
+                dongMoTa.append("Nội dung: \(ban.release_notes)")
+            }
+            dongMoTa.append("Ấn \"Tải về ngay\" để tải file IPA trực tiếp từ R2 rồi cài qua ESign.")
+
+            let ac = UIAlertController(title: tieuDe, message: dongMoTa.joined(separator: "\n\n"), preferredStyle: .alert)
+            ac.addAction(UIAlertAction(title: "⬇️ Tải về ngay", style: .default) { _ in
+                UIApplication.shared.open(urlTai, options: [:], completionHandler: nil)
+            })
+            ac.addAction(UIAlertAction(title: coBanMoi ? "Để sau" : "Đóng", style: .cancel) { _ in
+                if coBanMoi {
+                    UserDefaults.standard.set(ban.build_number, forKey: khoaBoQua)
+                }
+            })
+            self.present(ac, animated: true)
+        }
     }
 
     // MARK: - Thanh điều hướng trên cùng (Nút mở Menu + Chọn ngày + Nhập số / Xuất ảnh / Cài đặt)

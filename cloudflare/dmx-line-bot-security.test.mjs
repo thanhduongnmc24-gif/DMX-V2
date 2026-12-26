@@ -4292,4 +4292,144 @@ test("Feedback API (/api/dmx/feedback & web-hub bridge): any user can submit tex
   assert.equal(r2Store.has(`feedback/${submitData.id}.png`), false);
 });
 
+test("App Release R2 auto-upload (/api/dmx/app-release/*): uploads IPA to R2, auto-deletes old IPA on R2, returns signed download URL", async () => {
+  const DB = createTestD1();
+  const r2Store = new Map();
+  const R2_IMAGES = {
+    async put(key, bytes, opts) {
+      r2Store.set(key, { bytes: new Uint8Array(bytes), opts });
+    },
+    async get(key) {
+      const it = r2Store.get(key);
+      if (!it) return null;
+      return {
+        body: it.bytes,
+        size: it.bytes.byteLength,
+        writeHttpMetadata() {},
+      };
+    },
+    async list({ prefix }) {
+      const objects = [];
+      for (const key of r2Store.keys()) {
+        if (!prefix || key.startsWith(prefix)) objects.push({ key });
+      }
+      return { objects, truncated: false };
+    },
+    async delete(key) {
+      r2Store.delete(key);
+    },
+  };
+  const SYNC_SECRET = "sync-secret-release-2026";
+  const env = {
+    DB,
+    R2_IMAGES,
+    JWT_SECRET,
+    VPS_R2_UPLOAD_SECRET: VPS_SECRET,
+    DMX_SYNC_SECRET: SYNC_SECRET,
+    DMX_ADMIN_INIT_PASS: "Admin#2026",
+  };
+  const callWorker = (req) => worker.fetch(req, env, {});
+  const root = (await loginAs(env, "duongnt", "Admin#2026")).data;
+
+  // Fake valid ZIP/IPA header (PK\x03\x04 + 120 bytes)
+  const makeIpa = (tagByte) => {
+    const buf = new Uint8Array(128);
+    buf[0] = 0x50;
+    buf[1] = 0x4b;
+    buf[2] = 0x03;
+    buf[3] = 0x04;
+    buf[4] = tagByte;
+    return buf;
+  };
+
+  // Unauthorized upload rejected (401)
+  const badAuth = await callWorker(
+    new Request("https://worker.test/api/dmx/app-release/upload", {
+      method: "POST",
+      headers: {
+        "X-DMX-Sync-Secret": "wrong",
+        "X-DMX-App-Version": "2.2.70",
+        "X-DMX-Build-Number": "400",
+      },
+      body: makeIpa(1),
+    })
+  );
+  assert.equal(badAuth.status, 401);
+
+  // Upload build 400
+  const up1 = await callWorker(
+    new Request("https://worker.test/api/dmx/app-release/upload", {
+      method: "POST",
+      headers: {
+        "X-DMX-Sync-Secret": SYNC_SECRET,
+        "Content-Type": "application/octet-stream",
+        "X-DMX-Platform": "ios",
+        "X-DMX-App-Version": "2.2.70",
+        "X-DMX-Build-Number": "400",
+        "X-DMX-Tag-Name": "v2.2.70",
+        "X-DMX-Filename": "TongHopDMX-v2.2.70.ipa",
+      },
+      body: makeIpa(1),
+    })
+  );
+  assert.equal(up1.status, 201);
+  const up1Json = await up1.json();
+  assert.equal(up1Json.ipa_r2_key, "app-releases/ios/b400-TongHopDMX-v2.2.70.ipa");
+  assert.equal(r2Store.size, 1);
+
+  // Upload build 401 -> MUST automatically delete build 400 from R2!
+  const up2 = await callWorker(
+    new Request("https://worker.test/api/dmx/app-release/upload", {
+      method: "POST",
+      headers: {
+        "X-DMX-Sync-Secret": SYNC_SECRET,
+        "Content-Type": "application/octet-stream",
+        "X-DMX-Platform": "ios",
+        "X-DMX-App-Version": "2.2.71",
+        "X-DMX-Build-Number": "401",
+        "X-DMX-Tag-Name": "v2.2.71",
+        "X-DMX-Filename": "TongHopDMX-v2.2.71.ipa",
+        "X-DMX-Release-Notes": encodeURIComponent("Sửa lỗi và tối ưu"),
+      },
+      body: makeIpa(2),
+    })
+  );
+  assert.equal(up2.status, 201);
+  const up2Json = await up2.json();
+  assert.equal(up2Json.ipa_r2_key, "app-releases/ios/b401-TongHopDMX-v2.2.71.ipa");
+  assert.deepEqual(up2Json.deleted_old_keys, ["app-releases/ios/b400-TongHopDMX-v2.2.70.ipa"]);
+  assert.equal(r2Store.has("app-releases/ios/b400-TongHopDMX-v2.2.70.ipa"), false);
+  assert.equal(r2Store.has("app-releases/ios/b401-TongHopDMX-v2.2.71.ipa"), true);
+  assert.equal(r2Store.size, 1);
+
+  // Authenticated App checks latest release -> gets signed download URL
+  const latestRes = await callWorker(
+    new Request("https://worker.test/api/dmx/app-release/latest?platform=ios", {
+      method: "GET",
+      headers: { Authorization: `Bearer ${root.access_token}` },
+    })
+  );
+  assert.equal(latestRes.status, 200);
+  const latestJson = await latestRes.json();
+  assert.equal(latestJson.release.app_version, "2.2.71");
+  assert.equal(latestJson.release.build_number, 401);
+  assert.equal(latestJson.release.release_notes, "Sửa lỗi và tối ưu");
+  assert.ok(latestJson.release.download_url.includes("/api/dmx/app-release/download?"));
+
+  // Tampered signature rejected (403)
+  const badSigRes = await callWorker(
+    new Request(latestJson.release.download_url.replace(/sig=[0-9a-f]+/, "sig=0000"), { method: "GET" })
+  );
+  assert.equal(badSigRes.status, 403);
+
+  // Valid signed URL streams exact IPA bytes from R2
+  const dlRes = await callWorker(new Request(latestJson.release.download_url, { method: "GET" }));
+  assert.equal(dlRes.status, 200);
+  assert.equal(dlRes.headers.get("Content-Disposition"), 'attachment; filename="TongHopDMX-v2.2.71.ipa"');
+  const dlBytes = new Uint8Array(await dlRes.arrayBuffer());
+  assert.equal(dlBytes.byteLength, 128);
+  assert.equal(dlBytes[4], 2);
+});
+
+
 

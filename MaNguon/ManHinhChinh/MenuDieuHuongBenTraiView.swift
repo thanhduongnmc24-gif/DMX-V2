@@ -11,12 +11,14 @@ final class MenuDieuHuongBenTraiView: UIView {
     var khiChonMucConDoSo: ((MucConDoSo) -> Void)?
     var khiDongMenu: (() -> Void)?
     var khiBamGopY: (() -> Void)?
+    var khiBamTaiBanMoi: (() -> Void)?
     var khiBamDangXuat: (() -> Void)?
 
     private let nhanTenTaiKhoan = UILabel()
     private let khungHuyHieu = UIView()
     private let nhanHuyHieu = UILabel()
     private let nutChonSieuThiNhanh = UIButton(type: .system)
+    private let nutTaiBanMoiMenu = UIButton(type: .system)
     private let cuonMenu = UIScrollView()
     private let nganDanhSach = UIStackView()
 
@@ -29,6 +31,7 @@ final class MenuDieuHuongBenTraiView: UIView {
         taoGiaoDien()
         NotificationCenter.default.addObserver(self, selector: #selector(capNhatMenuChonSieuThiNhanh), name: .sieuThiDMXDaThayDoi, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(capNhatMenuChonSieuThiNhanh), name: .duLieuDMXDaDongBo, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(capNhatNutTaiBanMoi), name: .coBanCapNhatAppDMX, object: nil)
     }
 
     deinit {
@@ -120,6 +123,17 @@ final class MenuDieuHuongBenTraiView: UIView {
         nhanPhienBanMenu.translatesAutoresizingMaskIntoConstraints = false
         khungChanMenu.addSubview(nhanPhienBanMenu)
 
+        nutTaiBanMoiMenu.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
+        nutTaiBanMoiMenu.layer.cornerRadius = 7
+        nutTaiBanMoiMenu.layer.borderWidth = 1
+        nutTaiBanMoiMenu.contentEdgeInsets = UIEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
+        nutTaiBanMoiMenu.setContentHuggingPriority(.required, for: .horizontal)
+        nutTaiBanMoiMenu.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nutTaiBanMoiMenu.translatesAutoresizingMaskIntoConstraints = false
+        nutTaiBanMoiMenu.addTarget(self, action: #selector(bamTaiBanMoiMenu), for: .touchUpInside)
+        khungChanMenu.addSubview(nutTaiBanMoiMenu)
+        capNhatNutTaiBanMoi()
+
         let nutGopYMenu = UIButton(type: .system)
         let cfgFeedback = UIImage.SymbolConfiguration(pointSize: 13.5, weight: .bold)
         nutGopYMenu.setImage(UIImage(systemName: "bubble.left.and.bubble.right.fill", withConfiguration: cfgFeedback), for: .normal)
@@ -191,11 +205,14 @@ final class MenuDieuHuongBenTraiView: UIView {
             vachChanMenu.trailingAnchor.constraint(equalTo: khungChanMenu.trailingAnchor, constant: -14),
             vachChanMenu.heightAnchor.constraint(equalToConstant: 0.8),
 
-            nhanPhienBanMenu.topAnchor.constraint(equalTo: vachChanMenu.bottomAnchor, constant: 8),
-            nhanPhienBanMenu.leadingAnchor.constraint(equalTo: khungChanMenu.leadingAnchor, constant: 18),
-            nhanPhienBanMenu.trailingAnchor.constraint(equalTo: khungChanMenu.trailingAnchor, constant: -16),
+            nhanPhienBanMenu.centerYAnchor.constraint(equalTo: nutTaiBanMoiMenu.centerYAnchor),
+            nhanPhienBanMenu.leadingAnchor.constraint(equalTo: khungChanMenu.leadingAnchor, constant: 16),
+            nhanPhienBanMenu.trailingAnchor.constraint(lessThanOrEqualTo: nutTaiBanMoiMenu.leadingAnchor, constant: -8),
 
-            nutDangXuatMenu.topAnchor.constraint(equalTo: nhanPhienBanMenu.bottomAnchor, constant: 8),
+            nutTaiBanMoiMenu.topAnchor.constraint(equalTo: vachChanMenu.bottomAnchor, constant: 7),
+            nutTaiBanMoiMenu.trailingAnchor.constraint(equalTo: khungChanMenu.trailingAnchor, constant: -14),
+
+            nutDangXuatMenu.topAnchor.constraint(equalTo: nutTaiBanMoiMenu.bottomAnchor, constant: 8),
             nutDangXuatMenu.leadingAnchor.constraint(equalTo: khungChanMenu.leadingAnchor, constant: 14),
             nutDangXuatMenu.trailingAnchor.constraint(equalTo: nutGopYMenu.leadingAnchor, constant: -10),
             nutDangXuatMenu.heightAnchor.constraint(greaterThanOrEqualToConstant: 42),
@@ -437,6 +454,26 @@ final class MenuDieuHuongBenTraiView: UIView {
         mucConDangChon = mucCon
         dungLaiDanhSachMenu()
         khiChonMucConDoSo?(mucCon)
+    }
+
+    @objc func capNhatNutTaiBanMoi() {
+        let dv = DichVuDongBo.dungChung
+        if dv.coBanCapNhatMoi, let ban = dv.banCapNhatMoiNhat {
+            let nhan = ban.tag_name.isEmpty ? "v\(ban.app_version)" : ban.tag_name
+            nutTaiBanMoiMenu.setTitle("🆕 Tải \(nhan)", for: .normal)
+            nutTaiBanMoiMenu.setTitleColor(.white, for: .normal)
+            nutTaiBanMoiMenu.backgroundColor = BangMauBCTD.xanhDatVach
+            nutTaiBanMoiMenu.layer.borderColor = BangMauBCTD.xanhDatVach.cgColor
+        } else {
+            nutTaiBanMoiMenu.setTitle("⬇️ Tải bản mới", for: .normal)
+            nutTaiBanMoiMenu.setTitleColor(BangMauBCTD.xanhChuDao, for: .normal)
+            nutTaiBanMoiMenu.backgroundColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.08)
+            nutTaiBanMoiMenu.layer.borderColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.28).cgColor
+        }
+    }
+
+    @objc private func bamTaiBanMoiMenu() {
+        khiBamTaiBanMoi?()
     }
 
     @objc private func bamGopYMenu() {

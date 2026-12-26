@@ -175,6 +175,47 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Day IPA ban moi nhat len R2 (tu dong xoa ban cu)
+        continue-on-error: true
+        shell: bash
+        env:
+          DMX_SYNC_SECRET: ${{ secrets.DMX_SYNC_SECRET }}
+          VPS_R2_UPLOAD_SECRET: ${{ secrets.VPS_R2_UPLOAD_SECRET }}
+          DMX_WORKER_URL: ${{ vars.DMX_WORKER_URL || 'https://dmx-line-bot.thanhduongnmc24.workers.dev' }}
+          APP_VERSION: ${{ steps.version.outputs.app_version }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
+          TAG_NAME: ${{ steps.version.outputs.tag }}
+          RELEASE_URL: https://github.com/${{ github.repository }}/releases/tag/${{ steps.version.outputs.tag }}
+        run: |
+          set -e
+          UPLOAD_SECRET="${DMX_SYNC_SECRET:-$VPS_R2_UPLOAD_SECRET}"
+          if [ -z "$UPLOAD_SECRET" ]; then
+            echo "::warning title=Chưa cấu hình Secret R2::Hãy thêm DMX_SYNC_SECRET (hoặc VPS_R2_UPLOAD_SECRET) trong Settings → Secrets → Actions để tự động đẩy IPA lên R2."
+            exit 0
+          fi
+          SAFE_FILENAME="TongHopDMX-${TAG_NAME}.ipa"
+          COMMIT_MSG="$(git log -1 --pretty=%s 2>/dev/null | head -c 240)"
+          ENCODED_NOTES="$(python3 -c 'import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1]))' "$COMMIT_MSG")"
+          ENCODED_URL="$(python3 -c 'import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1]))' "$RELEASE_URL")"
+          HTTP_CODE=$(curl -sS -w "%{http_code}" -o r2-upload-resp.json \
+            -X POST "${DMX_WORKER_URL%/}/api/dmx/app-release/upload" \
+            -H "X-DMX-Sync-Secret: ${UPLOAD_SECRET}" \
+            -H "Content-Type: application/octet-stream" \
+            -H "X-DMX-Platform: ios" \
+            -H "X-DMX-App-Version: ${APP_VERSION}" \
+            -H "X-DMX-Build-Number: ${BUILD_NUMBER}" \
+            -H "X-DMX-Tag-Name: ${TAG_NAME}" \
+            -H "X-DMX-Filename: ${SAFE_FILENAME}" \
+            -H "X-DMX-Release-Url: ${ENCODED_URL}" \
+            -H "X-DMX-Release-Notes: ${ENCODED_NOTES}" \
+            --data-binary "@TongHopDMX-unsigned.ipa")
+          cat r2-upload-resp.json
+          echo ""
+          if [ "$HTTP_CODE" != "201" ] && [ "$HTTP_CODE" != "200" ]; then
+            echo "::error title=Lỗi đẩy IPA lên R2::HTTP ${HTTP_CODE}"
+            exit 1
+          fi
+
       # Artifact chỉ là bản tải phụ. Dịch vụ Artifact đôi lúc timeout ở bước
       # CreateArtifact; không để lỗi hạ tầng đó che mất Release đã tạo thành công.
       - name: Luu them IPA vao Artifact

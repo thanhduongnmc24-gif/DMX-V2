@@ -2700,6 +2700,46 @@ final class DichVuDongBo {
         )
     }
 
+    // MARK: - Tự động kiểm tra & tải phiên bản App mới nhất từ Cloudflare R2
+
+    static var soBuildHienTai: Int {
+        if let str = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+           let val = Int(str.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            return val
+        }
+        return 0
+    }
+
+    private(set) var banCapNhatMoiNhat: PhienBanAppMoiNhatDMX?
+
+    var coBanCapNhatMoi: Bool {
+        guard let ban = banCapNhatMoiNhat, ban.urlTaiVe != nil else { return false }
+        return ban.build_number > Self.soBuildHienTai
+    }
+
+    func kiemTraBanCapNhatApp(hoanTat: ((PhienBanAppMoiNhatDMX?) -> Void)? = nil) {
+        guard daDangNhap else {
+            DispatchQueue.main.async { hoanTat?(nil) }
+            return
+        }
+        guiWorkerDMX(
+            path: "/api/dmx/app-release/latest",
+            queryItems: [URLQueryItem(name: "platform", value: "ios")],
+            method: "GET",
+            timeout: 16
+        ) { [weak self] (kq: Result<PhanHoiBanCapNhatAppDMX, Error>) in
+            guard let self else { return }
+            switch kq {
+            case .success(let res):
+                self.banCapNhatMoiNhat = res.release
+                NotificationCenter.default.post(name: .coBanCapNhatAppDMX, object: res.release)
+                hoanTat?(res.release)
+            case .failure:
+                hoanTat?(self.banCapNhatMoiNhat)
+            }
+        }
+    }
+
     private func luuKeychain(_ phien: PhienDangNhapDMX) {
         guard let data = try? JSONEncoder().encode(phien) else { return }
         xoaKeychain()
@@ -2717,6 +2757,36 @@ final class DichVuDongBo {
             kSecAttrAccount as String: khoaKeychain
         ] as CFDictionary)
     }
+}
+
+struct PhienBanAppMoiNhatDMX: Decodable {
+    let platform: String
+    let app_version: String
+    let build_number: Int
+    let tag_name: String
+    let release_notes: String
+    let ipa_filename: String
+    let ipa_size_bytes: Int
+    let download_url: String
+    let release_url: String
+    let released_at: String
+
+    var urlTaiVe: URL? {
+        if !download_url.isEmpty, let u = URL(string: download_url) { return u }
+        if !release_url.isEmpty, let u = URL(string: release_url) { return u }
+        return nil
+    }
+
+    var dungLuongMBText: String {
+        guard ipa_size_bytes > 0 else { return "" }
+        let mb = Double(ipa_size_bytes) / (1024.0 * 1024.0)
+        return String(format: "%.1f MB", mb)
+    }
+}
+
+private struct PhanHoiBanCapNhatAppDMX: Decodable {
+    let ok: Bool?
+    let release: PhienBanAppMoiNhatDMX?
 }
 
 struct GopYDMX: Decodable {
@@ -2749,6 +2819,7 @@ extension Notification.Name {
     static let sieuThiDMXDaThayDoi = Notification.Name("sieuThiDMXDaThayDoi")
     static let quyenTaiKhoanDMXDaThayDoi = Notification.Name("quyenTaiKhoanDMXDaThayDoi")
     static let cauHinhAIMessengerDaCapNhat = Notification.Name("cauHinhAIMessengerDaCapNhat")
+    static let coBanCapNhatAppDMX = Notification.Name("coBanCapNhatAppDMX")
 }
 
 extension NSError {

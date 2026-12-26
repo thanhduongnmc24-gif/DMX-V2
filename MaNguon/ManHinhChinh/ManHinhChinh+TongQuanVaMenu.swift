@@ -2348,6 +2348,12 @@ extension ManHinhChinh {
             self.present(nav, animated: true)
         }
 
+        menuBenTrai.khiBamTaiBanMoi = { [weak self] in
+            guard let self = self else { return }
+            self.anMenu(animated: true)
+            self.kiemTraVaThongBaoBanCapNhatApp(chuDong: true)
+        }
+
         menuBenTrai.khiBamDangXuat = { [weak self] in
             guard let self = self else { return }
             self.anMenu(animated: true)

@@ -533,3 +533,18 @@ CREATE TABLE IF NOT EXISTS dmx_gop_y (
 );
 CREATE INDEX IF NOT EXISTS idx_dmx_gop_y_created ON dmx_gop_y (ngay_tao DESC);
 
+-- Phiên bản App mới nhất lưu IPA trên R2 (tự động cập nhật & xóa bản cũ khi Release)
+CREATE TABLE IF NOT EXISTS dmx_app_release (
+  platform TEXT PRIMARY KEY,
+  app_version TEXT NOT NULL DEFAULT '',
+  build_number INTEGER NOT NULL DEFAULT 0,
+  tag_name TEXT NOT NULL DEFAULT '',
+  release_notes TEXT NOT NULL DEFAULT '',
+  ipa_r2_key TEXT NOT NULL DEFAULT '',
+  ipa_filename TEXT NOT NULL DEFAULT '',
+  ipa_size_bytes INTEGER NOT NULL DEFAULT 0,
+  release_url TEXT NOT NULL DEFAULT '',
+  released_at TEXT NOT NULL DEFAULT ''
+);
+
+
