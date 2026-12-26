@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v131-feedback';
+const CACHE_NAME = 'dmx275-pwa-v132-feedback-row';
 const APP_SHELL = [
   '/',
   '/index.html',

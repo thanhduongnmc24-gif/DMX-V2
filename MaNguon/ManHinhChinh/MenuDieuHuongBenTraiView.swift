@@ -121,33 +121,35 @@ final class MenuDieuHuongBenTraiView: UIView {
         khungChanMenu.addSubview(nhanPhienBanMenu)
 
         let nutGopYMenu = UIButton(type: .system)
-        let cfgFeedback = UIImage.SymbolConfiguration(pointSize: 14.5, weight: .bold)
+        let cfgFeedback = UIImage.SymbolConfiguration(pointSize: 13.5, weight: .bold)
         nutGopYMenu.setImage(UIImage(systemName: "bubble.left.and.bubble.right.fill", withConfiguration: cfgFeedback), for: .normal)
-        nutGopYMenu.setTitle("  Góp ý", for: .normal)
-        nutGopYMenu.titleLabel?.font = .systemFont(ofSize: 14.5, weight: .bold)
+        nutGopYMenu.setTitle(" Góp ý", for: .normal)
+        nutGopYMenu.titleLabel?.font = .systemFont(ofSize: 13.5, weight: .bold)
         nutGopYMenu.tintColor = BangMauBCTD.xanhChuDao
         nutGopYMenu.setTitleColor(BangMauBCTD.xanhChuDao, for: .normal)
         nutGopYMenu.backgroundColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.08)
         nutGopYMenu.layer.cornerRadius = 10
         nutGopYMenu.layer.borderWidth = 1.0
         nutGopYMenu.layer.borderColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.28).cgColor
-        nutGopYMenu.contentEdgeInsets = UIEdgeInsets(top: 9, left: 14, bottom: 9, right: 14)
+        nutGopYMenu.contentEdgeInsets = UIEdgeInsets(top: 10, left: 11, bottom: 10, right: 12)
+        nutGopYMenu.setContentHuggingPriority(.required, for: .horizontal)
+        nutGopYMenu.setContentCompressionResistancePriority(.required, for: .horizontal)
         nutGopYMenu.translatesAutoresizingMaskIntoConstraints = false
         nutGopYMenu.addTarget(self, action: #selector(bamGopYMenu), for: .touchUpInside)
         khungChanMenu.addSubview(nutGopYMenu)
 
         let nutDangXuatMenu = UIButton(type: .system)
-        let cfgLogout = UIImage.SymbolConfiguration(pointSize: 14.5, weight: .bold)
+        let cfgLogout = UIImage.SymbolConfiguration(pointSize: 14.0, weight: .bold)
         nutDangXuatMenu.setImage(UIImage(systemName: "rectangle.portrait.and.arrow.right", withConfiguration: cfgLogout), for: .normal)
         nutDangXuatMenu.setTitle("  Đăng xuất", for: .normal)
-        nutDangXuatMenu.titleLabel?.font = .systemFont(ofSize: 14.5, weight: .bold)
+        nutDangXuatMenu.titleLabel?.font = .systemFont(ofSize: 14.0, weight: .bold)
         nutDangXuatMenu.tintColor = BangMauBCTD.doYeuChu
         nutDangXuatMenu.setTitleColor(BangMauBCTD.doYeuChu, for: .normal)
         nutDangXuatMenu.backgroundColor = BangMauBCTD.doYeuNenDong
         nutDangXuatMenu.layer.cornerRadius = 10
         nutDangXuatMenu.layer.borderWidth = 1.0
         nutDangXuatMenu.layer.borderColor = BangMauBCTD.doYeuVach.withAlphaComponent(0.35).cgColor
-        nutDangXuatMenu.contentEdgeInsets = UIEdgeInsets(top: 10, left: 14, bottom: 10, right: 14)
+        nutDangXuatMenu.contentEdgeInsets = UIEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
         nutDangXuatMenu.translatesAutoresizingMaskIntoConstraints = false
         nutDangXuatMenu.addTarget(self, action: #selector(bamDangXuatMenu), for: .touchUpInside)
         khungChanMenu.addSubview(nutDangXuatMenu)
@@ -193,16 +195,15 @@ final class MenuDieuHuongBenTraiView: UIView {
             nhanPhienBanMenu.leadingAnchor.constraint(equalTo: khungChanMenu.leadingAnchor, constant: 18),
             nhanPhienBanMenu.trailingAnchor.constraint(equalTo: khungChanMenu.trailingAnchor, constant: -16),
 
-            nutGopYMenu.topAnchor.constraint(equalTo: nhanPhienBanMenu.bottomAnchor, constant: 8),
-            nutGopYMenu.leadingAnchor.constraint(equalTo: khungChanMenu.leadingAnchor, constant: 14),
-            nutGopYMenu.trailingAnchor.constraint(equalTo: khungChanMenu.trailingAnchor, constant: -14),
-            nutGopYMenu.heightAnchor.constraint(greaterThanOrEqualToConstant: 40),
-
-            nutDangXuatMenu.topAnchor.constraint(equalTo: nutGopYMenu.bottomAnchor, constant: 8),
+            nutDangXuatMenu.topAnchor.constraint(equalTo: nhanPhienBanMenu.bottomAnchor, constant: 8),
             nutDangXuatMenu.leadingAnchor.constraint(equalTo: khungChanMenu.leadingAnchor, constant: 14),
-            nutDangXuatMenu.trailingAnchor.constraint(equalTo: khungChanMenu.trailingAnchor, constant: -14),
+            nutDangXuatMenu.trailingAnchor.constraint(equalTo: nutGopYMenu.leadingAnchor, constant: -10),
             nutDangXuatMenu.heightAnchor.constraint(greaterThanOrEqualToConstant: 42),
             nutDangXuatMenu.bottomAnchor.constraint(equalTo: khungChanMenu.bottomAnchor, constant: -10),
+
+            nutGopYMenu.topAnchor.constraint(equalTo: nutDangXuatMenu.topAnchor),
+            nutGopYMenu.bottomAnchor.constraint(equalTo: nutDangXuatMenu.bottomAnchor),
+            nutGopYMenu.trailingAnchor.constraint(equalTo: khungChanMenu.trailingAnchor, constant: -14),
 
             cuonMenu.topAnchor.constraint(equalTo: khungDau.bottomAnchor, constant: 6),
             cuonMenu.leadingAnchor.constraint(equalTo: leadingAnchor),
