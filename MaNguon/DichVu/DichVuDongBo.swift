@@ -2621,7 +2621,7 @@ final class DichVuDongBo {
     func guiGopY(noiDung: String, anh: UIImage?, hoanTat: @escaping (Result<Void, Error>) -> Void) {
         var body: [String: Any] = [
             "noi_dung": noiDung,
-            "sieu_thi_ten": sieuThiDangChon?.tenHienThi ?? ""
+            "sieu_thi_ten": sieuThiDangChon?.nhanHienThiMenu ?? ""
         ]
         if let anh {
             let maxSide: CGFloat = 1600
