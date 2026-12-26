@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v130-drawer-role-defaults';
+const CACHE_NAME = 'dmx275-pwa-v131-feedback';
 const APP_SHELL = [
   '/',
   '/index.html',

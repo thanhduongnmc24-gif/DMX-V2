@@ -4136,3 +4136,160 @@ test("VPS scan merge preserves comma-formatted revenue/negative subjects AND Web
   const cfg2 = await bridge({ action: "line_config" });
   assert.equal(cfg2.da_lien_ket_line, false);
 });
+
+test("Feedback API (/api/dmx/feedback & web-hub bridge): any user can submit text+image; strictly only duongnt can view/read/delete; public /r2/img/feedback is blocked", async () => {
+  const DB = createTestD1();
+  const r2Store = new Map();
+  const R2_IMAGES = {
+    async put(key, bytes, opts) {
+      r2Store.set(key, { bytes: new Uint8Array(bytes), contentType: opts?.httpMetadata?.contentType || "image/png" });
+    },
+    async get(key) {
+      const it = r2Store.get(key);
+      if (!it) return null;
+      return {
+        body: it.bytes,
+        size: it.bytes.byteLength,
+        httpEtag: `"${key}"`,
+        writeHttpMetadata(h) {
+          h.set("Content-Type", it.contentType);
+        },
+      };
+    },
+    async delete(key) {
+      r2Store.delete(key);
+    },
+  };
+  const env = {
+    DB,
+    R2_IMAGES,
+    JWT_SECRET,
+    VPS_R2_UPLOAD_SECRET: VPS_SECRET,
+    DMX_SYNC_SECRET: "sync-secret-feedback-2026",
+    DMX_ADMIN_INIT_PASS: "Admin#2026",
+  };
+  const callWorker = (req) => worker.fetch(req, env, {});
+  const root = (await loginAs(env, "duongnt", "Admin#2026")).data;
+
+  // Create a regular admin user (not duongnt) to ensure even other admins are blocked from viewing feedback
+  const createRes = await callWorker(
+    new Request("https://worker.test/api/dmx/admin/users", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${root.access_token}`,
+      },
+      body: JSON.stringify({
+        ten_dang_nhap: "sieuthi_fb",
+        mat_khau: "Pass#2026",
+        la_admin: true,
+        cho_dung_bot: true,
+        cho_dung_web: true,
+      }),
+    })
+  );
+  assert.equal(createRes.status, 201);
+  const otherUser = (await loginAs(env, "sieuthi_fb", "Pass#2026")).data;
+
+  // Valid minimal PNG (20 bytes)
+  const pngBytes = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01,
+  ]);
+  const pngBase64 = Buffer.from(pngBytes).toString("base64");
+
+  // 1. Non-duongnt user submits feedback with text + PNG image
+  const submitRes = await callWorker(
+    new Request("https://worker.test/api/dmx/feedback", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${otherUser.access_token}`,
+      },
+      body: JSON.stringify({
+        noi_dung: "Đề xuất thêm nút xuất nhanh",
+        anh_base64: `data:image/png;base64,${pngBase64}`,
+        sieu_thi_ten: "ĐMX 275",
+      }),
+    })
+  );
+  assert.equal(submitRes.status, 201);
+  const submitData = await submitRes.json();
+  assert.equal(submitData.ok, true);
+  assert.equal(submitData.has_image, true);
+  assert.ok(r2Store.has(`feedback/${submitData.id}.png`));
+
+  // 2. Public /r2/img/feedback/... MUST be blocked (400)
+  const publicImgRes = await callWorker(
+    new Request(`https://worker.test/r2/img/feedback/${submitData.id}.png`, { method: "GET" })
+  );
+  assert.equal(publicImgRes.status, 400);
+
+  // 3. Non-duongnt user (even la_admin=true) CANNOT list, view image, mark read, or delete feedback (403)
+  for (const [m, p] of [
+    ["GET", "/api/dmx/feedback"],
+    ["GET", `/api/dmx/feedback/image?id=${submitData.id}`],
+    ["PATCH", "/api/dmx/feedback"],
+    ["DELETE", `/api/dmx/feedback?id=${submitData.id}`],
+  ]) {
+    const r = await callWorker(
+      new Request(`https://worker.test${p}`, {
+        method: m,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${otherUser.access_token}`,
+        },
+        body: m === "PATCH" ? JSON.stringify({ id: submitData.id }) : undefined,
+      })
+    );
+    assert.equal(r.status, 403, `${m} ${p} should be 403 for non-duongnt`);
+  }
+
+  // 4. duongnt CAN list, view image, mark read, and delete feedback
+  const listRes = await callWorker(
+    new Request("https://worker.test/api/dmx/feedback", {
+      method: "GET",
+      headers: { Authorization: `Bearer ${root.access_token}` },
+    })
+  );
+  assert.equal(listRes.status, 200);
+  const listData = await listRes.json();
+  assert.equal(listData.items.length, 1);
+  assert.equal(listData.unread_count, 1);
+  assert.equal(listData.items[0].username, "sieuthi_fb");
+  assert.equal(listData.items[0].noi_dung, "Đề xuất thêm nút xuất nhanh");
+  assert.equal(listData.items[0].has_image, true);
+
+  const imgRes = await callWorker(
+    new Request(`https://worker.test/api/dmx/feedback/image?id=${submitData.id}`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${root.access_token}` },
+    })
+  );
+  assert.equal(imgRes.status, 200);
+  assert.equal(imgRes.headers.get("Content-Type"), "image/png");
+
+  const patchRes = await callWorker(
+    new Request("https://worker.test/api/dmx/feedback", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${root.access_token}`,
+      },
+      body: JSON.stringify({ id: submitData.id }),
+    })
+  );
+  assert.equal(patchRes.status, 200);
+
+  const delRes = await callWorker(
+    new Request(`https://worker.test/api/dmx/feedback?id=${submitData.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${root.access_token}` },
+    })
+  );
+  assert.equal(delRes.status, 200);
+  assert.equal(r2Store.has(`feedback/${submitData.id}.png`), false);
+});
+
+

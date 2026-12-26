@@ -2814,3 +2814,186 @@ test('Side Drawer: expands role-specific default group on open and flattens Thà
   assert.equal(hubGroup.grp.classList.contains('collapsed'), false);
 });
 
+test('Web 275 Feedback (/api/feedback & /api/feedback/image): all roles can submit text+image; strictly only duongnt can view/read/delete', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFile } = await import('node:fs/promises');
+  const feedbackApi = await import('../functions/api/feedback/index.js');
+  const feedbackImgApi = await import('../functions/api/feedback/image.js');
+
+  const htmlCode = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.equal(htmlCode.includes('id="nav-feedback"'), true);
+  assert.equal(htmlCode.includes('id="feedback-modal"'), true);
+
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(`
+    CREATE TABLE users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      username TEXT NOT NULL,
+      display_name TEXT NOT NULL,
+      ma_nv TEXT NOT NULL DEFAULT '',
+      password_hash TEXT NOT NULL DEFAULT 'h',
+      salt TEXT NOT NULL DEFAULT 's',
+      role TEXT NOT NULL DEFAULT 'user',
+      account_type TEXT NOT NULL DEFAULT 'staff',
+      can_post INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      token_version INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT INTO users (id, tenant_id, username, display_name, role, is_active, token_version) VALUES
+      (1, 'dung', 'duongnt', 'Super Admin', 'admin', 1, 1),
+      (2, 'dung', 'dung', 'Admin Siêu thị', 'admin', 1, 1),
+      (3, 'dung', 'nv01', 'Nhân Viên 01', 'user', 1, 1),
+      (4, 'dung', 'pg01', 'PG 01', 'guest', 1, 1);
+  `);
+
+  const db = {
+    prepare(sql) {
+      return {
+        _args: [],
+        bind(...args) {
+          this._args = args;
+          return this;
+        },
+        async first() {
+          return sqlite.prepare(sql).get(...this._args) ?? null;
+        },
+        async all() {
+          return { results: sqlite.prepare(sql).all(...this._args) };
+        },
+        async run() {
+          sqlite.prepare(sql).run(...this._args);
+          return { success: true };
+        },
+      };
+    },
+    async batch(stmts) {
+      const out = [];
+      for (const s of stmts) out.push(await s.run());
+      return out;
+    },
+  };
+
+  const r2Map = new Map();
+  const env = {
+    JWT_SECRET: 'test-feedback-secret-2026',
+    DB: db,
+    BUCKET: {
+      async put(key, bytes, opts) {
+        r2Map.set(key, { bytes: new Uint8Array(bytes), contentType: opts?.httpMetadata?.contentType || 'image/png' });
+      },
+      async get(key) {
+        const it = r2Map.get(key);
+        if (!it) return null;
+        return {
+          body: it.bytes,
+          writeHttpMetadata(h) {
+            h.set('Content-Type', it.contentType);
+          },
+        };
+      },
+      async delete(key) {
+        r2Map.delete(key);
+      },
+    },
+  };
+
+  const mkCookie = async (userRow) => {
+    const token = await signJwt(
+      {
+        sub: userRow.id,
+        u: userRow.username,
+        r: userRow.role,
+        t: userRow.tenant_id,
+        tv: 1,
+        sa: userRow.username === 'duongnt' ? 1 : 0,
+      },
+      env.JWT_SECRET,
+      3600
+    );
+    return `cf_portal_session=${token}`;
+  };
+
+  const duongntCookie = await mkCookie({ id: 1, username: 'duongnt', role: 'admin', tenant_id: 'dung' });
+  const adminCookie = await mkCookie({ id: 2, username: 'dung', role: 'admin', tenant_id: 'dung' });
+  const staffCookie = await mkCookie({ id: 3, username: 'nv01', role: 'user', tenant_id: 'dung' });
+  const pgCookie = await mkCookie({ id: 4, username: 'pg01', role: 'guest', tenant_id: 'dung' });
+
+  const pngBytes = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01,
+  ]);
+  const pngB64 = Buffer.from(pngBytes).toString('base64');
+
+  // Staff & PG can both submit feedback with image
+  const staffPost = await feedbackApi.onRequestPost({
+    request: new Request('https://web.test/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: staffCookie },
+      body: JSON.stringify({ noi_dung: 'Góp ý từ nhân viên web', anh_base64: `data:image/png;base64,${pngB64}` }),
+    }),
+    env,
+  });
+  assert.equal(staffPost.status, 201);
+  const staffData = await staffPost.json();
+  assert.equal(staffData.has_image, true);
+
+  const pgPost = await feedbackApi.onRequestPost({
+    request: new Request('https://web.test/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: pgCookie },
+      body: JSON.stringify({ noi_dung: 'Góp ý từ PG' }),
+    }),
+    env,
+  });
+  assert.equal(pgPost.status, 201);
+
+  // Store admin, staff, and PG are ALL blocked (403) from viewing list, viewing image, marking read, or deleting
+  for (const ck of [adminCookie, staffCookie, pgCookie]) {
+    const rList = await feedbackApi.onRequestGet({
+      request: new Request('https://web.test/api/feedback', { method: 'GET', headers: { Cookie: ck } }),
+      env,
+    });
+    assert.equal(rList.status, 403);
+
+    const rImg = await feedbackImgApi.onRequestGet({
+      request: new Request(`https://web.test/api/feedback/image?id=${staffData.id}`, { method: 'GET', headers: { Cookie: ck } }),
+      env,
+    });
+    assert.equal(rImg.status, 403);
+
+    const rDel = await feedbackApi.onRequestDelete({
+      request: new Request(`https://web.test/api/feedback?id=${staffData.id}`, { method: 'DELETE', headers: { Cookie: ck } }),
+      env,
+    });
+    assert.equal(rDel.status, 403);
+  }
+
+  // duongnt sees both feedbacks, can load the image, mark read, and delete
+  const rootList = await feedbackApi.onRequestGet({
+    request: new Request('https://web.test/api/feedback', { method: 'GET', headers: { Cookie: duongntCookie } }),
+    env,
+  });
+  assert.equal(rootList.status, 200);
+  const listJson = await rootList.json();
+  assert.equal(listJson.items.length, 2);
+  assert.equal(listJson.unread_count, 2);
+
+  const rootImg = await feedbackImgApi.onRequestGet({
+    request: new Request(`https://web.test/api/feedback/image?id=${staffData.id}`, { method: 'GET', headers: { Cookie: duongntCookie } }),
+    env,
+  });
+  assert.equal(rootImg.status, 200);
+  assert.equal(rootImg.headers.get('Content-Type'), 'image/png');
+
+  const rootDel = await feedbackApi.onRequestDelete({
+    request: new Request(`https://web.test/api/feedback?id=${staffData.id}`, { method: 'DELETE', headers: { Cookie: duongntCookie } }),
+    env,
+  });
+  assert.equal(rootDel.status, 200);
+  assert.equal(r2Map.has(`feedback/${staffData.id}.png`), false);
+});
+
+

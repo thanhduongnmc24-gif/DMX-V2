@@ -9925,6 +9925,10 @@ async function handleDmxApi(request, env, url, ctx = null) {
       return handleDmxFacebookMessengerApi(request, env, url, user, ctx);
     }
 
+    if (path === "/api/dmx/feedback" || path === "/api/dmx/feedback/image") {
+      return handleDmxFeedbackApi(request, env, url, user);
+    }
+
     return jsonResponse({ loi: "Không tìm thấy API yêu cầu." }, 404);
   } catch (error) {
     console.error("DMX API error", error);
@@ -13810,9 +13814,277 @@ async function handleWebHubBridgeApi(request, env, url) {
       return jsonResponse({ loi: "Action bridge không hợp lệ." }, 400);
     }
 
+    if (path === "/api/dmx/web-hub/feedback-image") {
+      if (!env.R2_IMAGES) {
+        return jsonResponse({ loi: "Chưa gắn R2_IMAGES trên Worker." }, 503);
+      }
+      if (method === "POST") {
+        const body = await request.json().catch(() => ({}));
+        const key = String(body?.key || "").trim();
+        if (!/^feedback\/[a-zA-Z0-9._-]+\.(jpg|png|webp|gif)$/.test(key)) {
+          return jsonResponse({ loi: "Key ảnh góp ý không hợp lệ." }, 400);
+        }
+        const rawBytes = decodeBase64ToUint8Array(body?.bytes_base64 || "");
+        const imgCheck = detectSafeFeedbackImage(rawBytes);
+        if (!imgCheck.ok) {
+          return jsonResponse({ loi: imgCheck.error }, 400);
+        }
+        await env.R2_IMAGES.put(key, rawBytes, {
+          httpMetadata: { contentType: imgCheck.mime },
+        });
+        return jsonResponse({ ok: true, key, mime: imgCheck.mime, size: rawBytes.byteLength });
+      }
+      if (method === "GET") {
+        const key = String(url.searchParams.get("key") || "").trim();
+        if (!/^feedback\/[a-zA-Z0-9._-]+\.(jpg|png|webp|gif)$/.test(key)) {
+          return new Response("Invalid key", { status: 400 });
+        }
+        const obj = await env.R2_IMAGES.get(key);
+        if (!obj) return new Response("Not found", { status: 404 });
+        const headers = new Headers();
+        obj.writeHttpMetadata(headers);
+        if (!headers.has("Content-Type")) headers.set("Content-Type", "image/jpeg");
+        headers.set("X-Content-Type-Options", "nosniff");
+        headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
+        headers.set("Cache-Control", "private, max-age=3600");
+        return new Response(obj.body, { status: 200, headers });
+      }
+      if (method === "DELETE") {
+        const key = String(url.searchParams.get("key") || "").trim();
+        if (!/^feedback\/[a-zA-Z0-9._-]+\.(jpg|png|webp|gif)$/.test(key)) {
+          return jsonResponse({ loi: "Key ảnh góp ý không hợp lệ." }, 400);
+        }
+        await env.R2_IMAGES.delete(key).catch(() => {});
+        return jsonResponse({ ok: true });
+      }
+    }
+
     return jsonResponse({ loi: "Không tìm thấy endpoint web-hub." }, 404);
   } catch (err) {
     console.error("WebHub bridge error", err);
     return jsonResponse({ loi: err instanceof Error ? err.message : "Lỗi cầu nối WebHub." }, 500);
   }
 }
+
+const feedbackTableReadyDbs = new WeakSet();
+const MAX_FEEDBACK_IMAGE_BYTES = 5 * 1024 * 1024;
+
+async function ensureFeedbackTable(db) {
+  if (!db || feedbackTableReadyDbs.has(db)) return;
+  await db.batch([
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS dmx_gop_y (
+        id TEXT PRIMARY KEY,
+        nguon TEXT NOT NULL DEFAULT 'app',
+        tenant_id TEXT NOT NULL DEFAULT '',
+        username TEXT NOT NULL DEFAULT '',
+        display_name TEXT NOT NULL DEFAULT '',
+        role TEXT NOT NULL DEFAULT '',
+        sieu_thi_ten TEXT NOT NULL DEFAULT '',
+        noi_dung TEXT NOT NULL DEFAULT '',
+        anh_r2_key TEXT NOT NULL DEFAULT '',
+        anh_storage TEXT NOT NULL DEFAULT '',
+        anh_mime TEXT NOT NULL DEFAULT '',
+        anh_size_bytes INTEGER NOT NULL DEFAULT 0,
+        da_xem INTEGER NOT NULL DEFAULT 0,
+        ngay_tao TEXT NOT NULL DEFAULT ''
+      )`
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_dmx_gop_y_created ON dmx_gop_y(ngay_tao DESC)"),
+  ]);
+  feedbackTableReadyDbs.add(db);
+}
+
+function decodeBase64ToUint8Array(raw) {
+  let b64 = String(raw || "").trim();
+  if (!b64) return new Uint8Array(0);
+  const commaIdx = b64.indexOf(",");
+  if (b64.startsWith("data:") && commaIdx > 0) {
+    b64 = b64.slice(commaIdx + 1);
+  }
+  b64 = b64.replace(/\s+/g, "");
+  try {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return new Uint8Array(0);
+  }
+}
+
+function detectSafeFeedbackImage(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 12) {
+    return { ok: false, error: "Ảnh đính kèm không hợp lệ." };
+  }
+  if (bytes.byteLength > MAX_FEEDBACK_IMAGE_BYTES) {
+    return { ok: false, error: "Ảnh góp ý tối đa 5MB." };
+  }
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return { ok: true, mime: "image/jpeg", ext: "jpg" };
+  }
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return { ok: true, mime: "image/png", ext: "png" };
+  }
+  if (
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  ) {
+    return { ok: true, mime: "image/webp", ext: "webp" };
+  }
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) {
+    return { ok: true, mime: "image/gif", ext: "gif" };
+  }
+  return { ok: false, error: "Chỉ hỗ trợ ảnh JPG, PNG, WebP hoặc GIF." };
+}
+
+async function handleDmxFeedbackApi(request, env, url, user) {
+  const db = getDb(env);
+  await ensureFeedbackTable(db);
+  const method = request.method.toUpperCase();
+  const path = url.pathname;
+
+  // Mọi người dùng đã đăng nhập đều có thể gửi góp ý (kèm ảnh tùy chọn)
+  if (method === "POST" && path === "/api/dmx/feedback") {
+    const body = await request.json().catch(() => ({}));
+    const noiDung = String(body?.noi_dung ?? body?.noiDung ?? "").trim().slice(0, 4000);
+    const anhBase64 = String(body?.anh_base64 ?? body?.anhBase64 ?? "").trim();
+    const sieuThiTen = String(body?.sieu_thi_ten ?? body?.sieuThiTen ?? "").trim().slice(0, 120);
+
+    if (!noiDung && !anhBase64) {
+      return jsonResponse({ loi: "Vui lòng nhập nội dung góp ý hoặc chọn ảnh đính kèm." }, 400);
+    }
+
+    const id = crypto.randomUUID();
+    let anhR2Key = "";
+    let anhStorage = "";
+    let anhMime = "";
+    let anhSizeBytes = 0;
+
+    if (anhBase64) {
+      if (!env.R2_IMAGES) {
+        return jsonResponse({ loi: "Hệ thống chưa cấu hình lưu ảnh R2." }, 503);
+      }
+      const bytes = decodeBase64ToUint8Array(anhBase64);
+      const check = detectSafeFeedbackImage(bytes);
+      if (!check.ok) {
+        return jsonResponse({ loi: check.error }, 400);
+      }
+      anhR2Key = `feedback/${id}.${check.ext}`;
+      anhStorage = "worker_r2";
+      anhMime = check.mime;
+      anhSizeBytes = bytes.byteLength;
+      await env.R2_IMAGES.put(anhR2Key, bytes, {
+        httpMetadata: { contentType: check.mime },
+      });
+    }
+
+    const isoNow = new Date().toISOString();
+    const uname = normalizeDmxUsername(user?.username || "");
+    await db
+      .prepare(
+        `INSERT INTO dmx_gop_y (id, nguon, tenant_id, username, display_name, role, sieu_thi_ten, noi_dung, anh_r2_key, anh_storage, anh_mime, anh_size_bytes, da_xem, ngay_tao)
+         VALUES (?, 'app', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
+      )
+      .bind(
+        id,
+        uname,
+        uname,
+        uname.toUpperCase(),
+        Number(user?.la_admin) === 1 ? "admin" : "app_user",
+        sieuThiTen,
+        noiDung,
+        anhR2Key,
+        anhStorage,
+        anhMime,
+        anhSizeBytes,
+        isoNow
+      )
+      .run();
+
+    return jsonResponse({ ok: true, id, has_image: Boolean(anhR2Key), ngay_tao: isoNow }, 201);
+  }
+
+  // CHỈ DUY NHẤT duongnt được xem danh sách, xem ảnh, đánh dấu đã xem hoặc xóa góp ý
+  if (!isRootSuperAdmin(user)) {
+    return jsonResponse({ loi: "Chỉ tài khoản duongnt mới có quyền xem góp ý." }, 403);
+  }
+
+  if (method === "GET" && path === "/api/dmx/feedback") {
+    const { results } = await db
+      .prepare(
+        `SELECT id, nguon, tenant_id, username, display_name, role, sieu_thi_ten, noi_dung, anh_r2_key, anh_storage, anh_mime, anh_size_bytes, da_xem, ngay_tao
+         FROM dmx_gop_y
+         ORDER BY ngay_tao DESC
+         LIMIT 100`
+      )
+      .all();
+    const items = (results || []).map((r) => ({
+      id: String(r.id),
+      nguon: String(r.nguon || "app"),
+      tenant_id: String(r.tenant_id || ""),
+      username: String(r.username || ""),
+      display_name: String(r.display_name || r.username || ""),
+      role: String(r.role || ""),
+      sieu_thi_ten: String(r.sieu_thi_ten || ""),
+      noi_dung: String(r.noi_dung || ""),
+      has_image: Boolean(r.anh_r2_key),
+      anh_mime: String(r.anh_mime || ""),
+      anh_size_bytes: Number(r.anh_size_bytes || 0),
+      da_xem: Number(r.da_xem || 0) === 1,
+      ngay_tao: String(r.ngay_tao || ""),
+    }));
+    const unreadCount = items.filter((it) => !it.da_xem).length;
+    return jsonResponse({ ok: true, items, unread_count: unreadCount });
+  }
+
+  if (method === "GET" && path === "/api/dmx/feedback/image") {
+    const id = String(url.searchParams.get("id") || "").trim();
+    if (!id) return new Response("Missing id", { status: 400 });
+    const row = await db
+      .prepare("SELECT anh_r2_key, anh_storage, anh_mime FROM dmx_gop_y WHERE id = ? LIMIT 1")
+      .bind(id)
+      .first();
+    if (!row || !row.anh_r2_key) return new Response("Not found", { status: 404 });
+    if (!env.R2_IMAGES) return new Response("R2 storage is not bound", { status: 503 });
+    const obj = await env.R2_IMAGES.get(String(row.anh_r2_key));
+    if (!obj) return new Response("Not found", { status: 404 });
+    const headers = new Headers();
+    obj.writeHttpMetadata(headers);
+    if (!headers.has("Content-Type")) headers.set("Content-Type", String(row.anh_mime || "image/jpeg"));
+    headers.set("X-Content-Type-Options", "nosniff");
+    headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
+    headers.set("Cache-Control", "private, max-age=3600");
+    return new Response(obj.body, { status: 200, headers });
+  }
+
+  if (method === "PATCH" && path === "/api/dmx/feedback") {
+    const body = await request.json().catch(() => ({}));
+    if (body?.mark_all_read) {
+      await db.prepare("UPDATE dmx_gop_y SET da_xem = 1 WHERE da_xem = 0").run();
+      return jsonResponse({ ok: true });
+    }
+    const id = String(body?.id || "").trim();
+    if (!id) return jsonResponse({ loi: "Thiếu mã góp ý." }, 400);
+    await db.prepare("UPDATE dmx_gop_y SET da_xem = 1 WHERE id = ?").bind(id).run();
+    return jsonResponse({ ok: true });
+  }
+
+  if (method === "DELETE" && path === "/api/dmx/feedback") {
+    const body = await request.json().catch(() => ({}));
+    const id = String(url.searchParams.get("id") || body?.id || "").trim();
+    if (!id) return jsonResponse({ loi: "Thiếu mã góp ý cần xóa." }, 400);
+    const row = await db
+      .prepare("SELECT anh_r2_key, anh_storage FROM dmx_gop_y WHERE id = ? LIMIT 1")
+      .bind(id)
+      .first();
+    await db.prepare("DELETE FROM dmx_gop_y WHERE id = ?").bind(id).run();
+    if (row?.anh_r2_key && row?.anh_storage === "worker_r2" && env.R2_IMAGES) {
+      await env.R2_IMAGES.delete(String(row.anh_r2_key)).catch(() => {});
+    }
+    return jsonResponse({ ok: true });
+  }
+
+  return jsonResponse({ loi: "Không tìm thấy API góp ý." }, 404);
+}
+

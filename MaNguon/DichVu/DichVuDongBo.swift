@@ -2612,6 +2612,94 @@ final class DichVuDongBo {
         }
     }
 
+    // MARK: - Góp ý hệ thống (Mọi người gửi ảnh + nội dung; chỉ duongnt xem được)
+
+    var laDuongNT: Bool {
+        tenDangNhap.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == Self.taiKhoanAdminGoc
+    }
+
+    func guiGopY(noiDung: String, anh: UIImage?, hoanTat: @escaping (Result<Void, Error>) -> Void) {
+        var body: [String: Any] = [
+            "noi_dung": noiDung,
+            "sieu_thi_ten": sieuThiDangChon?.tenHienThi ?? ""
+        ]
+        if let anh {
+            let maxSide: CGFloat = 1600
+            let scale = min(1.0, maxSide / max(anh.size.width, anh.size.height, 1))
+            let targetSize = CGSize(width: max(1, anh.size.width * scale), height: max(1, anh.size.height * scale))
+            let resized: UIImage
+            if scale < 0.99 {
+                let renderer = UIGraphicsImageRenderer(size: targetSize)
+                resized = renderer.image { _ in anh.draw(in: CGRect(origin: .zero, size: targetSize)) }
+            } else {
+                resized = anh
+            }
+            if let jpegData = resized.jpegData(compressionQuality: 0.78) {
+                body["anh_base64"] = jpegData.base64EncodedString()
+            }
+        }
+        guiWorkerDMXKhongCanDuLieu(path: "/api/dmx/feedback", method: "POST", bodyDict: body, hoanTat: hoanTat)
+    }
+
+    func taiDanhSachGopY(hoanTat: @escaping (Result<[GopYDMX], Error>) -> Void) {
+        guard laDuongNT else {
+            DispatchQueue.main.async { hoanTat(.failure(NSError.dmx("Chỉ tài khoản duongnt mới có quyền xem góp ý."))) }
+            return
+        }
+        guiWorkerDMX(path: "/api/dmx/feedback", method: "GET", timeout: 20) { (kq: Result<PhanHoiDanhSachGopY, Error>) in
+            switch kq {
+            case .success(let res):
+                hoanTat(.success(res.items ?? []))
+            case .failure(let err):
+                hoanTat(.failure(err))
+            }
+        }
+    }
+
+    func taiAnhGopY(id: String, hoanTat: @escaping (UIImage?) -> Void) {
+        guard laDuongNT, let token = phien?.accessToken, !token.isEmpty, !id.isEmpty else {
+            DispatchQueue.main.async { hoanTat(nil) }
+            return
+        }
+        var comps = URLComponents(url: diaChiWorker.appendingPathComponent("/api/dmx/feedback/image"), resolvingAgainstBaseURL: false)!
+        comps.queryItems = [URLQueryItem(name: "id", value: id)]
+        guard let url = comps.url else {
+            DispatchQueue.main.async { hoanTat(nil) }
+            return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.timeoutInterval = 25
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        phienMang.dataTask(with: req) { data, resp, _ in
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let img = (200...299).contains(code) ? data.flatMap { UIImage(data: $0) } : nil
+            DispatchQueue.main.async { hoanTat(img) }
+        }.resume()
+    }
+
+    func danhDauDaXemGopY(id: String? = nil, hoanTat: @escaping (Result<Void, Error>) -> Void) {
+        guard laDuongNT else {
+            DispatchQueue.main.async { hoanTat(.failure(NSError.dmx("Không có quyền."))) }
+            return
+        }
+        let body: [String: Any] = id.map { ["id": $0] } ?? ["mark_all_read": true]
+        guiWorkerDMXKhongCanDuLieu(path: "/api/dmx/feedback", method: "PATCH", bodyDict: body, hoanTat: hoanTat)
+    }
+
+    func xoaGopY(id: String, hoanTat: @escaping (Result<Void, Error>) -> Void) {
+        guard laDuongNT else {
+            DispatchQueue.main.async { hoanTat(.failure(NSError.dmx("Không có quyền."))) }
+            return
+        }
+        guiWorkerDMXKhongCanDuLieu(
+            path: "/api/dmx/feedback",
+            queryItems: [URLQueryItem(name: "id", value: id)],
+            method: "DELETE",
+            hoanTat: hoanTat
+        )
+    }
+
     private func luuKeychain(_ phien: PhienDangNhapDMX) {
         guard let data = try? JSONEncoder().encode(phien) else { return }
         xoaKeychain()
@@ -2629,6 +2717,26 @@ final class DichVuDongBo {
             kSecAttrAccount as String: khoaKeychain
         ] as CFDictionary)
     }
+}
+
+struct GopYDMX: Decodable {
+    let id: String
+    let nguon: String
+    let tenant_id: String
+    let username: String
+    let display_name: String
+    let role: String
+    let sieu_thi_ten: String
+    let noi_dung: String
+    let has_image: Bool
+    let da_xem: Bool
+    let ngay_tao: String
+}
+
+private struct PhanHoiDanhSachGopY: Decodable {
+    let ok: Bool?
+    let items: [GopYDMX]?
+    let unread_count: Int?
 }
 
 extension Notification.Name {

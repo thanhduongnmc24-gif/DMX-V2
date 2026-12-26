@@ -1968,6 +1968,223 @@ $('nav-settings').addEventListener('click', () => {
     syncExpiredCouponUI();
   }
 });
+
+/* ==================== GÓP Ý (APP & WEB — CHỈ DUONGNT XEM ĐƯỢC) ==================== */
+let feedbackPreviewObjectUrl = null;
+
+function isDuongntFeedbackViewer() {
+  return Boolean(
+    state.user &&
+      (state.user.is_super_admin === true ||
+        String(state.user.username || '').trim().toLowerCase() === 'duongnt')
+  );
+}
+
+function clearFeedbackImageSelection() {
+  const input = $('feedback-image-input');
+  if (input) input.value = '';
+  if (feedbackPreviewObjectUrl) {
+    URL.revokeObjectURL(feedbackPreviewObjectUrl);
+    feedbackPreviewObjectUrl = null;
+  }
+  const img = $('feedback-preview-img');
+  if (img) img.removeAttribute('src');
+  $('feedback-preview-wrap')?.classList.add('hidden');
+}
+
+function switchFeedbackTab(tab) {
+  const isInbox = tab === 'inbox' && isDuongntFeedbackViewer();
+  $('btn-fb-tab-send')?.classList.toggle('active', !isInbox);
+  $('btn-fb-tab-inbox')?.classList.toggle('active', isInbox);
+  $('feedback-form')?.classList.toggle('hidden', isInbox);
+  $('feedback-inbox-pane')?.classList.toggle('hidden', !isInbox);
+  if (isInbox) loadFeedbackInbox();
+}
+
+function formatFeedbackTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return d.toLocaleString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+async function loadFeedbackInbox() {
+  if (!isDuongntFeedbackViewer()) return;
+  const listEl = $('feedback-inbox-list');
+  const sumEl = $('feedback-inbox-summary');
+  const badgeEl = $('fb-unread-badge');
+  if (!listEl) return;
+  listEl.innerHTML = '<p class="muted">Đang tải danh sách góp ý...</p>';
+  try {
+    const data = await apiFetch('/api/feedback');
+    const items = Array.isArray(data?.items) ? data.items : [];
+    const unread = Number(data?.unread_count || 0);
+    if (badgeEl) badgeEl.textContent = unread > 0 ? `(${unread})` : '';
+    if (sumEl) sumEl.textContent = `${items.length} góp ý · ${unread} chưa đọc`;
+    if (!items.length) {
+      listEl.innerHTML = '<p class="muted">Chưa có góp ý nào.</p>';
+      return;
+    }
+    listEl.innerHTML = items
+      .map((it) => {
+        const isApp = it.nguon === 'app';
+        const srcBadge = isApp
+          ? '<span class="feedback-src-badge is-app">📱 App</span>'
+          : '<span class="feedback-src-badge">🌐 Web</span>';
+        const metaParts = [it.username, it.tenant_id && it.tenant_id !== it.username ? `cụm ${it.tenant_id}` : '', it.sieu_thi_ten]
+          .filter(Boolean)
+          .join(' · ');
+        return `
+          <div class="feedback-item${it.da_xem ? '' : ' unread'}" data-fb-id="${escapeHtml(it.id)}">
+            <div class="feedback-item-head">
+              <div>
+                ${srcBadge}
+                <span class="feedback-item-author">${escapeHtml(it.display_name || it.username || 'Người dùng')}</span>
+                ${metaParts ? `<span>(${escapeHtml(metaParts)})</span>` : ''}
+              </div>
+              <span>${escapeHtml(formatFeedbackTime(it.ngay_tao))}</span>
+            </div>
+            ${it.noi_dung ? `<div class="feedback-item-text">${escapeHtml(it.noi_dung)}</div>` : ''}
+            ${
+              it.has_image && it.image_url
+                ? `<a href="${escapeHtml(it.image_url)}" target="_blank" rel="noopener"><img class="feedback-item-img" src="${escapeHtml(it.image_url)}" alt="Ảnh góp ý" loading="lazy" /></a>`
+                : ''
+            }
+            <div class="feedback-item-actions">
+              ${!it.da_xem ? `<button type="button" class="btn btn-ghost btn-xs" data-fb-read="${escapeHtml(it.id)}">✓ Đã xem</button>` : ''}
+              <button type="button" class="btn btn-ghost btn-xs" data-fb-del="${escapeHtml(it.id)}" style="color:var(--danger,#dc2626);">🗑️ Xóa</button>
+            </div>
+          </div>`;
+      })
+      .join('');
+  } catch (err) {
+    if (sumEl) sumEl.textContent = 'Không tải được góp ý';
+    listEl.innerHTML = `<p class="form-error">${escapeHtml(err?.message || 'Lỗi tải góp ý')}</p>`;
+  }
+}
+
+$('nav-feedback')?.addEventListener('click', () => {
+  closeDrawer();
+  $('feedback-form-error')?.classList.add('hidden');
+  const canView = isDuongntFeedbackViewer();
+  $('feedback-tabs')?.classList.toggle('hidden', !canView);
+  $('feedback-modal')?.classList.remove('hidden');
+  switchFeedbackTab(canView ? 'inbox' : 'send');
+});
+
+$('btn-fb-tab-send')?.addEventListener('click', () => switchFeedbackTab('send'));
+$('btn-fb-tab-inbox')?.addEventListener('click', () => switchFeedbackTab('inbox'));
+$('btn-fb-refresh')?.addEventListener('click', () => loadFeedbackInbox());
+$('btn-fb-mark-all')?.addEventListener('click', async () => {
+  try {
+    await apiFetch('/api/feedback', { method: 'PATCH', body: JSON.stringify({ mark_all_read: true }) });
+    await loadFeedbackInbox();
+  } catch (err) {
+    showToast(err?.message || 'Lỗi cập nhật trạng thái', 'error');
+  }
+});
+
+$('feedback-image-input')?.addEventListener('change', () => {
+  const input = $('feedback-image-input');
+  const file = input?.files?.[0];
+  if (!file) {
+    clearFeedbackImageSelection();
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    showToast('Ảnh góp ý tối đa 5MB.', 'error');
+    clearFeedbackImageSelection();
+    return;
+  }
+  if (feedbackPreviewObjectUrl) URL.revokeObjectURL(feedbackPreviewObjectUrl);
+  feedbackPreviewObjectUrl = URL.createObjectURL(file);
+  const img = $('feedback-preview-img');
+  if (img) img.src = feedbackPreviewObjectUrl;
+  $('feedback-preview-wrap')?.classList.remove('hidden');
+});
+
+$('btn-feedback-clear-img')?.addEventListener('click', clearFeedbackImageSelection);
+
+$('feedback-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errEl = $('feedback-form-error');
+  const btn = $('btn-feedback-submit');
+  const contentEl = $('feedback-content');
+  const fileEl = $('feedback-image-input');
+  const noiDung = String(contentEl?.value || '').trim();
+  const file = fileEl?.files?.[0] || null;
+  errEl?.classList.add('hidden');
+
+  if (!noiDung && !file) {
+    if (errEl) {
+      errEl.textContent = 'Vui lòng nhập lời góp ý hoặc chọn ảnh đính kèm.';
+      errEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  const fd = new FormData();
+  fd.append('noi_dung', noiDung);
+  if (file) fd.append('image', file);
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Đang gửi...';
+  }
+  try {
+    await apiFetch('/api/feedback', { method: 'POST', body: fd });
+    if (contentEl) contentEl.value = '';
+    clearFeedbackImageSelection();
+    showToast('Đã gửi góp ý thành công. Cảm ơn bạn!', 'success');
+    if (isDuongntFeedbackViewer()) {
+      switchFeedbackTab('inbox');
+    } else {
+      $('feedback-modal')?.classList.add('hidden');
+    }
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err?.message || 'Không thể gửi góp ý.';
+      errEl.classList.remove('hidden');
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Gửi góp ý';
+    }
+  }
+});
+
+$('feedback-inbox-list')?.addEventListener('click', async (e) => {
+  const readBtn = e.target.closest('[data-fb-read]');
+  if (readBtn) {
+    const id = readBtn.getAttribute('data-fb-read');
+    try {
+      await apiFetch('/api/feedback', { method: 'PATCH', body: JSON.stringify({ id }) });
+      await loadFeedbackInbox();
+    } catch (err) {
+      showToast(err?.message || 'Lỗi đánh dấu đã xem', 'error');
+    }
+    return;
+  }
+  const delBtn = e.target.closest('[data-fb-del]');
+  if (delBtn) {
+    const id = delBtn.getAttribute('data-fb-del');
+    if (!confirm('Xóa góp ý này?')) return;
+    try {
+      await apiFetch(`/api/feedback?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      await loadFeedbackInbox();
+      showToast('Đã xóa góp ý.', 'success');
+    } catch (err) {
+      showToast(err?.message || 'Lỗi xóa góp ý', 'error');
+    }
+  }
+});
 $('nav-orders')?.addEventListener('click', () => {
   closeDrawer();
   window.location.hash = '#orders';

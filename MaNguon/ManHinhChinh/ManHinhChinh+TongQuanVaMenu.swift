@@ -2340,6 +2340,14 @@ extension ManHinhChinh {
             self.napDuLieu()
         }
 
+        menuBenTrai.khiBamGopY = { [weak self] in
+            guard let self = self else { return }
+            self.anMenu(animated: true)
+            let nav = UINavigationController(rootViewController: ManHinhGopY())
+            nav.modalPresentationStyle = .pageSheet
+            self.present(nav, animated: true)
+        }
+
         menuBenTrai.khiBamDangXuat = { [weak self] in
             guard let self = self else { return }
             self.anMenu(animated: true)

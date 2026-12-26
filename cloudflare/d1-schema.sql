@@ -513,3 +513,23 @@ CREATE TABLE IF NOT EXISTS dmx_sk_lookup_logs (
   PRIMARY KEY (nguoi_dung_id, sieu_thi_id, ngay, ma_nv)
 );
 CREATE INDEX IF NOT EXISTS idx_dmx_sk_lookup_logs_user_date ON dmx_sk_lookup_logs (nguoi_dung_id, ngay);
+
+-- Hộp thư góp ý hệ thống (dùng chung App & Web; mọi người gửi được, chỉ duongnt xem được)
+CREATE TABLE IF NOT EXISTS dmx_gop_y (
+  id TEXT PRIMARY KEY,
+  nguon TEXT NOT NULL DEFAULT 'app',
+  tenant_id TEXT NOT NULL DEFAULT '',
+  username TEXT NOT NULL DEFAULT '',
+  display_name TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT '',
+  sieu_thi_ten TEXT NOT NULL DEFAULT '',
+  noi_dung TEXT NOT NULL DEFAULT '',
+  anh_r2_key TEXT NOT NULL DEFAULT '',
+  anh_storage TEXT NOT NULL DEFAULT '',
+  anh_mime TEXT NOT NULL DEFAULT '',
+  anh_size_bytes INTEGER NOT NULL DEFAULT 0,
+  da_xem INTEGER NOT NULL DEFAULT 0,
+  ngay_tao TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_dmx_gop_y_created ON dmx_gop_y (ngay_tao DESC);
+
