@@ -1605,9 +1605,9 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let soChuaDat = max(0, ds.count - soDat)
         let tyLeDat = dungDK ? tyLeDuKien : tyLeThucTe
 
-        let scaleTG = KhoDuLieu.dungChung.caiDat.phanTramTarget(cho: cheDoDoanhThu) / 100.0
         let dtQD = doanhThu.doanhThuQuyDoi
-        let targetQD = doanhThu.targetQuyDoi * scaleTG
+        // `doanhThu` truyền vào từ `doanhThuHienThi(...)` đã được nhân sẵn `phanTramTarget(cho:)` — không nhân lặp lần 2
+        let targetQD = doanhThu.targetQuyDoi
         let duKienQD = doanhThu.duKienQuyDoi
         let ptHTQD = targetQD > 0 ? (dtQD / targetQD) * 100.0 : doanhThu.phanTramHTQuyDoi
         let ptDuKienQD = (targetQD > 0 && duKienQD > 0) ? (duKienQD / targetQD) * 100.0 : ptHTQD
@@ -2495,6 +2495,22 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         capNhatLuc: String
     ) -> UIImage? {
         let xemDK = (cheDoDoanhThu == .luyKe) ? (xemDuKien ?? dangXemDuKien) : false
+        // Khi xuất ảnh Realtime (dù màn hình chính đang ở tab Lũy kế), luôn nạp bảng chênh lệch Lũy kế cho ngày đó để cột "Thừa thiếu lũy kế" hiển thị đầy đủ
+        let bangLuyKeCu = bangChenhLechLuyKe
+        defer { bangChenhLechLuyKe = bangLuyKeCu }
+        if cheDoDoanhThu == .realtime {
+            var dsLK = KhoDuLieu.dungChung.duLieu(cho: ngay).danhSachThiDua
+            if dsLK.isEmpty {
+                let cal = Calendar.current
+                for offset in 1...5 {
+                    if let ngayTruoc = cal.date(byAdding: .day, value: -offset, to: ngay) {
+                        let c = KhoDuLieu.dungChung.duLieu(cho: ngayTruoc).danhSachThiDua
+                        if !c.isEmpty { dsLK = c; break }
+                    }
+                }
+            }
+            napBangChenhLechLuyKe(tu: dsLK)
+        }
         let dsXuat = danhSach.map { locVaSapXep($0, xemDuKien: xemDK, cheDoLoc: cheDoDoanhThu) }
             ?? locVaSapXep(danhSachGoc, xemDuKien: xemDK, cheDoLoc: cheDoDoanhThu)
         let kieu: KieuHienThiBaoCao = KhoDuLieu.dungChung.caiDat.kieuHienThi
