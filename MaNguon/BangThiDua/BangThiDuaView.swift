@@ -603,13 +603,13 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let mauChuHdr = nhom.maMau.mauChuHeader(choXuatAnh: choXuatAnh)
         let lbTrai = UILabel(frame: CGRect(x: padNgang, y: 0, width: max(60, rong - rongPhai - padNgang * 2 - 4), height: chieuCao))
         lbTrai.text = textTrai
-        lbTrai.font = .systemFont(ofSize: laHep ? 11 : (choXuatAnh ? 14.5 : 12.5), weight: .heavy)
+        lbTrai.font = .systemFont(ofSize: laHep ? 11 : (choXuatAnh ? 17.5 : 12.5), weight: .heavy)
         lbTrai.textColor = mauChuHdr
         lbTrai.lineBreakMode = .byTruncatingTail
 
         let lbPhai = UILabel(frame: CGRect(x: rong - rongPhai - padNgang, y: 0, width: rongPhai, height: chieuCao))
         lbPhai.text = textPhai
-        lbPhai.font = .monospacedDigitSystemFont(ofSize: laHep ? 10.5 : (choXuatAnh ? 14 : 12), weight: .heavy)
+        lbPhai.font = .monospacedDigitSystemFont(ofSize: laHep ? 10.5 : (choXuatAnh ? 17 : 12), weight: .heavy)
         lbPhai.textColor = mauChuHdr.withAlphaComponent(0.96)
         lbPhai.textAlignment = .right
 
@@ -1143,17 +1143,17 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
     private func tinhChieuCaoDongBangTienDo(dong: DongThiDua, rong: CGFloat, choXuatAnh: Bool = false, cheDo: LoaiCheDoDoanhThu? = nil) -> CGFloat {
         let cot = chieuRongCotTienDo(choRong: rong, choXuatAnh: choXuatAnh, cheDo: cheDo)
         let laHep = (rong < 600)
-        let rongTen = cot[1] - (laHep ? 8 : 16)
+        let rongTen = cot[1] - (laHep ? 8 : 18)
         let coSao = KhoDuLieu.dungChung.caiDat.coDanhDauSao(khoa: khoaTheoDoi(dong))
         let chuoiTen = coSao ? "★ \(dong.tenNganhHang)" : dong.tenNganhHang
-        let fontTen = UIFont.systemFont(ofSize: laHep ? 11.5 : (choXuatAnh ? 15.5 : 12.5), weight: .heavy)
+        let fontTen = UIFont.systemFont(ofSize: laHep ? 11.5 : (choXuatAnh ? 18.5 : 12.5), weight: .heavy)
         let rect = (chuoiTen as NSString).boundingRect(
             with: CGSize(width: rongTen, height: CGFloat.greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: [.font: fontTen],
             context: nil
         )
-        return max(laHep ? 42 : (choXuatAnh ? 48 : 44), ceil(rect.height) + (laHep ? 16 : 20))
+        return max(laHep ? 42 : (choXuatAnh ? 56 : 44), ceil(rect.height) + (laHep ? 16 : 22))
     }
 
     private func taoDongTieuDeBangTienDo(rong: CGFloat, cheDo: LoaiCheDoDoanhThu? = nil, choXuatAnh: Bool = false) -> UIView {
@@ -1161,7 +1161,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let cot = chieuRongCotTienDo(choRong: rong, choXuatAnh: choXuatAnh, cheDo: cheDoHT)
         let laHep = (rong < 600)
         let laXuatBang = (choXuatAnh && cot.count >= 6)
-        let cao: CGFloat = laHep ? 36 : (laXuatBang ? 46 : 40)
+        let cao: CGFloat = laHep ? 36 : (laXuatBang ? 54 : 40)
         let khung = UIView(frame: CGRect(x: 0, y: 0, width: rong, height: cao))
         khung.backgroundColor = choXuatAnh
             ? UIColor(red: 0.051, green: 0.231, blue: 0.478, alpha: 1.0)
@@ -1189,12 +1189,12 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             let padPhai: CGFloat = (i == tieuDe.count - 1) ? (laHep ? 6 : 8) : (laHep ? 2 : 4)
             let lb = UILabel(frame: CGRect(x: x + padTrai, y: 2, width: max(12, w - padTrai - padPhai), height: cao - 4))
             lb.text = tieuDe[i]
-            lb.font = .systemFont(ofSize: laHep ? 10.5 : (laXuatBang ? 15 : 13), weight: .heavy)
+            lb.font = .systemFont(ofSize: laHep ? 10.5 : (laXuatBang ? 18 : 13), weight: .heavy)
             lb.textColor = choXuatAnh ? .white : UIColor(red: 0.07, green: 0.09, blue: 0.15, alpha: 1.0)
             lb.textAlignment = canLe[i]
             lb.numberOfLines = 1
             lb.adjustsFontSizeToFitWidth = true
-            lb.minimumScaleFactor = 0.78
+            lb.minimumScaleFactor = 0.72
             khung.addSubview(lb)
             x += w
             if laXuatBang && i < tieuDe.count - 1 {
@@ -1254,7 +1254,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let w0 = cot[0]
         let lbSTT = UILabel(frame: CGRect(x: x + 2, y: 0, width: w0 - 4, height: chieuCao))
         lbSTT.text = "\(stt)"
-        lbSTT.font = .monospacedDigitSystemFont(ofSize: laHep ? 10.5 : (laXuatBang ? 15 : 13), weight: .bold)
+        lbSTT.font = .monospacedDigitSystemFont(ofSize: laHep ? 10.5 : (laXuatBang ? 18 : 13), weight: .bold)
         lbSTT.textColor = choXuatAnh
             ? UIColor(red: 0.20, green: 0.25, blue: 0.33, alpha: 1.0)
             : mauNhom.mauChuTen(choXuatAnh: choXuatAnh).withAlphaComponent(0.78)
@@ -1266,7 +1266,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let w1 = cot[1]
         let lbTen = UILabel(frame: CGRect(x: x + (laHep ? 4 : 12), y: 3, width: w1 - (laHep ? 8 : 18), height: chieuCao - 6))
         lbTen.text = coSao ? "★ \(dong.tenNganhHang)" : dong.tenNganhHang
-        lbTen.font = .systemFont(ofSize: laHep ? 11.5 : (laXuatBang ? 15.5 : 13.5), weight: .heavy)
+        lbTen.font = .systemFont(ofSize: laHep ? 11.5 : (laXuatBang ? 18.5 : 13.5), weight: .heavy)
         lbTen.textColor = coSao ? mauDoSao : (choXuatAnh ? mauChuChinh : mauNhom.mauChuTen(choXuatAnh: choXuatAnh))
         lbTen.numberOfLines = 0
         lbTen.lineBreakMode = .byWordWrapping
@@ -1278,7 +1278,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             let w2 = cot[2]
             let lbSo = UILabel(frame: CGRect(x: x + 4, y: 0, width: w2 - 8, height: chieuCao))
             lbSo.text = "\(dong.thucHien.chuoiSoVN) / \(dong.target.chuoiSoVN)"
-            lbSo.font = .monospacedDigitSystemFont(ofSize: 15.5, weight: .heavy)
+            lbSo.font = .monospacedDigitSystemFont(ofSize: 18.5, weight: .heavy)
             lbSo.textColor = dong.thucHien < 0 ? mauDoSao : mauChuChinh
             lbSo.textAlignment = .center
             lbSo.adjustsFontSizeToFitWidth = true
@@ -1292,7 +1292,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             let diffOk = diff >= -0.005
             let lbTT = UILabel(frame: CGRect(x: x + 4, y: 0, width: w3 - 8, height: chieuCao))
             lbTT.text = diffOk ? "+\(max(0, diff).chuoiSoVN)" : "-\(abs(diff).chuoiSoVN)"
-            lbTT.font = .monospacedDigitSystemFont(ofSize: 15.5, weight: .heavy)
+            lbTT.font = .monospacedDigitSystemFont(ofSize: 18.5, weight: .heavy)
             lbTT.textColor = diffOk
                 ? UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1.0)
                 : mauDoSao
@@ -1307,7 +1307,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             let ttHT = BangMauBCTD.mauTrangThai(phanTram: dong.phanTramHT)
             let lbHT = UILabel(frame: CGRect(x: x + 4, y: 0, width: w4 - 8, height: chieuCao))
             lbHT.text = dong.phanTramHT.chuoiPhanTramVN
-            lbHT.font = .monospacedDigitSystemFont(ofSize: 16, weight: .heavy)
+            lbHT.font = .monospacedDigitSystemFont(ofSize: 19, weight: .heavy)
             lbHT.textColor = ttHT.chu
             lbHT.textAlignment = .center
             lbHT.adjustsFontSizeToFitWidth = true
@@ -1321,7 +1321,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             let ptDKLamTron = Int(round(dong.phanTramDuBao))
             let lbDK = UILabel(frame: CGRect(x: x + 4, y: 0, width: w5 - 8, height: chieuCao))
             lbDK.text = dong.daHoanThanhDuBao ? "\(ptDKLamTron)% ✓" : "\(ptDKLamTron)%"
-            lbDK.font = .monospacedDigitSystemFont(ofSize: 16, weight: .heavy)
+            lbDK.font = .monospacedDigitSystemFont(ofSize: 19, weight: .heavy)
             lbDK.textColor = dong.daHoanThanhDuBao ? UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1.0) : ttDK.chu
             lbDK.textAlignment = .center
             lbDK.adjustsFontSizeToFitWidth = true
@@ -1332,12 +1332,12 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             // Cột 6 (chỉ Realtime): Thừa thiếu lũy kế
             if coCotThu7 {
                 let w6 = cot[6]
-                let pH: CGFloat = 30
-                let pW: CGFloat = w6 - 20
-                let pill = UILabel(frame: CGRect(x: x + 10, y: (chieuCao - pH) / 2, width: pW, height: pH))
-                pill.font = .monospacedDigitSystemFont(ofSize: 14.8, weight: .heavy)
+                let pH: CGFloat = 34
+                let pW: CGFloat = w6 - 16
+                let pill = UILabel(frame: CGRect(x: x + 8, y: (chieuCao - pH) / 2, width: pW, height: pH))
+                pill.font = .monospacedDigitSystemFont(ofSize: 17.5, weight: .heavy)
                 pill.textAlignment = .center
-                pill.layer.cornerRadius = 15
+                pill.layer.cornerRadius = 17
                 pill.clipsToBounds = true
                 pill.adjustsFontSizeToFitWidth = true
                 pill.minimumScaleFactor = 0.72
@@ -1597,9 +1597,13 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let laRT = (cheDoDoanhThu == .realtime)
         let dungDK = !laRT
         let rongND = rong - le * 2
-        let soDat = ds.filter { dungDK ? $0.daHoanThanhDuBao : $0.daDat }.count
+        let soDatThucTe = ds.filter { $0.daDat }.count
+        let tyLeThucTe = ds.isEmpty ? 0 : Int(round(Double(soDatThucTe) * 100.0 / Double(ds.count)))
+        let soDatDuKien = ds.filter { $0.daHoanThanhDuBao }.count
+        let tyLeDuKien = ds.isEmpty ? 0 : Int(round(Double(soDatDuKien) * 100.0 / Double(ds.count)))
+        let soDat = dungDK ? soDatDuKien : soDatThucTe
         let soChuaDat = max(0, ds.count - soDat)
-        let tyLeDat = ds.isEmpty ? 0 : Int(round(Double(soDat) * 100.0 / Double(ds.count)))
+        let tyLeDat = dungDK ? tyLeDuKien : tyLeThucTe
 
         let scaleTG = KhoDuLieu.dungChung.caiDat.phanTramTarget(cho: cheDoDoanhThu) / 100.0
         let dtQD = doanhThu.doanhThuQuyDoi
@@ -1638,7 +1642,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         container.backgroundColor = UIColor(red: 0.97, green: 0.98, blue: 0.99, alpha: 1.0)
 
         // 1. HEADER BANNER ĐMX (Xanh đậm + sọc chéo vàng + Ngày & Cập nhật)
-        let hdrH: CGFloat = 84
+        let hdrH: CGFloat = 92
         let hdr = UIView(frame: CGRect(x: 0, y: 0, width: rong, height: hdrH))
         let hdrGrad = CAGradientLayer()
         hdrGrad.frame = hdr.bounds
@@ -1676,43 +1680,45 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
 
         let titleAreaX: CGFloat = 18
         let titleAreaW = max(220, (diagX - 32) - titleAreaX)
-        let lbMainTitle = UILabel(frame: CGRect(x: titleAreaX, y: 14, width: titleAreaW, height: 30))
+        let lbMainTitle = UILabel(frame: CGRect(x: titleAreaX, y: 14, width: titleAreaW, height: 34))
         lbMainTitle.text = laRT ? "BÁO CÁO THI ĐUA – REALTIME" : "BÁO CÁO THI ĐUA – LŨY KẾ"
-        lbMainTitle.font = .systemFont(ofSize: 23, weight: .black)
+        lbMainTitle.font = .systemFont(ofSize: 26, weight: .black)
         lbMainTitle.textColor = .white
         lbMainTitle.textAlignment = .center
         lbMainTitle.adjustsFontSizeToFitWidth = true
         lbMainTitle.minimumScaleFactor = 0.72
         hdr.addSubview(lbMainTitle)
 
-        let lbStoreSub = UILabel(frame: CGRect(x: titleAreaX, y: 46, width: titleAreaW, height: 22))
+        let lbStoreSub = UILabel(frame: CGRect(x: titleAreaX, y: 50, width: titleAreaW, height: 24))
         lbStoreSub.text = tenDonVi.isEmpty ? "Điện Máy Xanh" : tenDonVi
-        lbStoreSub.font = .systemFont(ofSize: 14, weight: .bold)
+        lbStoreSub.font = .systemFont(ofSize: 16, weight: .bold)
         lbStoreSub.textColor = UIColor(red: 0.88, green: 0.95, blue: 1.0, alpha: 1.0)
         lbStoreSub.textAlignment = .center
         lbStoreSub.adjustsFontSizeToFitWidth = true
         lbStoreSub.minimumScaleFactor = 0.72
         hdr.addSubview(lbStoreSub)
 
-        let lbDateR = UILabel(frame: CGRect(x: diagX + 16, y: 18, width: 192, height: 20))
+        let lbDateR = UILabel(frame: CGRect(x: diagX + 14, y: 18, width: 196, height: 22))
         lbDateR.text = "📅 Ngày: \(ngayStr)"
-        lbDateR.font = .systemFont(ofSize: 12.5, weight: .bold)
+        lbDateR.font = .systemFont(ofSize: 14.5, weight: .bold)
         lbDateR.textColor = .white
+        lbDateR.adjustsFontSizeToFitWidth = true
         hdr.addSubview(lbDateR)
 
-        let lbUpdR = UILabel(frame: CGRect(x: diagX + 16, y: 44, width: 192, height: 20))
+        let lbUpdR = UILabel(frame: CGRect(x: diagX + 14, y: 48, width: 196, height: 22))
         lbUpdR.text = "🕒 Cập nhật: \(gioCapNhat)"
-        lbUpdR.font = .systemFont(ofSize: 12.5, weight: .bold)
+        lbUpdR.font = .systemFont(ofSize: 14.5, weight: .bold)
         lbUpdR.textColor = UIColor(red: 0.88, green: 0.95, blue: 1.0, alpha: 1.0)
+        lbUpdR.adjustsFontSizeToFitWidth = true
         hdr.addSubview(lbUpdR)
         container.addSubview(hdr)
 
         var y: CGFloat = hdrH + 14
 
-        // 2. HÀNG 1: 3 THẺ KPI LỚN
+        // 2. HÀNG 1: 3 THẺ KPI LỚN (Tăng mạnh cỡ chữ DT QĐ & % HT Target, thẻ Thi đua hiện Thực tế + Dự kiến)
         let g1: CGFloat = 12
         let w1 = (rongND - g1 * 2) / 3
-        let h1: CGFloat = 96
+        let h1: CGFloat = 132
 
         func taoIconVectorKPI(loai: String, frame: CGRect) -> UIView {
             let v = UIView(frame: frame)
@@ -1789,7 +1795,9 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             return v
         }
 
-        func themTheLon(x: CGFloat, c1: UIColor, c2: UIColor, border: UIColor?, icon: String, lbl: String, val: String, sub: String, chuTrang: Bool) {
+        let mauVangNoi = UIColor(red: 1.0, green: 0.831, blue: 0.231, alpha: 1.0) // #FFD43B
+
+        func themTheLon(x: CGFloat, c1: UIColor, c2: UIColor, border: UIColor?, icon: String, lbl: String, val: String, tyLePhai: String? = nil, sub: String, mauSub: UIColor, chuTrang: Bool) {
             let v = UIView(frame: CGRect(x: x, y: y, width: w1, height: h1))
             v.layer.cornerRadius = 12
             v.clipsToBounds = true
@@ -1803,29 +1811,55 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
                 v.layer.borderWidth = 1.4
                 v.layer.borderColor = border.cgColor
             }
-            v.addSubview(taoIconVectorKPI(loai: icon, frame: CGRect(x: 16, y: 26, width: 38, height: 42)))
+            v.addSubview(taoIconVectorKPI(loai: icon, frame: CGRect(x: 14, y: 40, width: 38, height: 42)))
 
-            let lbL = UILabel(frame: CGRect(x: 52, y: 10, width: w1 - 62, height: 18))
+            let lbL = UILabel(frame: CGRect(x: 52, y: 10, width: w1 - 60, height: 22))
             lbL.text = lbl
-            lbL.font = .systemFont(ofSize: 12, weight: .heavy)
-            lbL.textColor = chuTrang ? UIColor.white.withAlphaComponent(0.9) : UIColor(red: 0.12, green: 0.16, blue: 0.23, alpha: 1.0)
+            lbL.font = .systemFont(ofSize: 16.5, weight: .heavy)
+            lbL.textColor = chuTrang ? UIColor.white.withAlphaComponent(0.92) : UIColor(red: 0.12, green: 0.16, blue: 0.23, alpha: 1.0)
             lbL.textAlignment = .center
+            lbL.adjustsFontSizeToFitWidth = true
             v.addSubview(lbL)
 
-            let lbV = UILabel(frame: CGRect(x: 52, y: 30, width: w1 - 62, height: 38))
-            lbV.text = val
-            lbV.font = .monospacedDigitSystemFont(ofSize: 29, weight: .black)
-            lbV.textColor = chuTrang ? .white : UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1.0)
-            lbV.textAlignment = .center
-            lbV.adjustsFontSizeToFitWidth = true
-            lbV.minimumScaleFactor = 0.7
-            v.addSubview(lbV)
+            if let tyLePhai {
+                let lbV = UILabel(frame: CGRect(x: 52, y: 36, width: w1 * 0.42, height: 50))
+                lbV.text = val
+                lbV.font = .monospacedDigitSystemFont(ofSize: 38, weight: .black)
+                lbV.textColor = UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1.0)
+                lbV.textAlignment = .center
+                lbV.adjustsFontSizeToFitWidth = true
+                lbV.minimumScaleFactor = 0.7
+                v.addSubview(lbV)
 
-            let lbS = UILabel(frame: CGRect(x: 52, y: 70, width: w1 - 62, height: 18))
+                let divX = 52 + w1 * 0.42 + 4
+                let div = UIView(frame: CGRect(x: divX, y: 44, width: 1.5, height: 38))
+                div.backgroundColor = UIColor(red: 0.83, green: 0.71, blue: 0.35, alpha: 1.0)
+                v.addSubview(div)
+
+                let lbTL = UILabel(frame: CGRect(x: divX + 6, y: 44, width: w1 - divX - 14, height: 38))
+                lbTL.text = tyLePhai
+                lbTL.font = .systemFont(ofSize: 19, weight: .heavy)
+                lbTL.textColor = UIColor(red: 0.12, green: 0.16, blue: 0.23, alpha: 1.0)
+                lbTL.textAlignment = .center
+                lbTL.adjustsFontSizeToFitWidth = true
+                v.addSubview(lbTL)
+            } else {
+                let lbV = UILabel(frame: CGRect(x: 52, y: 34, width: w1 - 60, height: 54))
+                lbV.text = val
+                lbV.font = .monospacedDigitSystemFont(ofSize: 44, weight: .black)
+                lbV.textColor = .white
+                lbV.textAlignment = .center
+                lbV.adjustsFontSizeToFitWidth = true
+                lbV.minimumScaleFactor = 0.7
+                v.addSubview(lbV)
+            }
+
+            let lbS = UILabel(frame: CGRect(x: 52, y: 94, width: w1 - 60, height: 24))
             lbS.text = sub
-            lbS.font = .systemFont(ofSize: 12.5, weight: .bold)
-            lbS.textColor = chuTrang ? UIColor.white.withAlphaComponent(0.92) : UIColor(red: 0.18, green: 0.23, blue: 0.30, alpha: 1.0)
+            lbS.font = .systemFont(ofSize: tyLePhai != nil ? 17 : 18.5, weight: .heavy)
+            lbS.textColor = mauSub
             lbS.textAlignment = .center
+            lbS.adjustsFontSizeToFitWidth = true
             v.addSubview(lbS)
             container.addSubview(v)
         }
@@ -1838,7 +1872,8 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             icon: "coins",
             lbl: "DT QUY ĐỔI",
             val: "\(fmtIntVN(dtQD)) tr",
-            sub: duKienQD > 0 ? "ĐTDK: \(fmtIntVN(duKienQD)) tr" : "Target: \(fmtIntVN(targetQD)) tr",
+            sub: duKienQD > 0 ? "DTDK: \(fmtIntVN(duKienQD)) tr" : "Target: \(fmtIntVN(targetQD)) tr",
+            mauSub: mauVangNoi,
             chuTrang: true
         )
         themTheLon(
@@ -1850,6 +1885,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             lbl: laRT ? "% HT TARGET NGÀY" : (xemDuKien ? "% HT QĐ DỰ KIẾN" : "% HT TARGET THÁNG"),
             val: fmtPctVN(ptLon),
             sub: laRT ? "Target ngày: \(fmtIntVN(targetQD)) tr" : "Target tháng: \(fmtIntVN(targetQD)) tr",
+            mauSub: mauVangNoi,
             chuTrang: true
         )
         themTheLon(
@@ -1859,16 +1895,18 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             border: UIColor(red: 0.91, green: 0.79, blue: 0.48, alpha: 1.0),
             icon: "trophy",
             lbl: "THI ĐUA HOÀN THÀNH",
-            val: "\(soDat)/\(ds.count)",
-            sub: "Tỷ lệ: \(tyLeDat)%",
+            val: "\(soDatThucTe)/\(ds.count)",
+            tyLePhai: "Tỷ lệ: \(tyLeThucTe)%",
+            sub: "Dự kiến: \(soDatDuKien)/\(ds.count) (\(tyLeDuKien)%)",
+            mauSub: UIColor(red: 0.05, green: 0.32, blue: 0.63, alpha: 1.0),
             chuTrang: false
         )
-        y += h1 + 11
+        y += h1 + 12
 
         // 3. HÀNG 2: 4 THẺ CHỈ SỐ PHỤ
         let g2: CGFloat = 10
         let w2 = (rongND - g2 * 3) / 4
-        let h2: CGFloat = 72
+        let h2: CGFloat = 94
         let ptPVTC = doanhThu.phanTramPVTC > 0 ? doanhThu.phanTramPVTC : (doanhThu.luotKhach > 0 ? (doanhThu.soBill / doanhThu.luotKhach) * 100.0 : 0)
         let tg = doanhThu.tangGiamCungKy
         let coTG = doanhThu.coTangGiam || abs(tg) > 0.001
@@ -1889,37 +1927,37 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             v.layer.borderWidth = 1.2
             v.layer.borderColor = it.1.cgColor
 
-            v.addSubview(taoIconVectorKPI(loai: it.2, frame: CGRect(x: 10, y: 20, width: 30, height: 30)))
+            v.addSubview(taoIconVectorKPI(loai: it.2, frame: CGRect(x: 10, y: 28, width: 30, height: 30)))
 
-            let lbL = UILabel(frame: CGRect(x: 34, y: 7, width: w2 - 40, height: 15))
+            let lbL = UILabel(frame: CGRect(x: 36, y: 8, width: w2 - 42, height: 20))
             lbL.text = it.3
-            lbL.font = .systemFont(ofSize: 10.5, weight: .heavy)
+            lbL.font = .systemFont(ofSize: 14, weight: .heavy)
             lbL.textColor = UIColor(red: 0.12, green: 0.16, blue: 0.23, alpha: 1.0)
             lbL.textAlignment = .center
             lbL.adjustsFontSizeToFitWidth = true
             v.addSubview(lbL)
 
-            let lbV = UILabel(frame: CGRect(x: 34, y: 23, width: w2 - 40, height: 26))
+            let lbV = UILabel(frame: CGRect(x: 36, y: 30, width: w2 - 42, height: 34))
             lbV.text = it.4
-            lbV.font = .monospacedDigitSystemFont(ofSize: 20, weight: .black)
+            lbV.font = .monospacedDigitSystemFont(ofSize: 28, weight: .black)
             lbV.textColor = it.5
             lbV.textAlignment = .center
             lbV.adjustsFontSizeToFitWidth = true
             v.addSubview(lbV)
 
-            let lbS = UILabel(frame: CGRect(x: 34, y: 50, width: w2 - 40, height: 15))
+            let lbS = UILabel(frame: CGRect(x: 36, y: 66, width: w2 - 42, height: 20))
             lbS.text = it.6
-            lbS.font = .systemFont(ofSize: 10.8, weight: .semibold)
+            lbS.font = .systemFont(ofSize: 14.5, weight: .bold)
             lbS.textColor = UIColor(red: 0.28, green: 0.33, blue: 0.41, alpha: 1.0)
             lbS.textAlignment = .center
             lbS.adjustsFontSizeToFitWidth = true
             v.addSubview(lbS)
             container.addSubview(v)
         }
-        y += h2 + 11
+        y += h2 + 12
 
         // 4. HÀNG 3: THANH QUỸ GIỜ / QUỸ THỜI GIAN
-        let hTime: CGFloat = 76
+        let hTime: CGFloat = 84
         let pctTime: Int = {
             if doanhThu.phanTramTienDoThang > 0 { return max(0, min(100, Int(round(doanhThu.phanTramTienDoThang)))) }
             if laRT {
@@ -1945,9 +1983,9 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         leftAccent.backgroundColor = UIColor(red: 0.98, green: 0.80, blue: 0.08, alpha: 1.0)
         vTime.addSubview(leftAccent)
 
-        let lbTimeTitle = UILabel(frame: CGRect(x: 16, y: 7, width: rongND - 30, height: 17))
-        let lbTimeLeft = UILabel(frame: CGRect(x: 16, y: 52, width: rongND * 0.48, height: 16))
-        let lbTimeRight = UILabel(frame: CGRect(x: rongND * 0.48, y: 52, width: rongND * 0.52 - 14, height: 16))
+        let lbTimeTitle = UILabel(frame: CGRect(x: 16, y: 8, width: rongND - 30, height: 20))
+        let lbTimeLeft = UILabel(frame: CGRect(x: 16, y: 57, width: rongND * 0.48, height: 19))
+        let lbTimeRight = UILabel(frame: CGRect(x: rongND * 0.48, y: 57, width: rongND * 0.52 - 14, height: 19))
         if laRT {
             lbTimeTitle.text = "QUỸ GIỜ BÁN HÀNG TRONG NGÀY (08:00 – 22:00 = 100%)"
             let remMins = max(0, Int(round(Double(14 * 60) * (1.0 - Double(pctTime) / 100.0))))
@@ -1964,11 +2002,11 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             let dkPct = targetQD > 0 ? Int(round(dk / targetQD * 100.0)) : Int(round(ptDuKienQD))
             lbTimeRight.text = "Dự kiến cuối tháng theo nhịp hiện tại: \(fmtIntVN(dk)) tr (\(dkPct)% target)"
         }
-        lbTimeTitle.font = .systemFont(ofSize: 12, weight: .heavy)
+        lbTimeTitle.font = .systemFont(ofSize: 14, weight: .heavy)
         lbTimeTitle.textColor = UIColor(red: 0.12, green: 0.16, blue: 0.23, alpha: 1.0)
-        lbTimeLeft.font = .systemFont(ofSize: 11.2, weight: .semibold)
+        lbTimeLeft.font = .systemFont(ofSize: 13.5, weight: .semibold)
         lbTimeLeft.textColor = UIColor(red: 0.28, green: 0.33, blue: 0.41, alpha: 1.0)
-        lbTimeRight.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        lbTimeRight.font = .systemFont(ofSize: 13.8, weight: .heavy)
         lbTimeRight.textColor = UIColor(red: 0.06, green: 0.34, blue: 0.74, alpha: 1.0)
         lbTimeRight.textAlignment = .right
         lbTimeRight.adjustsFontSizeToFitWidth = true
@@ -1976,33 +2014,33 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         vTime.addSubview(lbTimeLeft)
         vTime.addSubview(lbTimeRight)
 
-        let pillW: CGFloat = 102
+        let pillW: CGFloat = 118
         let barW = rongND - 32 - pillW - 12
-        let barTrack = UIView(frame: CGRect(x: 16, y: 30, width: barW, height: 14))
+        let barTrack = UIView(frame: CGRect(x: 16, y: 34, width: barW, height: 15))
         barTrack.backgroundColor = UIColor(red: 0.89, green: 0.91, blue: 0.94, alpha: 1.0)
-        barTrack.layer.cornerRadius = 7
+        barTrack.layer.cornerRadius = 7.5
         barTrack.clipsToBounds = true
         if pctTime > 0 {
-            let fill = UIView(frame: CGRect(x: 0, y: 0, width: max(14, barW * CGFloat(pctTime) / 100.0), height: 14))
+            let fill = UIView(frame: CGRect(x: 0, y: 0, width: max(15, barW * CGFloat(pctTime) / 100.0), height: 15))
             fill.backgroundColor = UIColor(red: 0.16, green: 0.68, blue: 0.31, alpha: 1.0)
-            fill.layer.cornerRadius = 7
+            fill.layer.cornerRadius = 7.5
             barTrack.addSubview(fill)
         }
         vTime.addSubview(barTrack)
 
-        let lbPill = UILabel(frame: CGRect(x: 16 + barW + 12, y: 25, width: pillW, height: 24))
+        let lbPill = UILabel(frame: CGRect(x: 16 + barW + 12, y: 28, width: pillW, height: 27))
         lbPill.text = "Đã qua: \(pctTime)%"
-        lbPill.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        lbPill.font = .systemFont(ofSize: 14, weight: .heavy)
         lbPill.textColor = UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1.0)
         lbPill.textAlignment = .center
         lbPill.backgroundColor = UIColor(red: 0.93, green: 0.95, blue: 0.97, alpha: 1.0)
-        lbPill.layer.cornerRadius = 7
+        lbPill.layer.cornerRadius = 8
         lbPill.layer.borderWidth = 1
         lbPill.layer.borderColor = UIColor(red: 0.80, green: 0.84, blue: 0.88, alpha: 1.0).cgColor
         lbPill.clipsToBounds = true
         vTime.addSubview(lbPill)
         container.addSubview(vTime)
-        y += hTime + 11
+        y += hTime + 12
 
         // 5. HÀNG 4: BẢNG XẾP HẠNG NHÂN VIÊN 3 CỘT ĐỀU NHAU
         let dsNV = layDanhSachDoanhThuNVChoAnh(ngay: ngay, cheDo: cheDoDoanhThu)
@@ -2011,8 +2049,8 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             let enriched = dsNV.enumerated().map { (rank: $0 + 1, item: $1, shortName: tenNgan[$0]) }
             let cols3 = chiaDeu3Cot(enriched)
             let maxPerCol = max(1, cols3.map(\.count).max() ?? 1)
-            let empHdrH: CGFloat = 34
-            let empRowH: CGFloat = 26
+            let empHdrH: CGFloat = 38
+            let empRowH: CGFloat = 30
             let empTotalH = empHdrH + CGFloat(maxPerCol) * empRowH + 14
             let tongDTNV = dsNV.reduce(0.0) { $0 + $1.doanhThuQD }
             let perStaffTarget = (targetQD > 0 && !dsNV.isEmpty) ? (targetQD / Double(dsNV.count)) : 0
@@ -2031,13 +2069,13 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             empHdr.backgroundColor = UIColor(red: 1.0, green: 0.83, blue: 0.23, alpha: 1.0)
             let lbEmpL = UILabel(frame: CGRect(x: 14, y: 0, width: rongND * 0.56, height: empHdrH))
             lbEmpL.text = laRT ? "DOANH THU NHÂN VIÊN TRONG NGÀY \(ngayNgan)" : "DOANH THU NHÂN VIÊN LŨY KẾ THÁNG \(thangNam)"
-            lbEmpL.font = .systemFont(ofSize: 13, weight: .black)
+            lbEmpL.font = .systemFont(ofSize: 15.5, weight: .black)
             lbEmpL.textColor = UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1.0)
             empHdr.addSubview(lbEmpL)
 
             let lbEmpR = UILabel(frame: CGRect(x: rongND * 0.54, y: 0, width: rongND * 0.46 - 14, height: empHdrH))
             lbEmpR.text = "\(laEvent ? "★ NGÀY EVENT  |  " : "")Tổng: \(fmtIntVN(tongDTNV)) tr  |  \(dsNV.count) NV"
-            lbEmpR.font = .systemFont(ofSize: 12, weight: .heavy)
+            lbEmpR.font = .systemFont(ofSize: 14.5, weight: .heavy)
             lbEmpR.textColor = UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1.0)
             lbEmpR.textAlignment = .right
             empHdr.addSubview(lbEmpR)
@@ -2054,29 +2092,29 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
                 }
                 for (ri, row) in colList.enumerated() {
                     let ry = empHdrH + 7 + CGFloat(ri) * empRowH
-                    let lbRank = UILabel(frame: CGRect(x: cx, y: ry + 4, width: 18, height: 18))
+                    let lbRank = UILabel(frame: CGRect(x: cx, y: ry + 5, width: 20, height: 20))
                     lbRank.text = "\(row.rank)"
                     lbRank.textAlignment = .center
                     if row.rank <= 3 {
-                        lbRank.font = .systemFont(ofSize: 10.5, weight: .black)
+                        lbRank.font = .systemFont(ofSize: 12, weight: .black)
                         lbRank.textColor = .white
                         lbRank.backgroundColor = row.rank == 1
                             ? UIColor(red: 0.96, green: 0.62, blue: 0.04, alpha: 1.0)
                             : row.rank == 2
                                 ? UIColor(red: 0.58, green: 0.64, blue: 0.72, alpha: 1.0)
                                 : UIColor(red: 0.85, green: 0.47, blue: 0.02, alpha: 1.0)
-                        lbRank.layer.cornerRadius = 9
+                        lbRank.layer.cornerRadius = 10
                         lbRank.clipsToBounds = true
                     } else {
-                        lbRank.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)
+                        lbRank.font = .monospacedDigitSystemFont(ofSize: 13.5, weight: .bold)
                         lbRank.textColor = UIColor(red: 0.28, green: 0.33, blue: 0.41, alpha: 1.0)
                     }
                     vEmp.addSubview(lbRank)
 
-                    let nameW = min(92, colW3 * 0.30)
-                    let lbName = UILabel(frame: CGRect(x: cx + 22, y: ry + 2, width: nameW, height: 22))
+                    let nameW = min(96, colW3 * 0.30)
+                    let lbName = UILabel(frame: CGRect(x: cx + 24, y: ry + 3, width: nameW, height: 24))
                     lbName.text = row.shortName
-                    lbName.font = .systemFont(ofSize: 11.5, weight: .heavy)
+                    lbName.font = .systemFont(ofSize: 13.8, weight: .heavy)
                     lbName.textColor = UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1.0)
                     lbName.adjustsFontSizeToFitWidth = true
                     lbName.minimumScaleFactor = 0.72
@@ -2084,12 +2122,12 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
 
                     let dtVal = row.item.doanhThuQD
                     let empPct = perStaffTarget > 0 ? Int(round(dtVal / perStaffTarget * 100.0)) : Int(round(row.item.phanTramTiTrong))
-                    let barLeft = cx + 22 + nameW + 4
-                    let rightZoneW: CGFloat = 92
+                    let barLeft = cx + 24 + nameW + 4
+                    let rightZoneW: CGFloat = 108
                     let barMaxW = max(24, colW3 - (barLeft - cx) - rightZoneW)
                     let ratio = CGFloat(max(0.0, min(1.0, dtVal / maxEmpDT)))
-                    let barV = UIView(frame: CGRect(x: barLeft, y: ry + 6, width: ratio > 0.005 ? max(5, barMaxW * ratio) : 3, height: 13))
-                    barV.layer.cornerRadius = 3
+                    let barV = UIView(frame: CGRect(x: barLeft, y: ry + 7, width: ratio > 0.005 ? max(5, barMaxW * ratio) : 3, height: 15))
+                    barV.layer.cornerRadius = 3.5
                     barV.backgroundColor = ratio <= 0.005
                         ? UIColor(red: 0.80, green: 0.84, blue: 0.88, alpha: 1.0)
                         : ((perStaffTarget > 0 ? empPct >= 100 : row.rank <= 3)
@@ -2097,16 +2135,16 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
                             : UIColor(red: 0.96, green: 0.76, blue: 0.56, alpha: 1.0))
                     vEmp.addSubview(barV)
 
-                    let lbDT = UILabel(frame: CGRect(x: cx + colW3 - 90, y: ry + 2, width: 48, height: 22))
+                    let lbDT = UILabel(frame: CGRect(x: cx + colW3 - 106, y: ry + 3, width: 58, height: 24))
                     lbDT.text = "\(fmtIntVN(dtVal)) tr"
-                    lbDT.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .heavy)
+                    lbDT.font = .monospacedDigitSystemFont(ofSize: 13.8, weight: .heavy)
                     lbDT.textColor = dtVal < 0 ? UIColor(red: 0.86, green: 0.15, blue: 0.15, alpha: 1.0) : UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1.0)
                     lbDT.textAlignment = .right
                     vEmp.addSubview(lbDT)
 
-                    let lbPct = UILabel(frame: CGRect(x: cx + colW3 - 40, y: ry + 2, width: 40, height: 22))
+                    let lbPct = UILabel(frame: CGRect(x: cx + colW3 - 46, y: ry + 3, width: 46, height: 24))
                     lbPct.text = "\(empPct)%"
-                    lbPct.font = .monospacedDigitSystemFont(ofSize: 11.2, weight: .heavy)
+                    lbPct.font = .monospacedDigitSystemFont(ofSize: 13.5, weight: .heavy)
                     lbPct.textColor = (perStaffTarget > 0 ? empPct >= 100 : empPct >= 10)
                         ? UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1.0)
                         : UIColor(red: 0.86, green: 0.15, blue: 0.15, alpha: 1.0)
@@ -2118,16 +2156,16 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             y += empTotalH + 12
         }
 
-        // 6. HÀNG 5: KẾT QUẢ THI ĐUA THEO MÔN (3 thẻ + Vòng tròn % + 2 khung Cận đích / Nguy cơ)
-        let lbSec = UILabel(frame: CGRect(x: le, y: y, width: rongND, height: 20))
+        // 6. HÀNG 5: KẾT QUẢ THI ĐUA THEO MÔN (cỡ chữ lớn +2)
+        let lbSec = UILabel(frame: CGRect(x: le, y: y, width: rongND, height: 24))
         lbSec.text = "KẾT QUẢ THI ĐUA THEO MÔN"
-        lbSec.font = .systemFont(ofSize: 14, weight: .black)
+        lbSec.font = .systemFont(ofSize: 19, weight: .black)
         lbSec.textColor = UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1.0)
         container.addSubview(lbSec)
-        y += 24
+        y += 30
 
-        let sumH: CGFloat = 60
-        let donutZoneW: CGFloat = 148
+        let sumH: CGFloat = 80
+        let donutZoneW: CGFloat = 178
         let sumCardsW = rongND - donutZoneW - 14
         let sumGap: CGFloat = 10
         let sumW = (sumCardsW - sumGap * 2) / 3
@@ -2144,25 +2182,25 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             v.layer.borderWidth = 1.2
             v.layer.borderColor = UIColor(red: 0.86, green: 0.90, blue: 0.94, alpha: 1.0).cgColor
 
-            let ic = UILabel(frame: CGRect(x: 12, y: 12, width: 36, height: 36))
+            let ic = UILabel(frame: CGRect(x: 12, y: 18, width: 44, height: 44))
             ic.text = sp.1
-            ic.font = .systemFont(ofSize: 18, weight: .black)
+            ic.font = .systemFont(ofSize: 21, weight: .black)
             ic.textColor = .white
             ic.textAlignment = .center
             ic.backgroundColor = sp.0
-            ic.layer.cornerRadius = 9
+            ic.layer.cornerRadius = 10
             ic.clipsToBounds = true
             v.addSubview(ic)
 
-            let lbV = UILabel(frame: CGRect(x: 56, y: 10, width: sumW - 64, height: 22))
+            let lbV = UILabel(frame: CGRect(x: 66, y: 12, width: sumW - 74, height: 30))
             lbV.text = sp.2
-            lbV.font = .systemFont(ofSize: 16.5, weight: .black)
+            lbV.font = .systemFont(ofSize: 25, weight: .black)
             lbV.textColor = sp.4
             v.addSubview(lbV)
 
-            let lbS = UILabel(frame: CGRect(x: 56, y: 34, width: sumW - 64, height: 16))
+            let lbS = UILabel(frame: CGRect(x: 66, y: 46, width: sumW - 74, height: 20))
             lbS.text = sp.3
-            lbS.font = .systemFont(ofSize: 11.2, weight: .semibold)
+            lbS.font = .systemFont(ofSize: 15, weight: .bold)
             lbS.textColor = UIColor(red: 0.28, green: 0.33, blue: 0.41, alpha: 1.0)
             lbS.adjustsFontSizeToFitWidth = true
             lbS.minimumScaleFactor = 0.75
@@ -2171,46 +2209,46 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         }
 
         // Vòng tròn tỷ lệ môn đạt
-        let dcx = le + sumCardsW + 46
+        let dcx = le + sumCardsW + 52
         let dcy = y + sumH / 2
-        let trackPath = UIBezierPath(arcCenter: CGPoint(x: dcx, y: dcy), radius: 26, startAngle: -.pi / 2, endAngle: .pi * 1.5, clockwise: true)
+        let trackPath = UIBezierPath(arcCenter: CGPoint(x: dcx, y: dcy), radius: 33, startAngle: -.pi / 2, endAngle: .pi * 1.5, clockwise: true)
         let trackLayer = CAShapeLayer()
         trackLayer.path = trackPath.cgPath
         trackLayer.strokeColor = UIColor(red: 0.80, green: 0.84, blue: 0.88, alpha: 1.0).cgColor
         trackLayer.fillColor = UIColor.clear.cgColor
-        trackLayer.lineWidth = 7
+        trackLayer.lineWidth = 8
         container.layer.addSublayer(trackLayer)
         if tyLeDat > 0 {
             let progLayer = CAShapeLayer()
             progLayer.path = trackPath.cgPath
             progLayer.strokeColor = UIColor(red: 0.13, green: 0.60, blue: 0.28, alpha: 1.0).cgColor
             progLayer.fillColor = UIColor.clear.cgColor
-            progLayer.lineWidth = 7
+            progLayer.lineWidth = 8
             progLayer.lineCap = .round
             progLayer.strokeEnd = CGFloat(min(100, tyLeDat)) / 100.0
             container.layer.addSublayer(progLayer)
         }
-        let lbDonut = UILabel(frame: CGRect(x: dcx - 24, y: dcy - 10, width: 48, height: 20))
+        let lbDonut = UILabel(frame: CGRect(x: dcx - 28, y: dcy - 12, width: 56, height: 24))
         lbDonut.text = "\(tyLeDat)%"
-        lbDonut.font = .monospacedDigitSystemFont(ofSize: 13.5, weight: .black)
+        lbDonut.font = .monospacedDigitSystemFont(ofSize: 18, weight: .black)
         lbDonut.textColor = UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1.0)
         lbDonut.textAlignment = .center
         container.addSubview(lbDonut)
 
-        let lbDonutCap = UILabel(frame: CGRect(x: dcx + 34, y: dcy - 18, width: 72, height: 36))
+        let lbDonutCap = UILabel(frame: CGRect(x: dcx + 42, y: dcy - 22, width: 88, height: 44))
         lbDonutCap.text = "Tỷ lệ môn\nđạt"
         lbDonutCap.numberOfLines = 2
-        lbDonutCap.font = .systemFont(ofSize: 11.8, weight: .bold)
+        lbDonutCap.font = .systemFont(ofSize: 15.5, weight: .heavy)
         lbDonutCap.textColor = UIColor(red: 0.12, green: 0.16, blue: 0.23, alpha: 1.0)
         container.addSubview(lbDonutCap)
-        y += sumH + 10
+        y += sumH + 12
 
         // 2 khung Cận đích & Nguy cơ
         let metricOf: (DongThiDua) -> Double = { dungDK ? $0.phanTramDuBao : $0.phanTramHT }
         let canDich = ds.filter { let p = metricOf($0); return p >= 85 && p < 99.995 }.sorted { metricOf($0) > metricOf($1) }.prefix(3)
         let nguyCo = ds.filter { metricOf($0) < 50 }.sorted { metricOf($0) < metricOf($1) }.prefix(3)
         let hlRows = max(1, max(canDich.count, nguyCo.count))
-        let hlH: CGFloat = 36 + CGFloat(hlRows) * 20 + 10
+        let hlH: CGFloat = 46 + CGFloat(hlRows) * 26 + 10
         let hlW = (rongND - 12) / 2
         let pctTag = dungDK ? "ĐK" : "HT"
 
@@ -2219,28 +2257,29 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         vCD.layer.cornerRadius = 10
         vCD.layer.borderWidth = 1.2
         vCD.layer.borderColor = UIColor(red: 0.75, green: 0.86, blue: 0.99, alpha: 1.0).cgColor
-        let lbCDH = UILabel(frame: CGRect(x: 12, y: 8, width: hlW - 24, height: 20))
+        let lbCDH = UILabel(frame: CGRect(x: 12, y: 10, width: hlW - 24, height: 24))
         lbCDH.text = "🏆 Cận đích (\(pctTag) 85–99%) – Ưu tiên bứt phá"
-        lbCDH.font = .systemFont(ofSize: 12.2, weight: .heavy)
+        lbCDH.font = .systemFont(ofSize: 16, weight: .heavy)
         lbCDH.textColor = UIColor(red: 0.11, green: 0.31, blue: 0.85, alpha: 1.0)
+        lbCDH.adjustsFontSizeToFitWidth = true
         vCD.addSubview(lbCDH)
         if canDich.isEmpty {
-            let lb = UILabel(frame: CGRect(x: 32, y: 32, width: hlW - 44, height: 18))
+            let lb = UILabel(frame: CGRect(x: 34, y: 40, width: hlW - 46, height: 22))
             lb.text = "Không có môn nào"
-            lb.font = .systemFont(ofSize: 11.8, weight: .semibold)
+            lb.font = .systemFont(ofSize: 15.5, weight: .semibold)
             lb.textColor = UIColor(red: 0.28, green: 0.33, blue: 0.41, alpha: 1.0)
             vCD.addSubview(lb)
         } else {
             for (idx, d) in canDich.enumerated() {
-                let ly = 32 + CGFloat(idx) * 20
-                let lbN = UILabel(frame: CGRect(x: 32, y: ly, width: hlW - 104, height: 18))
+                let ly = 40 + CGFloat(idx) * 26
+                let lbN = UILabel(frame: CGRect(x: 34, y: ly, width: hlW - 124, height: 22))
                 lbN.text = d.tenNganhHang
-                lbN.font = .systemFont(ofSize: 11.8, weight: .bold)
+                lbN.font = .systemFont(ofSize: 15.5, weight: .bold)
                 lbN.textColor = UIColor(red: 0.12, green: 0.16, blue: 0.23, alpha: 1.0)
                 vCD.addSubview(lbN)
-                let lbP = UILabel(frame: CGRect(x: hlW - 72, y: ly, width: 60, height: 18))
+                let lbP = UILabel(frame: CGRect(x: hlW - 88, y: ly, width: 76, height: 22))
                 lbP.text = "\(pctTag): \(Int(round(metricOf(d))))%"
-                lbP.font = .monospacedDigitSystemFont(ofSize: 11.8, weight: .heavy)
+                lbP.font = .monospacedDigitSystemFont(ofSize: 15.5, weight: .heavy)
                 lbP.textColor = UIColor(red: 0.11, green: 0.31, blue: 0.85, alpha: 1.0)
                 lbP.textAlignment = .right
                 vCD.addSubview(lbP)
@@ -2253,28 +2292,29 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         vNC.layer.cornerRadius = 10
         vNC.layer.borderWidth = 1.2
         vNC.layer.borderColor = UIColor(red: 0.99, green: 0.79, blue: 0.79, alpha: 1.0).cgColor
-        let lbNCH = UILabel(frame: CGRect(x: 12, y: 8, width: hlW - 24, height: 20))
+        let lbNCH = UILabel(frame: CGRect(x: 12, y: 10, width: hlW - 24, height: 24))
         lbNCH.text = "⚠️ Nguy cơ không đạt (\(pctTag) dưới 50%)"
-        lbNCH.font = .systemFont(ofSize: 12.2, weight: .heavy)
+        lbNCH.font = .systemFont(ofSize: 16, weight: .heavy)
         lbNCH.textColor = UIColor(red: 0.73, green: 0.11, blue: 0.11, alpha: 1.0)
+        lbNCH.adjustsFontSizeToFitWidth = true
         vNC.addSubview(lbNCH)
         if nguyCo.isEmpty {
-            let lb = UILabel(frame: CGRect(x: 32, y: 32, width: hlW - 44, height: 18))
+            let lb = UILabel(frame: CGRect(x: 34, y: 40, width: hlW - 46, height: 22))
             lb.text = "Không có môn nào dưới 50%"
-            lb.font = .systemFont(ofSize: 11.8, weight: .semibold)
+            lb.font = .systemFont(ofSize: 15.5, weight: .semibold)
             lb.textColor = UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1.0)
             vNC.addSubview(lb)
         } else {
             for (idx, d) in nguyCo.enumerated() {
-                let ly = 32 + CGFloat(idx) * 20
-                let lbN = UILabel(frame: CGRect(x: 32, y: ly, width: hlW - 104, height: 18))
+                let ly = 40 + CGFloat(idx) * 26
+                let lbN = UILabel(frame: CGRect(x: 34, y: ly, width: hlW - 124, height: 22))
                 lbN.text = d.tenNganhHang
-                lbN.font = .systemFont(ofSize: 11.8, weight: .bold)
+                lbN.font = .systemFont(ofSize: 15.5, weight: .bold)
                 lbN.textColor = UIColor(red: 0.12, green: 0.16, blue: 0.23, alpha: 1.0)
                 vNC.addSubview(lbN)
-                let lbP = UILabel(frame: CGRect(x: hlW - 72, y: ly, width: 60, height: 18))
+                let lbP = UILabel(frame: CGRect(x: hlW - 88, y: ly, width: 76, height: 22))
                 lbP.text = "\(pctTag): \(Int(round(metricOf(d))))%"
-                lbP.font = .monospacedDigitSystemFont(ofSize: 11.8, weight: .heavy)
+                lbP.font = .monospacedDigitSystemFont(ofSize: 15.5, weight: .heavy)
                 lbP.textColor = UIColor(red: 0.73, green: 0.11, blue: 0.11, alpha: 1.0)
                 lbP.textAlignment = .right
                 vNC.addSubview(lbP)
@@ -2336,8 +2376,8 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let le: CGFloat = 16
         let rongBang = rongBangTienDoXuatAnh
         let chieuRongAnh = rongBang + le * 2
-        let chieuCaoHeaderCot: CGFloat = 46
-        let chieuCaoHeaderNhom: CGFloat = 38
+        let chieuCaoHeaderCot: CGFloat = 54
+        let chieuCaoHeaderNhom: CGFloat = 46
         let cacNhom = gomNhom(ds)
 
         let tongCaoCacDong: CGFloat
