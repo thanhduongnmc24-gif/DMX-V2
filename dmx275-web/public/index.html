@@ -1333,6 +1333,7 @@
           <button type="button" class="stk-main-tab active" data-stab="event">🏷️ In Sticker Event</button>
           <button type="button" class="stk-main-tab" data-stab="custom">✨ Sticker Tự chọn</button>
           <button type="button" class="stk-main-tab" data-stab="service">🧩 Tem Dịch vụ &amp; Khác</button>
+          <button type="button" class="stk-main-tab" data-stab="tet">🧧 Decor Tết</button>
         </div>
 
         <!-- ==================== MỤC 1: IN STICKER EVENT ==================== -->
@@ -1624,6 +1625,78 @@
                 <ol>
                   <li>Chọn <b>Cài đặt khác</b> trong hộp thoại in.</li>
                   <li>Khổ giấy: <b>A4</b>.</li>
+                  <li>Lề: <b>Không (None)</b>.</li>
+                  <li>Bật tích <b>Đồ họa nền (Background graphics)</b>.</li>
+                </ol>
+              </div>
+            </aside>
+          </div>
+        </div>
+
+        <!-- ==================== MỤC 4: DECOR TẾT & A8 PHỤ KIỆN ==================== -->
+        <div id="stk-panel-tet" class="stk-panel hidden">
+          <div class="admin-card">
+            <div class="stk-card-topbar">
+              <div>
+                <h3 style="margin:0">🧧 Decor Tết &amp; A8 Phụ kiện</h3>
+                <p class="muted" style="margin:2px 0 0">Chọn mẫu Decor Tết (in 1, 2, 4 ảnh / tờ A4) hoặc A8 Phụ kiện chữ Tết thư pháp (chuẩn 15 ảnh / tờ A4 ngang).</p>
+              </div>
+            </div>
+            <div id="tet-tpl-grid" class="svct-tpl-grid tet-tpl-grid"></div>
+          </div>
+
+          <div class="admin-card svct-workspace">
+            <div class="svct-preview-col">
+              <div class="svct-sheet-head">
+                <strong id="tet-active-meta">Decor Tết · 1 ảnh / A4</strong>
+                <span class="muted">Xem trước khổ giấy A4 chuẩn tỷ lệ khi in</span>
+              </div>
+              <div id="tet-preview-wrap" class="svct-preview-wrap">
+                <div id="tet-paper-scaler" class="svct-paper-scaler">
+                  <div id="tet-paper-sheet" class="tet-paper is-portrait"></div>
+                </div>
+              </div>
+            </div>
+
+            <aside class="svct-ctrl-col">
+              <button type="button" id="btn-tet-print" class="btn svct-btn-print tet-btn-print">🖨️ In Ngay (A4)</button>
+
+              <div class="svct-fields-panel">
+                <div class="svct-fields-title">Số ảnh trên 1 tờ A4</div>
+                <div id="tet-layout-pills" class="tet-opt-grid"></div>
+              </div>
+
+              <div class="svct-fields-panel">
+                <div class="svct-fields-title">Hướng giấy A4</div>
+                <div id="tet-orient-pills" class="tet-opt-grid tet-opt-2col">
+                  <button type="button" class="tet-opt-btn active" data-tet-orient="portrait">📄 A4 Dọc</button>
+                  <button type="button" class="tet-opt-btn" data-tet-orient="landscape">🖼️ A4 Ngang</button>
+                </div>
+              </div>
+
+              <div class="svct-fields-panel">
+                <div class="svct-fields-title">Căn chỉnh lề &amp; khoảng cách</div>
+                <div class="tet-range-row">
+                  <label for="tet-pad-mm">Lề giấy <strong id="tet-pad-val">6 mm</strong></label>
+                  <input id="tet-pad-mm" type="range" min="0" max="24" step="1" value="6" />
+                </div>
+                <div class="tet-range-row">
+                  <label for="tet-gap-mm">Khoảng cách <strong id="tet-gap-val">4 mm</strong></label>
+                  <input id="tet-gap-mm" type="range" min="0" max="16" step="1" value="4" />
+                </div>
+                <label class="stk-radio-opt svct-field-chk" style="margin-top:6px">
+                  <input type="checkbox" id="tet-cut-lines" />
+                  <span>Hiện đường kẻ cắt mờ</span>
+                </label>
+              </div>
+
+              <button type="button" id="btn-tet-reset" class="btn btn-ghost btn-sm">↺ Đặt lại mặc định</button>
+
+              <div class="svct-guide">
+                <div class="svct-guide-title">HƯỚNG DẪN IN CHUẨN</div>
+                <ol>
+                  <li>Chọn <b>Cài đặt khác</b> trong hộp thoại in.</li>
+                  <li>Khổ giấy: <b>A4</b> (Dọc/Ngang tự khớp theo mẫu).</li>
                   <li>Lề: <b>Không (None)</b>.</li>
                   <li>Bật tích <b>Đồ họa nền (Background graphics)</b>.</li>
                 </ol>
@@ -3220,6 +3293,7 @@
   <script src="/order-processing.js"></script>
   <script src="/sticker-mwg-frames.js"></script>
   <script src="/sticker-service-tab.js"></script>
+  <script src="/sticker-tet-tab.js"></script>
   <script src="/sticker-studio.js"></script>
   <script src="/quotation.js"></script>
   <script src="/contract-data.js"></script>

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v140-font-plus2-actual-dk';
+const CACHE_NAME = 'dmx275-pwa-v141-decor-tet';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -18,7 +18,10 @@ const APP_SHELL = [
   '/order-processing.js',
   '/sticker-mwg-frames.js',
   '/sticker-service-tab.js',
+  '/sticker-tet-tab.js',
   '/sticker-studio.js',
+  '/assets/mwg-stickers/decor-tet-1.png',
+  '/assets/mwg-stickers/decor-tet-a8-phukien.jpg',
   '/quotation.js',
   '/contract-data.js',
   '/contract.js',
