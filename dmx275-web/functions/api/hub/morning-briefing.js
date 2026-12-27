@@ -30,6 +30,10 @@ export async function onRequestGet(context) {
 
   const url = new URL(request.url);
   const jobId = String(url.searchParams.get('job_id') || '').trim();
+  const isSuper = isSuperAdminUser(auth.user);
+  const reqTenant = String(url.searchParams.get('tenant') || '').trim();
+  const tenantId = isSuper && reqTenant ? normalizeTenantId(reqTenant) : getUserTenantId(auth.user);
+
   if (jobId) {
     const resp = await fetch(`${workerBase}/api/dmx/web-hub/bridge`, {
       method: 'POST',
@@ -37,7 +41,13 @@ export async function onRequestGet(context) {
         Authorization: `Bearer ${secret}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ action: 'ai_report_status', job_id: jobId }),
+      body: JSON.stringify({
+        action: 'ai_report_status',
+        job_id: jobId,
+        only_morning: true,
+        tenant_id: tenantId,
+        is_super_admin: isSuper,
+      }),
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {

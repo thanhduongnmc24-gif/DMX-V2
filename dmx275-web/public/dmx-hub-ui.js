@@ -1803,7 +1803,7 @@
                                 <div class="hub-subj-stt">${i + 1}</div>
                                 <div class="hub-subj-name">
                                   <b>${esc(r.tenMon)}</b>
-                                  <span class="tag" style="margin-left:6px">${r.loaiChiTieu}</span>
+                                  <span class="tag" style="margin-left:6px">${esc(r.loaiChiTieu)}</span>
                                 </div>
                                 <div class="hub-subj-num">
                                   <b>${C.fmtNum(r.daDat)}</b> / ${targetHtml}
@@ -2185,7 +2185,7 @@
                                     <span class="hub-td-sub-hint">NV &rarr;</span>
                                   </span>
                                 </td>
-                                <td style="text-align:center"><span class="tag">${r.loaiChiTieu}</span></td>
+                                <td style="text-align:center"><span class="tag">${esc(r.loaiChiTieu)}</span></td>
                                 <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-td-idx="${r.idx}" data-edit-td-field="thucHien">${C.fmtNum(r.thucHien)}</td>
                                 <td style="text-align:right" class="${!isReadonly ? 'hub-editable-cell' : ''}" data-edit-td-idx="${r.idx}" data-edit-td-field="target">${C.fmtNum(r.target)}</td>
                                 <td style="text-align:right;font-weight:700;color:${r.chenhLech >= 0 ? '#15803d' : '#dc2626'}">${r.chenhLech >= 0 ? `+${C.fmtNum(r.chenhLech)}` : `-${C.fmtNum(r.conThieu)}`}</td>

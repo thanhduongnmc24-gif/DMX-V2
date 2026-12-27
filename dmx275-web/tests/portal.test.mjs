@@ -2276,9 +2276,36 @@ test('Unified Web 275 + App DMX Hub: 1-D1 schema, App owner login/SSO, 5-tier RB
     assert.equal(rFb.status, 403);
   }
 
-  // 8. Kiểm tra API Trạng thái & Gộp D1 1 chạm (Giữ nguyên 2 R2 tách biệt: r2_merged = false)
-  const mergeStatusRes = await d1MergeApi.onRequestGet({
+  // 8. Kiểm tra API Trạng thái & Gộp D1 1 chạm: chặn admin cụm con (403), chỉ cho phép Super-Admin duongnt (200)
+  const blockedMergeGet = await d1MergeApi.onRequestGet({
     request: new Request('https://dmx275.pages.dev/api/admin/d1-merge', { headers: { Cookie: adminCookie } }),
+    env,
+  });
+  assert.equal(blockedMergeGet.status, 403);
+  const blockedMergePost = await d1MergeApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/admin/d1-merge', {
+      method: 'POST',
+      headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'export_backup' }),
+    }),
+    env,
+  });
+  assert.equal(blockedMergePost.status, 403);
+
+  env.SUPER_ADMIN_PASS = 'SuperRoot#2026';
+  const superLoginRes = await loginApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'duongnt', password: 'SuperRoot#2026', tenant_id: 'dung_st' }),
+    }),
+    env,
+  });
+  assert.equal(superLoginRes.status, 200);
+  const superCookie = superLoginRes.headers.get('Set-Cookie').split(';')[0];
+
+  const mergeStatusRes = await d1MergeApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/admin/d1-merge', { headers: { Cookie: superCookie } }),
     env,
   });
   assert.equal(mergeStatusRes.status, 200);
@@ -2301,7 +2328,7 @@ test('Unified Web 275 + App DMX Hub: 1-D1 schema, App owner login/SSO, 5-tier RB
     const mergePushRes = await d1MergeApi.onRequestPost({
       request: new Request('https://dmx275.pages.dev/api/admin/d1-merge', {
         method: 'POST',
-        headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+        headers: { Cookie: superCookie, 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode: 'push_to_worker' }),
       }),
       env,
@@ -2416,8 +2443,26 @@ test('Zero-Console Auto-Schema Bootstrap: brand-new EMPTY D1 (without running sc
   assert.equal((await patchRes.json()).data_version, 1);
 
   // 4. Kiểm tra đủ toàn bộ 31 bảng trong sqlite_master mà không hề chạy schema.sql
-  const mergeStatus = await (await d1MergeApi.onRequestGet({
+  const blockedAutoMerge = await d1MergeApi.onRequestGet({
     request: new Request('https://dmx275.pages.dev/api/admin/d1-merge', { headers: { Cookie: cookie } }),
+    env,
+  });
+  assert.equal(blockedAutoMerge.status, 403);
+
+  env.SUPER_ADMIN_PASS = 'SuperAuto#2026';
+  const superAutoLogin = await loginApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'duongnt', password: 'SuperAuto#2026', tenant_id: 'dung' }),
+    }),
+    env,
+  });
+  assert.equal(superAutoLogin.status, 200);
+  const superAutoCookie = superAutoLogin.headers.get('Set-Cookie').split(';')[0];
+
+  const mergeStatus = await (await d1MergeApi.onRequestGet({
+    request: new Request('https://dmx275.pages.dev/api/admin/d1-merge', { headers: { Cookie: superAutoCookie } }),
     env,
   })).json();
   assert.equal(mergeStatus.ok, true);
@@ -2995,5 +3040,144 @@ test('Web 275 Feedback (/api/feedback & /api/feedback/image): all roles can subm
   assert.equal(rootDel.status, 200);
   assert.equal(r2Map.has(`feedback/${staffData.id}.png`), false);
 });
+
+test('Web 275 Critical Security Regressions: app-users escalation guard, img-proxy SVG/SSRF guard, ocr-scan 429 key non-disclosure, and catalog super-admin guard', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const appUsersApi = await import('../functions/api/hub/app-users.js');
+  const imgProxyApi = await import('../functions/api/map/img-proxy.js');
+  const catalogApi = await import('../functions/api/quotation/catalog.js');
+  const ocrScanApi = await import('../functions/api/hub/ocr-scan.js');
+
+  const sqlite = new DatabaseSync(':memory:');
+  const wrapStmt = (sql, bound = []) => ({
+    bind(...args) { return wrapStmt(sql, args); },
+    async first() { return sqlite.prepare(sql).get(...bound) ?? null; },
+    async all() { return { results: sqlite.prepare(sql).all(...bound) }; },
+    async run() {
+      const info = sqlite.prepare(sql).run(...bound);
+      return { success: true, meta: { changes: Number(info.changes || 0), last_row_id: Number(info.lastInsertRowid || 0) } };
+    },
+  });
+  const DB = {
+    prepare: (sql) => wrapStmt(sql),
+    async batch(stmts) { const out = []; for (const s of stmts) out.push(await s.run()); return out; },
+  };
+  const env = {
+    DB,
+    JWT_SECRET: 'portal-security-regression-jwt-2026',
+    DMX_SYNC_SECRET: 'portal-security-sync-secret-2026',
+    DMX_WORKER_URL: 'https://worker.test',
+    ADMIN_USER: 'tenant_admin_x',
+    ADMIN_PASS: 'TenantAdmin#2026',
+    GEMINI_API_KEY: 'AIzaSyServerSecretGeminiKey123456789',
+  };
+
+  const loginRes = await loginApi.onRequestPost({
+    request: new Request('https://dmx275.pages.dev/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'tenant_admin_x', password: 'TenantAdmin#2026', tenant_id: 'dung' }),
+    }),
+    env,
+  });
+  assert.equal(loginRes.status, 200);
+  const tenantAdminCookie = loginRes.headers.get('Set-Cookie').split(';')[0];
+
+  const oldFetch = globalThis.fetch;
+  try {
+    // 1. POST /api/hub/app-users MUST NOT allow overriding is_super_admin, tenant_id, or action
+    let capturedBridgeBody = null;
+    globalThis.fetch = async (input, init = {}) => {
+      if (String(input).includes('/api/dmx/web-hub/bridge')) {
+        capturedBridgeBody = JSON.parse(String(init.body || '{}'));
+        return Response.json({ ok: true, users: [] });
+      }
+      throw new Error('Unexpected fetch ' + input);
+    };
+    const escRes = await appUsersApi.onRequestPost({
+      request: new Request('https://dmx275.pages.dev/api/hub/app-users', {
+        method: 'POST',
+        headers: { Cookie: tenantAdminCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sub_action: 'list',
+          action: 'store_mutation',
+          tenant_id: 'duongnt',
+          is_super_admin: true,
+        }),
+      }),
+      env,
+    });
+    assert.equal(escRes.status, 200);
+    assert.equal(capturedBridgeBody.action, 'admin_users');
+    assert.equal(capturedBridgeBody.tenant_id, 'dung');
+    assert.equal(capturedBridgeBody.is_super_admin, false);
+
+    // 2. GET /api/map/img-proxy MUST reject SVG (415), reject disallowed redirect (403), and attach CSP sandbox + nosniff on raster image
+    globalThis.fetch = async (input) => {
+      const u = String(input);
+      if (u.includes('evil.svg')) {
+        return new Response('<svg onload=alert(1)></svg>', { status: 200, headers: { 'Content-Type': 'image/svg+xml' } });
+      }
+      if (u.includes('redirect-out')) {
+        return new Response('', { status: 302, headers: { Location: 'https://evil.attacker.example/secret' } });
+      }
+      return new Response(new Uint8Array(1500).fill(0xaa), { status: 200, headers: { 'Content-Type': 'image/jpeg' } });
+    };
+    const svgRes = await imgProxyApi.onRequestGet({
+      request: new Request('https://dmx275.pages.dev/api/map/img-proxy?u=' + encodeURIComponent('https://upload.wikimedia.org/evil.svg'), {
+        headers: { Cookie: tenantAdminCookie },
+      }),
+      env,
+    });
+    assert.equal(svgRes.status, 415);
+
+    const redirRes = await imgProxyApi.onRequestGet({
+      request: new Request('https://dmx275.pages.dev/api/map/img-proxy?u=' + encodeURIComponent('https://upload.wikimedia.org/redirect-out'), {
+        headers: { Cookie: tenantAdminCookie },
+      }),
+      env,
+    });
+    assert.equal(redirRes.status, 403);
+
+    const okImgRes = await imgProxyApi.onRequestGet({
+      request: new Request('https://dmx275.pages.dev/api/map/img-proxy?u=' + encodeURIComponent('https://lh3.googleusercontent.com/photo.jpg'), {
+        headers: { Cookie: tenantAdminCookie },
+      }),
+      env,
+    });
+    assert.equal(okImgRes.status, 200);
+    assert.equal(okImgRes.headers.get('X-Content-Type-Options'), 'nosniff');
+    assert.equal(okImgRes.headers.get('Content-Security-Policy'), "default-src 'none'; sandbox");
+
+    // 3. POST /api/quotation/catalog upsert_batch MUST reject non-super-admin (403)
+    const catRes = await catalogApi.onRequestPost({
+      request: new Request('https://dmx275.pages.dev/api/quotation/catalog', {
+        method: 'POST',
+        headers: { Cookie: tenantAdminCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'upsert_batch', categoryId: 'tivi', products: [{ name: 'Fake', price: 1 }] }),
+      }),
+      env,
+    });
+    assert.equal(catRes.status, 403);
+
+    // 4. POST /api/hub/ocr-scan on Gemini 429 MUST NOT leak server/tenant keys in response body
+    globalThis.fetch = async () => Response.json({ error: { message: 'Quota exceeded' } }, { status: 429 });
+    const ocrRes = await ocrScanApi.onRequestPost({
+      request: new Request('https://dmx275.pages.dev/api/hub/ocr-scan', {
+        method: 'POST',
+        headers: { Cookie: tenantAdminCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image_base64: 'AAAA', mime_type: 'image/jpeg', che_do: 'luy_ke' }),
+      }),
+      env,
+    });
+    assert.equal(ocrRes.status, 429);
+    const ocrText = await ocrRes.text();
+    assert.equal(ocrText.includes('AIzaSyServerSecretGeminiKey123456789'), false);
+    assert.equal(ocrText.includes('fallback_direct'), false);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
+
 
 

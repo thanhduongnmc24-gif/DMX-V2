@@ -9,6 +9,10 @@ async function callWorkerAdminUsers(env, user, payload) {
   }
   const isSuper = isSuperAdminUser(user);
   const tenantId = isSuper ? 'duongnt' : String(user?.tenant_id || user?.username || 'dung').trim().toLowerCase();
+  const safePayload = payload && typeof payload === 'object' ? { ...payload } : {};
+  delete safePayload.action;
+  delete safePayload.tenant_id;
+  delete safePayload.is_super_admin;
   const resp = await fetch(`${workerBase}/api/dmx/web-hub/bridge`, {
     method: 'POST',
     headers: {
@@ -17,10 +21,10 @@ async function callWorkerAdminUsers(env, user, payload) {
       Accept: 'application/json',
     },
     body: JSON.stringify({
+      ...safePayload,
       action: 'admin_users',
       tenant_id: tenantId,
       is_super_admin: isSuper,
-      ...payload,
     }),
   });
   const data = await resp.json().catch(() => ({}));

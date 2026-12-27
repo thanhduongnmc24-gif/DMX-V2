@@ -1,4 +1,4 @@
-import { jsonResponse, requireAdmin, requireStaff } from '../../_lib/auth.js';
+import { isSuperAdminUser, jsonResponse, requireAdmin, requireStaff } from '../../_lib/auth.js';
 import {
   DMX_CATALOG_CATEGORIES,
   getCatalogSummary,
@@ -9,11 +9,22 @@ import {
 } from '../../_lib/dmx-catalog.js';
 import { parseDmxSearchHtml } from './search.js';
 
+function timingSafeEqualStr(a, b) {
+  const sa = String(a || '');
+  const sb = String(b || '');
+  const maxLen = Math.max(sa.length, sb.length);
+  let diff = sa.length ^ sb.length;
+  for (let i = 0; i < maxLen; i++) {
+    diff |= (sa.charCodeAt(i) || 0) ^ (sb.charCodeAt(i) || 0);
+  }
+  return diff === 0;
+}
+
 function hasValidSyncSecret(request, env) {
   const expected = String(env?.SYNC_SECRET || '').trim();
-  if (!expected) return false;
+  if (!expected || expected.length < 16) return false;
   const provided = String(request.headers.get('X-Sync-Secret') || '').trim();
-  return provided.length > 0 && provided === expected;
+  return provided.length > 0 && timingSafeEqualStr(provided, expected);
 }
 
 export async function onRequestGet(context) {
@@ -53,9 +64,11 @@ export async function onRequestPost(context) {
   }
 
   const isSecretOk = hasValidSyncSecret(request, env);
+  let authUser = null;
   if (!isSecretOk) {
     const auth = await requireAdmin(request, env);
     if (auth.error) return auth.error;
+    authUser = auth.user;
   }
 
   let body = {};
@@ -68,6 +81,9 @@ export async function onRequestPost(context) {
   const action = String(body?.action || '').trim();
 
   if (action === 'set_status') {
+    if (!isSecretOk && !isSuperAdminUser(authUser)) {
+      return jsonResponse({ error: 'Chỉ Quản trị tối cao mới có quyền đổi trạng thái đồng bộ danh mục dùng chung.' }, 403);
+    }
     const status = body?.status === 'running' ? 'running' : 'idle';
     const message = String(body?.message || '').trim();
     await setCatalogSyncState(env.DB, { status, message });
@@ -75,6 +91,9 @@ export async function onRequestPost(context) {
   }
 
   if (action === 'upsert_batch') {
+    if (!isSecretOk && !isSuperAdminUser(authUser)) {
+      return jsonResponse({ error: 'Chỉ Quản trị tối cao mới có quyền ghi trực tiếp danh mục sản phẩm dùng chung.' }, 403);
+    }
     const categoryId = String(body?.categoryId || '').trim();
     const products = Array.isArray(body?.products) ? body.products : [];
     const saved = await upsertCatalogProducts(env.DB, products, categoryId);

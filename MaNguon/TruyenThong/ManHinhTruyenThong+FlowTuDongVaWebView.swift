@@ -1461,6 +1461,15 @@ extension ManHinhTruyenThong {
     }
 
     func taiVideoTrucTiepTuURLFlow(_ url: URL) {
+        let host = (url.host ?? "").lowercased()
+        let laHostGoogleHopLe = url.scheme?.lowercased() == "https" && (
+            host == "labs.google" || host.hasSuffix(".labs.google") ||
+            host == "google.com" || host.hasSuffix(".google.com") ||
+            host.hasSuffix(".googleusercontent.com") ||
+            host.hasSuffix(".googleapis.com") ||
+            host.hasSuffix(".gstatic.com")
+        )
+        guard laHostGoogleHopLe else { return }
         webViewFlow.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
             let config = URLSessionConfiguration.ephemeral
             let storage = HTTPCookieStorage()

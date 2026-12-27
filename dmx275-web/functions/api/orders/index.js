@@ -214,6 +214,7 @@ export async function onRequestPost(context) {
         cacheControl: 'private, max-age=86400',
       },
       customMetadata: {
+        tenantId,
         orderCode: orderCode.slice(0, 80),
         originalName: validated.filename.slice(0, 120),
       },

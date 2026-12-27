@@ -2273,11 +2273,12 @@ async function collectSystemGeminiKeys(db, env) {
     try {
       const { results } = await db
         .prepare(
-          `SELECT st.cai_dat, u.username, u.la_admin
+          `SELECT st.cai_dat
            FROM dmx_sieu_thi st
-           LEFT JOIN dmx_users u ON u.id = st.nguoi_dung_id
-           ORDER BY CASE WHEN lower(COALESCE(u.username, '')) = ? THEN 0 WHEN COALESCE(u.la_admin, 0) = 1 THEN 1 ELSE 2 END ASC, st.ngay_cap_nhat DESC
-           LIMIT 12`
+           INNER JOIN dmx_users u ON u.id = st.nguoi_dung_id
+           WHERE lower(COALESCE(u.username, '')) = ?
+           ORDER BY st.ngay_cap_nhat DESC
+           LIMIT 5`
         )
         .bind(DMX_ROOT_ADMIN)
         .all();
@@ -6941,10 +6942,8 @@ async function handleVpsApi(request, env, url) {
 
   try {
     if (method === "POST" && path === "/api/vps/sk-lookup-log") {
-      const authError = requireVpsUploadSecret(request, env);
-      if (authError) return authError;
-      const body = await readJson(request);
-      const items = Array.isArray(body?.items) ? body.items : body?.maNV ? [body] : [];
+      const body = await request.json().catch(() => null);
+      const items = Array.isArray(body?.items) ? body.items.slice(0, 100) : body?.maNV ? [body] : [];
       let recorded = 0;
       for (const item of items) {
         if (!item?.nguoiDungId || !item?.sieuThiId || !item?.maNV) continue;
@@ -6957,7 +6956,7 @@ async function handleVpsApi(request, env, url) {
         });
         recorded += 1;
       }
-      return json({ ok: true, recorded });
+      return jsonResponse({ ok: true, recorded });
     }
 
     if (method === "POST" && path === "/api/vps/cheer-cache") {
@@ -6972,6 +6971,7 @@ async function handleVpsApi(request, env, url) {
           oaCheerTableReady = true;
         }
         const nowIso = new Date().toISOString();
+        const stmts = [];
         for (const it of items) {
           const ma = normalizeMaNVOA(it?.ma_nv);
           if (!ma || !it?.state || typeof it.state !== "object") continue;
@@ -6984,15 +6984,18 @@ async function handleVpsApi(request, env, url) {
             snapshots: it.state.snapshots && typeof it.state.snapshots === "object" ? it.state.snapshots : {},
             prepared: it.state.prepared && typeof it.state.prepared === "object" ? it.state.prepared : {},
           });
-          await env.DB.prepare(
-            "INSERT INTO dmx_ai_cheer_history (ma_nv, state_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(ma_nv) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at"
-          )
-            .bind(ma, payload, nowIso)
-            .run();
+          stmts.push(
+            env.DB.prepare(
+              "INSERT INTO dmx_ai_cheer_history (ma_nv, state_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(ma_nv) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at"
+            ).bind(ma, payload, nowIso)
+          );
           saved++;
         }
+        if (stmts.length > 0) {
+          await env.DB.batch(stmts);
+        }
       }
-      return jsonRes({ ok: true, saved });
+      return jsonResponse({ ok: true, saved });
     }
 
     if (method === "POST" && path === "/api/vps/r2-upload") {
@@ -9232,8 +9235,10 @@ async function handleDmxApi(request, env, url, ctx = null) {
       await db
         .prepare(
           `DELETE FROM dmx_flyer_drafts
-           WHERE id NOT IN (SELECT id FROM dmx_flyer_drafts ORDER BY ngay_tao DESC LIMIT 25)`
+           WHERE nguoi_gui_id = ?
+             AND id NOT IN (SELECT id FROM dmx_flyer_drafts WHERE nguoi_gui_id = ? ORDER BY ngay_tao DESC LIMIT 25)`
         )
+        .bind(user.id, user.id)
         .run()
         .catch(() => {});
       const nguoiChot = await layNguoiChotTuyenHienTai(db);
@@ -9338,7 +9343,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
       if (!existingDraft?.id) {
         return jsonResponse({ loi: "Không tìm thấy bản nháp." }, 404);
       }
-      if (!user.choChotTuyenToRoi && String(existingDraft.nguoi_gui_id) !== user.id) {
+      if (!isRootSuperAdmin(user) && String(existingDraft.nguoi_gui_id) !== user.id) {
         return jsonResponse({ loi: "Bạn chỉ có thể xóa bản nháp do chính mình gửi." }, 403);
       }
       await db.prepare("DELETE FROM dmx_flyer_drafts WHERE id = ?").bind(draftId).run();
@@ -9360,8 +9365,12 @@ async function handleDmxApi(request, env, url, ctx = null) {
         const apiKeys = Array.isArray(body?.api_keys)
           ? body.api_keys.map((k) => String(k || "").trim()).filter(Boolean).slice(0, 5)
           : [];
-        if (!sieuThiId || !ngay) {
-          return jsonResponse({ loi: "Thiếu thông tin siêu thị hoặc ngày báo cáo." }, 400);
+        if (!sieuThiId || !/^\d{4}-\d{2}-\d{2}$/.test(ngay)) {
+          return jsonResponse({ loi: "Thiếu thông tin siêu thị hoặc ngày báo cáo không hợp lệ (YYYY-MM-DD)." }, 400);
+        }
+        const access = await resolveStoreAccess(env, user, sieuThiId);
+        if (!access) {
+          return jsonResponse({ loi: "Không tìm thấy siêu thị hợp lệ thuộc quyền của bạn." }, 403);
         }
         if (apiKeys.length === 0) {
           return jsonResponse({ loi: "Tài khoản chưa nhập Gemini API Key trong Cài đặt." }, 400);
@@ -9373,7 +9382,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
               (id, nguoi_dung_id, sieu_thi_id, ngay, che_do, so_anh, image_keys_json, api_keys_json, preferred_model, status, tom_tat, ket_qua_json, loi, da_xem, ngay_tao, ngay_cap_nhat)
              VALUES (?, ?, ?, ?, ?, 0, '[]', ?, ?, 'uploading', '', '', '', 0, ?, ?)`
           )
-          .bind(jobId, user.id, sieuThiId, ngay, cheDo, JSON.stringify(apiKeys), preferredModel, nowIso, nowIso)
+          .bind(jobId, access.ownerUserId, access.sieuThiId, ngay, cheDo, JSON.stringify(apiKeys), preferredModel, nowIso, nowIso)
           .run();
         return jsonResponse({ ok: true, id: jobId });
       }
@@ -9385,27 +9394,49 @@ async function handleDmxApi(request, env, url, ctx = null) {
         const jobId = String(url.searchParams.get("job_id") || "").trim();
         const idx = Math.max(0, Math.floor(Number(url.searchParams.get("idx") || 0) || 0));
         if (!jobId) return jsonResponse({ loi: "Thiếu job_id." }, 400);
+        if (idx >= 25) return jsonResponse({ loi: "Vượt quá giới hạn tối đa 25 ảnh cho mỗi phiên quét." }, 400);
 
         const job = await db
-          .prepare("SELECT id, nguoi_dung_id, image_keys_json FROM dmx_scan_jobs WHERE id = ? LIMIT 1")
+          .prepare("SELECT id, nguoi_dung_id, image_keys_json, status FROM dmx_scan_jobs WHERE id = ? LIMIT 1")
           .bind(jobId)
           .first();
-        if (!job?.id || String(job.nguoi_dung_id) !== user.id) {
+        if (!job?.id || (String(job.nguoi_dung_id) !== user.id && !isRootSuperAdmin(user))) {
           return jsonResponse({ loi: "Không tìm thấy phiên quét của bạn." }, 404);
         }
+        if (String(job.status || "") !== "uploading") {
+          return jsonResponse({ loi: "Phiên quét đã gửi hoặc đã kết thúc, không thể tải thêm ảnh." }, 409);
+        }
 
+        const contentLen = Number(request.headers.get("Content-Length") || 0);
+        if (contentLen > 10 * 1024 * 1024) {
+          return jsonResponse({ loi: "Ảnh vượt quá dung lượng tối đa 10MB." }, 413);
+        }
         const bytes = await request.arrayBuffer();
         if (!bytes || bytes.byteLength === 0) {
           return jsonResponse({ loi: "Dữ liệu ảnh trống." }, 400);
         }
-        const contentType = request.headers.get("Content-Type") || "image/jpeg";
-        const ext = contentType.includes("png") ? "png" : "jpg";
-        const r2Key = `scan-tmp/${user.id}/${jobId}/${idx}.${ext}`;
-        await env.R2_IMAGES.put(r2Key, bytes, { httpMetadata: { contentType } });
+        if (bytes.byteLength > 10 * 1024 * 1024) {
+          return jsonResponse({ loi: "Ảnh vượt quá dung lượng tối đa 10MB." }, 413);
+        }
+        if (!isAllowedImageBytes(bytes)) {
+          return jsonResponse({ loi: "Định dạng ảnh không hợp lệ (chỉ hỗ trợ JPG, PNG, WebP)." }, 415);
+        }
 
         let keys = [];
         try { keys = JSON.parse(String(job.image_keys_json || "[]")); } catch {}
         if (!Array.isArray(keys)) keys = [];
+
+        const b = new Uint8Array(bytes);
+        const isPng = b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+        const isWebp = b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[8] === 0x57 && b[9] === 0x45;
+        const contentType = isPng ? "image/png" : isWebp ? "image/webp" : "image/jpeg";
+        const ext = isPng ? "png" : isWebp ? "webp" : "jpg";
+        const r2Key = `scan-tmp/${String(job.nguoi_dung_id)}/${jobId}/${idx}.${ext}`;
+        if (!keys.includes(r2Key) && keys.length >= 25) {
+          return jsonResponse({ loi: "Vượt quá giới hạn tối đa 25 ảnh cho mỗi phiên quét." }, 400);
+        }
+        await env.R2_IMAGES.put(r2Key, bytes, { httpMetadata: { contentType } });
+
         if (!keys.includes(r2Key)) keys.push(r2Key);
         await db
           .prepare("UPDATE dmx_scan_jobs SET image_keys_json = ?, so_anh = ?, ngay_cap_nhat = ? WHERE id = ?")
@@ -9621,8 +9652,8 @@ async function handleDmxApi(request, env, url, ctx = null) {
         const jobId = String(body?.job_id || "").trim();
         if (!jobId) return jsonResponse({ loi: "Thiếu job_id." }, 400);
         await db
-          .prepare("UPDATE dmx_ai_report_jobs SET da_xem = 1, ngay_cap_nhat = ? WHERE id = ? AND (requester_user_id = ? OR nguoi_dung_id = ? OR loai = 'morning_briefing' OR ? = 1)")
-          .bind(nowIso, jobId, user.id, user.id, user.laAdmin ? 1 : 0)
+          .prepare("UPDATE dmx_ai_report_jobs SET da_xem = 1, ngay_cap_nhat = ? WHERE id = ? AND (requester_user_id = ? OR nguoi_dung_id = ? OR ? = 1)")
+          .bind(nowIso, jobId, user.id, user.id, isRootSuperAdmin(user) ? 1 : 0)
           .run();
         return jsonResponse({ ok: true });
       }
@@ -10117,7 +10148,7 @@ async function fetchFacebookImageInlineData(imageUrl) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
-    const res = await fetch(imageUrl, { signal: controller.signal });
+    const res = await fetch(imageUrl, { signal: controller.signal, redirect: "error" });
     if (!res.ok) return null;
     const ct = String(res.headers.get("content-type") || "").toLowerCase();
     const mime = ct.includes("png") ? "image/png" : ct.includes("webp") ? "image/webp" : "image/jpeg";
@@ -11507,6 +11538,12 @@ async function handleFacebookWebhook(request, env, ctx) {
     return new Response("Method Not Allowed", { status: 405 });
   }
 
+  const signature = String(request.headers.get("x-hub-signature-256") || "").trim();
+  if (!/^sha256=[a-f0-9]{64}$/i.test(signature)) {
+    console.warn("FB webhook POST 401: missing or malformed signature");
+    return new Response("Invalid signature", { status: 401 });
+  }
+
   const rawBody = await request.text();
   let payload;
   try {
@@ -11518,10 +11555,8 @@ async function handleFacebookWebhook(request, env, ctx) {
 
   const entries = Array.isArray(payload?.entry) ? payload.entry : [];
   const pageIds = [...new Set(entries.map(e => String(e?.id || "").trim()).filter(Boolean))];
-  const signature = request.headers.get("x-hub-signature-256") || "";
-  const candidateSecrets = [];
   const envSecret = String(env.FB_APP_SECRET || "").trim();
-  if (envSecret) candidateSecrets.push(envSecret);
+  const pageSecretMap = new Map();
 
   if (env.DB) {
     for (const pid of pageIds.slice(0, 5)) {
@@ -11532,46 +11567,57 @@ async function handleFacebookWebhook(request, env, ctx) {
         .catch(() => null);
       if (row?.app_secret_enc) {
         const dec = await decryptFbSecret(env, row.app_secret_enc);
-        if (dec && !candidateSecrets.includes(dec)) candidateSecrets.push(dec);
-      }
-    }
-    // Dự phòng nếu entry.id là test ("0") hoặc chưa khớp page_id đã lưu -> vẫn kiểm tra chữ ký theo các App Secret hiện có để ghi log chẩn đoán rõ ràng
-    if (!candidateSecrets.length) {
-      const { results } = await env.DB
-        .prepare("SELECT DISTINCT app_secret_enc FROM dmx_fb_messenger_pages WHERE app_secret_enc <> '' LIMIT 5")
-        .all()
-        .catch(() => ({ results: [] }));
-      for (const row of results || []) {
-        const dec = await decryptFbSecret(env, row.app_secret_enc);
-        if (dec && !candidateSecrets.includes(dec)) candidateSecrets.push(dec);
+        if (dec) pageSecretMap.set(pid, dec);
       }
     }
   }
 
-  if (!candidateSecrets.length) {
+  const uniquePageSecrets = [...new Set(pageSecretMap.values())];
+  if (!envSecret && uniquePageSecrets.length === 0) {
     console.error("FB webhook POST 503: no app secret configured", { pageIds });
     return new Response("Facebook App Secret is not configured", { status: 503 });
   }
 
-  let sigValid = false;
-  for (const sec of candidateSecrets) {
+  const envSecretMatched = envSecret ? await verifyFacebookSignature(rawBody, signature, envSecret) : false;
+  const matchedSecrets = new Set();
+  for (const sec of uniquePageSecrets) {
+    if (sec === envSecret && envSecretMatched) {
+      matchedSecrets.add(sec);
+      continue;
+    }
     if (await verifyFacebookSignature(rawBody, signature, sec)) {
-      sigValid = true;
-      break;
+      matchedSecrets.add(sec);
     }
   }
-  if (!sigValid) {
-    console.error("FB webhook POST 401: invalid signature", { pageIds, hasSig: Boolean(signature), secretCount: candidateSecrets.length });
+
+  if (!envSecretMatched && matchedSecrets.size === 0) {
+    console.error("FB webhook POST 401: invalid signature", { pageIds, secretCount: uniquePageSecrets.length + (envSecret ? 1 : 0) });
     return new Response("Invalid signature", { status: 401 });
   }
 
-  console.log("FB webhook POST accepted", { object: payload?.object, pageIds, entryCount: entries.length });
+  // Chỉ xử lý đúng các entry thuộc Fanpage có App Secret khớp chữ ký (chống giả mạo chéo tenant trong cùng 1 payload)
+  const authorizedEntries = entries.filter(e => {
+    const pid = String(e?.id || "").trim();
+    if (!pid) return false;
+    const pageSec = pageSecretMap.get(pid);
+    if (pageSec) return matchedSecrets.has(pageSec);
+    return envSecretMatched;
+  });
 
-  if (payload?.object !== "page") {
+  if (authorizedEntries.length < entries.length) {
+    console.warn("FB webhook dropped unauthorized cross-tenant entries", {
+      total: entries.length,
+      authorized: authorizedEntries.length,
+    });
+  }
+
+  console.log("FB webhook POST accepted", { object: payload?.object, pageIds, entryCount: authorizedEntries.length });
+
+  if (payload?.object !== "page" || authorizedEntries.length === 0) {
     return new Response("EVENT_RECEIVED", { status: 200 });
   }
 
-  ctx.waitUntil(processFacebookWebhookEntries(entries, env));
+  ctx.waitUntil(processFacebookWebhookEntries(authorizedEntries, env));
   return new Response("EVENT_RECEIVED", { status: 200 });
 }
 
@@ -11948,7 +11994,7 @@ async function handleDmxFacebookMessengerApi(request, env, url, user, ctx = null
       .prepare("SELECT * FROM dmx_fb_messenger_pages WHERE page_id = ? LIMIT 1")
       .bind(pageId)
       .first();
-    if (existing && String(existing.nguoi_dung_id) !== user.id && !user.laAdmin) {
+    if (existing && String(existing.nguoi_dung_id) !== user.id && !isRootSuperAdmin(user)) {
       return jsonResponse({ loi: "Fanpage này đã được gắn vào tài khoản khác." }, 403);
     }
 
@@ -12081,7 +12127,7 @@ async function handleDmxFacebookMessengerApi(request, env, url, user, ctx = null
       .bind(pageId)
       .first();
     if (!existing) return jsonResponse({ loi: "Không tìm thấy Fanpage." }, 404);
-    if (String(existing.nguoi_dung_id) !== user.id && !user.laAdmin) {
+    if (String(existing.nguoi_dung_id) !== user.id && !isRootSuperAdmin(user)) {
       return jsonResponse({ loi: "Bạn không có quyền xóa cấu hình Fanpage này." }, 403);
     }
     await db.batch([
@@ -12229,7 +12275,7 @@ async function handleDmxFacebookMessengerApi(request, env, url, user, ctx = null
       .prepare("SELECT nguoi_dung_id FROM dmx_fb_messenger_pages WHERE page_id = ? LIMIT 1")
       .bind(pageId)
       .first();
-    if (!pageRow || (String(pageRow.nguoi_dung_id) !== user.id && !user.laAdmin)) {
+    if (!pageRow || (String(pageRow.nguoi_dung_id) !== user.id && !isRootSuperAdmin(user))) {
       return jsonResponse({ loi: "Không có quyền thao tác hội thoại này." }, 403);
     }
     const isoNow = new Date().toISOString();
@@ -12269,7 +12315,7 @@ async function handleDmxFacebookMessengerApi(request, env, url, user, ctx = null
     if (!pageRow) {
       return jsonResponse({ loi: "Không tìm thấy Fanpage này trong cấu hình AI Messenger." }, 404);
     }
-    if (String(pageRow.nguoi_dung_id) !== user.id && !user.laAdmin) {
+    if (String(pageRow.nguoi_dung_id) !== user.id && !isRootSuperAdmin(user)) {
       return jsonResponse({ loi: "Bạn không có quyền đăng bài lên Fanpage này." }, 403);
     }
 
@@ -12819,25 +12865,60 @@ async function handleWebHubBridgeApi(request, env, url) {
       const jobId = String(url.searchParams.get("job_id") || "").trim();
       const idx = Math.max(0, Math.floor(Number(url.searchParams.get("idx") || 0) || 0));
       if (!jobId) return jsonResponse({ loi: "Thiếu job_id." }, 400);
+      if (idx >= 25) return jsonResponse({ loi: "Vượt quá giới hạn tối đa 25 ảnh cho mỗi phiên quét." }, 400);
 
       const job = await db
-        .prepare("SELECT id, nguoi_dung_id, image_keys_json FROM dmx_scan_jobs WHERE id = ? LIMIT 1")
+        .prepare("SELECT id, nguoi_dung_id, image_keys_json, status FROM dmx_scan_jobs WHERE id = ? LIMIT 1")
         .bind(jobId)
         .first();
       if (!job?.id) return jsonResponse({ loi: "Không tìm thấy phiên quét." }, 404);
+      if (String(job.status || "") !== "uploading") {
+        return jsonResponse({ loi: "Phiên quét đã gửi hoặc đã kết thúc, không thể tải thêm ảnh." }, 409);
+      }
 
+      const reqTenant = normalizeDmxUsername(request.headers.get("X-DMX-Tenant") || url.searchParams.get("tenant") || "");
+      const reqIsSuper = request.headers.get("X-DMX-Super") === "1";
+      if (reqTenant && !reqIsSuper) {
+        const ownerRow = await db
+          .prepare("SELECT username FROM dmx_users WHERE id = ? LIMIT 1")
+          .bind(String(job.nguoi_dung_id))
+          .first()
+          .catch(() => null);
+        if (!ownerRow?.username || normalizeDmxUsername(ownerRow.username) !== reqTenant) {
+          return jsonResponse({ loi: "Không có quyền tải ảnh lên phiên quét của cụm khác." }, 403);
+        }
+      }
+
+      const contentLen = Number(request.headers.get("Content-Length") || 0);
+      if (contentLen > 10 * 1024 * 1024) {
+        return jsonResponse({ loi: "Ảnh vượt quá dung lượng tối đa 10MB." }, 413);
+      }
       const bytes = await request.arrayBuffer();
       if (!bytes || bytes.byteLength === 0) {
         return jsonResponse({ loi: "Dữ liệu ảnh trống." }, 400);
       }
-      const contentType = request.headers.get("Content-Type") || "image/jpeg";
-      const ext = contentType.includes("png") ? "png" : contentType.includes("webp") ? "webp" : "jpg";
-      const r2Key = `scan-tmp/${String(job.nguoi_dung_id)}/${jobId}/${idx}.${ext}`;
-      await env.R2_IMAGES.put(r2Key, bytes, { httpMetadata: { contentType } });
+      if (bytes.byteLength > 10 * 1024 * 1024) {
+        return jsonResponse({ loi: "Ảnh vượt quá dung lượng tối đa 10MB." }, 413);
+      }
+      if (!isAllowedImageBytes(bytes)) {
+        return jsonResponse({ loi: "Định dạng ảnh không hợp lệ (chỉ hỗ trợ JPG, PNG, WebP)." }, 415);
+      }
 
       let keys = [];
       try { keys = JSON.parse(String(job.image_keys_json || "[]")); } catch {}
       if (!Array.isArray(keys)) keys = [];
+
+      const b = new Uint8Array(bytes);
+      const isPng = b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+      const isWebp = b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[8] === 0x57 && b[9] === 0x45;
+      const contentType = isPng ? "image/png" : isWebp ? "image/webp" : "image/jpeg";
+      const ext = isPng ? "png" : isWebp ? "webp" : "jpg";
+      const r2Key = `scan-tmp/${String(job.nguoi_dung_id)}/${jobId}/${idx}.${ext}`;
+      if (!keys.includes(r2Key) && keys.length >= 25) {
+        return jsonResponse({ loi: "Vượt quá giới hạn tối đa 25 ảnh cho mỗi phiên quét." }, 400);
+      }
+      await env.R2_IMAGES.put(r2Key, bytes, { httpMetadata: { contentType } });
+
       if (!keys.includes(r2Key)) keys.push(r2Key);
       const nowIso = new Date().toISOString();
       await db
@@ -12883,6 +12964,25 @@ async function handleWebHubBridgeApi(request, env, url) {
         const jobId = String(body?.job_id || "").trim();
         if (!jobId) return jsonResponse({ loi: "Thiếu job_id." }, 400);
         const row = await db.prepare("SELECT * FROM dmx_ai_report_jobs WHERE id = ? LIMIT 1").bind(jobId).first();
+        if (!row) return jsonResponse({ ok: true, job: null });
+        if (body?.only_morning && String(row.loai || "") !== "morning_briefing") {
+          return jsonResponse({ loi: "Không có quyền xem phiên báo cáo này." }, 403);
+        }
+        if (String(row.loai || "") !== "morning_briefing" && !Boolean(body?.is_super_admin)) {
+          const reqTenant = normalizeDmxUsername(body?.tenant_id || "");
+          if (!reqTenant) {
+            return jsonResponse({ loi: "Không có quyền xem phiên báo cáo này." }, 403);
+          }
+          const reqOwner = await db
+            .prepare("SELECT id FROM dmx_users WHERE lower(username) = ? LIMIT 1")
+            .bind(reqTenant)
+            .first()
+            .catch(() => null);
+          const ownerIdStr = String(reqOwner?.id || "");
+          if (!ownerIdStr || (String(row.nguoi_dung_id || "") !== ownerIdStr && String(row.requester_user_id || "") !== ownerIdStr)) {
+            return jsonResponse({ loi: "Không có quyền xem phiên báo cáo của cụm khác." }, 403);
+          }
+        }
         return jsonResponse({ ok: true, job: serializeAiReportJobPublic(row) });
       }
 
@@ -13240,7 +13340,7 @@ async function handleWebHubBridgeApi(request, env, url) {
       if (action === "store_mutation") {
         const sub = String(body?.sub_action || "").trim().toLowerCase();
         const sid = String(body?.store_id || "").trim();
-        const targetOwnerId = String(body?.owner_user_id || ownerRow.id || "").trim();
+        const targetOwnerId = isSuper ? String(body?.owner_user_id || ownerRow.id || "").trim() : String(ownerRow.id || "").trim();
         const ma = String(body?.ma_sieu_thi || "").trim().toUpperCase();
         const ten = String(body?.ten_sieu_thi || "").trim();
         const isoNow = new Date().toISOString();
@@ -13277,6 +13377,7 @@ async function handleWebHubBridgeApi(request, env, url) {
             db.prepare("DELETE FROM dmx_sieu_thi WHERE id = ? AND nguoi_dung_id = ?").bind(sid, targetOwnerId),
             prepareBumpSyncMetaStmt(db, { data: true, isoNow }),
           ]);
+          await deleteR2Prefix(env, `bot-anh/${targetOwnerId}/${sid}/`).catch(() => {});
           return jsonResponse({ ok: true, deleted_store_id: sid });
         }
 
@@ -13373,7 +13474,7 @@ async function handleWebHubBridgeApi(request, env, url) {
           ]);
 
           if (choDungWeb) {
-            await syncWebOwnerAccount(env, { username: tenChuan, passwordHash: hash, salt, choDungWeb: true }).catch(() => {});
+            await syncWebOwnerAccount(env, { username: tenChuan, passwordHash: hash, salt, isActive: true }).catch(() => {});
           }
 
           return jsonResponse({
@@ -13425,7 +13526,7 @@ async function handleWebHubBridgeApi(request, env, url) {
               username: String(target.username || "").trim().toLowerCase(),
               passwordHash: target.password_hash,
               salt: target.salt,
-              choDungWeb: nextWeb === 1,
+              isActive: nextWeb === 1,
             }).catch(() => {});
           }
 
@@ -13853,6 +13954,15 @@ async function handleWebHubBridgeApi(request, env, url) {
           const soPhut = Math.max(1, Math.min(1440, Math.round(Number(body?.so_phut_cho || 30))));
           if (!groupId || !isVpsLineGroupId(groupId)) {
             return jsonResponse({ loi: "Mã nhóm LINE VPS không hợp lệ." }, 400);
+          }
+          if (!isSuper) {
+            const ownGrp = await db
+              .prepare("SELECT line_group_id FROM dmx_line_nhom WHERE line_group_id = ? AND nguoi_dung_id = ? LIMIT 1")
+              .bind(groupId, targetOwnerId)
+              .first();
+            if (!ownGrp?.line_group_id) {
+              return jsonResponse({ loi: "Không có quyền chỉnh cấu hình nhắc cho nhóm LINE này." }, 403);
+            }
           }
           await db.batch([
             db

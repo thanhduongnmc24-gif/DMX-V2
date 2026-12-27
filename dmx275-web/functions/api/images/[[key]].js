@@ -1,4 +1,4 @@
-import { requireAuth } from '../../_lib/auth.js';
+import { isSuperAdminUser, requireAuth } from '../../_lib/auth.js';
 import { verifyCheckinImageSignature } from '../../_lib/sync-bridge.js';
 import { getUserTenantId } from '../../_lib/tenant.js';
 
@@ -80,12 +80,18 @@ export async function onRequestGet(context) {
         return new Response('Forbidden', { status: 403 });
       }
     } else if (r2Key.startsWith('orders/')) {
-      const ordRow = await env.DB.prepare('SELECT tenant_id FROM order_requests WHERE image_r2_key = ? LIMIT 1')
+      const ordRow = await env.DB.prepare('SELECT tenant_id, created_by, assignee_id FROM order_requests WHERE image_r2_key = ? LIMIT 1')
         .bind(r2Key)
         .first()
         .catch(() => null);
       if (ordRow?.tenant_id && ordRow.tenant_id !== tenantId) {
         return new Response('Forbidden', { status: 403 });
+      }
+      const isElevated = auth.user.role === 'admin' || auth.user.role === 'manager' || isSuperAdminUser(auth.user);
+      if (!isElevated) {
+        if (!ordRow || (Number(ordRow.created_by) !== Number(auth.user.id) && Number(ordRow.assignee_id) !== Number(auth.user.id))) {
+          return new Response('Forbidden', { status: 403 });
+        }
       }
     }
   }

@@ -216,8 +216,9 @@
       savedSigner = localStorage.getItem(LS_SIGNER_PREFIX + uid) || '';
       savedSig = localStorage.getItem(LS_SIGN_PREFIX + uid) || '';
     } catch {}
+    const SAFE_SIG_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
     quoState.signerName = savedSigner || getDefaultSignerName();
-    quoState.signatureDataUrl = savedSig;
+    quoState.signatureDataUrl = SAFE_SIG_RE.test(savedSig) ? savedSig : '';
   }
 
   function renderHeaderFields() {
@@ -262,11 +263,20 @@
   function renderSignaturePreview() {
     const box = $('quo-sign-preview');
     if (!box) return;
-    if (quoState.signatureDataUrl) {
-      box.innerHTML = `<img src="${quoState.signatureDataUrl}" alt="Chữ ký đại diện cửa hàng" class="quo-sign-img" />`;
+    box.textContent = '';
+    const sig = String(quoState.signatureDataUrl || '');
+    if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(sig)) {
+      const img = document.createElement('img');
+      img.src = sig;
+      img.alt = 'Chữ ký đại diện cửa hàng';
+      img.className = 'quo-sign-img';
+      box.appendChild(img);
       box.classList.add('has-sig');
     } else {
-      box.innerHTML = `<span class="quo-sign-placeholder">Chưa có chữ ký</span>`;
+      const span = document.createElement('span');
+      span.className = 'quo-sign-placeholder';
+      span.textContent = 'Chưa có chữ ký';
+      box.appendChild(span);
       box.classList.remove('has-sig');
     }
   }

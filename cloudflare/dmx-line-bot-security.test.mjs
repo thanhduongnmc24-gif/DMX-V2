@@ -4431,5 +4431,221 @@ test("App Release R2 auto-upload (/api/dmx/app-release/*): uploads IPA to R2, au
   assert.equal(dlBytes[4], 2);
 });
 
+test("Security regression: FB webhook isolates page secrets per entry, scan-jobs rejects non-images/oversized, collectSystemGeminiKeys excludes non-admin keys, and cho_dung_web revocation sets is_active=false", async () => {
+  const DB = createTestD1();
+  const r2Store = new Map();
+  const R2_IMAGES = {
+    async put(key, bytes, opts) { r2Store.set(key, { bytes: new Uint8Array(bytes), opts }); },
+    async get(key) {
+      const it = r2Store.get(key);
+      return it ? { body: it.bytes, size: it.bytes.byteLength, writeHttpMetadata() {} } : null;
+    },
+    async list({ prefix }) {
+      const objects = [];
+      for (const key of r2Store.keys()) if (!prefix || key.startsWith(prefix)) objects.push({ key });
+      return { objects, truncated: false };
+    },
+    async delete(key) { r2Store.delete(key); },
+  };
+  const env = {
+    DB,
+    R2_IMAGES,
+    JWT_SECRET,
+    VPS_R2_UPLOAD_SECRET: VPS_SECRET,
+    DMX_SYNC_SECRET: "sync-secret-security-reg-2026",
+    DMX_ADMIN_INIT_PASS: "Admin#2026",
+  };
+  const callWorker = (req) => worker.fetch(req, env, {});
+
+  // 1. Seed root admin + tenant A (non-admin) + tenant B (non-admin)
+  const root = (await loginAs(env, "duongnt", "Admin#2026")).data;
+  const createUser = async (username, password) => {
+    const res = await callWorker(
+      new Request("https://worker.test/api/dmx/admin/users", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${root.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ ten_dang_nhap: username, mat_khau: password, la_admin: false, cho_dung_web: true }),
+      })
+    );
+    assert.equal(res.status, 201);
+    return (await loginAs(env, username, password)).data;
+  };
+
+  const userA = await createUser("tenant_sec_a", "PassA#2026");
+  const userB = await createUser("tenant_sec_b", "PassB#2026");
+
+  // 2. Cross-tenant FB webhook signature confusion: Page A signed with Secret A + forged Page B entry -> Page B MUST NOT be processed
+  const savePage = async (token, pageId, appSecret, pageToken) => {
+    const r = await callWorker(
+      new Request("https://worker.test/api/dmx/fb-messenger/pages", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          page_id: pageId,
+          ten_fanpage: `Page ${pageId}`,
+          page_access_token: pageToken,
+          app_secret: appSecret,
+          bat_ai: true,
+        }),
+      })
+    );
+    assert.equal(r.status, 200);
+  };
+  await savePage(userA.access_token, "111111111", "secret_page_A_only", "EAAPAGEA_TOKEN");
+  await savePage(userB.access_token, "222222222", "secret_page_B_only", "EAAPAGEB_TOKEN");
+
+  const mixedPayload = JSON.stringify({
+    object: "page",
+    entry: [
+      {
+        id: "111111111",
+        messaging: [{ sender: { id: "PSID_A" }, recipient: { id: "111111111" }, timestamp: Date.now(), message: { mid: "m_a", text: "Hi A" } }],
+      },
+      {
+        id: "222222222",
+        messaging: [{ sender: { id: "PSID_B_FORGED" }, recipient: { id: "222222222" }, timestamp: Date.now(), message: { mid: "m_b", text: "Forged B" } }],
+      },
+    ],
+  });
+  const sigKey = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode("secret_page_A_only"),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sigBuf = await crypto.subtle.sign("HMAC", sigKey, new TextEncoder().encode(mixedPayload));
+  const sigHex = "sha256=" + Array.from(new Uint8Array(sigBuf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+
+  const sentToPages = [];
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const u = String(input);
+    if (u.includes("graph.facebook.com")) {
+      sentToPages.push({ url: u, body: String(init.body || "") });
+      return Response.json({ message_id: "ok" });
+    }
+    if (u.includes("generativelanguage.googleapis.com")) {
+      return Response.json({ candidates: [{ content: { parts: [{ text: "Chào anh/chị!" }] } }] });
+    }
+    return Response.json({ ok: true });
+  };
+  try {
+    const waitPromises = [];
+    const whRes = await worker.fetch(
+      new Request("https://worker.test/fb/webhook", {
+        method: "POST",
+        headers: { "x-hub-signature-256": sigHex, "Content-Type": "application/json" },
+        body: mixedPayload,
+      }),
+      env,
+      { waitUntil: (p) => waitPromises.push(p) }
+    );
+    assert.equal(whRes.status, 200);
+    await Promise.all(waitPromises);
+    // Page B must NEVER have a thread created or a reply sent
+    const threadB = await DB.prepare("SELECT * FROM dmx_fb_messenger_threads WHERE page_id = '222222222'").first();
+    assert.equal(threadB, null, "Forged cross-tenant FB entry for Page B must be dropped");
+    assert.equal(sentToPages.some((x) => x.body.includes("PSID_B_FORGED")), false);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+
+  // Malformed signature rejected immediately (401)
+  const badFmtRes = await callWorker(
+    new Request("https://worker.test/fb/webhook", {
+      method: "POST",
+      headers: { "x-hub-signature-256": "not-a-sha256" },
+      body: mixedPayload,
+    })
+  );
+  assert.equal(badFmtRes.status, 401);
+
+  // 3. Scan-job upload rejects non-image payload (415) & idx >= 25 (400) & cross-tenant store_id (403)
+  const storeA = await DB.prepare("SELECT id FROM dmx_sieu_thi WHERE nguoi_dung_id = ? LIMIT 1").bind(userA.user_id).first();
+  const storeB = await DB.prepare("SELECT id FROM dmx_sieu_thi WHERE nguoi_dung_id = ? LIMIT 1").bind(userB.user_id).first();
+
+  const crossStoreJob = await callWorker(
+    new Request("https://worker.test/api/dmx/scan-jobs", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${userA.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ sieu_thi_id: storeB.id, ngay: "2026-12-27", api_keys: ["AIzaSyUserATestKey1234567890"] }),
+    })
+  );
+  assert.equal(crossStoreJob.status, 403);
+
+  const okJobRes = await callWorker(
+    new Request("https://worker.test/api/dmx/scan-jobs", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${userA.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ sieu_thi_id: storeA.id, ngay: "2026-12-27", api_keys: ["AIzaSyUserATestKey1234567890"] }),
+    })
+  );
+  assert.equal(okJobRes.status, 200);
+  const { id: scanJobId } = await okJobRes.json();
+
+  const nonImgRes = await callWorker(
+    new Request(`https://worker.test/api/dmx/scan-jobs/upload-image?job_id=${scanJobId}&idx=0`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${userA.access_token}`, "Content-Type": "image/jpeg" },
+      body: "<svg onload=alert(1)></svg>",
+    })
+  );
+  assert.equal(nonImgRes.status, 415);
+
+  const tooManyRes = await callWorker(
+    new Request(`https://worker.test/api/dmx/scan-jobs/upload-image?job_id=${scanJobId}&idx=25`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${userA.access_token}`, "Content-Type": "image/jpeg" },
+      body: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]),
+    })
+  );
+  assert.equal(tooManyRes.status, 400);
+
+  // 4. collectSystemGeminiKeys must NOT harvest non-admin tenant A's personal Gemini API key into morning_briefing
+  await DB.prepare("UPDATE dmx_sieu_thi SET cai_dat = ? WHERE id = ?")
+    .bind(JSON.stringify({ geminiApiKey: "AIzaSyTenantAPrivatePersonalKey9999" }), storeA.id)
+    .run();
+  await callWorker(
+    new Request("https://worker.test/api/dmx/morning-briefing/generate", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${root.access_token}` },
+    })
+  );
+  const mbJob = await DB.prepare("SELECT api_keys_json FROM dmx_ai_report_jobs WHERE loai = 'morning_briefing' ORDER BY ngay_tao DESC LIMIT 1").first();
+  assert.equal(String(mbJob?.api_keys_json || "").includes("AIzaSyTenantAPrivatePersonalKey9999"), false);
+
+  // 5. Bridge admin_users update_permissions disabling cho_dung_web sends is_active: false to provision-owner
+  let provisionPayload = null;
+  globalThis.fetch = async (input, init = {}) => {
+    if (String(input).includes("/api/sync/provision-owner")) {
+      provisionPayload = JSON.parse(String(init.body || "{}"));
+      return Response.json({ ok: true });
+    }
+    return Response.json({ ok: true });
+  };
+  try {
+    const revRes = await callWorker(
+      new Request("https://worker.test/api/dmx/web-hub/bridge", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${env.DMX_SYNC_SECRET}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "admin_users",
+          tenant_id: "duongnt",
+          is_super_admin: true,
+          sub_action: "update_permissions",
+          user_id: userA.user_id,
+          cho_dung_web: false,
+        }),
+      })
+    );
+    assert.equal(revRes.status, 200);
+    assert.equal(provisionPayload?.is_active, false, "Revoking cho_dung_web must deactivate Web 275 owner account");
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
+
+
 
 

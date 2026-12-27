@@ -119,7 +119,12 @@ export async function onRequestGet(context) {
         Authorization: `Bearer ${secret}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ action: 'ai_report_status', job_id: jobId }),
+      body: JSON.stringify({
+        action: 'ai_report_status',
+        job_id: jobId,
+        tenant_id: tenantId,
+        is_super_admin: isSuper,
+      }),
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {

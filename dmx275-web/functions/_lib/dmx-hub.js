@@ -2231,16 +2231,17 @@ async function resolveGeminiApiKeys(env, caiDat, ownerUserId = '') {
   pushKey(caiDat?.geminiApiKey3);
   pushKey(env?.GEMINI_API_KEY);
 
-  // Luôn nạp thêm các Key dự phòng từ siêu thị khác cùng tài khoản / Admin trong D1 để tự xoay vòng khi gặp HTTP 429
-  if (out.length < 4 && env?.DB) {
+  // Chỉ nạp thêm các Key dự phòng từ các siêu thị thuộc CHÍNH tài khoản chủ sở hữu (không lấy chéo key cụm khác)
+  const cleanOwnerId = String(ownerUserId || '').trim();
+  if (out.length < 4 && cleanOwnerId && env?.DB) {
     try {
       const { results } = await env.DB.prepare(
         `SELECT cai_dat FROM dmx_sieu_thi
-         WHERE cai_dat LIKE '%geminiApiKey%'
-         ORDER BY CASE WHEN nguoi_dung_id = ? THEN 0 ELSE 1 END ASC, ngay_cap_nhat DESC
-         LIMIT 6`
+         WHERE nguoi_dung_id = ?
+         ORDER BY ngay_cap_nhat DESC
+         LIMIT 5`
       )
-        .bind(String(ownerUserId || ''))
+        .bind(cleanOwnerId)
         .all();
       for (const row of results || []) {
         const cd = safeJsonParse(row?.cai_dat, {}) || {};
@@ -2485,8 +2486,9 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
     };
   }
 
-  const reqM = String(requestedModel || '').trim();
-  const savedM = String(caiDat.geminiModel || '').trim();
+  const isSafeModelName = (m) => /^[a-z0-9._-]{3,80}$/i.test(String(m || '').trim());
+  const reqM = isSafeModelName(requestedModel) ? String(requestedModel).trim() : '';
+  const savedM = isSafeModelName(caiDat.geminiModel) ? String(caiDat.geminiModel).trim() : '';
   const baseModels = [
     'gemini-3.6-flash',
     'gemini-3.5-flash-lite',
@@ -2500,7 +2502,7 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
   ];
   const initialModels = [];
   for (const m of [reqM && reqM !== 'auto' ? reqM : '', savedM && !/2\.5|2\.0|1\.5/i.test(savedM) ? savedM : '', ...baseModels]) {
-    if (m && !initialModels.includes(m)) initialModels.push(m);
+    if (m && isSafeModelName(m) && !initialModels.includes(m)) initialModels.push(m);
   }
 
   let lastErr = 'Không đọc được kết quả JSON từ ảnh.';
@@ -2512,7 +2514,7 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
 
     for (let qi = 0; qi < queue.length; qi++) {
       const model = queue[qi];
-      if (!model || tried.has(model)) continue;
+      if (!model || !isSafeModelName(model) || tried.has(model)) continue;
       tried.add(model);
 
       const isGemini3 = /^gemini-3/i.test(model);
@@ -2524,10 +2526,13 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
       };
       try {
         let res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
           {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': key,
+            },
             body: JSON.stringify({
               contents: [
                 {
@@ -2545,10 +2550,13 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
         if (res.status === 400 && genCfg.thinkingConfig) {
           const { thinkingConfig, ...plainCfg } = genCfg;
           res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
             {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': key,
+              },
               body: JSON.stringify({
                 contents: [
                   {
@@ -2577,7 +2585,7 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
             discovered = true;
             const liveModels = await discoverLiveGeminiFlashModels(key);
             for (const lm of liveModels) {
-              if (!tried.has(lm) && !queue.includes(lm)) queue.push(lm);
+              if (isSafeModelName(lm) && !tried.has(lm) && !queue.includes(lm)) queue.push(lm);
             }
           }
           continue;
@@ -2593,16 +2601,14 @@ export async function scanSingleImageWithGemini(env, user, { store_id, che_do = 
     }
   }
   if (sawQuota429) {
-    // IP dùng chung của Cloudflare Pages thường bị Google giới hạn 429; trả cấu hình để trình duyệt gọi trực tiếp từ IP máy người dùng (giống hệt App iOS)
     return {
-      data: {
-        ok: false,
-        fallback_direct: true,
-        keys: keys.slice(0, 3),
-        models: initialModels,
-        prompt: buildWebOcrPrompt(che_do),
-        message: `IP máy chủ Cloudflare bị giới hạn (429), đang chuyển sang quét trực tiếp từ máy bạn...`,
-      },
+      error: jsonResponse(
+        {
+          error:
+            'Gemini API đang chạm giới hạn tần suất (HTTP 429). Vui lòng thử lại sau ít phút hoặc dùng chế độ quét ảnh nền qua VPS.',
+        },
+        429
+      ),
     };
   }
   return { error: jsonResponse({ error: `Quét ảnh OCR thất bại: ${lastErr}` }, 502) };

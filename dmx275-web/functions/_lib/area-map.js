@@ -1212,7 +1212,13 @@ export async function resolveMapLink(rawText, fetchImpl = fetch) {
 
       const loc = res.headers?.get?.('location') || '';
       if (loc) {
-        const nextUrl = new URL(loc, currentUrl).toString();
+        let nextParsed;
+        try {
+          nextParsed = new URL(loc, currentUrl);
+        } catch {
+          break;
+        }
+        const nextUrl = nextParsed.toString();
         const coordsFromLoc = parseDirectCoords(nextUrl);
         if (coordsFromLoc) {
           return {
@@ -1221,6 +1227,9 @@ export async function resolveMapLink(rawText, fetchImpl = fetch) {
             name: extractPlaceNameFromMapUrl(nextUrl),
             resolved_url: nextUrl,
           };
+        }
+        if (nextParsed.protocol !== 'https:' || !isMapShortOrShareUrl(nextUrl)) {
+          break;
         }
         currentUrl = nextUrl;
         continue;

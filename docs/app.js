@@ -5,13 +5,15 @@
 const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyIVu3UNuqG72zJvF0Pt8RaobieaWNnyXQCGifFXPK5c5A0kjzHB9OL49LKkAAzjG4J_w/exec';
 
 function getScriptUrl() {
-  const params = new URLSearchParams(window.location.search);
-  const fromQuery = (params.get('api') || '').trim();
-  if (fromQuery.startsWith('https://script.google.com/')) {
-    localStorage.setItem('dmx_checkin_api_url', fromQuery);
-    return fromQuery;
-  }
-  return localStorage.getItem('dmx_checkin_api_url') || DEFAULT_SCRIPT_URL;
+  return DEFAULT_SCRIPT_URL;
+}
+
+function safeHttpUrl(raw) {
+  try {
+    const u = new URL(String(raw || '').trim());
+    if (u.protocol === 'https:' || u.protocol === 'http:') return u.toString();
+  } catch {}
+  return '';
 }
 
 const state = {
@@ -120,10 +122,14 @@ document.querySelectorAll('#historyFilter .seg-mini-btn').forEach((btn) => {
   });
 });
 
-function showAlert(msg, type = 'ok') {
+function showAlert(msg, type = 'ok', { isHtml = false } = {}) {
   const box = el('alertBox');
   box.className = 'alert-box ' + type;
-  box.innerHTML = msg;
+  if (isHtml) {
+    box.innerHTML = msg;
+  } else {
+    box.textContent = String(msg || '');
+  }
   box.classList.remove('hidden');
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -305,7 +311,7 @@ function renderStaffSchedule(autoPickRoute = false) {
         (dongHanh.length ? `<div class="schedule-detail">👥 Đi cùng: ${escapeHtml(dongHanh.join(', '))}</div>` : '') +
         stepsHtml +
         `<div class="schedule-actions">` +
-          (tuyenObj.googleMapsUrl ? `<a class="schedule-btn-map" href="${escapeAttr(tuyenObj.googleMapsUrl)}" target="_blank" rel="noopener">🗺️ Dẫn đường GG Maps ↗</a>` : '') +
+          (safeHttpUrl(tuyenObj.googleMapsUrl) ? `<a class="schedule-btn-map" href="${escapeAttr(safeHttpUrl(tuyenObj.googleMapsUrl))}" target="_blank" rel="noopener">🗺️ Dẫn đường GG Maps ↗</a>` : '') +
           `<button type="button" class="schedule-btn-pick" data-pick-route="${escapeAttr(shortRoute)}" data-pick-stop="${escapeAttr(firstStopName)}">📍 Chọn ${escapeHtml(shortRoute)} check-in</button>` +
         `</div>` +
       `</div>`;
@@ -607,12 +613,16 @@ el('btnSubmit').addEventListener('click', async () => {
       throw new Error((kq && kq.error) || 'Không nhận được xác nhận từ Google Sheet');
     }
 
+    const safeDrive = safeHttpUrl(kq.linkDrive);
+    const safeMaps = safeHttpUrl(kq.linkMaps);
     showAlert(
-      `✅ <strong>Check-in thành công (#${kq.stt}) lúc ${kq.thoiGian}!</strong><br />` +
-      `Đã lưu ảnh lên Google Drive và ghi dòng ${kq.rowNumber} trên tab <strong>BC-Phát tờ rơi</strong>.<br />` +
-      `<a href="${kq.linkDrive}" target="_blank" rel="noopener">🖼️ Xem ảnh trên Drive ↗</a> &nbsp;|&nbsp; ` +
-      `<a href="${kq.linkMaps}" target="_blank" rel="noopener">🗺️ Mở Google Maps ↗</a>`,
-      'ok'
+      `✅ <strong>Check-in thành công (#${escapeHtml(kq.stt)}) lúc ${escapeHtml(kq.thoiGian)}!</strong><br />` +
+      `Đã lưu ảnh lên Google Drive và ghi dòng ${escapeHtml(kq.rowNumber)} trên tab <strong>BC-Phát tờ rơi</strong>.<br />` +
+      (safeDrive ? `<a href="${escapeAttr(safeDrive)}" target="_blank" rel="noopener">🖼️ Xem ảnh trên Drive ↗</a>` : '') +
+      (safeDrive && safeMaps ? ' &nbsp;|&nbsp; ' : '') +
+      (safeMaps ? `<a href="${escapeAttr(safeMaps)}" target="_blank" rel="noopener">🗺️ Mở Google Maps ↗</a>` : ''),
+      'ok',
+      { isHtml: true }
     );
 
     // Xóa ảnh & ghi chú để sẵn sàng check-in điểm tiếp theo (giữ lại tên nhân sự!)
@@ -653,28 +663,32 @@ function renderHistory() {
     const div = document.createElement('div');
     div.className = 'history-item';
 
+    const safeThumb = safeHttpUrl(item.linkAnh) || './icon-192.png';
+    const safeItemDrive = safeHttpUrl(item.linkDrive);
+    const safeItemMaps = safeHttpUrl(item.linkMaps);
+
     const img = document.createElement('img');
     img.className = 'history-thumb';
-    img.src = item.linkAnh || './icon-192.png';
+    img.src = safeThumb;
     img.alt = item.hoTen || 'Ảnh check-in';
     img.loading = 'lazy';
     img.addEventListener('click', () => {
       el('modalTitle').textContent = `${item.hoTen} • ${item.thoiGian}`;
-      el('modalImg').src = item.linkAnh || '';
-      el('modalDriveLink').href = item.linkDrive || '#';
+      el('modalImg').src = safeThumb;
+      el('modalDriveLink').href = safeItemDrive || '#';
       el('imgModal').classList.remove('hidden');
     });
 
     const body = document.createElement('div');
     body.className = 'history-body';
     body.innerHTML =
-      `<div class="history-name">#${item.stt} ${escapeHtml(item.hoTen)} <span style="color:#0b4f9e">(${escapeHtml(item.nhom)})</span></div>` +
+      `<div class="history-name">#${escapeHtml(item.stt)} ${escapeHtml(item.hoTen)} <span style="color:#0b4f9e">(${escapeHtml(item.nhom)})</span></div>` +
       `<div class="history-meta">🕒 ${escapeHtml(item.thoiGian)} • 🛣️ ${escapeHtml(item.tuyen)}</div>` +
       `<div>📍 ${escapeHtml(item.diaDiem || item.toaDo)}</div>` +
       (item.ghiChu ? `<div class="history-meta">💬 ${escapeHtml(item.ghiChu)}</div>` : '') +
       `<div class="history-links">` +
-      (item.linkMaps ? `<a href="${escapeAttr(item.linkMaps)}" target="_blank" rel="noopener">🗺️ Google Maps ↗</a>` : '') +
-      (item.linkDrive ? `<a href="${escapeAttr(item.linkDrive)}" target="_blank" rel="noopener">🖼️ Ảnh Drive ↗</a>` : '') +
+      (safeItemMaps ? `<a href="${escapeAttr(safeItemMaps)}" target="_blank" rel="noopener">🗺️ Google Maps ↗</a>` : '') +
+      (safeItemDrive ? `<a href="${escapeAttr(safeItemDrive)}" target="_blank" rel="noopener">🖼️ Ảnh Drive ↗</a>` : '') +
       `</div>`;
 
     div.appendChild(img);

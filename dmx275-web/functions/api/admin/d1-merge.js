@@ -1,4 +1,4 @@
-import { DEFAULT_DMX_WORKER_URL, SUPER_ADMIN_USERNAME, jsonResponse, requireAdmin } from '../../_lib/auth.js';
+import { DEFAULT_DMX_WORKER_URL, SUPER_ADMIN_USERNAME, isSuperAdminUser, jsonResponse, requireAdmin } from '../../_lib/auth.js';
 import { ensureUnifiedHubSchema } from '../../_lib/dmx-hub.js';
 
 const WEB275_TABLES = [
@@ -30,6 +30,9 @@ export async function onRequestGet(context) {
   const { request, env } = context;
   const auth = await requireAdmin(request, env);
   if (auth.error) return auth.error;
+  if (!isSuperAdminUser(auth.user)) {
+    return jsonResponse({ error: 'Chỉ Quản trị tối cao mới có quyền xem trạng thái hợp nhất D1.' }, 403);
+  }
 
   await ensureUnifiedHubSchema(env);
   const [dmxOwners, dmxStores, dmxDays, webUsers, webPosts, webCheckins] = await Promise.all([
@@ -64,6 +67,9 @@ export async function onRequestPost(context) {
   const { request, env } = context;
   const auth = await requireAdmin(request, env);
   if (auth.error) return auth.error;
+  if (!isSuperAdminUser(auth.user)) {
+    return jsonResponse({ error: 'Chỉ Quản trị tối cao mới có quyền xuất/hợp nhất dữ liệu D1.' }, 403);
+  }
 
   const body = await request.json().catch(() => ({}));
   const mode = String(body?.mode || 'push_to_worker').trim();

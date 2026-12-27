@@ -1185,9 +1185,9 @@ private fun buildAreaSlippyMapHtml(
             var centerLng = $focusLng;
             var radiusMeters = $radiusMeters;
             var zoom = radiusMeters <= 1000 ? 15 : (radiusMeters <= 2500 ? 14 : 13);
-            var centers = $centersArr;
-            var pois = $poisArr;
-            var cis = $ciArr;
+            var centers = ${centersArr.toString().replace("</", "<\\/")};
+            var pois = ${poisArr.toString().replace("</", "<\\/")};
+            var cis = ${ciArr.toString().replace("</", "<\\/")};
             var mapEl = document.getElementById('map');
             var popup = document.getElementById('popup');
 
@@ -1211,7 +1211,11 @@ private fun buildAreaSlippyMapHtml(
             }
             function showInfo(title, sub, borderColor) {
               popup.style.borderLeftColor = borderColor || '#1659E8';
-              popup.innerHTML = '<b>' + title + '</b>' + sub;
+              popup.textContent = '';
+              var b = document.createElement('b');
+              b.textContent = String(title || '');
+              popup.appendChild(b);
+              popup.appendChild(document.createTextNode(String(sub || '')));
             }
             function render() {
               var w = mapEl.clientWidth || window.innerWidth;

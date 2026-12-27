@@ -30,15 +30,26 @@ export async function onRequestPost(context) {
   const stepQuery = String(url.searchParams.get('step') || '').trim().toLowerCase();
   const ct = String(request.headers.get('Content-Type') || '').toLowerCase();
 
+  const isSuper = isSuperAdminUser(user);
+  const tenantId = isSuper ? 'duongnt' : String(user.tenant_id || user.username || 'dung').trim().toLowerCase();
+
   // Bước 2: Gửi nguyên binary ảnh gốc (không nén, giữ nguyên Content-Type gốc) lên R2 của Worker cho VPS tải về đọc
   if (stepQuery === 'upload' || ct.startsWith('image/')) {
     const jobId = String(url.searchParams.get('job_id') || '').trim();
     const idx = Math.max(0, Math.floor(Number(url.searchParams.get('idx') || 0) || 0));
     if (!jobId) return jsonResponse({ error: 'Thiếu job_id.' }, 400);
+    if (idx >= 25) return jsonResponse({ error: 'Vượt quá giới hạn tối đa 25 ảnh.' }, 400);
 
+    const contentLen = Number(request.headers.get('Content-Length') || 0);
+    if (contentLen > 10 * 1024 * 1024) {
+      return jsonResponse({ error: 'Ảnh vượt quá giới hạn 10MB.' }, 413);
+    }
     const bytes = await request.arrayBuffer();
     if (!bytes || bytes.byteLength === 0) {
       return jsonResponse({ error: 'Ảnh gốc bị trống.' }, 400);
+    }
+    if (bytes.byteLength > 10 * 1024 * 1024) {
+      return jsonResponse({ error: 'Ảnh vượt quá giới hạn 10MB.' }, 413);
     }
 
     const resp = await fetch(
@@ -48,6 +59,8 @@ export async function onRequestPost(context) {
         headers: {
           Authorization: `Bearer ${secret}`,
           'Content-Type': request.headers.get('Content-Type') || 'image/jpeg',
+          'X-DMX-Tenant': tenantId,
+          'X-DMX-Super': isSuper ? '1' : '0',
         },
         body: bytes,
       }
@@ -62,8 +75,6 @@ export async function onRequestPost(context) {
   // Bước 1 (create) & Bước 3 (submit)
   const body = await request.json().catch(() => ({}));
   const step = String(body?.step || stepQuery || '').trim().toLowerCase();
-  const isSuper = isSuperAdminUser(user);
-  const tenantId = isSuper ? 'duongnt' : String(user.tenant_id || user.username || 'dung').trim().toLowerCase();
 
   if (step === 'create') {
     const storeId = String(body?.store_id || '').trim();
@@ -138,6 +149,12 @@ export async function onRequestGet(context) {
   if (auth.error) return auth.error;
 
   const user = auth.user;
+  const isAdmin = user.role === 'admin' || isSuperAdminUser(user);
+  const isManager = user.role === 'manager';
+  if (!isAdmin && !isManager) {
+    return jsonResponse({ error: 'Bạn không có quyền xem trạng thái quét ảnh siêu thị.' }, 403);
+  }
+
   const { workerBase, secret } = getWorkerBridgeCfg(env);
   if (!workerBase || secret.length < 12) {
     return jsonResponse({ error: 'Chưa cấu hình cầu nối VPS Worker.' }, 503);

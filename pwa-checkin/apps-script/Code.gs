@@ -1288,24 +1288,31 @@ function doPost(e) {
     const toaDoText = coToaDo
       ? (lat.toFixed(6) + ", " + lng.toFixed(6) + (accuracy > 0 ? " (±" + Math.round(accuracy) + "m)" : ""))
       : "Theo link Maps";
+    const _safeCell = function(val) {
+      const s = String(val || "").trim();
+      return /^[=+\-@\t\r]/.test(s) ? ("'" + s) : s;
+    };
+    const safeLinkMapsInput = /^https?:\/\//i.test(String(linkMapsInput || "").trim())
+      ? String(linkMapsInput).trim()
+      : "";
     const mapsUrl = coToaDo
       ? ("https://www.google.com/maps?q=" + lat.toFixed(6) + "," + lng.toFixed(6))
-      : linkMapsInput;
+      : safeLinkMapsInput;
 
     const rowValues = [[
       stt,
       "'" + thoiGian,
       "'" + ngay,
-      nhom,
-      hoTen,
-      boPhan,
-      tuyen || "Chưa chọn tuyến",
-      diaDiem || "Tại vị trí GPS",
+      _safeCell(nhom),
+      _safeCell(hoTen),
+      _safeCell(boPhan),
+      _safeCell(tuyen || "Chưa chọn tuyến"),
+      _safeCell(diaDiem || "Tại vị trí GPS"),
       "'" + toaDoText,
-      mapsUrl,
+      _safeCell(mapsUrl),
       driveViewUrl,
       '=IMAGE("' + imageThumbUrl + '")',
-      ghiChu
+      _safeCell(ghiChu)
     ]];
 
     sh.getRange(nextRow, 1, 1, 13).setValues(rowValues);
