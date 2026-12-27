@@ -2047,15 +2047,14 @@ function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }
   let body = top.svg;
   let y = top.height;
 
-  // 6 cột: STT | Môn thi đua | Thực hiện / Target | Thừa / Thiếu | Hoàn thành | DK cuối tháng (hoặc Thừa/Thiếu LK ở Realtime)
-  const colW = [44, 290, 206, 128, 126, 150]; // sum = 944
+  // 6 cột chuẩn mẫu mới: STT | Môn thi đua | Thực hiện / Target | Hoàn thành | DK cuối tháng (hoặc Thừa/Thiếu LK) | Thừa / Thiếu
+  const colW = [44, 290, 206, 120, 134, 150]; // sum = 944
   const colX = [];
   let cx = PAD;
   for (const w of colW) {
     colX.push(cx);
     cx += w;
   }
-  const progressMaxW = colW[0] + colW[1] + colW[2];
   const headerH = 42;
   const groupH = 34;
 
@@ -2099,9 +2098,9 @@ function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }
     { txt: "STT", align: "middle", tx: colX[0] + colW[0] / 2 },
     { txt: "Môn thi đua", align: "start", tx: colX[1] + 10 },
     { txt: "Thực hiện / Target", align: "end", tx: colX[2] + colW[2] - 10 },
-    { txt: "Thừa / Thiếu", align: "end", tx: colX[3] + colW[3] - 12 },
-    { txt: "Hoàn thành", align: "middle", tx: colX[4] + colW[4] / 2 },
-    { txt: !realtime ? "DK cuối tháng" : "Thừa/Thiếu LK", align: "end", tx: colX[5] + colW[5] - 14 },
+    { txt: "Hoàn thành", align: "middle", tx: colX[3] + colW[3] / 2 },
+    { txt: !realtime ? "DK cuối tháng" : "Thừa/Thiếu LK", align: "middle", tx: colX[4] + colW[4] / 2 },
+    { txt: "Thừa / Thiếu", align: "middle", tx: colX[5] + colW[5] / 2 },
   ];
   for (const h of headers) {
     body += `<text x="${h.tx}" y="${y + 26}" text-anchor="${h.align}" font-size="13.5" font-weight="800" fill="#FFFFFF">${esc(h.txt)}</text>`;
@@ -2159,53 +2158,45 @@ function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }
       const subClr = d.conThieu <= 0.005 ? "#15803D" : "#B82E2E";
       body += `<text x="${col2Right}" y="${topY + 16}" text-anchor="end" font-size="11.2" font-weight="700" fill="${subClr}">${esc(subTxt)}</text>`;
 
-      // Cột 3: Thừa / Thiếu (pill xanh lá khi >=0, pill xanh đậm chữ vàng khi còn thiếu)
-      const diffOk = d.chenhLech >= -0.005;
-      const diffBg = diffOk ? "#DBFAE6" : "#0D3B7A";
-      const diffFg = diffOk ? "#127D3B" : "#FFD43B";
-      const diffW = colW[3] - 16;
-      const diffH = 28;
-      const diffX = colX[3] + 6;
-      const diffY = ry + (h - diffH) / 2;
-      body += `<rect x="${diffX}" y="${diffY}" width="${diffW}" height="${diffH}" rx="14" fill="${diffBg}"/>`;
-      body += `<text x="${diffX + diffW / 2}" y="${diffY + 19}" text-anchor="middle" font-size="13.2" font-weight="800" fill="${diffFg}">${esc(fmtSignedDiff(d.chenhLech))}</text>`;
+      // Cột 3: Hoàn thành (%)
+      body += `<text x="${colX[3] + colW[3] / 2}" y="${ry + h / 2 + 5}" text-anchor="middle" font-size="14" font-weight="800" fill="${stHT.fg}">${esc(fmtPct(d.pt))}</text>`;
 
-      // Cột 4: Hoàn thành (%)
-      body += `<text x="${colX[4] + colW[4] / 2}" y="${ry + h / 2 + 5}" text-anchor="middle" font-size="14" font-weight="800" fill="${stHT.fg}">${esc(fmtPct(d.pt))}</text>`;
-
-      // Cột 5: Pill DK cuối tháng (Lũy kế) hoặc Thừa/Thiếu LK sau cộng Realtime (Realtime)
-      const pillW = colW[5] - 20;
-      const pillH = 28;
-      const pillX = colX[5] + 8;
-      const pillY = ry + (h - pillH) / 2;
+      // Cột 4: DK cuối tháng (Lũy kế) hoặc Thừa/Thiếu LK (Realtime) — chữ sạch thoáng như mẫu mới
+      const col4Mid = colX[4] + colW[4] / 2;
       if (realtime) {
         if (d.lkThuaThieuSauRT !== null && d.lkThuaThieuSauRT !== undefined) {
           const vLK = num(d.lkThuaThieuSauRT);
           const okLK = vLK >= -0.005;
-          const lkFill = okLK ? "#DBFAE6" : "#0D3B7A";
-          const lkFg = okLK ? "#127D3B" : "#FFD43B";
-          body += `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="14" fill="${lkFill}"/>`;
+          const lkFg = okLK ? "#127D3B" : "#BA1C1C";
           if (okLK) {
-            body += `<text x="${pillX + pillW - 24}" y="${pillY + 19}" text-anchor="end" font-size="13.5" font-weight="800" fill="${lkFg}">${esc(`+${fmtNum(Math.max(0, vLK))}`)}</text>`;
-            body += drawSvgCheck(pillX + pillW - 19, pillY + 8.5, 11, lkFg);
+            body += `<text x="${col4Mid - 6}" y="${ry + h / 2 + 5}" text-anchor="middle" font-size="13.8" font-weight="800" fill="${lkFg}">${esc(`+${fmtNum(Math.max(0, vLK))}`)}</text>`;
+            body += drawSvgCheck(col4Mid + 28, ry + h / 2 - 5, 11, lkFg);
           } else {
-            body += `<text x="${pillX + pillW / 2}" y="${pillY + 19}" text-anchor="middle" font-size="13.5" font-weight="800" fill="${lkFg}">${esc(`-${fmtNum(Math.abs(vLK))}`)}</text>`;
+            body += `<text x="${col4Mid}" y="${ry + h / 2 + 5}" text-anchor="middle" font-size="13.8" font-weight="800" fill="${lkFg}">${esc(`-${fmtNum(Math.abs(vLK))}`)}</text>`;
           }
         } else {
-          body += `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="14" fill="#E2E8F0"/>`;
-          body += `<text x="${pillX + pillW / 2}" y="${pillY + 19}" text-anchor="middle" font-size="13.5" font-weight="700" fill="#64748B">—</text>`;
+          body += `<text x="${col4Mid}" y="${ry + h / 2 + 5}" text-anchor="middle" font-size="13.5" font-weight="700" fill="#64748B">—</text>`;
         }
       } else {
         const dkRounded = `${Math.round(d.ptDuKien)}%`;
         if (d.daHoanThanhDuBao) {
-          body += `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="14" fill="#DBFAE6"/>`;
-          body += `<text x="${pillX + pillW - 24}" y="${pillY + 19}" text-anchor="end" font-size="14" font-weight="800" fill="#127D3B">${esc(dkRounded)}</text>`;
-          body += drawSvgCheck(pillX + pillW - 19, pillY + 8.5, 11, "#127D3B");
+          body += `<text x="${col4Mid - 6}" y="${ry + h / 2 + 5}" text-anchor="middle" font-size="14" font-weight="800" fill="#127D3B">${esc(dkRounded)}</text>`;
+          body += drawSvgCheck(col4Mid + 22, ry + h / 2 - 5, 11, "#127D3B");
         } else {
-          body += `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="14" fill="#FEE2E2"/>`;
-          body += `<text x="${pillX + pillW / 2}" y="${pillY + 19}" text-anchor="middle" font-size="14" font-weight="800" fill="${stDK.fg}">${esc(dkRounded)}</text>`;
+          body += `<text x="${col4Mid}" y="${ry + h / 2 + 5}" text-anchor="middle" font-size="14" font-weight="800" fill="${stDK.fg}">${esc(dkRounded)}</text>`;
         }
       }
+
+      // Cột 5: Pill Thừa / Thiếu (xanh lá khi đạt, xanh navy đậm chữ vàng khi còn thiếu)
+      const diffOk = d.chenhLech >= -0.005;
+      const diffBg = diffOk ? "#DBFAE6" : "#0D3B7A";
+      const diffFg = diffOk ? "#127D3B" : "#FFD43B";
+      const diffW = colW[5] - 20;
+      const diffH = 28;
+      const diffX = colX[5] + 10;
+      const diffY = ry + (h - diffH) / 2;
+      body += `<rect x="${diffX}" y="${diffY}" width="${diffW}" height="${diffH}" rx="14" fill="${diffBg}"/>`;
+      body += `<text x="${diffX + diffW / 2}" y="${diffY + 19}" text-anchor="middle" font-size="13.2" font-weight="800" fill="${diffFg}">${esc(fmtSignedDiff(d.chenhLech))}</text>`;
 
       // Vạch ngăn mảnh giữa các dòng
       body += `<line x1="${PAD}" y1="${ry + h - 0.5}" x2="${PAD + CW}" y2="${ry + h - 0.5}" stroke="#E2E8F0" stroke-width="1"/>`;
