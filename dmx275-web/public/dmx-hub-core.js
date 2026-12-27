@@ -706,6 +706,19 @@
       val,
     }));
 
+    const tokenizeSubjectWords = (s) =>
+      String(s || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[đĐ]/g, 'D')
+        .toUpperCase()
+        .replace(/^T\s*\d{1,2}\s*[-–—−]+\s*/, '')
+        .replace(/[^A-Z0-9]+/g, ' ')
+        .trim()
+        .split(' ')
+        .filter((w) => w.length >= 2);
+    const BRAND_QUALIFIERS = new Set(['SAMSUNG', 'TCL', 'OPPO', 'VIVO', 'REALME', 'HOME', 'CREDIT', 'NCC', 'ANDROID', 'APPLE', 'IPHONE', 'IPAD', 'MACBOOK']);
+
     const findMapForMon = (mon) => {
       const goc = String(mon.tenNganhHangGoc || mon.tenNganhHang || '').trim();
       const ten = String(mon.tenNganhHang || goc).trim();
@@ -733,6 +746,30 @@
           if (ck.length >= 6 && (ek.includes(ck) || ck.includes(ek))) {
             return e.val;
           }
+        }
+      }
+      // 3. Khớp tập con từ khóa cho tên rút gọn / thiếu 1 vế (vd: "TU LANH TU MAT" <-> "T12 - Tủ lạnh, Tủ đông, Tủ mát")
+      const targetTokens = new Set(tokenizeSubjectWords(ten || goc));
+      if (targetTokens.size >= 2) {
+        const hits = [];
+        for (const e of bangEntries) {
+          const candTokens = new Set(tokenizeSubjectWords(e.rawK));
+          if (candTokens.size < 2) continue;
+          const brandConflict = [...BRAND_QUALIFIERS].some((b) => candTokens.has(b) !== targetTokens.has(b));
+          if (brandConflict) continue;
+          const candInTarget = candTokens.size >= 3 && [...candTokens].every((t) => targetTokens.has(t));
+          const targetInCand = targetTokens.size >= 3 && [...targetTokens].every((t) => candTokens.has(t));
+          const shared = [...candTokens].filter((t) => targetTokens.has(t)).length;
+          const union = new Set([...candTokens, ...targetTokens]).size;
+          const jaccard = union > 0 ? shared / union : 0;
+          if (candInTarget || targetInCand || (shared >= 2 && jaccard >= 0.45)) {
+            hits.push({ val: e.val, score: (candInTarget || targetInCand ? 10 : 0) + shared + jaccard });
+          }
+        }
+        if (hits.length === 1) return hits[0].val;
+        if (hits.length > 1) {
+          hits.sort((a, b) => b.score - a.score);
+          if (hits[0].score > hits[1].score + 0.01) return hits[0].val;
         }
       }
       return null;
@@ -948,6 +985,42 @@
           }
         }
         if (mapMon) break;
+      }
+    }
+    if (!mapMon) {
+      const tok = (s) =>
+        String(s || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[đĐ]/g, 'D')
+          .toUpperCase()
+          .replace(/^T\s*\d{1,2}\s*[-–—−]+\s*/, '')
+          .replace(/[^A-Z0-9]+/g, ' ')
+          .trim()
+          .split(' ')
+          .filter((w) => w.length >= 2);
+      const BRAND_Q = new Set(['SAMSUNG', 'TCL', 'OPPO', 'VIVO', 'REALME', 'HOME', 'CREDIT', 'NCC', 'ANDROID', 'APPLE', 'IPHONE', 'IPAD', 'MACBOOK']);
+      const targetTokens = new Set(tok(ten || goc));
+      if (targetTokens.size >= 2) {
+        const hits = [];
+        for (const e of bangEntries) {
+          const candTokens = new Set(tok(e.rawK));
+          if (candTokens.size < 2) continue;
+          if ([...BRAND_Q].some((b) => candTokens.has(b) !== targetTokens.has(b))) continue;
+          const candInTarget = candTokens.size >= 3 && [...candTokens].every((t) => targetTokens.has(t));
+          const targetInCand = targetTokens.size >= 3 && [...targetTokens].every((t) => candTokens.has(t));
+          const shared = [...candTokens].filter((t) => targetTokens.has(t)).length;
+          const union = new Set([...candTokens, ...targetTokens]).size;
+          const jaccard = union > 0 ? shared / union : 0;
+          if (candInTarget || targetInCand || (shared >= 2 && jaccard >= 0.45)) {
+            hits.push({ val: e.val, score: (candInTarget || targetInCand ? 10 : 0) + shared + jaccard });
+          }
+        }
+        if (hits.length === 1) mapMon = hits[0].val;
+        else if (hits.length > 1) {
+          hits.sort((a, b) => b.score - a.score);
+          if (hits[0].score > hits[1].score + 0.01) mapMon = hits[0].val;
+        }
       }
     }
 

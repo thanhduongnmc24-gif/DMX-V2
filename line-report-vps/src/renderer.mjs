@@ -264,26 +264,32 @@ function resolveBangThiDuaMon(bangThiDuaTheoKhoa, bangThiDuaNormEntries, exactMa
     );
     if (candidates.length === 1) return candidates[0][1];
   }
-  // Fallback: token-subset matching cho các tên môn bị rút gọn trong ma trận NV
-  // (VD: "TU LANH TU MAT" <-> "T12 - Tủ lạnh, Tủ đông, Tủ mát")
-  // Chỉ khớp khi khóa ma trận rút gọn có >= 3 từ phân biệt và là tập con của tên môn đầy đủ (tránh "Điện tử" khớp nhầm "DIEN TU SAMSUNG")
+  // Fallback: token-subset & multi-item overlap matching cho các tên môn bị rút gọn/đổi thứ tự trong ma trận NV
+  // (VD: "TU LANH TU MAT" <-> "T12 - Tủ lạnh, Tủ đông, Tủ mát", hoặc "TU LANH TU DONG" <-> "TU LANH TU MAT")
+  const BRAND_QUALIFIERS = new Set(["SAMSUNG", "TCL", "OPPO", "VIVO", "REALME", "HOME", "CREDIT", "NCC", "ANDROID", "APPLE", "IPHONE", "IPAD", "MACBOOK"]);
   const targetTokens = new Set(tokenizeSubjectWords(ten || tenGoc));
-  if (targetTokens.size >= 3) {
+  if (targetTokens.size >= 2) {
     const subsetMatches = [];
     for (const [ck, val, rawKey] of bangThiDuaNormEntries) {
       if (exactMatchedKeys.has(ck)) continue;
       const candTokens = new Set(tokenizeSubjectWords(rawKey || ck));
-      if (candTokens.size < 3) continue;
-      const candInTarget = [...candTokens].every((t) => targetTokens.has(t));
-      const targetInCand = [...targetTokens].every((t) => candTokens.has(t));
-      if (candInTarget || targetInCand) {
-        subsetMatches.push({ ck, val, overlap: Math.min(candTokens.size, targetTokens.size) });
+      if (candTokens.size < 2) continue;
+      // Không khớp nếu một bên có nhãn thương hiệu đặc thù mà bên kia không có (tránh "Điện tử" khớp "DIEN TU SAMSUNG")
+      const brandConflict = [...BRAND_QUALIFIERS].some((b) => candTokens.has(b) !== targetTokens.has(b));
+      if (brandConflict) continue;
+      const candInTarget = candTokens.size >= 3 && [...candTokens].every((t) => targetTokens.has(t));
+      const targetInCand = targetTokens.size >= 3 && [...targetTokens].every((t) => candTokens.has(t));
+      const shared = [...candTokens].filter((t) => targetTokens.has(t)).length;
+      const union = new Set([...candTokens, ...targetTokens]).size;
+      const jaccard = union > 0 ? shared / union : 0;
+      if (candInTarget || targetInCand || (shared >= 2 && jaccard >= 0.45)) {
+        subsetMatches.push({ ck, val, score: (candInTarget || targetInCand ? 10 : 0) + shared + jaccard });
       }
     }
     if (subsetMatches.length === 1) return subsetMatches[0].val;
     if (subsetMatches.length > 1) {
-      subsetMatches.sort((a, b) => b.overlap - a.overlap);
-      if (subsetMatches[0].overlap > subsetMatches[1].overlap) return subsetMatches[0].val;
+      subsetMatches.sort((a, b) => b.score - a.score);
+      if (subsetMatches[0].score > subsetMatches[1].score + 0.01) return subsetMatches[0].val;
     }
   }
   return {};
