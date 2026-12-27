@@ -14102,6 +14102,10 @@ async function handleDmxFeedbackApi(request, env, url, user) {
 
 const appReleaseTableReadyDbs = new WeakSet();
 const MAX_APP_RELEASE_IPA_BYTES = 100 * 1024 * 1024;
+const DEFAULT_APP_RELEASE_GITHUB_REPO = "thanhduongnmc24-gif/DMX-V2";
+const GITHUB_RELEASE_SYNC_TTL_MS = 10 * 60 * 1000;
+const GITHUB_RELEASE_REFRESH_MIN_MS = 30 * 1000;
+let lastGithubReleaseSyncAt = 0;
 
 async function ensureAppReleaseTable(db) {
   if (!db || appReleaseTableReadyDbs.has(db)) return;
@@ -14213,6 +14217,35 @@ async function handleAppReleaseUpload(request, env, url) {
   const db = getDb(env);
   await ensureAppReleaseTable(db);
 
+  const saved = await saveAppReleaseToR2AndD1({
+    env,
+    db,
+    platform,
+    appVersion,
+    buildNumber,
+    tagName,
+    releaseNotes,
+    releaseUrl,
+    safeFilename,
+    ipaBytes,
+  });
+  lastGithubReleaseSyncAt = Date.now();
+
+  return jsonResponse({ ok: true, ...saved }, 201);
+}
+
+async function saveAppReleaseToR2AndD1({
+  env,
+  db,
+  platform,
+  appVersion,
+  buildNumber,
+  tagName,
+  releaseNotes,
+  releaseUrl,
+  safeFilename,
+  ipaBytes,
+}) {
   const prevRow = await db
     .prepare("SELECT ipa_r2_key FROM dmx_app_release WHERE platform = ? LIMIT 1")
     .bind(platform)
@@ -14290,21 +14323,104 @@ async function handleAppReleaseUpload(request, env, url) {
     deletedOldKeys.push(oldKey);
   }
 
-  return jsonResponse(
-    {
-      ok: true,
-      platform,
-      app_version: appVersion,
-      build_number: buildNumber,
-      tag_name: tagName,
-      ipa_r2_key: newKey,
-      ipa_filename: safeFilename,
-      ipa_size_bytes: ipaBytes.byteLength,
-      deleted_old_keys: deletedOldKeys,
-      released_at: isoNow,
-    },
-    201
-  );
+  return {
+    platform,
+    app_version: appVersion,
+    build_number: buildNumber,
+    tag_name: tagName,
+    release_notes: releaseNotes,
+    ipa_r2_key: newKey,
+    ipa_filename: safeFilename,
+    ipa_size_bytes: ipaBytes.byteLength,
+    release_url: releaseUrl,
+    deleted_old_keys: deletedOldKeys,
+    released_at: isoNow,
+  };
+}
+
+function parseGithubBuildNumber(rel) {
+  const hay = `${rel?.name || ""}\n${rel?.body || ""}`;
+  const m = hay.match(/\bbuild\s*#?\s*(\d{2,6})\b/i);
+  if (m) return Number.parseInt(m[1], 10) || 0;
+  const tagNums = String(rel?.tag_name || "").match(/(\d+)/g);
+  if (tagNums && tagNums.length >= 3) {
+    return (Number.parseInt(tagNums[0], 10) || 0) * 10000 +
+      (Number.parseInt(tagNums[1], 10) || 0) * 100 +
+      (Number.parseInt(tagNums[2], 10) || 0);
+  }
+  return 0;
+}
+
+async function syncLatestIosReleaseFromGitHub(env, db, currentRow, { forceRefresh = false } = {}) {
+  const repo = String(env.APP_RELEASE_GITHUB_REPO || DEFAULT_APP_RELEASE_GITHUB_REPO).trim();
+  if (!repo || !env.R2_IMAGES) return currentRow;
+
+  const now = Date.now();
+  const minInterval = forceRefresh ? GITHUB_RELEASE_REFRESH_MIN_MS : GITHUB_RELEASE_SYNC_TTL_MS;
+  if (currentRow && currentRow.ipa_r2_key && now - lastGithubReleaseSyncAt < minInterval) {
+    return currentRow;
+  }
+  lastGithubReleaseSyncAt = now;
+
+  try {
+    const headers = {
+      "User-Agent": "DMX-Line-Bot-Worker/1.0",
+      Accept: "application/vnd.github+json",
+    };
+    const ghToken = String(env.GITHUB_TOKEN || "").trim();
+    if (ghToken) headers.Authorization = `Bearer ${ghToken}`;
+
+    const relResp = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers });
+    if (!relResp.ok) return currentRow;
+    const rel = await relResp.json();
+    const assets = Array.isArray(rel?.assets) ? rel.assets : [];
+    const ipaAsset = assets.find((a) => String(a?.name || "").toLowerCase().endsWith(".ipa") && a?.browser_download_url);
+    if (!ipaAsset) return currentRow;
+
+    const tagName = String(rel.tag_name || "").trim().slice(0, 60);
+    const appVersion = tagName.replace(/^v/i, "").trim().slice(0, 40) || "0.0.0";
+    const buildNumber = parseGithubBuildNumber(rel);
+    if (buildNumber <= 0) return currentRow;
+
+    const currentBuild = Number(currentRow?.build_number || 0);
+    if (currentRow?.ipa_r2_key && currentBuild >= buildNumber) {
+      return currentRow;
+    }
+
+    const ipaResp = await fetch(String(ipaAsset.browser_download_url), {
+      headers: { "User-Agent": "DMX-Line-Bot-Worker/1.0" },
+      redirect: "follow",
+    });
+    if (!ipaResp.ok) return currentRow;
+    const ipaBytes = new Uint8Array(await ipaResp.arrayBuffer());
+    if (
+      ipaBytes.byteLength < 100 ||
+      ipaBytes.byteLength > MAX_APP_RELEASE_IPA_BYTES ||
+      !(ipaBytes[0] === 0x50 && ipaBytes[1] === 0x4b && ipaBytes[2] === 0x03 && ipaBytes[3] === 0x04)
+    ) {
+      return currentRow;
+    }
+
+    const safeFilename = `TongHopDMX-${tagName || `b${buildNumber}`}.ipa`.replace(/[^A-Za-z0-9._-]/g, "_");
+    const rawBody = String(rel.body || "").trim();
+    const firstLine = rawBody.split(/\r?\n/).map((s) => s.trim()).find(Boolean) || String(rel.name || "").trim();
+    const saved = await saveAppReleaseToR2AndD1({
+      env,
+      db,
+      platform: "ios",
+      appVersion,
+      buildNumber,
+      tagName,
+      releaseNotes: firstLine.slice(0, 500),
+      releaseUrl: String(rel.html_url || "").slice(0, 400),
+      safeFilename,
+      ipaBytes,
+    });
+    return saved;
+  } catch (err) {
+    console.warn("syncLatestIosReleaseFromGitHub failed:", err?.message || err);
+    return currentRow;
+  }
 }
 
 async function handleAppReleaseLatest(request, env, url) {
@@ -14315,7 +14431,7 @@ async function handleAppReleaseLatest(request, env, url) {
     .toLowerCase()
     .replace(/[^a-z0-9_-]/g, "") || "ios";
 
-  const row = await db
+  let row = await db
     .prepare(
       `SELECT platform, app_version, build_number, tag_name, release_notes, ipa_r2_key, ipa_filename, ipa_size_bytes, release_url, released_at
        FROM dmx_app_release
@@ -14324,6 +14440,12 @@ async function handleAppReleaseLatest(request, env, url) {
     )
     .bind(platform)
     .first();
+
+  const isTestHost = url.hostname.endsWith(".test") || url.hostname.endsWith(".example");
+  const forceRefresh = url.searchParams.get("refresh") === "1";
+  if (platform === "ios" && !isTestHost && env.DISABLE_GITHUB_RELEASE_SYNC !== "1") {
+    row = await syncLatestIosReleaseFromGitHub(env, db, row, { forceRefresh });
+  }
 
   if (!row || !row.ipa_r2_key) {
     return jsonResponse({ ok: true, release: null });
