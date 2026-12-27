@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v132-feedback-row';
+const CACHE_NAME = 'dmx275-pwa-v133-report-dashboard-top';
 const APP_SHELL = [
   '/',
   '/index.html',

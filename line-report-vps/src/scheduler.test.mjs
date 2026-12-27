@@ -13,9 +13,11 @@ import {
 } from "./mentions.mjs";
 import {
   computeEmployeeHealth,
+  formatShortEmployeeNames,
   mergeMonthDataset,
   renderReportSvg,
   resolveStoreDisplayName,
+  splitIntoThreeBalancedColumns,
 } from "./renderer.mjs";
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
@@ -1416,4 +1418,70 @@ test("mergeMonthDataset & renderReportSvg prioritize store ten_sieu_thi over scr
   );
   assert.equal(dsGeneric.donVi, scrapedBreadcrumb);
   assert.equal(resolveStoreDisplayName({ ten_sieu_thi: "Siêu thị mặc định", ma_sieu_thi: "default" }, ""), "ĐIỆN MÁY XANH");
+});
+
+test("formatShortEmployeeNames, splitIntoThreeBalancedColumns & new ĐMX dashboard top/footer render accurately for both Lũy kế & Realtime", () => {
+  const names = formatShortEmployeeNames([
+    { hoTen: "Đỗ Thành Đạt" },
+    { hoTen: "Lê Văn Tài" },
+    { hoTen: "Nguyễn Văn Tuấn" },
+    { hoTen: "Lê Thanh Tuấn" },
+    { hoTen: "Trần Văn Tuấn" },
+  ]);
+  assert.deepEqual(names, ["Đạt", "Tài", "N. Văn Tuấn", "Thanh Tuấn", "T. Văn Tuấn"]);
+
+  const c15 = splitIntoThreeBalancedColumns(Array.from({ length: 15 }, (_, i) => i + 1));
+  assert.deepEqual(c15.map((c) => c.length), [5, 5, 5]);
+  const c13 = splitIntoThreeBalancedColumns(Array.from({ length: 13 }, (_, i) => i + 1));
+  assert.deepEqual(c13.map((c) => c.length), [5, 4, 4]);
+  const c16 = splitIntoThreeBalancedColumns(Array.from({ length: 16 }, (_, i) => i + 1));
+  assert.deepEqual(c16.map((c) => c.length), [6, 5, 5]);
+
+  const ds = {
+    ngay: "2026-12-26",
+    capNhatLuc: "21:19 26/12/2026",
+    donVi: "737_DML_QNG_CTH – 661 Quang Trung",
+    tenSieuThi: "737_DML_QNG_CTH – 661 Quang Trung",
+    caiDat: { kieuHienThi: "bangTienDoNhom" },
+    duLieu: {
+      doanhThu: { doanhThuQuyDoi: 658, targetQuyDoi: 330, duKienQuyDoi: 704, luotKhach: 680, soBill: 102, phanTramPVTC: 15.0, soNgayDaQua: 26, tongSoNgay: 31 },
+      doanhThuRealtime: { doanhThuQuyDoi: 658, targetQuyDoi: 330, duKienQuyDoi: 704, luotKhach: 680, soBill: 102, phanTramPVTC: 15.0, phanTramTienDoThang: 99 },
+      danhSachThiDua: [
+        { tenNganhHang: "Điện thoại OPPO", loaiChiTieu: "DT", thucHien: 0, target: 10, phanTramDuBao: 0 },
+        { tenNganhHang: "Tivi TCL", loaiChiTieu: "DT", thucHien: 9, target: 10, phanTramDuBao: 92 },
+        { tenNganhHang: "Máy lạnh", loaiChiTieu: "SL", thucHien: 12, target: 10, phanTramDuBao: 120 },
+      ],
+      danhSachThiDuaRealtime: [
+        { tenNganhHang: "Điện thoại OPPO", loaiChiTieu: "DT", thucHien: 0, target: 10 },
+        { tenNganhHang: "Tivi TCL", loaiChiTieu: "DT", thucHien: 9, target: 10 },
+        { tenNganhHang: "Máy lạnh", loaiChiTieu: "SL", thucHien: 12, target: 10 },
+      ],
+      doanhThuNhanVien: [
+        { maNV: "1", hoTen: "Đỗ Thành Đạt", doanhThuQD: 113 },
+        { maNV: "2", hoTen: "Nguyễn Văn Tuấn", doanhThuQD: 50 },
+        { maNV: "3", hoTen: "Trần Văn Tuấn", doanhThuQD: 22 },
+      ],
+      doanhThuNhanVienRealtime: [
+        { maNV: "1", hoTen: "Đỗ Thành Đạt", doanhThuQD: 113 },
+        { maNV: "2", hoTen: "Nguyễn Văn Tuấn", doanhThuQD: 50 },
+        { maNV: "3", hoTen: "Trần Văn Tuấn", doanhThuQD: 22 },
+      ],
+    },
+  };
+
+  const rt = renderReportSvg("doanhthu_thidua_realtime", ds);
+  assert.match(rt.svg, /BÁO CÁO THI ĐUA – REALTIME/);
+  assert.match(rt.svg, /QUỸ GIỜ BÁN HÀNG TRONG NGÀY/);
+  assert.match(rt.svg, /DOANH THU NHÂN VIÊN TRONG NGÀY 26\/12/);
+  assert.match(rt.svg, /KẾT QUẢ THI ĐUA THEO MÔN/);
+  assert.match(rt.svg, /N\. Văn Tuấn/);
+  assert.match(rt.svg, /T\. Văn Tuấn/);
+  assert.match(rt.svg, /737_DML_QNG_CTH – 661 Quang Trung/);
+
+  const lk = renderReportSvg("doanhthu_thidua_luyke", ds);
+  assert.match(lk.svg, /BÁO CÁO THI ĐUA – LŨY KẾ/);
+  assert.match(lk.svg, /QUỸ THỜI GIAN TRONG THÁNG/);
+  assert.match(lk.svg, /DOANH THU NHÂN VIÊN LŨY KẾ THÁNG 12\/2026/);
+  assert.match(lk.svg, /KẾT QUẢ THI ĐUA THEO MÔN/);
+  assert.match(lk.svg, /#0B4EA2/);
 });

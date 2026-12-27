@@ -1813,6 +1813,490 @@
     return row1H + gap + row2H;
   }
 
+  function formatShortEmployeeNames(rows) {
+    const normKey = (s) =>
+      String(s || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[đĐ]/g, 'd')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+    const parsed = (rows || []).map((r) => {
+      const raw = String(r?.hoTen || r?.ten || r?.maNV || '').replace(/\s+/g, ' ').trim();
+      const parts = raw ? raw.split(' ') : ['NV'];
+      const last = parts[parts.length - 1];
+      const midLast = parts.length >= 2 ? `${parts[parts.length - 2]} ${last}` : last;
+      const surInitial = parts.length >= 3 ? `${parts[0].charAt(0).toUpperCase()}. ${parts.slice(1).join(' ')}` : raw;
+      return { raw, last, midLast, surInitial };
+    });
+    const countBy = (arrVals) => {
+      const m = new Map();
+      for (const v of arrVals) {
+        const k = normKey(v);
+        m.set(k, (m.get(k) || 0) + 1);
+      }
+      return m;
+    };
+    const cLast = countBy(parsed.map((p) => p.last));
+    const stage2 = parsed.map((p) => ((cLast.get(normKey(p.last)) || 0) > 1 ? p.midLast : p.last));
+    const cMid = countBy(stage2);
+    const stage3 = parsed.map((p, i) => {
+      if ((cLast.get(normKey(p.last)) || 0) <= 1) return p.last;
+      if ((cMid.get(normKey(stage2[i])) || 0) > 1) return p.surInitial;
+      return p.midLast;
+    });
+    const cSur = countBy(stage3);
+    return parsed.map((p, i) => ((cSur.get(normKey(stage3[i])) || 0) > 1 ? p.raw : stage3[i]));
+  }
+
+  function splitIntoThreeBalancedColumns(rows) {
+    const list = Array.isArray(rows) ? rows : [];
+    const n = list.length;
+    const c1 = Math.ceil(n / 3);
+    const rem = n - c1;
+    const c2 = Math.ceil(rem / 2);
+    return [list.slice(0, c1), list.slice(c1, c1 + c2), list.slice(c1 + c2)];
+  }
+
+  function buildCompetitionEmpRowsForCanvas(duLieu, caiDat, isRT) {
+    const rawList = Array.isArray(isRT ? duLieu?.doanhThuNhanVienRealtime : duLieu?.doanhThuNhanVien)
+      ? (isRT ? duLieu.doanhThuNhanVienRealtime : duLieu.doanhThuNhanVien)
+      : [];
+    const dsQL = Array.isArray(caiDat?.danhSachNhanVien) ? caiDat.danhSachNhanVien : [];
+    const dtMap = new Map();
+    for (const r of rawList) {
+      const ma = String(r?.maNV || '').trim();
+      if (!ma) continue;
+      const dt = Number(r?.doanhThuQD || 0);
+      const prev = dtMap.get(ma);
+      if (!prev || Math.abs(dt) > Math.abs(Number(prev.doanhThuQD || 0))) {
+        dtMap.set(ma, { maNV: ma, hoTen: String(r?.hoTen || ma).trim(), doanhThuQD: dt });
+      }
+    }
+    const list = [];
+    if (dsQL.length > 0) {
+      for (const nv of dsQL) {
+        const ma = String(nv?.maNV || '').trim();
+        if (!ma) continue;
+        const rec = dtMap.get(ma);
+        list.push({ maNV: ma, hoTen: String(nv?.hoTen || rec?.hoTen || ma).trim(), doanhThuQD: Number(rec?.doanhThuQD || 0) });
+      }
+    } else {
+      for (const rec of dtMap.values()) list.push(rec);
+    }
+    const tong = list.reduce((s, r) => s + Math.max(0, Number(r.doanhThuQD || 0)), 0);
+    return list
+      .map((r) => ({ ...r, phanTramTiTrong: tong > 0 ? (r.doanhThuQD / tong) * 100 : 0 }))
+      .sort((a, b) => (Math.abs(b.doanhThuQD - a.doanhThuQD) > 0.001 ? b.doanhThuQD - a.doanhThuQD : a.hoTen.localeCompare(b.hoTen, 'vi')));
+  }
+
+  function measureDmxDashboardTopCanvas({ empCount, canDichCount, nguyCoCount }) {
+    const hdrH = 84;
+    const h1 = 96;
+    const h2 = 72;
+    const hTime = 76;
+    const empBlockH = empCount > 0 ? (34 + Math.ceil(empCount / 3) * 26 + 14 + 12) : 0;
+    const hlRows = Math.max(1, canDichCount, nguyCoCount);
+    const sumSectionH = 24 + 60 + 10 + (36 + hlRows * 20 + 10) + 14;
+    return hdrH + 14 + h1 + 11 + h2 + 11 + hTime + 11 + empBlockH + sumSectionH;
+  }
+
+  function drawDmxDashboardTopCanvas(ctx, { W, PAD, storeName, ngayVN, capNhatLuc, ov, rows, empRows, isRT, dungDK, isEvent }) {
+    const CW = W - PAD * 2;
+    const soDat = rows.filter((r) => (dungDK ? r.daDatDuBao : r.daDat)).length;
+    const soChuaDat = Math.max(0, rows.length - soDat);
+    const tyLeDat = rows.length > 0 ? Math.round((soDat / rows.length) * 100) : 0;
+    const dateShort = ngayVN.length >= 5 ? ngayVN.slice(0, 5) : ngayVN;
+    const monthVN = ngayVN.length >= 10 ? ngayVN.slice(3, 10) : ngayVN;
+    const updatedTime = /\d{2}:\d{2}/.exec(String(capNhatLuc || ''))?.[0] || String(capNhatLuc || '—');
+    const ptBig = isRT ? ov.ptHTQD : ov.ptDuKienQD;
+
+    // 1. Header Banner ĐMX
+    const hdrH = 84;
+    const gHdr = ctx.createLinearGradient(0, 0, W, 0);
+    gHdr.addColorStop(0, '#083A8C');
+    gHdr.addColorStop(0.65, '#0E56BD');
+    gHdr.addColorStop(1, '#093988');
+    ctx.fillStyle = gHdr;
+    ctx.fillRect(0, 0, W, hdrH);
+
+    const diagX = W - 216;
+    ctx.fillStyle = '#FFD400';
+    ctx.beginPath();
+    ctx.moveTo(diagX, 0); ctx.lineTo(diagX + 18, 0); ctx.lineTo(diagX - 8, hdrH); ctx.lineTo(diagX - 26, hdrH);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(7, 45, 107, 0.72)';
+    ctx.beginPath();
+    ctx.moveTo(diagX + 18, 0); ctx.lineTo(W, 0); ctx.lineTo(W, hdrH); ctx.lineTo(diagX - 8, hdrH);
+    ctx.closePath(); ctx.fill();
+
+    ctx.fillStyle = '#FFD400';
+    ctx.beginPath(); ctx.arc(38, 42, 18, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#0B3B8C';
+    ctx.font = '900 18px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('⚡', 38, 48);
+
+    ctx.textAlign = 'left';
+    ctx.font = 'italic 900 18px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText('Điện máy ', 64, 48);
+    ctx.fillStyle = '#FFD400';
+    ctx.fillText('XANH', 152, 48);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(222, 18); ctx.lineTo(222, 66); ctx.stroke();
+
+    const centerX = Math.round((224 + (diagX - 26)) / 2);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '900 22px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.fillText(isRT ? 'BÁO CÁO THI ĐUA – REALTIME' : 'BÁO CÁO THI ĐUA – LŨY KẾ', centerX, 38);
+    ctx.fillStyle = '#E0F2FE';
+    ctx.font = '700 13.5px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.fillText(storeName || 'Điện Máy Xanh', centerX, 62);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 12.5px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`📅 Ngày: ${ngayVN}`, diagX + 16, 32);
+    ctx.fillStyle = '#E0F2FE';
+    ctx.fillText(`🕒 Cập nhật: ${updatedTime}`, diagX + 16, 58);
+
+    let y = hdrH + 14;
+
+    // 2. Hàng 1: 3 thẻ lớn
+    const g1 = 12;
+    const w1 = (CW - g1 * 2) / 3;
+    const h1 = 96;
+    const bigCards = [
+      { x: PAD, from: '#0B6B3A', to: '#168A4E', border: null, icon: '🪙', lbl: 'DT QUY ĐỔI', val: `${fmtNum(ov.dtQD, 0)} tr`, sub: ov.duKienQD > 0 ? `ĐTDK: ${fmtNum(ov.duKienQD, 0)} tr` : `Target: ${fmtNum(ov.targetQD, 0)} tr`, white: true },
+      { x: PAD + w1 + g1, from: '#0D52A1', to: '#1570D1', border: null, icon: '📊', lbl: isRT ? '% HT TARGET NGÀY' : '% HT TARGET THÁNG', val: fmtPct(ptBig, 1), sub: isRT ? `Target ngày: ${fmtNum(ov.targetQD, 0)} tr` : `Target tháng: ${fmtNum(ov.targetQD, 0)} tr`, white: true },
+      { x: PAD + (w1 + g1) * 2, from: '#FFF9E0', to: '#FEF5CC', border: '#E8C97A', icon: '🏆', lbl: 'THI ĐUA HOÀN THÀNH', val: `${soDat}/${rows.length}`, sub: `Tỷ lệ: ${tyLeDat}%`, white: false },
+    ];
+    for (const c of bigCards) {
+      roundRect(ctx, c.x, y, w1, h1, 12);
+      const gr = ctx.createLinearGradient(c.x, y, c.x + w1, y + h1);
+      gr.addColorStop(0, c.from); gr.addColorStop(1, c.to);
+      ctx.fillStyle = gr; ctx.fill();
+      if (c.border) { ctx.strokeStyle = c.border; ctx.lineWidth = 1.4; ctx.stroke(); }
+      ctx.textAlign = 'center';
+      ctx.font = '26px system-ui, sans-serif';
+      ctx.fillText(c.icon, c.x + 32, y + 58);
+      const tx = c.x + w1 * 0.56;
+      ctx.fillStyle = c.white ? 'rgba(255,255,255,0.9)' : '#1E293B';
+      ctx.font = '800 12px system-ui, -apple-system, sans-serif';
+      ctx.fillText(c.lbl, tx, y + 24);
+      ctx.fillStyle = c.white ? '#FFFFFF' : '#0F172A';
+      ctx.font = '900 30px system-ui, -apple-system, sans-serif';
+      ctx.fillText(c.val, tx, y + 60);
+      ctx.fillStyle = c.white ? 'rgba(255,255,255,0.92)' : '#1E293B';
+      ctx.font = '700 12.5px system-ui, -apple-system, sans-serif';
+      ctx.fillText(c.sub, tx, y + 82);
+    }
+    y += h1 + 11;
+
+    // 3. Hàng 2: 4 thẻ phụ
+    const g2 = 10;
+    const w2 = (CW - g2 * 3) / 4;
+    const h2 = 72;
+    const tgVal = Math.abs(ov.tangGiamCungKy) > 0.001 ? `${ov.tangGiamCungKy > 0 ? '+' : ''}${fmtPct(ov.tangGiamCungKy, 1)}` : '—';
+    const tgClr = ov.tangGiamCungKy > 0 ? '#127D3B' : ov.tangGiamCungKy < 0 ? '#BA1C1C' : '#0F172A';
+    const subCards = [
+      { bg: '#F2F8FF', bd: '#D4E5F9', ic: '📶', lbl: isRT ? 'SSG HÔM NAY' : 'SSG LŨY KẾ', val: tgVal, clr: tgClr, sub: ov.tb3Thang > 0 ? `TB3T: ${fmtNum(ov.tb3Thang, 0)}` : '—' },
+      { bg: '#F2F8FF', bd: '#D4E5F9', ic: '👥', lbl: 'LƯỢT KHÁCH', val: fmtNum(ov.luotKhach, 0), clr: '#0F172A', sub: `BILL: ${fmtNum(ov.soBill, 0)}` },
+      { bg: '#FFFDF2', bd: '#F3E4B5', ic: '🛒', lbl: isRT ? 'TLPVTC HÔM NAY' : 'TLPVTC LŨY KẾ', val: fmtPct(ov.phanTramPVTC, 1), clr: '#0F172A', sub: `${fmtNum(ov.soBill, 0)} bill / ${fmtNum(ov.luotKhach, 0)} khách` },
+      { bg: '#F8FAFC', bd: '#DCE5F0', ic: '📈', lbl: 'TĂNG/GIẢM CÙNG KỲ', val: tgVal, clr: tgClr, sub: ov.tb3Thang > 0 ? `TB3T: ${fmtNum(ov.tb3Thang, 0)}` : 'TB3T: —' },
+    ];
+    subCards.forEach((sc, idx) => {
+      const sx = PAD + idx * (w2 + g2);
+      roundRect(ctx, sx, y, w2, h2, 10);
+      ctx.fillStyle = sc.bg; ctx.fill();
+      ctx.strokeStyle = sc.bd; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.font = '19px system-ui, sans-serif';
+      ctx.fillText(sc.ic, sx + 22, y + 42);
+      const tx = sx + w2 * 0.56;
+      ctx.fillStyle = '#1E293B';
+      ctx.font = '800 10.5px system-ui, -apple-system, sans-serif';
+      ctx.fillText(sc.lbl, tx, y + 19);
+      ctx.fillStyle = sc.clr;
+      ctx.font = '900 20px system-ui, -apple-system, sans-serif';
+      ctx.fillText(sc.val, tx, y + 44);
+      ctx.fillStyle = '#475569';
+      ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+      ctx.fillText(sc.sub, tx, y + 62);
+    });
+    y += h2 + 11;
+
+    // 4. Hàng 3: Thanh quỹ giờ / quỹ thời gian
+    const hTime = 76;
+    const pctTime = Math.max(0, Math.min(100, Math.round(Number(ov.phanTramTienDoThang || 0) || (isRT ? 50 : (ov.tongSoNgay > 0 ? (ov.soNgayDaQua / ov.tongSoNgay) * 100 : 0)))));
+    roundRect(ctx, PAD, y, CW, hTime, 10);
+    ctx.fillStyle = '#FFFFFF'; ctx.fill();
+    ctx.strokeStyle = '#DCE5F0'; ctx.lineWidth = 1.2; ctx.stroke();
+    roundRect(ctx, PAD, y, 5, hTime, 2.5);
+    ctx.fillStyle = '#FACC15'; ctx.fill();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#1E293B';
+    ctx.font = '800 12px system-ui, -apple-system, sans-serif';
+    const timeTitle = isRT
+      ? 'QUỸ GIỜ BÁN HÀNG TRONG NGÀY (08:00 – 22:00 = 100%)'
+      : `QUỸ THỜI GIAN TRONG THÁNG (${Math.round(ov.soNgayDaQua || 0)}/${Math.round(ov.tongSoNgay || 30)} ngày = 100%)`;
+    ctx.fillText(timeTitle, PAD + 16, y + 21);
+
+    const pillW = 104;
+    const barW = CW - 32 - pillW - 12;
+    roundRect(ctx, PAD + 16, y + 30, barW, 14, 7);
+    ctx.fillStyle = '#E2E8F0'; ctx.fill();
+    if (pctTime > 0) {
+      roundRect(ctx, PAD + 16, y + 30, Math.max(14, Math.round((barW * pctTime) / 100)), 14, 7);
+      ctx.fillStyle = '#22A94B'; ctx.fill();
+    }
+    roundRect(ctx, PAD + 16 + barW + 12, y + 25, pillW, 24, 7);
+    ctx.fillStyle = '#EDF2F7'; ctx.fill();
+    ctx.strokeStyle = '#CBD5E1'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#0F172A';
+    ctx.font = '800 11.8px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`Đã qua: ${pctTime}%`, PAD + 16 + barW + 12 + pillW / 2, y + 41);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#475569';
+    ctx.font = '600 11.5px system-ui, -apple-system, sans-serif';
+    const remMins = Math.max(0, Math.round(14 * 60 * (1 - pctTime / 100)));
+    const leftSub = isRT
+      ? `${updatedTime !== '—' ? `Lúc ${updatedTime}: ` : ''}đã qua ${pctTime}% quỹ giờ – còn ${Math.floor(remMins / 60)}h${String(remMins % 60).padStart(2, '0')} bán hàng`
+      : `Đã qua ${pctTime}% quỹ thời gian – còn ${Math.max(0, Math.round((ov.tongSoNgay || 30) - (ov.soNgayDaQua || 0)))} ngày bán hàng`;
+    ctx.fillText(leftSub, PAD + 16, y + 64);
+
+    const dkVal = ov.duKienQD > 0 ? ov.duKienQD : pctTime > 0 ? (ov.dtQD * 100) / pctTime : ov.dtQD;
+    const dkPct = ov.targetQD > 0 ? Math.round((dkVal / ov.targetQD) * 100) : Math.round(ptBig);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#0E56BD';
+    ctx.font = '800 11.8px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`Dự kiến cuối ${isRT ? 'ngày' : 'tháng'} theo nhịp hiện tại: ${fmtNum(dkVal, 0)} tr (${dkPct}% target)`, PAD + CW - 14, y + 64);
+    y += hTime + 11;
+
+    // 5. Hàng 4: Bảng xếp hạng nhân viên 3 cột đều nhau
+    if (empRows.length > 0) {
+      const shortNames = formatShortEmployeeNames(empRows);
+      const enriched = empRows.map((r, i) => ({ ...r, rank: i + 1, shortName: shortNames[i] || r.hoTen }));
+      const cols3 = splitIntoThreeBalancedColumns(enriched);
+      const maxPerCol = Math.max(1, cols3[0].length, cols3[1].length, cols3[2].length);
+      const empHdrH = 34;
+      const empRowH = 26;
+      const empTotalH = empHdrH + maxPerCol * empRowH + 14;
+      const tongDT = empRows.reduce((s, r) => s + Number(r.doanhThuQD || 0), 0);
+      const perStaffTarget = ov.targetQD > 0 ? ov.targetQD / empRows.length : 0;
+      const maxEmpDT = Math.max(1, ...empRows.map((r) => Math.max(0, Number(r.doanhThuQD || 0))));
+
+      ctx.save();
+      roundRect(ctx, PAD, y, CW, empTotalH, 10);
+      ctx.fillStyle = '#FFFFFF'; ctx.fill();
+      ctx.clip();
+      ctx.fillStyle = '#FFD43B';
+      ctx.fillRect(PAD, y, CW, empHdrH);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#0F172A';
+      ctx.font = '900 13px system-ui, -apple-system, sans-serif';
+      ctx.fillText(isRT ? `DOANH THU NHÂN VIÊN TRONG NGÀY ${dateShort}` : `DOANH THU NHÂN VIÊN LŨY KẾ THÁNG ${monthVN}`, PAD + 14, y + 22);
+      ctx.textAlign = 'right';
+      ctx.font = '800 12px system-ui, -apple-system, sans-serif';
+      ctx.fillText(`${isEvent ? '★ NGÀY EVENT   |   ' : ''}Tổng: ${fmtNum(tongDT, 0)} tr   |   ${empRows.length} NV`, PAD + CW - 14, y + 22);
+
+      const colGap = 14;
+      const colW3 = (CW - 24 - colGap * 2) / 3;
+      const bodyStartY = y + empHdrH + 7;
+      cols3.forEach((colList, ci) => {
+        const cx = PAD + 12 + ci * (colW3 + colGap);
+        if (ci > 0) {
+          ctx.strokeStyle = '#E2E8F0'; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(cx - colGap / 2, bodyStartY); ctx.lineTo(cx - colGap / 2, bodyStartY + maxPerCol * empRowH - 4); ctx.stroke();
+        }
+        colList.forEach((emp, ri) => {
+          const ry = bodyStartY + ri * empRowH;
+          const midY = ry + 16;
+          ctx.textAlign = 'center';
+          if (emp.rank <= 3) {
+            ctx.fillStyle = emp.rank === 1 ? '#F59E0B' : emp.rank === 2 ? '#94A3B8' : '#D97706';
+            ctx.beginPath(); ctx.arc(cx + 10, midY - 4, 8.5, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = '900 10.5px system-ui, sans-serif';
+            ctx.fillText(String(emp.rank), cx + 10, midY);
+          } else {
+            ctx.fillStyle = '#475569';
+            ctx.font = '700 11.5px system-ui, sans-serif';
+            ctx.fillText(String(emp.rank), cx + 10, midY);
+          }
+
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#0F172A';
+          ctx.font = '800 11.8px system-ui, -apple-system, sans-serif';
+          const nameW = Math.min(92, Math.round(colW3 * 0.30));
+          const maxCh = Math.max(6, Math.floor(nameW / 6.3));
+          const shortLbl = emp.shortName.length > maxCh ? `${emp.shortName.slice(0, maxCh - 1)}…` : emp.shortName;
+          ctx.fillText(shortLbl, cx + 24, midY);
+
+          const dtVal = Number(emp.doanhThuQD || 0);
+          const empPct = perStaffTarget > 0 ? Math.round((dtVal / perStaffTarget) * 100) : Math.round(emp.phanTramTiTrong || 0);
+          const barLeft = cx + 24 + nameW + 4;
+          const barMaxW = Math.max(24, colW3 - (barLeft - cx) - 94);
+          const ratio = Math.max(0, Math.min(1, dtVal / maxEmpDT));
+          ctx.fillStyle = ratio <= 0.005 ? '#CBD5E1' : ((perStaffTarget > 0 ? empPct >= 100 : emp.rank <= 3) ? '#59B368' : '#F4C28E');
+          roundRect(ctx, barLeft, ry + 6, ratio > 0.005 ? Math.max(5, Math.round(barMaxW * ratio)) : 3, 13, 3);
+          ctx.fill();
+
+          ctx.textAlign = 'right';
+          ctx.fillStyle = dtVal < 0 ? '#DC2626' : '#0F172A';
+          ctx.font = '800 11.8px system-ui, sans-serif';
+          ctx.fillText(`${fmtNum(dtVal, 0)} tr`, cx + colW3 - 42, midY);
+          ctx.fillStyle = (perStaffTarget > 0 ? empPct >= 100 : empPct >= 10) ? '#15803D' : '#DC2626';
+          ctx.font = '800 11.5px system-ui, sans-serif';
+          ctx.fillText(`${empPct}%`, cx + colW3, midY);
+        });
+      });
+      ctx.restore();
+      roundRect(ctx, PAD, y, CW, empTotalH, 10);
+      ctx.strokeStyle = '#DCE5F0'; ctx.lineWidth = 1.2; ctx.stroke();
+      y += empTotalH + 12;
+    }
+
+    // 6. Hàng 5: KẾT QUẢ THI ĐUA THEO MÔN
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#0F172A';
+    ctx.font = '900 14px system-ui, -apple-system, sans-serif';
+    ctx.fillText('KẾT QUẢ THI ĐUA THEO MÔN', PAD, y + 15);
+    y += 24;
+
+    const sumH = 60;
+    const donutZoneW = 148;
+    const sumCardsW = CW - donutZoneW - 14;
+    const sumW = (sumCardsW - 20) / 3;
+    const sumSpecs = [
+      { bg: '#1D63D6', sym: '🎯', val: `${rows.length} môn`, sub: 'Tổng số môn thi đua', clr: '#0F172A' },
+      { bg: '#229A48', sym: '✓', val: `${soDat} môn`, sub: dungDK ? 'ĐK đạt (≥100%)' : 'Đạt (≥100%)', clr: '#15803D' },
+      { bg: '#DC2626', sym: '✕', val: `${soChuaDat} môn`, sub: dungDK ? 'ĐK chưa đạt' : 'Chưa đạt', clr: '#DC2626' },
+    ];
+    sumSpecs.forEach((sc, idx) => {
+      const sx = PAD + idx * (sumW + 10);
+      roundRect(ctx, sx, y, sumW, sumH, 10);
+      ctx.fillStyle = '#FFFFFF'; ctx.fill();
+      ctx.strokeStyle = '#DCE5F0'; ctx.lineWidth = 1.2; ctx.stroke();
+      roundRect(ctx, sx + 12, y + 12, 36, 36, 9);
+      ctx.fillStyle = sc.bg; ctx.fill();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '900 18px system-ui, sans-serif';
+      ctx.fillText(sc.sym, sx + 30, y + 36);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = sc.clr;
+      ctx.font = '900 16.5px system-ui, sans-serif';
+      ctx.fillText(sc.val, sx + 56, y + 29);
+      ctx.fillStyle = '#475569';
+      ctx.font = '600 11.2px system-ui, sans-serif';
+      ctx.fillText(sc.sub, sx + 56, y + 48);
+    });
+
+    // Vòng tròn % môn đạt
+    const dcx = PAD + sumCardsW + 46;
+    const dcy = y + sumH / 2;
+    ctx.beginPath(); ctx.arc(dcx, dcy, 26, 0, Math.PI * 2);
+    ctx.strokeStyle = '#CBD5E1'; ctx.lineWidth = 7; ctx.stroke();
+    if (tyLeDat > 0) {
+      ctx.beginPath(); ctx.arc(dcx, dcy, 26, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * Math.min(100, tyLeDat)) / 100);
+      ctx.strokeStyle = '#229A48'; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.stroke(); ctx.lineCap = 'butt';
+    }
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#15803D';
+    ctx.font = '900 13.5px system-ui, sans-serif';
+    ctx.fillText(`${tyLeDat}%`, dcx, dcy + 5);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#1E293B';
+    ctx.font = '700 11.8px system-ui, sans-serif';
+    ctx.fillText('Tỷ lệ môn', dcx + 38, dcy - 2);
+    ctx.fillText('đạt', dcx + 38, dcy + 14);
+    y += sumH + 10;
+
+    // 2 khung Cận đích & Nguy cơ
+    const metricOf = (r) => (dungDK ? Number(r.phanTramDuBao || 0) : Number(r.phanTramHT || 0));
+    const canDich = rows.filter((r) => { const p = metricOf(r); return p >= 85 && p < 99.995; }).sort((a, b) => metricOf(b) - metricOf(a)).slice(0, 3);
+    const nguyCo = rows.filter((r) => metricOf(r) < 50).sort((a, b) => metricOf(a) - metricOf(b)).slice(0, 3);
+    const hlRows = Math.max(1, canDich.length, nguyCo.length);
+    const hlH = 36 + hlRows * 20 + 10;
+    const hlW = (CW - 12) / 2;
+    const pctTag = dungDK ? 'ĐK' : 'HT';
+
+    roundRect(ctx, PAD, y, hlW, hlH, 10);
+    ctx.fillStyle = '#EFF6FF'; ctx.fill();
+    ctx.strokeStyle = '#BFDBFE'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.textAlign = 'left'; ctx.fillStyle = '#1D4ED8'; ctx.font = '800 12.2px system-ui, sans-serif';
+    ctx.fillText(`🏆 Cận đích (${pctTag} 85–99%) – Ưu tiên bứt phá`, PAD + 12, y + 23);
+    if (!canDich.length) {
+      ctx.fillStyle = '#475569'; ctx.font = '600 11.8px system-ui, sans-serif';
+      ctx.fillText('Không có môn nào', PAD + 32, y + 45);
+    } else {
+      canDich.forEach((d, idx) => {
+        const ly = y + 45 + idx * 20;
+        ctx.textAlign = 'left'; ctx.fillStyle = '#1E293B'; ctx.font = '700 11.8px system-ui, sans-serif';
+        ctx.fillText(String(d.tenNganhHang || '').slice(0, 38), PAD + 32, ly);
+        ctx.textAlign = 'right'; ctx.fillStyle = '#1D4ED8'; ctx.font = '800 11.8px system-ui, sans-serif';
+        ctx.fillText(`${pctTag}: ${Math.round(metricOf(d))}%`, PAD + hlW - 14, ly);
+      });
+    }
+
+    const rx2 = PAD + hlW + 12;
+    roundRect(ctx, rx2, y, hlW, hlH, 10);
+    ctx.fillStyle = '#FEF2F2'; ctx.fill();
+    ctx.strokeStyle = '#FECACA'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.textAlign = 'left'; ctx.fillStyle = '#B91C1C'; ctx.font = '800 12.2px system-ui, sans-serif';
+    ctx.fillText(`⚠️ Nguy cơ không đạt (${pctTag} dưới 50%)`, rx2 + 12, y + 23);
+    if (!nguyCo.length) {
+      ctx.fillStyle = '#15803D'; ctx.font = '600 11.8px system-ui, sans-serif';
+      ctx.fillText('Không có môn nào dưới 50%', rx2 + 32, y + 45);
+    } else {
+      nguyCo.forEach((d, idx) => {
+        const ly = y + 45 + idx * 20;
+        ctx.textAlign = 'left'; ctx.fillStyle = '#1E293B'; ctx.font = '700 11.8px system-ui, sans-serif';
+        ctx.fillText(String(d.tenNganhHang || '').slice(0, 38), rx2 + 32, ly);
+        ctx.textAlign = 'right'; ctx.fillStyle = '#B91C1C'; ctx.font = '800 11.8px system-ui, sans-serif';
+        ctx.fillText(`${pctTag}: ${Math.round(metricOf(d))}%`, rx2 + hlW - 14, ly);
+      });
+    }
+    ctx.textAlign = 'left';
+    return y + hlH + 14;
+  }
+
+  function drawStoreFooterRibbonCanvas(ctx, { W, PAD, y, storeName }) {
+    const fh = 38;
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(0, y, W, fh);
+    ctx.strokeStyle = '#E2E8F0'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#15803D';
+    ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
+    ctx.fillText('✓ An toàn', PAD, y + 24);
+    const label = String(storeName || '').trim();
+    if (label) {
+      const ribbonW = Math.min(Math.round(W * 0.56), Math.max(260, label.length * 9 + 64));
+      const rx = W - ribbonW;
+      ctx.fillStyle = '#0B4EA2';
+      ctx.beginPath();
+      ctx.moveTo(rx + 22, y); ctx.lineTo(W, y); ctx.lineTo(W, y + fh); ctx.lineTo(rx, y + fh);
+      ctx.closePath(); ctx.fill();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 14px system-ui, -apple-system, sans-serif';
+      ctx.fillText(label, rx + 22 + (ribbonW - 22) / 2, y + 24.5);
+      ctx.textAlign = 'left';
+    }
+    return fh;
+  }
+
   function drawAppBannerCanvas(ctx, { W, kicker, title, subtitle }) {
     const H = 112;
     const g = ctx.createLinearGradient(0, 0, W, H);
@@ -2138,11 +2622,14 @@
         });
       }
 
-      const bannerH = 112;
-      const kpiBlockH = 244; // 122 + 10 + 112 (CumChiSoChinhView cỡ lớn!)
+      const empRows = buildCompetitionEmpRowsForCanvas(duLieu, caiDat, isRT);
+      const metricOf = (r) => (dungDK ? Number(r.phanTramDuBao || 0) : Number(r.phanTramHT || 0));
+      const canDichCount = rows.filter((r) => { const p = metricOf(r); return p >= 85 && p < 99.995; }).slice(0, 3).length;
+      const nguyCoCount = rows.filter((r) => metricOf(r) < 50).slice(0, 3).length;
+      const topH = measureDmxDashboardTopCanvas({ empCount: empRows.length, canDichCount, nguyCoCount });
       const tableH = tblHeadH + bodyRowsH;
       const footerH = 38;
-      const H = bannerH + 14 + kpiBlockH + 14 + tableH + footerH;
+      const H = topH + tableH + 14 + footerH;
 
       const canvas = document.createElement('canvas');
       canvas.width = W * 2;
@@ -2150,29 +2637,25 @@
       const ctx = canvas.getContext('2d');
       ctx.scale(2, 2);
 
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = '#F8FAFC';
       ctx.fillRect(0, 0, W, H);
 
-      // 1. Banner header ĐMX
-      drawAppBannerCanvas(ctx, {
-        W,
-        kicker: `Ngày ${ngayVN}${capNhatLuc ? `  •  Cập nhật: ${capNhatLuc}` : ''}  •  ${storeUpper}`,
-        title: `BẢNG TỔNG HỢP THI ĐUA — ${isRT ? 'REALTIME (TIẾN ĐỘ THEO NHÓM)' : 'LŨY KẾ (TIẾN ĐỘ THEO NHÓM)'}`,
-        subtitle: `Tổng: ${rows.length} môn   •   ${dungDK ? 'DK đạt' : 'Đạt'}: ${soDat}   •   ${dungDK ? 'DK chưa đạt' : 'Chưa đạt'}: ${soKhongDat}`,
-      });
+      const isEvent = Array.isArray(caiDat?.danhSachEvent) && caiDat.danhSachEvent.some((ev) => ngay && ev?.ngayBatDau && ev?.ngayKetThuc && ngay >= String(ev.ngayBatDau).slice(0, 10) && ngay <= String(ev.ngayKetThuc).slice(0, 10));
 
-      // 2. Cụm 7 thẻ Doanh thu cỡ lớn (đầy đủ 100% thông tin như App iOS)
-      let y = bannerH + 14;
-      drawAppCumChiSoChinhCanvas(ctx, {
-        x: PAD,
-        y,
-        w: CW,
+      // 1-2. Phần đầu Dashboard ĐMX mới (Header + 3 thẻ KPI + 4 thẻ phụ + Quỹ giờ + 3 cột NV + Kết quả thi đua theo môn)
+      let y = drawDmxDashboardTopCanvas(ctx, {
+        W,
+        PAD,
+        storeName: storeName || storeUpper,
+        ngayVN,
+        capNhatLuc,
         ov,
-        soDat,
-        tongMon: rows.length,
+        rows,
+        empRows,
         isRT,
+        dungDK,
+        isEvent,
       });
-      y += kpiBlockH + 14;
 
       // 3. Bảng 5 cột tiến độ theo nhóm (y hệt App iOS)
       ctx.save();
@@ -2356,12 +2839,8 @@
       ctx.lineWidth = 1.2;
       ctx.stroke();
 
-      // Footer tên siêu thị giống App iOS
-      ctx.fillStyle = '#0F3073';
-      ctx.font = '800 14px system-ui, -apple-system, "Segoe UI", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(storeUpper, W / 2, H - 14);
-      ctx.textAlign = 'left';
+      // Footer ruy-băng xanh đậm tên siêu thị giống mẫu
+      drawStoreFooterRibbonCanvas(ctx, { W, PAD, y: y + tableH + 14, storeName: storeName || storeUpper });
 
       return new Promise((resolve) => canvas.toBlob(resolve, 'image/png', 0.96));
     }
