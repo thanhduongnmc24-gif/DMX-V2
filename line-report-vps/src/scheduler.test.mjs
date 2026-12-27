@@ -1137,12 +1137,12 @@ test("renderThiDuaReport follows caiDat.kieuHienThi (bangChiTiet / theGon / bang
     monthDays: [],
   });
 
-  // 1. Mode bangTienDoNhom: 7-column navy table (STT | Môn thi đua | Thực hiện / Target | Thừa thiếu | Hoàn thành | DK cuối tháng | Cần bán)
+  // 1. Mode bangTienDoNhom: Lũy kế 6 cột (bỏ Cần bán: STT | Môn thi đua | Thực hiện / Target | Thừa thiếu | Hoàn thành | DK cuối tháng)
   const tdNhom = renderReportSvg("luyke_du_kien", makeDataset({ kieuHienThi: "bangTienDoNhom" }));
   assert.match(tdNhom.svg, /#FFD914/);
   assert.match(tdNhom.svg, /Thừa thiếu/);
   assert.match(tdNhom.svg, /DK cuối tháng/);
-  assert.match(tdNhom.svg, /Cần bán/);
+  assert.doesNotMatch(tdNhom.svg, />Cần bán</);
   assert.match(tdNhom.svg, />\+5</);
   assert.match(tdNhom.svg, />-2</);
   assert.match(tdNhom.svg, />-40</);
@@ -1152,8 +1152,6 @@ test("renderThiDuaReport follows caiDat.kieuHienThi (bangChiTiet / theGon / bang
   assert.match(tdNhom.svg, /#B91C1C/); // do_san_ho header
   assert.match(tdNhom.svg, /#0D2B6B/); // xanh_duong header
   assert.match(tdNhom.svg, /#17784D/); // xanh_la header
-  assert.match(tdNhom.svg, />Đạt</);
-  assert.match(tdNhom.svg, />\+40 tr</);
   assert.match(tdNhom.svg, /THI ĐUA HOÀN THÀNH/);
   assert.match(tdNhom.svg, /TĂNG\/GIẢM CÙNG KỲ/);
   assert.match(tdNhom.svg, /<polygon points=/); // SVG star for monThiDuaDanhDauSao
@@ -1198,8 +1196,8 @@ test("renderThiDuaReport follows caiDat.kieuHienThi (bangChiTiet / theGon / bang
   });
   assert.match(rtNhom.svg, /Thừa thiếu/);
   assert.match(rtNhom.svg, /DK cuối ngày/);
-  assert.match(rtNhom.svg, /Cần bán hôm nay/);
-  assert.match(rtNhom.svg, />\+25 tr</);
+  assert.match(rtNhom.svg, /Thừa thiếu lũy kế/);
+  assert.match(rtNhom.svg, />-25 tr</);
 
   // 3. Mode theGon (Thẻ tiến độ): Dự kiến card layout with THỪA/THIẾU & compact actual card layout
   const theDK = renderReportSvg("luyke_du_kien", makeDataset({ kieuHienThi: "theGon", soCotXuatAnh: 2 }));
@@ -1485,5 +1483,5 @@ test("formatShortEmployeeNames, splitIntoThreeBalancedColumns & new ĐMX dashboa
   assert.match(lk.svg, /QUỸ THỜI GIAN TRONG THÁNG/);
   assert.match(lk.svg, /DOANH THU NHÂN VIÊN LŨY KẾ THÁNG 12\/2026/);
   assert.match(lk.svg, /KẾT QUẢ THI ĐUA THEO MÔN/);
-  assert.match(lk.svg, /#0B4EA2/);
+  assert.doesNotMatch(lk.svg, /#0B4EA2/);
 });

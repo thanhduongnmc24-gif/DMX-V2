@@ -2039,10 +2039,88 @@
     const g1 = 12;
     const w1 = (CW - g1 * 2) / 3;
     const h1 = 96;
+    const drawCanvasKpiIcon = (kind, ox, oy) => {
+      ctx.save();
+      if (kind === 'coins') {
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2.3;
+        ctx.beginPath();
+        ctx.ellipse(ox + 18, oy + 12, 14, 5.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(ox + 4, oy + 12); ctx.lineTo(ox + 4, oy + 22);
+        ctx.ellipse(ox + 18, oy + 22, 14, 5.5, 0, Math.PI, 0, true);
+        ctx.lineTo(ox + 32, oy + 12);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(ox + 4, oy + 22); ctx.lineTo(ox + 4, oy + 32);
+        ctx.ellipse(ox + 18, oy + 32, 14, 5.5, 0, Math.PI, 0, true);
+        ctx.lineTo(ox + 32, oy + 22);
+        ctx.stroke();
+      } else if (kind === 'bars_white' || kind === 'bars_blue') {
+        ctx.fillStyle = kind === 'bars_white' ? '#FFFFFF' : '#0284C7';
+        const sc = kind === 'bars_white' ? 1 : 0.76;
+        roundRect(ctx, ox + 4, oy + 24 * sc, 6 * sc, 14 * sc, 1.5); ctx.fill();
+        roundRect(ctx, ox + 4 + 9 * sc, oy + 16 * sc, 6 * sc, 22 * sc, 1.5); ctx.fill();
+        roundRect(ctx, ox + 4 + 18 * sc, oy + 6 * sc, 6 * sc, 32 * sc, 1.5); ctx.fill();
+      } else if (kind === 'trophy') {
+        ctx.strokeStyle = '#F59E0B';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(ox + 9, oy + 8); ctx.lineTo(ox + 3, oy + 8);
+        ctx.quadraticCurveTo(ox + 3, oy + 20, ox + 10.5, oy + 20);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(ox + 31, oy + 8); ctx.lineTo(ox + 37, oy + 8);
+        ctx.quadraticCurveTo(ox + 37, oy + 20, ox + 29.5, oy + 20);
+        ctx.stroke();
+        ctx.fillStyle = '#F59E0B';
+        ctx.beginPath();
+        ctx.moveTo(ox + 9, oy + 5); ctx.lineTo(ox + 31, oy + 5); ctx.lineTo(ox + 31, oy + 17);
+        ctx.quadraticCurveTo(ox + 31, oy + 30, ox + 20, oy + 30);
+        ctx.quadraticCurveTo(ox + 9, oy + 30, ox + 9, oy + 17);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#D97706';
+        ctx.fillRect(ox + 17, oy + 29, 6, 8);
+        roundRect(ctx, ox + 10, oy + 37, 20, 4.5, 2); ctx.fill();
+      } else if (kind === 'users') {
+        ctx.fillStyle = '#0284C7';
+        ctx.beginPath(); ctx.arc(ox + 10, oy + 8, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(ox + 10, oy + 22, 8, 6.5, 0, Math.PI, 0); ctx.fill();
+        ctx.fillStyle = '#38BDF8';
+        ctx.beginPath(); ctx.arc(ox + 21, oy + 10, 3.6, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(ox + 21, oy + 22, 6, 5, 0, Math.PI, 0); ctx.fill();
+      } else if (kind === 'cart') {
+        ctx.fillStyle = '#D97706';
+        ctx.strokeStyle = '#D97706';
+        ctx.lineWidth = 2.2;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(ox + 2, oy + 4); ctx.lineTo(ox + 6.5, oy + 4);
+        ctx.lineTo(ox + 9.5, oy + 17.5); ctx.lineTo(ox + 23.5, oy + 17.5);
+        ctx.lineTo(ox + 26.5, oy + 8); ctx.lineTo(ox + 8, oy + 8);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(ox + 11.5, oy + 22.5, 2.5, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(ox + 21.5, oy + 22.5, 2.5, 0, Math.PI * 2); ctx.fill();
+      } else if (kind === 'trend') {
+        ctx.strokeStyle = '#DC2626';
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(ox + 3, oy + 21); ctx.lineTo(ox + 11, oy + 12);
+        ctx.lineTo(ox + 16, oy + 16); ctx.lineTo(ox + 25, oy + 5);
+        ctx.moveTo(ox + 19, oy + 5); ctx.lineTo(ox + 25, oy + 5); ctx.lineTo(ox + 25, oy + 11);
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+
     const bigCards = [
-      { x: PAD, from: '#0B6B3A', to: '#168A4E', border: null, icon: '🪙', lbl: 'DT QUY ĐỔI', val: `${fmtNum(ov.dtQD, 0)} tr`, sub: ov.duKienQD > 0 ? `ĐTDK: ${fmtNum(ov.duKienQD, 0)} tr` : `Target: ${fmtNum(ov.targetQD, 0)} tr`, white: true },
-      { x: PAD + w1 + g1, from: '#0D52A1', to: '#1570D1', border: null, icon: '📊', lbl: isRT ? '% HT TARGET NGÀY' : '% HT TARGET THÁNG', val: fmtPct(ptBig, 1), sub: isRT ? `Target ngày: ${fmtNum(ov.targetQD, 0)} tr` : `Target tháng: ${fmtNum(ov.targetQD, 0)} tr`, white: true },
-      { x: PAD + (w1 + g1) * 2, from: '#FFF9E0', to: '#FEF5CC', border: '#E8C97A', icon: '🏆', lbl: 'THI ĐUA HOÀN THÀNH', val: `${soDat}/${rows.length}`, sub: `Tỷ lệ: ${tyLeDat}%`, white: false },
+      { x: PAD, from: '#0B6B3A', to: '#168A4E', border: null, icon: 'coins', lbl: 'DT QUY ĐỔI', val: `${fmtNum(ov.dtQD, 0)} tr`, sub: ov.duKienQD > 0 ? `ĐTDK: ${fmtNum(ov.duKienQD, 0)} tr` : `Target: ${fmtNum(ov.targetQD, 0)} tr`, white: true },
+      { x: PAD + w1 + g1, from: '#0D52A1', to: '#1570D1', border: null, icon: 'bars_white', lbl: isRT ? '% HT TARGET NGÀY' : '% HT TARGET THÁNG', val: fmtPct(ptBig, 1), sub: isRT ? `Target ngày: ${fmtNum(ov.targetQD, 0)} tr` : `Target tháng: ${fmtNum(ov.targetQD, 0)} tr`, white: true },
+      { x: PAD + (w1 + g1) * 2, from: '#FFF9E0', to: '#FEF5CC', border: '#E8C97A', icon: 'trophy', lbl: 'THI ĐUA HOÀN THÀNH', val: `${soDat}/${rows.length}`, sub: `Tỷ lệ: ${tyLeDat}%`, white: false },
     ];
     for (const c of bigCards) {
       roundRect(ctx, c.x, y, w1, h1, 12);
@@ -2050,9 +2128,8 @@
       gr.addColorStop(0, c.from); gr.addColorStop(1, c.to);
       ctx.fillStyle = gr; ctx.fill();
       if (c.border) { ctx.strokeStyle = c.border; ctx.lineWidth = 1.4; ctx.stroke(); }
+      drawCanvasKpiIcon(c.icon, c.x + 16, y + 26);
       ctx.textAlign = 'center';
-      ctx.font = '26px system-ui, sans-serif';
-      ctx.fillText(c.icon, c.x + 32, y + 58);
       const tx = c.x + w1 * 0.56;
       ctx.fillStyle = c.white ? 'rgba(255,255,255,0.9)' : '#1E293B';
       ctx.font = '800 12px system-ui, -apple-system, sans-serif';
@@ -2073,19 +2150,18 @@
     const tgVal = Math.abs(ov.tangGiamCungKy) > 0.001 ? `${ov.tangGiamCungKy > 0 ? '+' : ''}${fmtPct(ov.tangGiamCungKy, 1)}` : '—';
     const tgClr = ov.tangGiamCungKy > 0 ? '#127D3B' : ov.tangGiamCungKy < 0 ? '#BA1C1C' : '#0F172A';
     const subCards = [
-      { bg: '#F2F8FF', bd: '#D4E5F9', ic: '📶', lbl: isRT ? 'SSG HÔM NAY' : 'SSG LŨY KẾ', val: tgVal, clr: tgClr, sub: ov.tb3Thang > 0 ? `TB3T: ${fmtNum(ov.tb3Thang, 0)}` : '—' },
-      { bg: '#F2F8FF', bd: '#D4E5F9', ic: '👥', lbl: 'LƯỢT KHÁCH', val: fmtNum(ov.luotKhach, 0), clr: '#0F172A', sub: `BILL: ${fmtNum(ov.soBill, 0)}` },
-      { bg: '#FFFDF2', bd: '#F3E4B5', ic: '🛒', lbl: isRT ? 'TLPVTC HÔM NAY' : 'TLPVTC LŨY KẾ', val: fmtPct(ov.phanTramPVTC, 1), clr: '#0F172A', sub: `${fmtNum(ov.soBill, 0)} bill / ${fmtNum(ov.luotKhach, 0)} khách` },
-      { bg: '#F8FAFC', bd: '#DCE5F0', ic: '📈', lbl: 'TĂNG/GIẢM CÙNG KỲ', val: tgVal, clr: tgClr, sub: ov.tb3Thang > 0 ? `TB3T: ${fmtNum(ov.tb3Thang, 0)}` : 'TB3T: —' },
+      { bg: '#F2F8FF', bd: '#D4E5F9', ic: 'bars_blue', lbl: isRT ? 'SSG HÔM NAY' : 'SSG LŨY KẾ', val: tgVal, clr: tgClr, sub: ov.tb3Thang > 0 ? `TB3T: ${fmtNum(ov.tb3Thang, 0)}` : '—' },
+      { bg: '#F2F8FF', bd: '#D4E5F9', ic: 'users', lbl: 'LƯỢT KHÁCH', val: fmtNum(ov.luotKhach, 0), clr: '#0F172A', sub: `BILL: ${fmtNum(ov.soBill, 0)}` },
+      { bg: '#FFFDF2', bd: '#F3E4B5', ic: 'cart', lbl: isRT ? 'TLPVTC HÔM NAY' : 'TLPVTC LŨY KẾ', val: fmtPct(ov.phanTramPVTC, 1), clr: '#0F172A', sub: `${fmtNum(ov.soBill, 0)} bill / ${fmtNum(ov.luotKhach, 0)} khách` },
+      { bg: '#F8FAFC', bd: '#DCE5F0', ic: 'trend', lbl: 'TĂNG/GIẢM CÙNG KỲ', val: tgVal, clr: tgClr, sub: ov.tb3Thang > 0 ? `TB3T: ${fmtNum(ov.tb3Thang, 0)}` : 'TB3T: —' },
     ];
     subCards.forEach((sc, idx) => {
       const sx = PAD + idx * (w2 + g2);
       roundRect(ctx, sx, y, w2, h2, 10);
       ctx.fillStyle = sc.bg; ctx.fill();
       ctx.strokeStyle = sc.bd; ctx.lineWidth = 1.2; ctx.stroke();
+      drawCanvasKpiIcon(sc.ic, sx + 12, y + 18);
       ctx.textAlign = 'center';
-      ctx.font = '19px system-ui, sans-serif';
-      ctx.fillText(sc.ic, sx + 22, y + 42);
       const tx = sx + w2 * 0.56;
       ctx.fillStyle = '#1E293B';
       ctx.font = '800 10.5px system-ui, -apple-system, sans-serif';
@@ -2638,8 +2714,8 @@
       const W = 1100;
       const PAD = 18;
       const CW = W - PAD * 2; // 1064
-      // 7 cột chuẩn mẫu ĐMX mới: STT | Môn thi đua | Thực hiện / Target | Thừa thiếu | Hoàn thành | DK cuối ngày/tháng | Cần bán hôm nay/Cần bán
-      const colW = [44, 292, 164, 124, 118, 142, 180];
+      // Lũy kế: 6 cột (bỏ Cần bán) | Realtime: 7 cột (cột cuối là Thừa thiếu lũy kế)
+      const colW = isRT ? [46, 286, 168, 126, 122, 138, 178] : [48, 366, 206, 152, 138, 154];
       const colX = [];
       let cxPos = PAD;
       for (const cw of colW) {
@@ -2650,18 +2726,18 @@
       // Đo chiều cao động từng dòng để tên môn xuống dòng trọn vẹn (không cắt chữ)
       const measureCanvas = document.createElement('canvas');
       const mCtx = measureCanvas.getContext('2d');
-      mCtx.font = '800 14px system-ui, -apple-system, "Segoe UI", sans-serif';
+      mCtx.font = '800 15.5px system-ui, -apple-system, "Segoe UI", sans-serif';
       const measureItem = (r) => {
-        const maxW = colW[1] - (r.isStarred ? 34 : 18);
+        const maxW = colW[1] - (r.isStarred ? 36 : 20);
         const lines = wrapCanvasLines(mCtx, r.tenNganhHang, maxW, 3);
-        const h = Math.max(46, lines.length * 18 + 18);
+        const h = Math.max(48, lines.length * 20 + 18);
         return { lines, h };
       };
 
       const renderList = [];
       let bodyRowsH = 0;
-      const tblHeadH = 44;
-      const groupH = 36;
+      const tblHeadH = 48;
+      const groupH = 40;
       if (!rows.length) {
         bodyRowsH = 58;
       } else if (compBuckets) {
@@ -2690,8 +2766,7 @@
       const nguyCoCount = rows.filter((r) => metricOf(r) < 50).slice(0, 3).length;
       const topH = measureDmxDashboardTopCanvas({ empCount: empRows.length, canDichCount, nguyCoCount });
       const tableH = tblHeadH + bodyRowsH;
-      const footerH = 38;
-      const H = topH + tableH + 14 + footerH;
+      const H = topH + tableH + 18;
 
       const canvas = document.createElement('canvas');
       canvas.width = W * 3;
@@ -2721,30 +2796,39 @@
         logoImg,
       });
 
-      // 3. Bảng 7 cột chuẩn mẫu ĐMX mới
+      // 3. Bảng 6 cột (Lũy kế) / 7 cột (Realtime) chuẩn mẫu ĐMX mới
       ctx.save();
       roundRect(ctx, PAD, y, CW, tableH, 10);
       ctx.fillStyle = '#FFFFFF';
       ctx.fill();
       ctx.clip();
 
-      // Header xanh navy đậm + vạch ngăn cột mảnh
+      // Header xanh navy đậm + vạch ngăn cột mảnh (cỡ chữ lớn 15px)
       ctx.fillStyle = '#0D3B7A';
       ctx.fillRect(PAD, y, CW, tblHeadH);
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 13.5px system-ui, -apple-system, "Segoe UI", sans-serif';
-      const headLabels = [
-        { txt: 'STT', align: 'center', x: colX[0] + colW[0] / 2 },
-        { txt: 'Môn thi đua', align: 'left', x: colX[1] + 10 },
-        { txt: 'Thực hiện / Target', align: 'center', x: colX[2] + colW[2] / 2 },
-        { txt: 'Thừa thiếu', align: 'center', x: colX[3] + colW[3] / 2 },
-        { txt: 'Hoàn thành', align: 'center', x: colX[4] + colW[4] / 2 },
-        { txt: isRT ? 'DK cuối ngày' : 'DK cuối tháng', align: 'center', x: colX[5] + colW[5] / 2 },
-        { txt: isRT ? 'Cần bán hôm nay' : 'Cần bán', align: 'center', x: colX[6] + colW[6] / 2 },
-      ];
+      ctx.font = '800 15px system-ui, -apple-system, "Segoe UI", sans-serif';
+      const headLabels = isRT
+        ? [
+            { txt: 'STT', align: 'center', x: colX[0] + colW[0] / 2 },
+            { txt: 'Môn thi đua', align: 'left', x: colX[1] + 10 },
+            { txt: 'Thực hiện / Target', align: 'center', x: colX[2] + colW[2] / 2 },
+            { txt: 'Thừa thiếu', align: 'center', x: colX[3] + colW[3] / 2 },
+            { txt: 'Hoàn thành', align: 'center', x: colX[4] + colW[4] / 2 },
+            { txt: 'DK cuối ngày', align: 'center', x: colX[5] + colW[5] / 2 },
+            { txt: 'Thừa thiếu lũy kế', align: 'center', x: colX[6] + colW[6] / 2 },
+          ]
+        : [
+            { txt: 'STT', align: 'center', x: colX[0] + colW[0] / 2 },
+            { txt: 'Môn thi đua', align: 'left', x: colX[1] + 12 },
+            { txt: 'Thực hiện / Target', align: 'center', x: colX[2] + colW[2] / 2 },
+            { txt: 'Thừa thiếu', align: 'center', x: colX[3] + colW[3] / 2 },
+            { txt: 'Hoàn thành', align: 'center', x: colX[4] + colW[4] / 2 },
+            { txt: 'DK cuối tháng', align: 'center', x: colX[5] + colW[5] / 2 },
+          ];
       headLabels.forEach((hl, idx) => {
         ctx.textAlign = hl.align;
-        ctx.fillText(hl.txt, hl.x, y + 27);
+        ctx.fillText(hl.txt, hl.x, y + 30);
         if (idx < headLabels.length - 1) {
           ctx.strokeStyle = 'rgba(255,255,255,0.22)';
           ctx.lineWidth = 1;
@@ -2759,9 +2843,9 @@
       let ry = y + tblHeadH;
       if (!rows.length) {
         ctx.fillStyle = '#64748B';
-        ctx.font = '600 14px system-ui, -apple-system, sans-serif';
+        ctx.font = '600 15px system-ui, -apple-system, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('Chưa có môn thi đua nào trong danh sách.', W / 2, ry + 34);
+        ctx.fillText('Chưa có môn thi đua nào trong danh sách.', W / 2, ry + 35);
         ctx.textAlign = 'left';
       } else {
         for (const entry of renderList) {
@@ -2771,10 +2855,10 @@
             ctx.fillStyle = b.palette.header;
             ctx.fillRect(PAD, ry, CW, entry.h);
             ctx.fillStyle = b.palette.headerText || '#FFFFFF';
-            ctx.font = '800 13.5px system-ui, -apple-system, "Segoe UI", sans-serif';
-            ctx.fillText(`${b.title} (${b.rows.length} môn)`, PAD + 14, ry + 23);
+            ctx.font = '800 15px system-ui, -apple-system, "Segoe UI", sans-serif';
+            ctx.fillText(`${b.title} (${b.rows.length} môn)`, PAD + 14, ry + 26);
             ctx.textAlign = 'right';
-            ctx.fillText(`ĐK đạt: ${datCnt}/${b.rows.length} môn`, PAD + CW - 14, ry + 23);
+            ctx.fillText(`ĐK đạt: ${datCnt}/${b.rows.length} môn`, PAD + CW - 14, ry + 26);
             ctx.textAlign = 'left';
             ry += entry.h;
             continue;
@@ -2787,70 +2871,75 @@
 
           // Cột 0: STT
           ctx.fillStyle = '#334155';
-          ctx.font = '700 13.5px system-ui, -apple-system, sans-serif';
+          ctx.font = '700 15px system-ui, -apple-system, sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText(String(stt), colX[0] + colW[0] / 2, ry + h / 2 + 4.5);
+          ctx.fillText(String(stt), colX[0] + colW[0] / 2, ry + h / 2 + 5.5);
           ctx.textAlign = 'left';
 
           // Cột 1: Tên môn thi đua (multi-line + sao đỏ nếu đánh dấu sao)
-          const lineStep = 18;
-          const startY = ry + (h - (lines.length - 1) * lineStep) / 2 + 4.5;
+          const lineStep = 20;
+          const startY = ry + (h - (lines.length - 1) * lineStep) / 2 + 5.5;
           ctx.fillStyle = r.isStarred ? '#DC2626' : '#0F172A';
-          ctx.font = '800 14px system-ui, -apple-system, "Segoe UI", sans-serif';
+          ctx.font = '800 15.5px system-ui, -apple-system, "Segoe UI", sans-serif';
           lines.forEach((ln, li) => {
             const txt = r.isStarred && li === 0 ? `★ ${ln}` : ln;
-            ctx.fillText(txt, colX[1] + 10, startY + li * lineStep);
+            ctx.fillText(txt, colX[1] + 12, startY + li * lineStep);
           });
 
-          // Cột 2: Thực hiện / Target (1 dòng gọn gàng)
+          // Cột 2: Thực hiện / Target
           ctx.textAlign = 'center';
           ctx.fillStyle = r.thucHien < 0 ? '#DC2626' : '#0F172A';
-          ctx.font = '800 14px system-ui, -apple-system, "Segoe UI", sans-serif';
-          ctx.fillText(`${fmtNum(r.thucHien)} / ${fmtNum(r.target)}`, colX[2] + colW[2] / 2, ry + h / 2 + 5);
+          ctx.font = '800 15.5px system-ui, -apple-system, "Segoe UI", sans-serif';
+          ctx.fillText(`${fmtNum(r.thucHien)} / ${fmtNum(r.target)}`, colX[2] + colW[2] / 2, ry + h / 2 + 5.5);
 
-          // Cột 3: Thừa thiếu (cột riêng)
+          // Cột 3: Thừa thiếu
           const diff = r.thucHien - r.target;
           const diffOk = diff >= -0.005;
           ctx.fillStyle = diffOk ? '#15803D' : '#DC2626';
-          ctx.font = '800 14px system-ui, -apple-system, "Segoe UI", sans-serif';
-          ctx.fillText(diffOk ? `+${fmtNum(Math.max(0, diff))}` : `-${fmtNum(Math.abs(diff))}`, colX[3] + colW[3] / 2, ry + h / 2 + 5);
+          ctx.font = '800 15.5px system-ui, -apple-system, "Segoe UI", sans-serif';
+          ctx.fillText(diffOk ? `+${fmtNum(Math.max(0, diff))}` : `-${fmtNum(Math.abs(diff))}`, colX[3] + colW[3] / 2, ry + h / 2 + 5.5);
 
           // Cột 4: Hoàn thành (%)
           const htClr = r.phanTramHT >= 100 ? '#15803D' : r.phanTramHT >= 85 ? '#B45309' : '#DC2626';
           ctx.fillStyle = htClr;
-          ctx.font = '800 14.5px system-ui, -apple-system, "Segoe UI", sans-serif';
-          ctx.fillText(fmtPct(r.phanTramHT), colX[4] + colW[4] / 2, ry + h / 2 + 5);
+          ctx.font = '800 16px system-ui, -apple-system, "Segoe UI", sans-serif';
+          ctx.fillText(fmtPct(r.phanTramHT), colX[4] + colW[4] / 2, ry + h / 2 + 5.5);
 
           // Cột 5: DK cuối ngày / DK cuối tháng
           const dkOk = r.daDatDuBao;
           const dkClr = r.phanTramDuBao >= 100 ? '#15803D' : r.phanTramDuBao >= 85 ? '#B45309' : '#DC2626';
           ctx.fillStyle = dkClr;
-          ctx.font = '800 14.5px system-ui, -apple-system, "Segoe UI", sans-serif';
-          ctx.fillText(`${Math.round(r.phanTramDuBao)}%${dkOk ? ' ✓' : ''}`, colX[5] + colW[5] / 2, ry + h / 2 + 5);
+          ctx.font = '800 16px system-ui, -apple-system, "Segoe UI", sans-serif';
+          ctx.fillText(`${Math.round(r.phanTramDuBao)}%${dkOk ? ' ✓' : ''}`, colX[5] + colW[5] / 2, ry + h / 2 + 5.5);
 
-          // Cột 6: Pill Cần bán hôm nay / Cần bán
-          const pillW = colW[6] - 24;
-          const pillH = 28;
-          const pillX = colX[6] + 12;
-          const pillY = ry + (h - pillH) / 2;
-          let needVal = Math.max(0, r.target - r.thucHien);
-          if (isRT && r.lkThuaThieuSauRT !== null && r.lkThuaThieuSauRT !== undefined) {
-            needVal = r.lkThuaThieuSauRT >= -0.005 ? 0 : Math.abs(r.lkThuaThieuSauRT);
-          }
-          roundRect(ctx, pillX, pillY, pillW, pillH, 14);
-          if (needVal <= 0.005) {
-            ctx.fillStyle = '#DBFAE6';
-            ctx.fill();
-            ctx.fillStyle = '#15803D';
-            ctx.font = '800 13.5px system-ui, -apple-system, "Segoe UI", sans-serif';
-            ctx.fillText('✓ Đạt', pillX + pillW / 2, pillY + 19);
-          } else {
-            ctx.fillStyle = '#0D3B7A';
-            ctx.fill();
-            ctx.fillStyle = '#FFD43B';
-            ctx.font = '800 13.5px system-ui, -apple-system, "Segoe UI", sans-serif';
+          // Cột 6 (chỉ có ở Realtime): Thừa thiếu lũy kế
+          if (isRT) {
+            const pillW = colW[6] - 20;
+            const pillH = 30;
+            const pillX = colX[6] + 10;
+            const pillY = ry + (h - pillH) / 2;
             const unitTxt = r.laSoLuong ? '' : ' tr';
-            ctx.fillText(`+${fmtNum(needVal)}${unitTxt}`, pillX + pillW / 2, pillY + 19);
+            if (r.lkThuaThieuSauRT !== null && r.lkThuaThieuSauRT !== undefined) {
+              const vLK = r.lkThuaThieuSauRT;
+              roundRect(ctx, pillX, pillY, pillW, pillH, 15);
+              if (vLK >= -0.005) {
+                ctx.fillStyle = '#DBFAE6';
+                ctx.fill();
+                ctx.fillStyle = '#15803D';
+                ctx.font = '800 14.8px system-ui, -apple-system, "Segoe UI", sans-serif';
+                ctx.fillText(`+${fmtNum(Math.max(0, vLK))}${unitTxt}`, pillX + pillW / 2, pillY + 20.5);
+              } else {
+                ctx.fillStyle = '#0D3B7A';
+                ctx.fill();
+                ctx.fillStyle = '#FFD43B';
+                ctx.font = '800 14.8px system-ui, -apple-system, "Segoe UI", sans-serif';
+                ctx.fillText(`-${fmtNum(Math.abs(vLK))}${unitTxt}`, pillX + pillW / 2, pillY + 20.5);
+              }
+            } else {
+              ctx.fillStyle = '#64748B';
+              ctx.font = '700 15px system-ui, -apple-system, sans-serif';
+              ctx.fillText('—', pillX + pillW / 2, ry + h / 2 + 5.5);
+            }
           }
 
           ctx.textAlign = 'left';
@@ -2878,12 +2967,9 @@
 
       // Viền bảng
       roundRect(ctx, PAD, y, CW, tableH, 10);
-      ctx.strokeStyle = '#D8E0ED';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.lineWidth = 1.3;
       ctx.stroke();
-
-      // Footer ruy-băng xanh đậm tên siêu thị giống mẫu
-      drawStoreFooterRibbonCanvas(ctx, { W, PAD, y: y + tableH + 14, storeName: storeName || storeUpper });
 
       return new Promise((resolve) => canvas.toBlob(resolve, 'image/png', 0.96));
     }

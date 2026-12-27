@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v137-tulanh-match';
+const CACHE_NAME = 'dmx275-pwa-v138-icons-6col-lk';
 const APP_SHELL = [
   '/',
   '/index.html',
