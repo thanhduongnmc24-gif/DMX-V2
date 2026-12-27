@@ -588,7 +588,7 @@ extension MauNhomThiDua {
     var mauHeaderSang: UIColor {
         switch self {
         case .xanhDuong: return UIColor(red: 0.05, green: 0.17, blue: 0.42, alpha: 1.0) // #0D2B6B - NHÓM CE
-        case .vangCam:   return UIColor(red: 0.71, green: 0.45, blue: 0.04, alpha: 1.0) // #B5730A - NHÓM ICT
+        case .vangCam:   return UIColor(red: 1.00, green: 0.831, blue: 0.231, alpha: 1.0) // #FFD43B - NHÓM ICT
         case .xanhLa:    return UIColor(red: 0.09, green: 0.47, blue: 0.30, alpha: 1.0) // #17784D - NHÓM DỊCH VỤ
         case .tim:       return UIColor(red: 0.43, green: 0.16, blue: 0.85, alpha: 1.0) // #6D28D9
         case .doSanHo:   return UIColor(red: 0.73, green: 0.11, blue: 0.11, alpha: 1.0) // #B91C1C
@@ -634,6 +634,13 @@ extension MauNhomThiDua {
         case .xanhNgoc:  return UIColor(red: 0.06, green: 0.44, blue: 0.46, alpha: 1.0)
         case .xam:       return UIColor(red: 0.25, green: 0.30, blue: 0.45, alpha: 1.0)
         }
+    }
+
+    func mauChuHeader(choXuatAnh: Bool = false) -> UIColor {
+        if self == .vangCam && (choXuatAnh || !BangMauBCTD.laToiNeon) {
+            return UIColor(red: 0.06, green: 0.09, blue: 0.16, alpha: 1.0) // #0F172A trên nền vàng
+        }
+        return .white
     }
 
     func mauNenDong(choXuatAnh: Bool = false) -> UIColor {

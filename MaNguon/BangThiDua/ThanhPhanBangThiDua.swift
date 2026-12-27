@@ -72,7 +72,7 @@ extension UIView {
         let traitSang = UITraitCollection(userInterfaceStyle: .light)
         var ketQua: UIImage?
         let maxCanh = max(bounds.width, bounds.height)
-        let scaleAnToan: CGFloat = maxCanh > 2200 ? min(scale, 2.0) : min(scale, 2.5)
+        let scaleAnToan: CGFloat = maxCanh > 3400 ? min(scale, 2.5) : min(scale, 3.0)
         traitSang.performAsCurrent {
             self.overrideUserInterfaceStyle = .light
             self.setNeedsLayout()

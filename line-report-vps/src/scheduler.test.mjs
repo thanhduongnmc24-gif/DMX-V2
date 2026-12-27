@@ -1137,11 +1137,12 @@ test("renderThiDuaReport follows caiDat.kieuHienThi (bangChiTiet / theGon / bang
     monthDays: [],
   });
 
-  // 1. Mode bangTienDoNhom: yellow DMX header (#FFD914), Thừa / Thiếu column (+5, -2, -40), group headers, horizontal progress bars, SVG stars & checkmarks, 7 KPI cards
+  // 1. Mode bangTienDoNhom: 7-column navy table (STT | Môn thi đua | Thực hiện / Target | Thừa thiếu | Hoàn thành | DK cuối tháng | Cần bán)
   const tdNhom = renderReportSvg("luyke_du_kien", makeDataset({ kieuHienThi: "bangTienDoNhom" }));
   assert.match(tdNhom.svg, /#FFD914/);
-  assert.match(tdNhom.svg, /Thừa \/ Thiếu/);
+  assert.match(tdNhom.svg, /Thừa thiếu/);
   assert.match(tdNhom.svg, /DK cuối tháng/);
+  assert.match(tdNhom.svg, /Cần bán/);
   assert.match(tdNhom.svg, />\+5</);
   assert.match(tdNhom.svg, />-2</);
   assert.match(tdNhom.svg, />-40</);
@@ -1151,8 +1152,8 @@ test("renderThiDuaReport follows caiDat.kieuHienThi (bangChiTiet / theGon / bang
   assert.match(tdNhom.svg, /#B91C1C/); // do_san_ho header
   assert.match(tdNhom.svg, /#0D2B6B/); // xanh_duong header
   assert.match(tdNhom.svg, /#17784D/); // xanh_la header
-  assert.match(tdNhom.svg, /Đã đạt chỉ tiêu/);
-  assert.match(tdNhom.svg, /Còn thiếu 2/);
+  assert.match(tdNhom.svg, />Đạt</);
+  assert.match(tdNhom.svg, />\+40 tr</);
   assert.match(tdNhom.svg, /THI ĐUA HOÀN THÀNH/);
   assert.match(tdNhom.svg, /TĂNG\/GIẢM CÙNG KỲ/);
   assert.match(tdNhom.svg, /<polygon points=/); // SVG star for monThiDuaDanhDauSao
@@ -1195,9 +1196,10 @@ test("renderThiDuaReport follows caiDat.kieuHienThi (bangChiTiet / theGon / bang
     ...rtDataset,
     caiDat: { ...rtDataset.caiDat, kieuHienThi: "bangTienDoNhom" },
   });
-  assert.match(rtNhom.svg, /Thừa \/ Thiếu/);
-  assert.match(rtNhom.svg, /Thừa\/Thiếu LK/);
-  assert.match(rtNhom.svg, />-25</);
+  assert.match(rtNhom.svg, /Thừa thiếu/);
+  assert.match(rtNhom.svg, /DK cuối ngày/);
+  assert.match(rtNhom.svg, /Cần bán hôm nay/);
+  assert.match(rtNhom.svg, />\+25 tr</);
 
   // 3. Mode theGon (Thẻ tiến độ): Dự kiến card layout with THỪA/THIẾU & compact actual card layout
   const theDK = renderReportSvg("luyke_du_kien", makeDataset({ kieuHienThi: "theGon", soCotXuatAnh: 2 }));
