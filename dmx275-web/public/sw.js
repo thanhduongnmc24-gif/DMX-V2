@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v138-icons-6col-lk';
+const CACHE_NAME = 'dmx275-pwa-v139-big-kpi-dtdk';
 const APP_SHELL = [
   '/',
   '/index.html',
