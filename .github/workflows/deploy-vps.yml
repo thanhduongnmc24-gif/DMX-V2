@@ -69,7 +69,7 @@ jobs:
           SCP_OPTS="-o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -i ~/.ssh/id_deploy -P ${VPS_PORT}"
           TARGET="${VPS_USER}@${VPS_HOST}"
 
-          ssh ${SSH_OPTS} "${TARGET}" "mkdir -p '${REMOTE_TMP}/src'"
+          ssh ${SSH_OPTS} "${TARGET}" "mkdir -p '${REMOTE_TMP}/src' '${REMOTE_TMP}/assets'"
 
           for f in line-report-vps/src/*.mjs; do
             case "$f" in
@@ -77,6 +77,11 @@ jobs:
             esac
             scp ${SCP_OPTS} "$f" "${TARGET}:${REMOTE_TMP}/src/$(basename "$f")"
           done
+          if [ -d line-report-vps/assets ]; then
+            for a in line-report-vps/assets/*; do
+              [ -f "$a" ] && scp ${SCP_OPTS} "$a" "${TARGET}:${REMOTE_TMP}/assets/$(basename "$a")"
+            done
+          fi
           scp ${SCP_OPTS} line-report-vps/package.json "${TARGET}:${REMOTE_TMP}/package.json"
           scp ${SCP_OPTS} line-report-vps/systemd/dmx-line-report.service "${TARGET}:${REMOTE_TMP}/dmx-line-report.service"
 
@@ -88,7 +93,7 @@ jobs:
             node --check "$f"
           done
 
-          mkdir -p /opt/dmx-line-report/src /opt/dmx-line-report/backup-security /var/lib/dmx-line-report
+          mkdir -p /opt/dmx-line-report/src /opt/dmx-line-report/assets /opt/dmx-line-report/backup-security /var/lib/dmx-line-report
           chmod 700 /var/lib/dmx-line-report
 
           for bak in api.mjs scheduler.mjs renderer.mjs; do
@@ -111,6 +116,11 @@ jobs:
             fi
           done
           install -m 644 "${REMOTE_TMP}/package.json" /opt/dmx-line-report/package.json
+          if [ -d "${REMOTE_TMP}/assets" ]; then
+            for a in "${REMOTE_TMP}"/assets/*; do
+              [ -f "$a" ] && install -m 644 "$a" "/opt/dmx-line-report/assets/$(basename "$a")"
+            done
+          fi
           install -m 644 "${REMOTE_TMP}/dmx-line-report.service" /etc/systemd/system/dmx-line-report.service
 
           if [ "$PKG_CHANGED" -eq 1 ] || [ ! -d /opt/dmx-line-report/node_modules/@resvg/resvg-js ] || [ ! -d /opt/dmx-line-report/node_modules/sharp ]; then

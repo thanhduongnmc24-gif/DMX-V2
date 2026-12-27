@@ -2898,8 +2898,62 @@ async function donDuLieuTamHetHan(env) {
       .bind(jobCutoff)
       .run()
       .catch(() => null);
+    await donAnhBaoCaoR2HetHan(env).catch(() => null);
   } catch (error) {
     console.error("Clean expired D1 temp rows error", error);
+  }
+}
+
+const R2_REPORT_IMAGE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000; // Lưu ảnh Bot OA 7 ngày trước khi dọn
+
+async function donAnhBaoCaoR2HetHan(env) {
+  if (!env?.R2_IMAGES || typeof env.R2_IMAGES.list !== "function") return;
+  const activeKeys = new Set();
+  if (env.DB) {
+    try {
+      const { results } = await env.DB
+        .prepare("SELECT url_ben_ngoai FROM dmx_line_anh_bao_cao WHERE url_ben_ngoai LIKE '%/r2/img/bot-anh/%'")
+        .all();
+      for (const r of results || []) {
+        const u = String(r?.url_ben_ngoai || "");
+        const idx = u.indexOf("/r2/img/");
+        if (idx >= 0) {
+          try {
+            activeKeys.add(decodeURIComponent(u.slice(idx + "/r2/img/".length)));
+          } catch {
+            activeKeys.add(u.slice(idx + "/r2/img/".length));
+          }
+        }
+      }
+    } catch {
+      // Nếu lỗi đọc D1, không xóa để tránh xóa nhầm ảnh đang dùng
+      return;
+    }
+  }
+
+  const cutoffMs = Date.now() - R2_REPORT_IMAGE_RETENTION_MS;
+  let cursor;
+  let pages = 0;
+  const toDelete = [];
+  do {
+    const listed = await env.R2_IMAGES.list({ prefix: "bot-anh/", limit: 500, cursor }).catch(() => null);
+    if (!listed) break;
+    for (const obj of listed.objects || []) {
+      const key = String(obj?.key || "");
+      if (!key || !key.toLowerCase().endsWith(".jpg") || activeKeys.has(key)) continue;
+      // Lấy timestamp từ tên file `<loai>-<13-digit-ms>-<rand>.jpg` hoặc `obj.uploaded`
+      const m = /-(\d{13})-[a-f0-9]+\.jpg$/i.exec(key);
+      const tsMs = m ? Number(m[1]) : (obj?.uploaded ? new Date(obj.uploaded).getTime() : 0);
+      if (tsMs > 0 && tsMs < cutoffMs) {
+        toDelete.push(key);
+      }
+    }
+    cursor = listed.truncated ? listed.cursor : undefined;
+    pages += 1;
+  } while (cursor && pages < 6 && toDelete.length < 400);
+
+  if (toDelete.length > 0) {
+    await Promise.all(toDelete.map((k) => env.R2_IMAGES.delete(k).catch(() => {})));
   }
 }
 
@@ -6793,14 +6847,8 @@ async function storeReportImageInR2(env, url, { userId, sieuThiId, loai, ngay, b
     .bind(userId, sieuThiId, loai, ngay, publicUrl, isoNow)
     .run();
 
-  const idxR2 = oldUrl.indexOf("/r2/img/");
-  if (idxR2 >= 0) {
-    const oldR2Key = decodeURIComponent(oldUrl.slice(idxR2 + "/r2/img/".length));
-    if (oldR2Key && oldR2Key !== r2Key && oldR2Key.startsWith(`bot-anh/${userId}/`)) {
-      await env.R2_IMAGES.delete(oldR2Key).catch(() => {});
-    }
-  }
-
+  // Giữ ảnh cũ trên R2 trong 7 ngày để các tin nhắn Bot OA đã gửi trên LINE vẫn xem lại được;
+  // cron `donAnhBaoCaoR2HetHan` sẽ tự động dọn ảnh cũ quá 7 ngày (không xóa ảnh đang active).
   return { ok: true, url: publicUrl, key: r2Key, ngay, loai, ngayCapNhat: isoNow };
 }
 

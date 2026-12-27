@@ -1902,7 +1902,20 @@
     return hdrH + 14 + h1 + 11 + h2 + 11 + hTime + 11 + empBlockH + sumSectionH;
   }
 
-  function drawDmxDashboardTopCanvas(ctx, { W, PAD, storeName, ngayVN, capNhatLuc, ov, rows, empRows, isRT, dungDK, isEvent }) {
+  let cachedDmxLogoImgPromise = null;
+  function loadDmxLogoImage() {
+    if (!cachedDmxLogoImgPromise) {
+      cachedDmxLogoImgPromise = new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = '/assets/logo-dmx.png';
+      });
+    }
+    return cachedDmxLogoImgPromise;
+  }
+
+  function drawDmxDashboardTopCanvas(ctx, { W, PAD, storeName, ngayVN, capNhatLuc, ov, rows, empRows, isRT, dungDK, isEvent, logoImg }) {
     const CW = W - PAD * 2;
     const soDat = rows.filter((r) => (dungDK ? r.daDatDuBao : r.daDat)).length;
     const soChuaDat = Math.max(0, rows.length - soDat);
@@ -1931,31 +1944,13 @@
     ctx.moveTo(diagX + 18, 0); ctx.lineTo(W, 0); ctx.lineTo(W, hdrH); ctx.lineTo(diagX - 8, hdrH);
     ctx.closePath(); ctx.fill();
 
-    ctx.fillStyle = '#FFD400';
-    ctx.beginPath(); ctx.arc(38, 42, 18, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#0B3B8C';
-    ctx.font = '900 18px system-ui, -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('⚡', 38, 48);
-
-    ctx.textAlign = 'left';
-    ctx.font = 'italic 900 18px system-ui, -apple-system, sans-serif';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText('Điện máy ', 64, 48);
-    ctx.fillStyle = '#FFD400';
-    ctx.fillText('XANH', 152, 48);
-
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(222, 18); ctx.lineTo(222, 66); ctx.stroke();
-
-    const centerX = Math.round((224 + (diagX - 26)) / 2);
+    const centerX = Math.round((diagX - 26) / 2);
     ctx.textAlign = 'center';
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '900 22px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.font = '900 24px system-ui, -apple-system, "Segoe UI", sans-serif';
     ctx.fillText(isRT ? 'BÁO CÁO THI ĐUA – REALTIME' : 'BÁO CÁO THI ĐUA – LŨY KẾ', centerX, 38);
     ctx.fillStyle = '#E0F2FE';
-    ctx.font = '700 13.5px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.font = '700 14px system-ui, -apple-system, "Segoe UI", sans-serif';
     ctx.fillText(storeName || 'Điện Máy Xanh', centerX, 62);
 
     ctx.textAlign = 'left';
@@ -2270,16 +2265,12 @@
     return y + hlH + 14;
   }
 
-  function drawStoreFooterRibbonCanvas(ctx, { W, PAD, y, storeName }) {
+  function drawStoreFooterRibbonCanvas(ctx, { W, y, storeName }) {
     const fh = 38;
     ctx.fillStyle = '#F8FAFC';
     ctx.fillRect(0, y, W, fh);
     ctx.strokeStyle = '#E2E8F0'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#15803D';
-    ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
-    ctx.fillText('✓ An toàn', PAD, y + 24);
     const label = String(storeName || '').trim();
     if (label) {
       const ribbonW = Math.min(Math.round(W * 0.56), Math.max(260, label.length * 9 + 64));
@@ -2640,6 +2631,7 @@
       ctx.fillStyle = '#F8FAFC';
       ctx.fillRect(0, 0, W, H);
 
+      const logoImg = await loadDmxLogoImage();
       const isEvent = Array.isArray(caiDat?.danhSachEvent) && caiDat.danhSachEvent.some((ev) => ngay && ev?.ngayBatDau && ev?.ngayKetThuc && ngay >= String(ev.ngayBatDau).slice(0, 10) && ngay <= String(ev.ngayKetThuc).slice(0, 10));
 
       // 1-2. Phần đầu Dashboard ĐMX mới (Header + 3 thẻ KPI + 4 thẻ phụ + Quỹ giờ + 3 cột NV + Kết quả thi đua theo môn)
@@ -2655,6 +2647,7 @@
         isRT,
         dungDK,
         isEvent,
+        logoImg,
       });
 
       // 3. Bảng 5 cột tiến độ theo nhóm (y hệt App iOS)
@@ -2664,10 +2657,10 @@
       ctx.fill();
       ctx.clip();
 
-      // Header vàng ĐMX
-      ctx.fillStyle = '#FFD914';
+      // Header xanh navy đậm chuẩn mẫu mới
+      ctx.fillStyle = '#0E3B7C';
       ctx.fillRect(PAD, y, CW, tblHeadH);
-      ctx.fillStyle = '#121726';
+      ctx.fillStyle = '#FFFFFF';
       ctx.font = '800 13.5px system-ui, -apple-system, "Segoe UI", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('STT', colX[0] + colW[0] / 2, y + 27);
@@ -2707,31 +2700,13 @@
             continue;
           }
 
-          const { stt, item: r, palette, lines, h } = entry;
-          ctx.fillStyle = palette.lightBg;
+          const { stt, item: r, lines, h } = entry;
+          const isAchieved = dungDK ? r.daDatDuBao : r.daDat;
+          ctx.fillStyle = isAchieved ? '#EDFBF2' : (stt % 2 === 1 ? '#FFFFFF' : '#F8FAFC');
           ctx.fillRect(PAD, ry, CW, h);
 
-          // Thanh tiến độ màu nhóm phủ từ mép trái tới hết cột Thực hiện / Target
-          const ratio = Math.max(0, Math.min(1, r.phanTramHT / 100));
-          if (ratio > 0.001) {
-            const barW = Math.max(12, Math.round(progressMaxW * ratio));
-            const by = ry + 2;
-            const bh = h - 4;
-            const rr = Math.min(8, barW / 2);
-            ctx.fillStyle = palette.bar;
-            ctx.beginPath();
-            ctx.moveTo(PAD, by);
-            ctx.lineTo(PAD + barW - rr, by);
-            ctx.quadraticCurveTo(PAD + barW, by, PAD + barW, by + rr);
-            ctx.lineTo(PAD + barW, by + bh - rr);
-            ctx.quadraticCurveTo(PAD + barW, by + bh, PAD + barW - rr, by + bh);
-            ctx.lineTo(PAD, by + bh);
-            ctx.closePath();
-            ctx.fill();
-          }
-
           // Cột 0: STT
-          ctx.fillStyle = palette.text;
+          ctx.fillStyle = '#475569';
           ctx.font = '700 13px system-ui, -apple-system, sans-serif';
           ctx.textAlign = 'center';
           ctx.fillText(String(stt), colX[0] + colW[0] / 2, ry + h / 2 + 4.5);
@@ -2740,7 +2715,7 @@
           // Cột 1: Tên môn thi đua (multi-line + sao đỏ nếu đánh dấu sao)
           const lineStep = 18;
           const startY = ry + (h - (lines.length - 1) * lineStep) / 2 + 4.5;
-          ctx.fillStyle = r.isStarred ? '#DC2626' : palette.text;
+          ctx.fillStyle = r.isStarred ? '#DC2626' : '#0F172A';
           ctx.font = '800 14px system-ui, -apple-system, "Segoe UI", sans-serif';
           lines.forEach((ln, li) => {
             const txt = r.isStarred && li === 0 ? `★ ${ln}` : ln;

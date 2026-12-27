@@ -1139,7 +1139,9 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let laHep = (rong < 600)
         let cao: CGFloat = laHep ? 36 : 40
         let khung = UIView(frame: CGRect(x: 0, y: 0, width: rong, height: cao))
-        khung.backgroundColor = UIColor(red: 1.0, green: 0.85, blue: 0.08, alpha: 1.0)
+        khung.backgroundColor = choXuatAnh
+            ? UIColor(red: 0.055, green: 0.231, blue: 0.486, alpha: 1.0)
+            : UIColor(red: 1.0, green: 0.85, blue: 0.08, alpha: 1.0)
 
         let tieuDe: [String]
         if laHep {
@@ -1156,7 +1158,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
             let lb = UILabel(frame: CGRect(x: x + padTrai, y: 2, width: max(12, w - padTrai - padPhai), height: cao - 4))
             lb.text = tieuDe[i]
             lb.font = .systemFont(ofSize: laHep ? 10.5 : 13, weight: .heavy)
-            lb.textColor = UIColor(red: 0.07, green: 0.09, blue: 0.15, alpha: 1.0)
+            lb.textColor = choXuatAnh ? .white : UIColor(red: 0.07, green: 0.09, blue: 0.15, alpha: 1.0)
             lb.textAlignment = canLe[i]
             lb.numberOfLines = 1
             lb.adjustsFontSizeToFitWidth = true
@@ -1179,19 +1181,25 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let laHep = (rong < 600)
         let mauNhom = maMauNhom ?? .xam
         let khung = UIView(frame: CGRect(x: 0, y: 0, width: rong, height: chieuCao))
-        khung.backgroundColor = mauNhom.mauNenNhat(choXuatAnh: choXuatAnh)
-
-        // Thanh tiến độ ngang theo % Hoàn thành (từ mép trái tới hết cột Thực hiện / Target)
-        let rongVungTienDo = cot[0] + cot[1] + cot[2]
-        let tyLeHT = CGFloat(min(1.0, max(0.0, dong.phanTramHT / 100.0)))
-        if tyLeHT > 0.001 {
-            let rongThanh = max(10, rongVungTienDo * tyLeHT)
-            let thanh = UIView(frame: CGRect(x: 0, y: 2, width: rongThanh, height: chieuCao - 4))
-            thanh.backgroundColor = mauNhom.mauThanhTienDo(choXuatAnh: choXuatAnh)
-            thanh.layer.cornerRadius = laHep ? 6 : 8
-            thanh.layer.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
-            thanh.clipsToBounds = true
-            khung.addSubview(thanh)
+        let daDatChoNen = (cheDoDoanhThu == .luyKe) ? dong.daHoanThanhDuBao : dong.daDat
+        if choXuatAnh {
+            khung.backgroundColor = daDatChoNen
+                ? UIColor(red: 0.93, green: 0.985, blue: 0.95, alpha: 1.0)
+                : (stt % 2 == 1 ? .white : UIColor(red: 0.97, green: 0.98, blue: 0.99, alpha: 1.0))
+        } else {
+            khung.backgroundColor = mauNhom.mauNenNhat(choXuatAnh: choXuatAnh)
+            // Thanh tiến độ ngang theo % Hoàn thành (chỉ hiện trong app, xuất ảnh giữ nền sạch thoáng chuẩn mẫu mới)
+            let rongVungTienDo = cot[0] + cot[1] + cot[2]
+            let tyLeHT = CGFloat(min(1.0, max(0.0, dong.phanTramHT / 100.0)))
+            if tyLeHT > 0.001 {
+                let rongThanh = max(10, rongVungTienDo * tyLeHT)
+                let thanh = UIView(frame: CGRect(x: 0, y: 2, width: rongThanh, height: chieuCao - 4))
+                thanh.backgroundColor = mauNhom.mauThanhTienDo(choXuatAnh: choXuatAnh)
+                thanh.layer.cornerRadius = laHep ? 6 : 8
+                thanh.layer.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
+                thanh.clipsToBounds = true
+                khung.addSubview(thanh)
+            }
         }
 
         let coSao = KhoDuLieu.dungChung.caiDat.coDanhDauSao(khoa: khoaTheoDoi(dong))
@@ -1454,7 +1462,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let soChuaDat = max(0, ds.count - soDat)
         let tyLeDat = ds.isEmpty ? 0 : Int(round(Double(soDat) * 100.0 / Double(ds.count)))
 
-        let scaleTG = KhoDuLieu.dungChung.caiDat.heSoTarget(cho: cheDoDoanhThu)
+        let scaleTG = KhoDuLieu.dungChung.caiDat.phanTramTarget(cho: cheDoDoanhThu) / 100.0
         let dtQD = doanhThu.doanhThuQuyDoi
         let targetQD = doanhThu.targetQuyDoi * scaleTG
         let duKienQD = doanhThu.duKienQuyDoi
@@ -1527,37 +1535,11 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         rightPanel.fillColor = UIColor(red: 0.03, green: 0.18, blue: 0.42, alpha: 0.72).cgColor
         hdr.layer.addSublayer(rightPanel)
 
-        let logoCircle = UIView(frame: CGRect(x: 18, y: 24, width: 36, height: 36))
-        logoCircle.backgroundColor = UIColor(red: 1.0, green: 0.83, blue: 0.0, alpha: 1.0)
-        logoCircle.layer.cornerRadius = 18
-        let lbLogoIcon = UILabel(frame: logoCircle.bounds)
-        lbLogoIcon.text = "⚡"
-        lbLogoIcon.font = .systemFont(ofSize: 18, weight: .black)
-        lbLogoIcon.textAlignment = .center
-        logoCircle.addSubview(lbLogoIcon)
-        hdr.addSubview(logoCircle)
-
-        let lbBrand = UILabel(frame: CGRect(x: 60, y: 24, width: 158, height: 36))
-        let brandAttr = NSMutableAttributedString(
-            string: "Điện máy ",
-            attributes: [.font: UIFont.italicSystemFont(ofSize: 17.5), .foregroundColor: UIColor.white]
-        )
-        brandAttr.append(NSAttributedString(
-            string: "XANH",
-            attributes: [.font: UIFont.systemFont(ofSize: 18.5, weight: .black), .foregroundColor: UIColor(red: 1.0, green: 0.83, blue: 0.0, alpha: 1.0)]
-        ))
-        lbBrand.attributedText = brandAttr
-        hdr.addSubview(lbBrand)
-
-        let vDiv = UIView(frame: CGRect(x: 220, y: 18, width: 1.5, height: 48))
-        vDiv.backgroundColor = UIColor.white.withAlphaComponent(0.35)
-        hdr.addSubview(vDiv)
-
-        let titleAreaX: CGFloat = 228
-        let titleAreaW = max(180, (diagX - 28) - titleAreaX)
+        let titleAreaX: CGFloat = 18
+        let titleAreaW = max(220, (diagX - 32) - titleAreaX)
         let lbMainTitle = UILabel(frame: CGRect(x: titleAreaX, y: 14, width: titleAreaW, height: 30))
         lbMainTitle.text = laRT ? "BÁO CÁO THI ĐUA – REALTIME" : "BÁO CÁO THI ĐUA – LŨY KẾ"
-        lbMainTitle.font = .systemFont(ofSize: 21, weight: .black)
+        lbMainTitle.font = .systemFont(ofSize: 23, weight: .black)
         lbMainTitle.textColor = .white
         lbMainTitle.textAlignment = .center
         lbMainTitle.adjustsFontSizeToFitWidth = true
@@ -1566,7 +1548,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
 
         let lbStoreSub = UILabel(frame: CGRect(x: titleAreaX, y: 46, width: titleAreaW, height: 22))
         lbStoreSub.text = tenDonVi.isEmpty ? "Điện Máy Xanh" : tenDonVi
-        lbStoreSub.font = .systemFont(ofSize: 13.5, weight: .bold)
+        lbStoreSub.font = .systemFont(ofSize: 14, weight: .bold)
         lbStoreSub.textColor = UIColor(red: 0.88, green: 0.95, blue: 1.0, alpha: 1.0)
         lbStoreSub.textAlignment = .center
         lbStoreSub.adjustsFontSizeToFitWidth = true
@@ -2104,12 +2086,6 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let topLine = UIView(frame: CGRect(x: 0, y: 0, width: rong, height: 1))
         topLine.backgroundColor = UIColor(red: 0.89, green: 0.91, blue: 0.94, alpha: 1.0)
         v.addSubview(topLine)
-
-        let lbSafe = UILabel(frame: CGRect(x: le, y: 0, width: 160, height: fh))
-        lbSafe.text = "✓ An toàn"
-        lbSafe.font = .systemFont(ofSize: 12.5, weight: .heavy)
-        lbSafe.textColor = UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1.0)
-        v.addSubview(lbSafe)
 
         let label = tenDonVi.trimmingCharacters(in: .whitespacesAndNewlines)
         if !label.isEmpty {

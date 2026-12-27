@@ -253,15 +253,6 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             nganChinh.addArrangedSubview(khungNangSuat3Muc)
         }
 
-        // ==================== 1D. DOANH THU QUY ĐỔI TỪNG THÁNG (DƯỚI MỤC GIỜ CÔNG) ====================
-        if cheDo == .luyKe {
-            let dsThangDTQD = kho.doanhThuQDTungThangCuaNhanVien(maNV: tongHop.nhanVien.maNV, denNgay: ngay, soThang: 6)
-            if !dsThangDTQD.isEmpty || !laCheDoXuatAnhRong {
-                let khungDTThang = taoKhungDoanhThuQDTungThang(dsThang: dsThangDTQD)
-                nganChinh.addArrangedSubview(khungDTThang)
-            }
-        }
-
         // ==================== 2. TỔNG HỢP NHANH KẾT QUẢ THI ĐUA CÁ NHÂN ====================
         let tongMon = tongHop.tongMonGiao
         let soMonDat = tongHop.soMonDat
@@ -369,6 +360,15 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
                 vBang.widthAnchor.constraint(equalToConstant: tongChieuRongBang)
             ])
             nganChinh.addArrangedSubview(cuonNgang)
+        }
+
+        // ==================== 4. DOANH THU QUY ĐỔI TỪNG THÁNG (DƯỚI CÙNG) ====================
+        if cheDo == .luyKe {
+            let dsThangDTQD = kho.doanhThuQDTungThangCuaNhanVien(maNV: tongHop.nhanVien.maNV, denNgay: ngay, soThang: 6)
+            if !dsThangDTQD.isEmpty || !laCheDoXuatAnhRong {
+                let khungDTThang = taoKhungDoanhThuQDTungThang(dsThang: dsThangDTQD)
+                nganChinh.addArrangedSubview(khungDTThang)
+            }
         }
     }
 
@@ -2072,19 +2072,6 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
 
             y += caoHangGCNS + khoangCach
 
-            // ==================== 1D. DOANH THU QĐ TỪNG THÁNG (DƯỚI MỤC GIỜ CÔNG) ====================
-            if caoKhungDTThang > 0 && !dsThangDTQDExport.isEmpty {
-                let rDTThang = CGRect(x: le, y: y, width: rongNoiDung, height: caoKhungDTThang)
-                self.veKhungDoanhThuQDTungThang(
-                    rDTThang: rDTThang,
-                    dsThang: dsThangDTQDExport,
-                    pLeft: pLeft,
-                    pRight: pRight,
-                    pCenter: pCenter
-                )
-                y += caoKhungDTThang + khoangCach
-            }
-
             // ==================== 2. HAI THẺ KPI THI ĐUA ====================
             let tongMon = tongHop.tongMonGiao
             let soMonDat = tongHop.soMonDat
@@ -2313,6 +2300,19 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             UIColor(red: 0.85, green: 0.88, blue: 0.93, alpha: 1).setStroke()
             pathBang.lineWidth = 1
             pathBang.stroke()
+
+            // ==================== 4. DOANH THU QĐ TỪNG THÁNG (DƯỚI CÙNG) ====================
+            if caoKhungDTThang > 0 && !dsThangDTQDExport.isEmpty {
+                y += tongCaoBang + khoangCach
+                let rDTThang = CGRect(x: le, y: y, width: rongNoiDung, height: caoKhungDTThang)
+                self.veKhungDoanhThuQDTungThang(
+                    rDTThang: rDTThang,
+                    dsThang: dsThangDTQDExport,
+                    pLeft: pLeft,
+                    pRight: pRight,
+                    pCenter: pCenter
+                )
+            }
         }
     }
 }

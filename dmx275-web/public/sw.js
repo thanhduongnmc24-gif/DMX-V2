@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v133-report-dashboard-top';
+const CACHE_NAME = 'dmx275-pwa-v134-real-logo-and-hires';
 const APP_SHELL = [
   '/',
   '/index.html',
