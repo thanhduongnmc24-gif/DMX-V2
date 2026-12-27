@@ -2565,16 +2565,14 @@
       const W = 980;
       const PAD = 18;
       const CW = W - PAD * 2; // 944
-      // 6 cột đồng bộ với VPS renderer.mjs (có thêm cột Thừa / Thiếu):
-      // STT (44) | Môn thi đua (290) | Thực hiện / Target (206) | Thừa / Thiếu (128) | Hoàn thành (126) | DK cuối tháng / Thừa-Thiếu LK (150)
-      const colW = [44, 290, 206, 128, 126, 150];
+      // 6 cột chuẩn mẫu mới: STT | Môn thi đua | Thực hiện / Target | Hoàn thành | DK cuối tháng / Thừa-Thiếu LK | Cần bán / Đạt
+      const colW = [44, 290, 206, 120, 134, 150];
       const colX = [];
       let cxPos = PAD;
       for (const cw of colW) {
         colX.push(cxPos);
         cxPos += cw;
       }
-      const progressMaxW = colW[0] + colW[1] + colW[2];
 
       // Đo chiều cao động từng dòng để tên môn xuống dòng trọn vẹn (không cắt chữ)
       const measureCanvas = document.createElement('canvas');
@@ -2668,12 +2666,12 @@
       ctx.fillText('Môn thi đua', colX[1] + 10, y + 27);
       ctx.textAlign = 'right';
       ctx.fillText('Thực hiện / Target', colX[2] + colW[2] - 10, y + 27);
-      ctx.textAlign = 'right';
-      ctx.fillText('Thừa / Thiếu', colX[3] + colW[3] - 12, y + 27);
       ctx.textAlign = 'center';
-      ctx.fillText('Hoàn thành', colX[4] + colW[4] / 2, y + 27);
-      ctx.textAlign = 'right';
-      ctx.fillText(isRT ? 'Thừa/Thiếu LK' : 'DK cuối tháng', colX[5] + colW[5] - 12, y + 27);
+      ctx.fillText('Hoàn thành', colX[3] + colW[3] / 2, y + 27);
+      ctx.textAlign = 'center';
+      ctx.fillText(isRT ? 'Thừa/Thiếu LK' : 'DK cuối tháng', colX[4] + colW[4] / 2, y + 27);
+      ctx.textAlign = 'center';
+      ctx.fillText('Cần bán', colX[5] + colW[5] / 2, y + 27);
       ctx.textAlign = 'left';
 
       let ry = y + tblHeadH;
@@ -2730,69 +2728,60 @@
           ctx.font = '800 14px system-ui, -apple-system, "Segoe UI", sans-serif';
           ctx.fillText(`${fmtNum(r.thucHien)} / ${fmtNum(r.target)}`, col2Right, topY);
           const conThieu = Math.max(0, r.target - r.thucHien);
+          const vuotMuc = Math.max(0, r.thucHien - r.target);
           ctx.fillStyle = conThieu <= 0.005 ? '#17804F' : '#B82E2E';
           ctx.font = '700 11.5px system-ui, -apple-system, sans-serif';
-          ctx.fillText(conThieu <= 0.005 ? 'Đã đạt chỉ tiêu' : `Còn thiếu ${fmtNum(conThieu)}`, col2Right, topY + 17);
+          ctx.fillText(conThieu <= 0.005 ? (vuotMuc > 0.005 ? `Vượt ${fmtNum(vuotMuc)}` : 'Đã đạt chỉ tiêu') : `Còn thiếu ${fmtNum(conThieu)}`, col2Right, topY + 17);
 
-          // Cột 3: Thừa / Thiếu (Thực hiện - Target: +X xanh / -X đỏ)
-          const diffVal = r.thucHien - r.target;
-          const diffOk = diffVal >= -0.005;
-          const diffTxt = diffOk ? `+${fmtNum(Math.max(0, diffVal))}` : `-${fmtNum(Math.abs(diffVal))}`;
-          const diffW = colW[3] - 16;
-          const diffH = 29;
-          const diffX = colX[3] + 6;
-          const diffY = ry + (h - diffH) / 2;
-          roundRect(ctx, diffX, diffY, diffW, diffH, 7);
-          ctx.fillStyle = diffOk ? 'rgba(22,163,74,0.18)' : 'rgba(220,38,38,0.15)';
-          ctx.fill();
-          ctx.textAlign = 'right';
-          ctx.fillStyle = diffOk ? '#127D3B' : '#B82E2E';
-          ctx.font = '800 14px system-ui, -apple-system, "Segoe UI", sans-serif';
-          ctx.fillText(diffTxt, diffX + diffW - 10, diffY + 20);
-
-          // Cột 4: Hoàn thành (%)
+          // Cột 3: Hoàn thành (%)
           const htClr = r.phanTramHT >= 100 ? '#15803D' : r.phanTramHT >= 85 ? '#B45309' : '#DC2626';
           ctx.textAlign = 'center';
           ctx.fillStyle = htClr;
           ctx.font = '800 14.5px system-ui, -apple-system, "Segoe UI", sans-serif';
-          ctx.fillText(fmtPct(r.phanTramHT), colX[4] + colW[4] / 2, ry + h / 2 + 5);
+          ctx.fillText(fmtPct(r.phanTramHT), colX[3] + colW[3] / 2, ry + h / 2 + 5);
 
-          // Cột 5: Pill DK cuối tháng hoặc Thừa/Thiếu LK (Realtime)
-          const pillW = colW[5] - 18;
-          const pillH = 29;
-          const pillX = colX[5] + 8;
-          const pillY = ry + (h - pillH) / 2;
-          ctx.textAlign = 'right';
-
+          // Cột 4: DK cuối tháng hoặc Thừa/Thiếu LK (chữ sạch thoáng như mẫu mới)
+          const col4Mid = colX[4] + colW[4] / 2;
+          ctx.textAlign = 'center';
           if (isRT) {
             if (r.lkThuaThieuSauRT !== null && r.lkThuaThieuSauRT !== undefined) {
               const v = r.lkThuaThieuSauRT;
               const okLK = v >= -0.005;
-              roundRect(ctx, pillX, pillY, pillW, pillH, 7);
-              ctx.fillStyle = okLK ? 'rgba(22,163,74,0.20)' : 'rgba(220,38,38,0.16)';
-              ctx.fill();
               ctx.fillStyle = okLK ? '#147A47' : '#C22323';
-              ctx.font = '800 13.5px system-ui, -apple-system, "Segoe UI", sans-serif';
-              ctx.fillText(okLK ? `+${fmtNum(Math.max(0, v))} ✓` : `-${fmtNum(Math.abs(v))}`, pillX + pillW - 10, pillY + 20);
+              ctx.font = '800 13.8px system-ui, -apple-system, "Segoe UI", sans-serif';
+              ctx.fillText(okLK ? `+${fmtNum(Math.max(0, v))} ✓` : `-${fmtNum(Math.abs(v))}`, col4Mid, ry + h / 2 + 5);
             } else {
-              roundRect(ctx, pillX, pillY, pillW, pillH, 7);
-              ctx.fillStyle = 'rgba(148,163,184,0.18)';
-              ctx.fill();
               ctx.fillStyle = '#64748B';
               ctx.font = '700 13px system-ui, -apple-system, sans-serif';
-              ctx.fillText('—', pillX + pillW - 12, pillY + 20);
+              ctx.fillText('—', col4Mid, ry + h / 2 + 5);
             }
           } else {
             const dkOk = r.daDatDuBao;
             const dkClr = r.phanTramDuBao >= 100 ? '#15803D' : r.phanTramDuBao >= 85 ? '#B45309' : '#DC2626';
-            roundRect(ctx, pillX, pillY, pillW, pillH, 7);
-            ctx.fillStyle = palette.bar;
-            ctx.globalAlpha = 0.65;
-            ctx.fill();
-            ctx.globalAlpha = 1;
             ctx.fillStyle = dkClr;
             ctx.font = '800 14px system-ui, -apple-system, "Segoe UI", sans-serif';
-            ctx.fillText(`${Math.round(r.phanTramDuBao)}%${dkOk ? ' ✓' : ''}`, pillX + pillW - 10, pillY + 20);
+            ctx.fillText(`${Math.round(r.phanTramDuBao)}%${dkOk ? ' ✓' : ''}`, col4Mid, ry + h / 2 + 5);
+          }
+
+          // Cột 5: Pill Cần bán (xanh navy đậm chữ vàng) hoặc ✓ Đạt (xanh lá nhạt)
+          const pillW = colW[5] - 20;
+          const pillH = 28;
+          const pillX = colX[5] + 10;
+          const pillY = ry + (h - pillH) / 2;
+          roundRect(ctx, pillX, pillY, pillW, pillH, 14);
+          if (conThieu <= 0.005) {
+            ctx.fillStyle = '#DBFAE6';
+            ctx.fill();
+            ctx.fillStyle = '#127D3B';
+            ctx.font = '800 13px system-ui, -apple-system, "Segoe UI", sans-serif';
+            ctx.fillText('✓ Đạt', pillX + pillW / 2, pillY + 19);
+          } else {
+            ctx.fillStyle = '#0D3B7A';
+            ctx.fill();
+            ctx.fillStyle = '#FFD43B';
+            ctx.font = '800 13px system-ui, -apple-system, "Segoe UI", sans-serif';
+            const unitTxt = r.laSoLuong ? '' : ' tr';
+            ctx.fillText(`+${fmtNum(conThieu)}${unitTxt}`, pillX + pillW / 2, pillY + 19);
           }
 
           ctx.textAlign = 'left';
