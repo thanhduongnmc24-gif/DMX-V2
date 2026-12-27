@@ -465,7 +465,7 @@ final class MenuDieuHuongBenTraiView: UIView {
             nutTaiBanMoiMenu.backgroundColor = BangMauBCTD.xanhDatVach
             nutTaiBanMoiMenu.layer.borderColor = BangMauBCTD.xanhDatVach.cgColor
         } else {
-            nutTaiBanMoiMenu.setTitle("⬇️ Tải bản mới", for: .normal)
+            nutTaiBanMoiMenu.setTitle("🔄 Kiểm tra cập nhật", for: .normal)
             nutTaiBanMoiMenu.setTitleColor(BangMauBCTD.xanhChuDao, for: .normal)
             nutTaiBanMoiMenu.backgroundColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.08)
             nutTaiBanMoiMenu.layer.borderColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.28).cgColor

@@ -418,16 +418,23 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
                 guard self.presentedViewController == nil else { return }
             }
 
-            let tieuDe = coBanMoi
-                ? "🆕 Có phiên bản mới \(ban.tag_name.isEmpty ? ban.app_version : ban.tag_name)"
-                : "⬇️ Tải bản IPA mới nhất (\(ban.tag_name.isEmpty ? ban.app_version : ban.tag_name))"
+            if !coBanMoi {
+                let nhanBan = ban.tag_name.isEmpty ? "v\(ban.app_version)" : ban.tag_name
+                let ac = UIAlertController(
+                    title: "✅ Bạn đang dùng bản mới nhất",
+                    message: "Phiên bản hiện tại: \(BangMauBCTD.phienBanApp) (Build \(buildHienTai)).\nHệ thống hiện có bản mới nhất là \(nhanBan) (Build \(ban.build_number)).",
+                    preferredStyle: .alert
+                )
+                ac.addAction(UIAlertAction(title: "Đóng", style: .default))
+                self.present(ac, animated: true)
+                return
+            }
+
+            let tieuDe = "🆕 Có phiên bản mới \(ban.tag_name.isEmpty ? ban.app_version : ban.tag_name)"
             var dongMoTa: [String] = []
             var dongPhienBan = "Bản mới: \(ban.app_version) (Build \(ban.build_number))"
             if !ban.dungLuongMBText.isEmpty { dongPhienBan += " · \(ban.dungLuongMBText)" }
             dongMoTa.append(dongPhienBan)
-            if !coBanMoi {
-                dongMoTa.append("Bạn đang dùng bản mới nhất (\(BangMauBCTD.phienBanApp) · Build \(buildHienTai)), vẫn có thể tải lại file IPA nếu cần.")
-            }
             if !ban.release_notes.isEmpty {
                 dongMoTa.append("Nội dung: \(ban.release_notes)")
             }
@@ -437,10 +444,8 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             ac.addAction(UIAlertAction(title: "⬇️ Tải về ngay", style: .default) { _ in
                 UIApplication.shared.open(urlTai, options: [:], completionHandler: nil)
             })
-            ac.addAction(UIAlertAction(title: coBanMoi ? "Để sau" : "Đóng", style: .cancel) { _ in
-                if coBanMoi {
-                    UserDefaults.standard.set(ban.build_number, forKey: khoaBoQua)
-                }
+            ac.addAction(UIAlertAction(title: "Để sau", style: .cancel) { _ in
+                UserDefaults.standard.set(ban.build_number, forKey: khoaBoQua)
             })
             self.present(ac, animated: true)
         }
