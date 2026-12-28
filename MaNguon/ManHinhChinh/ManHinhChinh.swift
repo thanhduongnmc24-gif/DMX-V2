@@ -541,16 +541,16 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         nutNgay.layer.borderWidth = 1
         nutNgay.layer.borderColor = BangMauBCTD.vienDam.cgColor
         nutNgay.clipsToBounds = true
-        nutNgay.contentEdgeInsets = UIEdgeInsets(top: 5, left: 7, bottom: 5, right: 7)
+        nutNgay.contentEdgeInsets = UIEdgeInsets(top: 5, left: 6, bottom: 5, right: 6)
         nutNgay.translatesAutoresizingMaskIntoConstraints = false
         nutNgay.heightAnchor.constraint(equalToConstant: 31).isActive = true
         nutNgay.setContentHuggingPriority(.required, for: .horizontal)
-        nutNgay.setContentCompressionResistancePriority(UILayoutPriority(950), for: .horizontal)
+        nutNgay.setContentCompressionResistancePriority(UILayoutPriority(740), for: .horizontal)
         nutNgay.addTarget(self, action: #selector(moLichSuNgay), for: .touchUpInside)
 
         let cumTrai = UIStackView(arrangedSubviews: [nutMoMenu, nutNgay, nutCopyTongQuanNav, nutXoaNav, nutQuanLyNhanVienNav, nutXuatAnhTonKhoNav])
         cumTrai.axis = .horizontal
-        cumTrai.spacing = 5
+        cumTrai.spacing = 4
         cumTrai.alignment = .center
         cumTrai.translatesAutoresizingMaskIntoConstraints = false
 
@@ -560,7 +560,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
         let hangDieuHuong = UIStackView(arrangedSubviews: [cumTrai, khoangTrongNav, nutNguonDonHangXaNav, nutNhapTatCa, nutXuatNav])
         hangDieuHuong.axis = .horizontal
-        hangDieuHuong.spacing = 5
+        hangDieuHuong.spacing = 4
         hangDieuHuong.alignment = .center
         hangDieuHuong.translatesAutoresizingMaskIntoConstraints = false
 
@@ -594,10 +594,10 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         nutNhapTatCa.layer.borderColor = BangMauBCTD.xanhChuDaoDam.cgColor
         nutNhapTatCa.contentEdgeInsets = .zero
         nutNhapTatCa.translatesAutoresizingMaskIntoConstraints = false
-        let rongNutQuetNav = nutNhapTatCa.widthAnchor.constraint(equalToConstant: 32)
-        rongNutQuetNav.priority = .defaultHigh
-        rongNutQuetNav.isActive = true
+        nutNhapTatCa.widthAnchor.constraint(equalToConstant: 31).isActive = true
         nutNhapTatCa.heightAnchor.constraint(equalToConstant: 31).isActive = true
+        nutNhapTatCa.setContentHuggingPriority(.required, for: .horizontal)
+        nutNhapTatCa.setContentCompressionResistancePriority(.required, for: .horizontal)
         nutNhapTatCa.accessibilityLabel = "Quét ảnh"
         nutNhapTatCa.addTarget(self, action: #selector(bamNhapTatCaAnh), for: .touchUpInside)
 
@@ -608,11 +608,12 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         nutXuatNav.layer.cornerRadius = 8
         nutXuatNav.layer.borderWidth = 1
         nutXuatNav.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+        nutXuatNav.contentEdgeInsets = .zero
         nutXuatNav.translatesAutoresizingMaskIntoConstraints = false
-        let rongNutXuat = nutXuatNav.widthAnchor.constraint(equalToConstant: 32)
-        rongNutXuat.priority = .defaultHigh
-        rongNutXuat.isActive = true
+        nutXuatNav.widthAnchor.constraint(equalToConstant: 31).isActive = true
         nutXuatNav.heightAnchor.constraint(equalToConstant: 31).isActive = true
+        nutXuatNav.setContentHuggingPriority(.required, for: .horizontal)
+        nutXuatNav.setContentCompressionResistancePriority(.required, for: .horizontal)
         nutXuatNav.addTarget(self, action: #selector(moMenuXuatBaoCao), for: .touchUpInside)
         nutXuatNav.accessibilityLabel = "Xuất ảnh"
 
@@ -632,16 +633,16 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         cauHinhNutIconNav(nutCopyTongQuanNav, icon: "doc.on.doc", nhan: "Sao chép tổng quan", mau: BangMauBCTD.xanhChuDaoDam)
         nutCopyTongQuanNav.addTarget(self, action: #selector(saoChepTongQuan), for: .touchUpInside)
 
-        let cfgQuanTriNV = UIImage.SymbolConfiguration(pointSize: 12.5, weight: .bold)
+        let cfgQuanTriNV = UIImage.SymbolConfiguration(pointSize: 12.0, weight: .bold)
         let iconQuanTriNV = UIImage(systemName: "gearshape.fill", withConfiguration: cfgQuanTriNV)?
             .withTintColor(BangMauBCTD.vangSang, renderingMode: .alwaysOriginal)
         nutQuanLyNhanVienNav.setImage(iconQuanTriNV, for: .normal)
         nutQuanLyNhanVienNav.setTitle(" Quản trị", for: .normal)
-        nutQuanLyNhanVienNav.titleLabel?.font = .systemFont(ofSize: 12.0, weight: .bold)
+        nutQuanLyNhanVienNav.titleLabel?.font = .systemFont(ofSize: 11.5, weight: .bold)
         nutQuanLyNhanVienNav.titleLabel?.numberOfLines = 1
         nutQuanLyNhanVienNav.titleLabel?.lineBreakMode = .byClipping
         nutQuanLyNhanVienNav.titleLabel?.adjustsFontSizeToFitWidth = true
-        nutQuanLyNhanVienNav.titleLabel?.minimumScaleFactor = 0.82
+        nutQuanLyNhanVienNav.titleLabel?.minimumScaleFactor = 0.72
         nutQuanLyNhanVienNav.tintColor = .white
         nutQuanLyNhanVienNav.setTitleColor(.white, for: .normal)
         nutQuanLyNhanVienNav.setTitleColor(.white, for: .highlighted)
@@ -651,11 +652,11 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         nutQuanLyNhanVienNav.layer.borderWidth = 1
         nutQuanLyNhanVienNav.layer.borderColor = BangMauBCTD.xanhChuDaoDam.cgColor
         nutQuanLyNhanVienNav.clipsToBounds = true
-        nutQuanLyNhanVienNav.contentEdgeInsets = UIEdgeInsets(top: 5, left: 8, bottom: 5, right: 9)
+        nutQuanLyNhanVienNav.contentEdgeInsets = UIEdgeInsets(top: 5, left: 6, bottom: 5, right: 7)
         nutQuanLyNhanVienNav.translatesAutoresizingMaskIntoConstraints = false
         nutQuanLyNhanVienNav.heightAnchor.constraint(equalToConstant: 31).isActive = true
         nutQuanLyNhanVienNav.setContentHuggingPriority(.required, for: .horizontal)
-        nutQuanLyNhanVienNav.setContentCompressionResistancePriority(UILayoutPriority(850), for: .horizontal)
+        nutQuanLyNhanVienNav.setContentCompressionResistancePriority(UILayoutPriority(720), for: .horizontal)
         nutQuanLyNhanVienNav.accessibilityLabel = "Quản trị nhân viên"
         nutQuanLyNhanVienNav.menu = UIMenu(title: "Quản trị nhân viên", children: [
             UIAction(title: "Chia target mặt hàng", image: UIImage(systemName: "target")) { [weak self] _ in

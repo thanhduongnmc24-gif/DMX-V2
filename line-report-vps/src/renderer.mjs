@@ -1222,7 +1222,7 @@ function drawProgressBar(x, y, w, h, pct, color) {
 
 function drawFooter(width, y, donVi) {
   return `
-    <text x="24" y="${y}" font-size="11.5" font-weight="600" fill="#64748B">${esc(donVi)}  •  Ảnh báo cáo tự động dựng trên VPS DMX</text>
+    <text x="24" y="${y}" font-size="11.5" font-weight="600" fill="#64748B">${esc(donVi)}</text>
     <text x="${width - 24}" y="${y}" text-anchor="end" font-size="11.5" font-weight="600" fill="#94A3B8">DMX-V2</text>
   `;
 }

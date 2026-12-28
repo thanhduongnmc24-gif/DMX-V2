@@ -4278,65 +4278,88 @@
     const sortedSubjects = [...(nv.chiTietMon || [])].sort(
       (a, b) => b.phanTramHT - a.phanTramHT || a.tenMon.localeCompare(b.tenMon, 'vi')
     );
-    const skCls = nv.diemSucKhoe >= 95 ? 'hub-good' : nv.diemSucKhoe >= 75 ? 'hub-warn' : 'hub-bad';
+    const mucSK = nv.diemSucKhoe >= 95 ? 'KHỎE' : nv.diemSucKhoe >= 75 ? 'TRUNG BÌNH' : 'CẦN BỨT TỐC';
+    const tierTag = nv.isTop ? `TOP ${nv.hang}` : nv.isBottom ? 'CẦN ĐẨY SỐ' : `HẠNG #${nv.hang}/${rk.totalStaff}`;
+    const skColor = nv.diemSucKhoe >= 95 ? '#15803D' : nv.diemSucKhoe >= 75 ? '#B45309' : '#DC2626';
+    const storeUpper = String(hubState.storeName || hubState.storeCode || 'ĐIỆN MÁY XANH').toUpperCase();
+    const subDon = (nv.gioCongTaiST > 0 || nv.gioCongHoTro > 0)
+      ? `ST: ${C.fmtNum(nv.gioCongTaiST)}h · HT: ${C.fmtNum(nv.gioCongHoTro)}h`
+      : `Hạng #${nv.hang}/${rk.totalStaff} siêu thị`;
 
     modal.classList.remove('hidden');
     modal.innerHTML = `
       <div class="modal-backdrop" id="hub-nv-modal-bg"></div>
-      <div class="modal-dialog modal-lg">
-        <div class="modal-head">
+      <div class="modal-dialog modal-lg" style="overflow:hidden;border-radius:14px">
+        <div style="background:linear-gradient(90deg,#0B3B8C,#1E56C5);border-bottom:4px solid #FFD914;padding:14px 18px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
           <div>
-            <h3 style="margin:0">${esc(nv.medalText)} ${esc(nv.hoTen)} (id: ${esc(nv.maNV)})</h3>
-            <span class="muted">Hạng #${nv.hang}/${rk.totalStaff}  •  Chế độ: ${hubState.realtime ? 'Realtime' : 'Lũy kế'}  •  Ngày ${esc(hubState.ngay)}</span>
+            <div style="font-size:11.5px;font-weight:700;color:#BFDBFE;letter-spacing:0.3px">${esc(storeUpper)}  •  Ngày ${esc(hubState.ngay)}</div>
+            <h3 style="margin:3px 0 4px;font-size:19px;font-weight:800;color:#FFFFFF">HỒ SƠ SỨC KHỎE: ${esc(String(nv.hoTen || nv.maNV).toUpperCase())}</h3>
+            <div style="font-size:12px;font-weight:600;color:#FEF08A">MSNV: ${esc(nv.maNV)}  •  ${esc(tierTag)}  •  Chế độ: ${hubState.realtime ? 'Realtime' : 'Lũy kế'}  •  Xếp loại: ${esc(mucSK)}</div>
           </div>
           <div class="hub-btn-row" style="flex-wrap:nowrap;flex-shrink:0">
-            <button type="button" class="btn btn-primary btn-sm hub-modal-head-dl" id="hub-nv-export-sk">${ico('download')} Tải ảnh SK</button>
-            <button type="button" class="icon-btn" id="hub-nv-modal-close" aria-label="Đóng">&times;</button>
+            <button type="button" class="btn btn-sm hub-modal-head-dl" id="hub-nv-export-sk" style="background:#FFD914;color:#0F172A;font-weight:800;border:none">${ico('download')} Tải ảnh SK</button>
+            <button type="button" class="icon-btn" id="hub-nv-modal-close" aria-label="Đóng" style="color:#FFFFFF;background:rgba(255,255,255,0.15)">&times;</button>
           </div>
         </div>
-        <div class="modal-body">
-          <div class="hub-detail-kpi-strip">
-            <div class="hub-detail-kpi-box">
-              <span>DT Quy đổi</span>
-              <strong class="hub-good">${C.fmtNum(nv.dtQD)} tr</strong>
-              <small>${rk.targetMoiNV > 0 ? `Target: ${C.fmtNum(rk.targetMoiNV)} tr (${nv.phanTramHTDT !== null ? C.fmtPct(nv.phanTramHTDT) : '--'})` : `Tỉ trọng: ${C.fmtPct(nv.phanTramTiTrong)}`}</small>
+        <div class="modal-body" style="background:#F4F6F9;padding:14px">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px">
+            <div style="background:linear-gradient(180deg,#16A34A,#0F683B);border-radius:11px;padding:11px 10px;text-align:center;color:#FFFFFF;box-shadow:0 2px 6px rgba(15,104,59,0.2)">
+              <div style="font-size:10.5px;font-weight:800;opacity:0.92">${hubState.realtime ? '⚡ DT QĐ REALTIME' : '💰 DT QĐ LŨY KẾ'}</div>
+              <div style="font-size:22px;font-weight:900;margin:4px 0">${C.fmtNum(nv.dtQD)} tr</div>
+              <div style="font-size:11px;font-weight:600;opacity:0.9">${rk.targetMoiNV > 0 ? `Target NV: ${C.fmtNum(rk.targetMoiNV)} tr (${nv.phanTramHTDT !== null ? C.fmtPct(nv.phanTramHTDT) : '--'})` : `Tỉ trọng: ${C.fmtPct(nv.phanTramTiTrong)}`}</div>
             </div>
-            <div class="hub-detail-kpi-box">
-              <span>Điểm Sức khỏe</span>
-              <strong class="${skCls}">${C.fmtPct(nv.diemSucKhoe)}</strong>
-              <small>${nv.diemSucKhoe >= 95 ? 'Nhóm Khỏe' : nv.diemSucKhoe >= 75 ? 'Trung bình' : 'Cần bứt tốc'}</small>
+            <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-left:4px solid ${skColor};border-radius:11px;padding:11px 10px;text-align:center">
+              <div style="font-size:10.5px;font-weight:800;color:#64748B">💚 ĐIỂM SỨC KHỎE</div>
+              <div style="font-size:22px;font-weight:900;margin:4px 0;color:${skColor}">${C.fmtPct(nv.diemSucKhoe)}</div>
+              <div style="font-size:11px;font-weight:600;color:#64748B">Mức: ${esc(mucSK)}</div>
             </div>
-            <div class="hub-detail-kpi-box">
-              <span>Môn thi đua đạt</span>
-              <strong>${nv.soMonDat}/${nv.tongMonGiao} môn</strong>
-              <small>TB % HT: ${C.fmtPct(nv.phanTramHTTB)}</small>
+            <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-left:4px solid #2563EB;border-radius:11px;padding:11px 10px;text-align:center">
+              <div style="font-size:10.5px;font-weight:800;color:#64748B">🏆 MÔN THI ĐUA ĐẠT</div>
+              <div style="font-size:22px;font-weight:900;margin:4px 0;color:#1D4ED8">${nv.soMonDat}/${nv.tongMonGiao}</div>
+              <div style="font-size:11px;font-weight:600;color:#64748B">TB % HT môn: ${C.fmtPct(nv.phanTramHTTB)}</div>
             </div>
-            <div class="hub-detail-kpi-box">
-              <span>Đơn &amp; Giờ công</span>
-              <strong>${C.fmtNum(nv.soLuong, 0)} đơn</strong>
-              <small>ST: ${C.fmtNum(nv.gioCongTaiST)}h · HT: ${C.fmtNum(nv.gioCongHoTro)}h</small>
+            <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-left:4px solid #F59E0B;border-radius:11px;padding:11px 10px;text-align:center">
+              <div style="font-size:10.5px;font-weight:800;color:#64748B">📦 ĐƠN &amp; GIỜ CÔNG</div>
+              <div style="font-size:22px;font-weight:900;margin:4px 0;color:#0F172A">${C.fmtNum(nv.soLuong, 0)} đơn</div>
+              <div style="font-size:11px;font-weight:600;color:#64748B">${esc(subDon)}</div>
             </div>
           </div>
 
-          ${!isReadonly ? '<p class="muted hub-modal-hint" style="margin:0 0 8px">Bấm vào dòng môn thi đua bất kỳ để nhập % đóng góp hoặc số thực hiện của nhân viên này (giống hệt trên App iOS).</p>' : ''}
-          <div class="hub-subj-list">
+          ${!isReadonly ? '<p class="muted hub-modal-hint" style="margin:0 0 8px;color:#475569">Bấm vào dòng môn thi đua bất kỳ để nhập % đóng góp hoặc số thực hiện của nhân viên này (giống hệt trên App iOS).</p>' : ''}
+          <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:12px;overflow:hidden">
+            <div style="background:#FFD914;color:#0F172A;font-weight:800;font-size:12.5px;display:grid;grid-template-columns:42px 1fr 150px 106px;align-items:center;padding:10px 12px">
+              <span style="text-align:center">STT</span>
+              <span>Môn thi đua cá nhân</span>
+              <span style="text-align:right">Thực hiện / Target NV</span>
+              <span style="text-align:right">% Hoàn thành</span>
+            </div>
             ${
               sortedSubjects.length
                 ? sortedSubjects
                     .map((m, idx) => {
-                      const diff = m.thucHien - m.targetCaNhan;
-                      const fillW = Math.min(100, Math.max(0, m.phanTramHT || 0));
-                      const cls = m.daDat ? 'is-ok' : m.phanTramHT >= 70 ? 'is-warn' : 'is-bad';
+                      const pct = C.num(m.phanTramHT);
+                      const ok = Boolean(m.daDat) || pct >= 99.995;
+                      const diff = C.num(m.thucHien) - C.num(m.targetCaNhan);
+                      const fillW = Math.min(84, Math.max(0, pct * 0.84));
+                      const barBg = ok ? '#BBF7D0' : pct >= 70 ? '#FDE68A' : pct >= 40 ? '#BFDBFE' : '#FECACA';
+                      const pillBg = ok ? '#DCFCE7' : pct >= 70 ? '#FEF3C7' : '#FEE2E2';
+                      const pillFg = ok ? '#14532D' : pct >= 70 ? '#92400E' : '#991B1B';
+                      const rowBg = idx % 2 === 0 ? '#FFFFFF' : '#FBFDFF';
                       return `
-                        <div class="hub-subj-row" data-score-mon="${esc(m.khoaMon)}" data-score-ten="${esc(m.tenMon)}" data-score-st="${m.thucHienMonST}" data-score-cur="${m.thucHien}" style="${!isReadonly ? 'cursor:pointer' : ''}">
-                          ${fillW > 0.2 ? `<div class="hub-subj-fill ${cls}" style="width:${fillW}%"></div>` : ''}
-                          <span class="hub-subj-stt">${idx + 1}</span>
-                          <span class="hub-subj-name">${esc(m.tenMon)}</span>
-                          <span class="hub-subj-val">
-                            <b>${C.fmtNum(m.thucHien)} / ${C.fmtNum(m.targetCaNhan)}</b>
-                            <small class="${diff >= -0.005 ? 'is-ok' : 'is-miss'}">${diff >= -0.005 ? 'Đã đạt ✓' : `Thiếu ${C.fmtNum(Math.abs(diff))}`}</small>
-                          </span>
-                          <span class="hub-subj-pct ${cls}">${C.fmtPct(m.phanTramHT)}${m.daDat ? ' ✓' : ''}</span>
+                        <div data-score-mon="${esc(m.khoaMon)}" data-score-ten="${esc(m.tenMon)}" data-score-st="${m.thucHienMonST}" data-score-cur="${m.thucHien}" style="position:relative;display:grid;grid-template-columns:42px 1fr 150px 106px;align-items:center;padding:9px 12px;background:${rowBg};border-top:1px solid #E2E8F0;${!isReadonly ? 'cursor:pointer;' : ''}">
+                          ${fillW > 0.2 ? `<div style="position:absolute;left:0;top:4px;bottom:4px;width:${fillW}%;background:${barBg};border-radius:7px;pointer-events:none;z-index:0"></div>` : ''}
+                          <span style="position:relative;z-index:1;text-align:center;font-weight:700;font-size:13px;color:#475569">${idx + 1}</span>
+                          <div style="position:relative;z-index:1;padding-right:8px">
+                            <div style="font-weight:800;font-size:13.5px;color:#0F172A">${esc(m.tenMon)}</div>
+                            <div style="font-size:11px;font-weight:600;color:#64748B">${m.loaiChiTieu === 'SL' ? 'Số lượng (SL)' : 'Doanh thu (DT)'}</div>
+                          </div>
+                          <div style="position:relative;z-index:1;text-align:right">
+                            <div style="font-weight:800;font-size:13.5px;color:#0F172A">${C.fmtNum(m.thucHien)} / ${C.fmtNum(m.targetCaNhan)}</div>
+                            <div style="font-size:11px;font-weight:700;color:${diff >= -0.005 ? '#15803D' : '#DC2626'}">${diff >= -0.005 ? 'Đã đạt target ✓' : `Còn thiếu ${C.fmtNum(Math.abs(diff))}`}</div>
+                          </div>
+                          <div style="position:relative;z-index:1;text-align:right">
+                            <span style="display:inline-block;padding:4px 10px;border-radius:999px;background:${pillBg};color:${pillFg};font-weight:800;font-size:12px">${C.fmtPct(pct)}${ok ? ' ✓' : ''}</span>
+                          </div>
                         </div>
                       `;
                     })
@@ -4344,6 +4367,7 @@
                 : '<div class="muted" style="text-align:center;padding:20px">Chưa có môn thi đua nào có Target.</div>'
             }
           </div>
+          <div style="text-align:center;font-weight:800;font-size:13px;color:#0F3073;margin-top:12px">${esc(storeUpper)}</div>
         </div>
         <div class="modal-foot">
           <button type="button" class="btn btn-primary btn-sm" id="hub-nv-export-sk-2">${ico('download')} Tải ảnh Sức khỏe PNG</button>

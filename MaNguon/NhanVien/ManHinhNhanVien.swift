@@ -1044,7 +1044,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         khiChonNhanVien?(danhSach[indexPath.row])
     }
 
-    // MARK: - Xuất Ảnh Bảng Xếp Hạng Tổng Hợp Nhân Viên
+    // MARK: - Xuất Ảnh Bảng Xếp Hạng Tổng Hợp Nhân Viên (Đồng bộ 100% mẫu VPS DMX)
 
     func taoAnhBaoCaoNhanVien(
         ngay: Date,
@@ -1053,30 +1053,20 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         capNhatLuc: String = ""
     ) -> UIImage? {
         let cheDoXuat = cheDo ?? cheDoDoanhThu
-        let cheDoCu = self.cheDoDoanhThu
-        let targetCu = self.targetDoanhThuMoiNV
-        let dichCu = self.doDichCotTenCoDinh
-        let headerStickyCu = self.khungTenHeaderCoDinh
-        self.cheDoDoanhThu = cheDoXuat
-        self.doDichCotTenCoDinh = 0
-        self.dangXuatAnh = true
-        defer {
-            self.cheDoDoanhThu = cheDoCu
-            self.targetDoanhThuMoiNV = targetCu
-            self.doDichCotTenCoDinh = dichCu
-            self.khungTenHeaderCoDinh = headerStickyCu
-            self.dangXuatAnh = false
-        }
-
+        let laRT = (cheDoXuat == .realtime)
         let ds = KhoDuLieu.dungChung.tongHopNhanVien(den: ngay, sapXep: kieuSapXep, cheDo: cheDoXuat)
         let tgInfo = KhoDuLieu.dungChung.targetDoanhThuMoiNhanVien(
             cho: ngay,
             cheDo: cheDoXuat,
             soNhanVien: ds.isEmpty ? nil : ds.count
         )
-        self.targetDoanhThuMoiNV = tgInfo.targetMoiNV
+        let targetMoiNV = tgInfo.targetMoiNV
         let ngayStr = TienIchNgay.hienThiNgay.string(from: ngay)
         let soMonThang = KhoDuLieu.dungChung.danhSachMatHangThang(den: ngay, cheDo: cheDoXuat).count
+        let tenDonVi = thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? KhoDuLieu.dungChung.tenDonViHienThi()
+            : thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tenDonViUpper = tenDonVi.isEmpty ? "ĐIỆN MÁY XANH" : tenDonVi.uppercased()
 
         let tongDTQD = ds.reduce(0.0) { $0 + $1.doanhThuQD }
         let tongDon = ds.reduce(0.0) { $0 + $1.soLuongDon }
@@ -1085,149 +1075,500 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         let tongGioCongHT = ds.reduce(0.0) { $0 + $1.gioCongHoTro }
         let tbHT = ds.isEmpty ? 0.0 : (ds.reduce(0.0) { $0 + $1.phanTramHTTB } / Double(ds.count))
 
-        let le: CGFloat = 18
-        let rongBang = tongChieuRongBang
-        let rongAnh = rongBang + le * 2
+        // Xếp hạng từng cột DT QĐ và % HT TB
+        var rankDT: [String: Int] = [:]
+        for (i, nv) in ds.sorted(by: { $0.doanhThuQD > $1.doanhThuQD }).enumerated() {
+            rankDT[nv.nhanVien.maNV] = i + 1
+        }
+        var rankPTTB: [String: Int] = [:]
+        let dsCoMon = ds.filter { $0.tongMonGiao > 0 }.sorted(by: { $0.phanTramHTTB > $1.phanTramHTTB })
+        for (i, nv) in dsCoMon.enumerated() {
+            rankPTTB[nv.nhanVien.maNV] = i + 1
+        }
 
-        let chuPhu = "\(cheDoXuat.tieuDe.uppercased())  •  Ngày \(ngayStr)\(capNhatLuc.isEmpty ? "" : "  •  Cập nhật: \(capNhatLuc)")"
-        let fontPhu = UIFont.systemFont(ofSize: 12.5, weight: .bold)
-        let caoPhu = max(20, ceil((chuPhu as NSString).boundingRect(
-            with: CGSize(width: rongBang, height: CGFloat.greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: fontPhu],
-            context: nil
-        ).height))
+        let (soTop, soBottom) = KhoDuLieu.soLuongTopBottom(tongNV: ds.count)
+        let ghiChuTopBot: String
+        if soTop > 0 && soBottom > 0 {
+            ghiChuTopBot = "Đánh dấu nổi bật TOP \(soTop) dẫn đầu & BOTTOM \(soBottom) cuối bảng"
+        } else if soTop > 0 {
+            ghiChuTopBot = "Đánh dấu nổi bật TOP \(soTop) dẫn đầu"
+        } else {
+            ghiChuTopBot = "Bảng tổng hợp xếp hạng nhân viên"
+        }
 
-        let chuChinh = (cheDoXuat == .realtime)
-            ? "⚡ BẢNG DOANH THU NHÂN VIÊN - REALTIME (\(ds.count) NV)"
-            : "🏆 BẢNG XẾP HẠNG NHÂN VIÊN - \(cheDoXuat.tieuDe.uppercased()) (\(ds.count) NV • \(soMonThang) MÔN)"
-        let fontChinh = UIFont.systemFont(ofSize: 18.5, weight: .heavy)
-        let caoChinh = max(28, ceil((chuChinh as NSString).boundingRect(
-            with: CGSize(width: rongBang, height: CGFloat.greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: fontChinh],
-            context: nil
-        ).height))
+        struct CotXuat {
+            let key: String
+            let tieuDe: String
+            let w: CGFloat
+            let align: NSTextAlignment
+            let highlight: Bool
+        }
+        let cols: [CotXuat] = laRT
+            ? [
+                CotXuat(key: "rank", tieuDe: "HẠNG", w: 62, align: .center, highlight: false),
+                CotXuat(key: "name", tieuDe: "NHÂN VIÊN", w: 286, align: .left, highlight: false),
+                CotXuat(key: "sl", tieuDe: "SỐ LƯỢNG", w: 106, align: .right, highlight: false),
+                CotXuat(key: "dt", tieuDe: "DOANH THU\nQUY ĐỔI", w: 172, align: .right, highlight: true),
+                CotXuat(key: "ptdt", tieuDe: "% HOÀN THÀNH\nDOANH THU", w: 146, align: .center, highlight: true),
+                CotXuat(key: "vay", tieuDe: "DT QUY ĐỔI\nKHOẢN VAY", w: 146, align: .right, highlight: false),
+                CotXuat(key: "titrong", tieuDe: "% TỈ TRỌNG", w: 110, align: .right, highlight: false)
+            ]
+            : [
+                CotXuat(key: "rank", tieuDe: "HẠNG", w: 58, align: .center, highlight: false),
+                CotXuat(key: "name", tieuDe: "NHÂN VIÊN", w: 264, align: .left, highlight: false),
+                CotXuat(key: "titrong", tieuDe: "% TỈ TRỌNG", w: 88, align: .right, highlight: false),
+                CotXuat(key: "dt", tieuDe: "DOANH THU\nQUY ĐỔI", w: 146, align: .right, highlight: true),
+                CotXuat(key: "ptdt", tieuDe: "% HOÀN THÀNH\nDOANH THU", w: 116, align: .center, highlight: true),
+                CotXuat(key: "pttb", tieuDe: "% HOÀN THÀNH\nTRUNG BÌNH", w: 138, align: .center, highlight: false),
+                CotXuat(key: "sl", tieuDe: "SỐ LƯỢNG", w: 84, align: .right, highlight: false),
+                CotXuat(key: "mon", tieuDe: "SỐ MÔN ĐẠT", w: 116, align: .center, highlight: true),
+                CotXuat(key: "giost", tieuDe: "GIỜ CÔNG\nTẠI SIÊU THỊ", w: 104, align: .right, highlight: true),
+                CotXuat(key: "gioht", tieuDe: "GIỜ CÔNG\nHỖ TRỢ", w: 104, align: .right, highlight: true),
+                CotXuat(key: "vay", tieuDe: "DOANH THU\nKHOẢN VAY", w: 106, align: .right, highlight: false)
+            ]
 
-        let chuTargetNV: String = tgInfo.targetMoiNV > 0.0001
-            ? "🎯 Target doanh thu: \(tgInfo.targetMoiNV.chuoiSoMotLeVN) tr"
-            : "🎯 Target doanh thu: --"
+        let pad: CGFloat = 20
+        let cw: CGFloat = cols.reduce(0) { $0 + $1.w }
+        let wAnh: CGFloat = cw + pad * 2
+        let bannerH: CGFloat = 96
+        let summaryH: CGFloat = 42
+        let headerH: CGFloat = 50
+        let rowH: CGFloat = 58
+        let tableH: CGFloat = ds.isEmpty ? 96 : (headerH + CGFloat(ds.count) * rowH)
+        let footerH: CGFloat = 34
+        let hAnh: CGFloat = bannerH + 14 + summaryH + 12 + tableH + 14 + footerH
 
-        let chuTomTat = (cheDoXuat == .realtime)
-            ? "\(chuTargetNV)   •   Tổng DT QĐ (Realtime): \(tongDTQD.chuoiSoGonVN)   •   Tổng SL: \(tongDon.chuoiSoNguyenVN)   •   DT QĐ Vay: \(tongVay.chuoiSoGonVN)"
-            : "\(chuTargetNV)   •   Tổng DT QĐ: \(tongDTQD.chuoiSoGonVN)   •   Tổng đơn: \(tongDon.chuoiSoNguyenVN)   •   Giờ công ST: \(tongGioCongST.chuoiSoMotLeVN)h (HT: \(tongGioCongHT.chuoiSoMotLeVN)h)   •   % HT TB: \(String(format: "%.1f%%", tbHT))"
-        let fontTomTat = UIFont.systemFont(ofSize: 12.5, weight: .bold)
-        let caoTextTomTat = max(24, ceil((chuTomTat as NSString).boundingRect(
-            with: CGSize(width: rongBang - 24, height: CGFloat.greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: fontTomTat],
-            context: nil
-        ).height))
-        let caoTomTat = caoTextTomTat + 14
-
-        let caoHeader = caoPhu + 4 + caoChinh
-        let caoTieuDeCot: CGFloat = 48
-        let cacCaoDong: [CGFloat] = ds.isEmpty ? [56] : ds.map { tinhChieuCaoDongNV($0) }
-        let tongCaoDong = cacCaoDong.reduce(0, +)
-        let caoBang = caoTieuDeCot + tongCaoDong
-        let tenDonViChan = thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? KhoDuLieu.dungChung.tenDonViHienThi()
-            : thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines)
-        let caoFooter: CGFloat = tenDonViChan.isEmpty ? 0 : 30
-        let caoAnh = le * 2 + caoHeader + 8 + caoTomTat + 10 + caoBang + caoFooter
-
-        let khungBaoCao = UIView(frame: CGRect(x: 0, y: 0, width: rongAnh, height: caoAnh))
-        khungBaoCao.backgroundColor = .white
+        let khungBaoCao = UIView(frame: CGRect(x: 0, y: 0, width: wAnh, height: hAnh))
+        khungBaoCao.backgroundColor = UIColor(red: 0.957, green: 0.965, blue: 0.980, alpha: 1.0) // #F4F6FA
         khungBaoCao.overrideUserInterfaceStyle = .light
 
-        let lbPhu = UILabel(frame: CGRect(x: le, y: le, width: rongBang, height: caoPhu))
-        lbPhu.text = chuPhu
-        lbPhu.font = fontPhu
-        lbPhu.textColor = .darkGray
-        lbPhu.numberOfLines = 0
-        lbPhu.lineBreakMode = .byWordWrapping
-        lbPhu.adjustsFontSizeToFitWidth = false
-        khungBaoCao.addSubview(lbPhu)
+        // 1. Banner gradient xanh ĐMX + vạch vàng đáy + pill bên phải
+        let banner = UIView(frame: CGRect(x: 0, y: 0, width: wAnh, height: bannerH))
+        let grad = CAGradientLayer()
+        grad.frame = banner.bounds
+        grad.colors = [
+            UIColor(red: 0.043, green: 0.231, blue: 0.549, alpha: 1.0).cgColor, // #0B3B8C
+            UIColor(red: 0.118, green: 0.337, blue: 0.773, alpha: 1.0).cgColor  // #1E56C5
+        ]
+        grad.startPoint = CGPoint(x: 0, y: 0.5)
+        grad.endPoint = CGPoint(x: 1, y: 0.5)
+        banner.layer.addSublayer(grad)
 
-        let lbChinh = UILabel(frame: CGRect(x: le, y: le + caoPhu + 4, width: rongBang, height: caoChinh))
-        lbChinh.text = chuChinh
-        lbChinh.font = fontChinh
-        lbChinh.textColor = .black
-        lbChinh.numberOfLines = 0
-        lbChinh.lineBreakMode = .byWordWrapping
-        lbChinh.adjustsFontSizeToFitWidth = false
-        khungBaoCao.addSubview(lbChinh)
+        let vachVangBanner = UIView(frame: CGRect(x: 0, y: bannerH - 4, width: wAnh, height: 4))
+        vachVangBanner.backgroundColor = UIColor(red: 0.980, green: 0.800, blue: 0.082, alpha: 1.0) // #FACC15
+        banner.addSubview(vachVangBanner)
 
-        var y = le + caoHeader + 8
+        let pillW: CGFloat = 132
+        let pillH: CGFloat = 32
+        let pillBanner = UILabel(frame: CGRect(x: wAnh - pad - pillW, y: 20, width: pillW, height: pillH))
+        pillBanner.text = laRT ? "NV REALTIME" : "NV LŨY KẾ"
+        pillBanner.font = .systemFont(ofSize: 13.5, weight: .heavy)
+        pillBanner.textColor = UIColor(red: 0.059, green: 0.090, blue: 0.165, alpha: 1.0)
+        pillBanner.textAlignment = .center
+        pillBanner.backgroundColor = laRT
+            ? UIColor(red: 0.961, green: 0.620, blue: 0.043, alpha: 1.0) // #F59E0B
+            : UIColor(red: 0.980, green: 0.800, blue: 0.082, alpha: 1.0) // #FACC15
+        pillBanner.layer.cornerRadius = pillH / 2.0
+        pillBanner.clipsToBounds = true
+        banner.addSubview(pillBanner)
 
-        let hopTomTat = UIView(frame: CGRect(x: le, y: y, width: rongBang, height: caoTomTat))
-        hopTomTat.backgroundColor = UIColor.systemBlue.withAlphaComponent(0.08)
-        hopTomTat.layer.cornerRadius = 8
-        let lbTomTat = UILabel(frame: CGRect(x: 12, y: 7, width: rongBang - 24, height: caoTextTomTat))
+        let maxTitleW = wAnh - pad * 2 - pillW - 16
+        let lbKicker = UILabel(frame: CGRect(x: pad, y: 12, width: maxTitleW, height: 16))
+        lbKicker.text = "\(tenDonViUpper)  •  \(cheDoXuat.tieuDe.uppercased())  •  NGÀY \(ngayStr)\(capNhatLuc.isEmpty ? "" : "  •  Cập nhật: \(capNhatLuc)")"
+        lbKicker.font = .systemFont(ofSize: 11.5, weight: .bold)
+        lbKicker.textColor = UIColor(red: 0.749, green: 0.859, blue: 0.996, alpha: 1.0) // #BFDBFE
+        banner.addSubview(lbKicker)
+
+        let lbTitle = UILabel(frame: CGRect(x: pad, y: 31, width: maxTitleW, height: 28))
+        lbTitle.text = laRT
+            ? "BẢNG DOANH THU NHÂN VIÊN — REALTIME (\(ds.count) NV)"
+            : "BẢNG XẾP HẠNG NHÂN VIÊN — LŨY KẾ (\(ds.count) NV • \(soMonThang) MÔN)"
+        lbTitle.font = .systemFont(ofSize: 21, weight: .heavy)
+        lbTitle.textColor = .white
+        banner.addSubview(lbTitle)
+
+        let lbSub = UILabel(frame: CGRect(x: pad, y: 63, width: maxTitleW, height: 18))
+        lbSub.text = targetMoiNV > 0.0001
+            ? "Target doanh thu/NV: \(targetMoiNV.chuoiSoMotLeVN) tr  •  \(ghiChuTopBot)"
+            : ghiChuTopBot
+        lbSub.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        lbSub.textColor = UIColor(red: 0.878, green: 0.906, blue: 1.0, alpha: 1.0) // #E0E7FF
+        banner.addSubview(lbSub)
+        khungBaoCao.addSubview(banner)
+
+        // 2. Thanh tóm tắt xanh nhạt (#EFF6FF)
+        var y = bannerH + 14
+        let chuTargetNV = targetMoiNV > 0.0001 ? "Target doanh thu: \(targetMoiNV.chuoiSoMotLeVN) tr" : "Target doanh thu: --"
+        let chuTomTat = laRT
+            ? "\(chuTargetNV)  •  Tổng DT QĐ (Realtime): \(tongDTQD.chuoiSoGonVN)  •  Tổng SL: \(tongDon.chuoiSoNguyenVN)  •  DT QĐ Vay: \(tongVay.chuoiSoGonVN)"
+            : "\(chuTargetNV)  •  Tổng DT QĐ: \(tongDTQD.chuoiSoGonVN)  •  Tổng đơn: \(tongDon.chuoiSoNguyenVN)  •  Giờ công ST: \(tongGioCongST.chuoiSoMotLeVN)h (HT: \(tongGioCongHT.chuoiSoMotLeVN)h)  •  % HT TB: \(String(format: "%.1f%%", tbHT))"
+
+        let hopTomTat = UIView(frame: CGRect(x: pad, y: y, width: cw, height: summaryH))
+        hopTomTat.backgroundColor = UIColor(red: 0.937, green: 0.965, blue: 1.0, alpha: 1.0) // #EFF6FF
+        hopTomTat.layer.cornerRadius = 10
+        hopTomTat.layer.borderWidth = 1.2
+        hopTomTat.layer.borderColor = UIColor(red: 0.749, green: 0.859, blue: 0.996, alpha: 1.0).cgColor // #BFDBFE
+        let lbTomTat = UILabel(frame: CGRect(x: 14, y: 0, width: cw - 28, height: summaryH))
         lbTomTat.text = chuTomTat
-        lbTomTat.font = fontTomTat
-        lbTomTat.textColor = .systemBlue
-        lbTomTat.numberOfLines = 0
-        lbTomTat.lineBreakMode = .byWordWrapping
-        lbTomTat.adjustsFontSizeToFitWidth = false
+        lbTomTat.font = .systemFont(ofSize: 13.5, weight: .heavy)
+        lbTomTat.textColor = UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: 1.0) // #1D4ED8
         hopTomTat.addSubview(lbTomTat)
         khungBaoCao.addSubview(hopTomTat)
 
-        y += caoTomTat + 10
-
-        let khungBang = UIView(frame: CGRect(x: le, y: y, width: rongBang, height: caoBang))
-        khungBang.layer.borderWidth = 1
-        khungBang.layer.borderColor = UIColor.systemGray4.cgColor
-        khungBang.layer.cornerRadius = 8
+        // 3. Bảng dữ liệu bo góc chuẩn VPS
+        y += summaryH + 12
+        let khungBang = UIView(frame: CGRect(x: pad, y: y, width: cw, height: tableH))
+        khungBang.backgroundColor = .white
+        khungBang.layer.cornerRadius = 10
+        khungBang.layer.borderWidth = 1.2
+        khungBang.layer.borderColor = UIColor(red: 0.796, green: 0.835, blue: 0.882, alpha: 1.0).cgColor // #CBD5E1
         khungBang.clipsToBounds = true
         khungBaoCao.addSubview(khungBang)
 
-        if let header = self.tableView(bang, viewForHeaderInSection: 0) {
-            header.frame = CGRect(x: 0, y: 0, width: rongBang, height: caoTieuDeCot)
-            khungBang.addSubview(header)
-        }
-
         if ds.isEmpty {
-            let lbTrong = UILabel(frame: CGRect(x: 0, y: caoTieuDeCot, width: rongBang, height: 56))
-            lbTrong.text = "Chưa có dữ liệu nhân viên."
-            lbTrong.font = .systemFont(ofSize: 12.5, weight: .medium)
-            lbTrong.textColor = .gray
+            let lbTrong = UILabel(frame: khungBang.bounds)
+            lbTrong.text = "Chưa có dữ liệu doanh thu nhân viên cho ngày \(ngayStr)"
+            lbTrong.font = .systemFont(ofSize: 15, weight: .semibold)
+            lbTrong.textColor = UIColor(red: 0.392, green: 0.455, blue: 0.545, alpha: 1.0)
             lbTrong.textAlignment = .center
-            lbTrong.numberOfLines = 0
-            lbTrong.lineBreakMode = .byWordWrapping
             khungBang.addSubview(lbTrong)
         } else {
-            let cu = self.danhSach
-            self.danhSach = ds
-            self.capNhatThuHangTheoCot(cho: ds)
-            var yDong = caoTieuDeCot
-            for i in 0..<ds.count {
-                let caoDong = cacCaoDong[i]
-                let cell = self.tableView(bang, cellForRowAt: IndexPath(row: i, section: 0))
-                let vDong = cell.contentView
-                vDong.frame = CGRect(x: 0, y: yDong, width: rongBang, height: caoDong)
-                let vach = UIView(frame: CGRect(x: 0, y: caoDong - 0.5, width: rongBang, height: 0.5))
-                vach.backgroundColor = .systemGray4
-                vDong.addSubview(vach)
-                khungBang.addSubview(vDong)
-                yDong += caoDong
+            let vHeader = UIView(frame: CGRect(x: 0, y: 0, width: cw, height: headerH))
+            vHeader.backgroundColor = UIColor(red: 0.149, green: 0.420, blue: 0.914, alpha: 1.0) // #266BE9
+            let vVangHdr = UIView(frame: CGRect(x: 0, y: headerH - 3, width: cw, height: 3))
+            vVangHdr.backgroundColor = UIColor(red: 0.980, green: 0.800, blue: 0.082, alpha: 1.0) // #FACC15
+            vHeader.addSubview(vVangHdr)
+
+            var hx: CGFloat = 0
+            for (idx, col) in cols.enumerated() {
+                let lb = UILabel(frame: CGRect(x: hx + 8, y: 2, width: col.w - 16, height: headerH - 6))
+                lb.text = col.tieuDe
+                lb.font = .systemFont(ofSize: 11.0, weight: .heavy)
+                lb.textColor = col.highlight ? UIColor(red: 0.980, green: 0.800, blue: 0.082, alpha: 1.0) : .white
+                lb.textAlignment = col.align
+                lb.numberOfLines = 2
+                vHeader.addSubview(lb)
+                hx += col.w
+                if idx < cols.count - 1 {
+                    let vach = UIView(frame: CGRect(x: hx, y: 0, width: 1, height: headerH - 3))
+                    vach.backgroundColor = UIColor.white.withAlphaComponent(0.20)
+                    vHeader.addSubview(vach)
+                }
             }
-            self.danhSach = cu
-            self.capNhatThuHangTheoCot(cho: cu)
+            khungBang.addSubview(vHeader)
+
+            let topAccentColors: [UIColor] = [
+                UIColor(red: 0.961, green: 0.620, blue: 0.043, alpha: 1),
+                UIColor(red: 0.063, green: 0.725, blue: 0.506, alpha: 1),
+                UIColor(red: 0.922, green: 0.349, blue: 0.051, alpha: 1)
+            ]
+            let topBgColors: [UIColor] = [
+                UIColor(red: 0.988, green: 0.976, blue: 0.808, alpha: 1),
+                UIColor(red: 0.945, green: 0.973, blue: 0.965, alpha: 1),
+                UIColor(red: 0.988, green: 0.937, blue: 0.863, alpha: 1)
+            ]
+            let topBadgeBg: [UIColor] = [
+                UIColor(red: 0.996, green: 0.941, blue: 0.541, alpha: 1),
+                UIColor(red: 0.820, green: 0.980, blue: 0.898, alpha: 1),
+                UIColor(red: 0.996, green: 0.843, blue: 0.667, alpha: 1)
+            ]
+            let topBadgeFg: [UIColor] = [
+                UIColor(red: 0.522, green: 0.302, blue: 0.055, alpha: 1),
+                UIColor(red: 0.024, green: 0.373, blue: 0.275, alpha: 1),
+                UIColor(red: 0.604, green: 0.204, blue: 0.071, alpha: 1)
+            ]
+            let botAccentColors: [UIColor] = [
+                UIColor(red: 0.725, green: 0.110, blue: 0.110, alpha: 1),
+                UIColor(red: 0.937, green: 0.267, blue: 0.267, alpha: 1),
+                UIColor(red: 0.973, green: 0.443, blue: 0.443, alpha: 1)
+            ]
+            let botBgColors: [UIColor] = [
+                UIColor(red: 0.976, green: 0.827, blue: 0.824, alpha: 1),
+                UIColor(red: 0.980, green: 0.902, blue: 0.906, alpha: 1),
+                UIColor(red: 0.992, green: 0.953, blue: 0.949, alpha: 1)
+            ]
+            let botBadgeBg: [UIColor] = [
+                UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1),
+                UIColor(red: 0.996, green: 0.792, blue: 0.792, alpha: 1),
+                UIColor(red: 0.996, green: 0.886, blue: 0.886, alpha: 1)
+            ]
+            let botBadgeFg: [UIColor] = [
+                .white,
+                UIColor(red: 0.600, green: 0.106, blue: 0.106, alpha: 1),
+                UIColor(red: 0.600, green: 0.106, blue: 0.106, alpha: 1)
+            ]
+
+            let textMain = UIColor(red: 0.059, green: 0.090, blue: 0.165, alpha: 1)
+            let textSub = UIColor(red: 0.278, green: 0.333, blue: 0.412, alpha: 1)
+
+            func badgeChoHang(_ h: Int?) -> (chu: String, laTop: Bool)? {
+                guard let h, h >= 1 else { return nil }
+                if soTop > 0 && h <= soTop { return ("TOP \(h)", true) }
+                if soBottom > 0 && h > ds.count - soBottom { return ("BOTTOM", false) }
+                return nil
+            }
+
+            func veOThongSoNgang(trong vDong: UIView, x: CGFloat, w: CGFloat, giaTri: String, mau: UIColor, badge: (chu: String, laTop: Bool)?) {
+                if let b = badge {
+                    let pillW: CGFloat = b.laTop ? 44 : 54
+                    let pillH: CGFloat = 20
+                    let pill = UILabel(frame: CGRect(x: x + 8, y: (rowH - pillH) / 2, width: pillW, height: pillH))
+                    pill.text = b.chu
+                    pill.font = .systemFont(ofSize: 9.5, weight: .heavy)
+                    pill.textColor = .white
+                    pill.textAlignment = .center
+                    pill.backgroundColor = b.laTop
+                        ? UIColor(red: 0.082, green: 0.502, blue: 0.239, alpha: 1) // #15803D
+                        : UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1) // #DC2626
+                    pill.layer.cornerRadius = pillH / 2.0
+                    pill.clipsToBounds = true
+                    vDong.addSubview(pill)
+
+                    let lb = UILabel(frame: CGRect(x: pill.frame.maxX + 4, y: 0, width: max(30, x + w - pill.frame.maxX - 14), height: rowH))
+                    lb.text = giaTri
+                    lb.font = .monospacedDigitSystemFont(ofSize: 13.5, weight: .heavy)
+                    lb.textColor = mau
+                    lb.textAlignment = .right
+                    lb.adjustsFontSizeToFitWidth = true
+                    lb.minimumScaleFactor = 0.75
+                    vDong.addSubview(lb)
+                } else {
+                    let lb = UILabel(frame: CGRect(x: x + 8, y: 0, width: w - 18, height: rowH))
+                    lb.text = giaTri
+                    lb.font = .monospacedDigitSystemFont(ofSize: 13.5, weight: .heavy)
+                    lb.textColor = mau
+                    lb.textAlignment = .right
+                    lb.adjustsFontSizeToFitWidth = true
+                    lb.minimumScaleFactor = 0.75
+                    vDong.addSubview(lb)
+                }
+            }
+
+            for (idx, nv) in ds.enumerated() {
+                let ry = headerH + CGFloat(idx) * rowH
+                let hang = idx + 1
+                let isTop = soTop > 0 && hang <= soTop
+                let fromBottom = ds.count - 1 - idx
+                let isBottom = !isTop && soBottom > 0 && fromBottom < soBottom
+
+                let vDong = UIView(frame: CGRect(x: 0, y: ry, width: cw, height: rowH))
+                if isTop {
+                    vDong.backgroundColor = topBgColors[min(idx, topBgColors.count - 1)]
+                } else if isBottom {
+                    vDong.backgroundColor = botBgColors[min(fromBottom, botBgColors.count - 1)]
+                } else {
+                    vDong.backgroundColor = (idx % 2 == 1) ? UIColor(red: 0.973, green: 0.980, blue: 0.988, alpha: 1) : .white
+                }
+
+                let barLeft = UIView(frame: CGRect(x: 0, y: 0, width: 5, height: rowH))
+                if isTop {
+                    barLeft.backgroundColor = topAccentColors[min(idx, topAccentColors.count - 1)]
+                } else if isBottom {
+                    barLeft.backgroundColor = botAccentColors[min(fromBottom, botAccentColors.count - 1)]
+                } else {
+                    barLeft.backgroundColor = UIColor(red: 0.576, green: 0.773, blue: 0.992, alpha: 1) // #93C5FD
+                }
+                vDong.addSubview(barLeft)
+
+                var cx: CGFloat = 0
+                for (cIdx, col) in cols.enumerated() {
+                    if cIdx > 0 {
+                        let vCol = UIView(frame: CGRect(x: cx, y: 0, width: 1, height: rowH))
+                        vCol.backgroundColor = UIColor(red: 0.886, green: 0.910, blue: 0.941, alpha: 1) // #E2E8F0
+                        vDong.addSubview(vCol)
+                    }
+
+                    switch col.key {
+                    case "rank":
+                        if isTop || isBottom {
+                            let pill = UILabel(frame: CGRect(x: cx + 11, y: (rowH - 26) / 2, width: col.w - 22, height: 26))
+                            pill.text = "#\(hang)"
+                            pill.font = .monospacedDigitSystemFont(ofSize: 13, weight: .heavy)
+                            pill.textAlignment = .center
+                            pill.layer.cornerRadius = 13
+                            pill.clipsToBounds = true
+                            if isTop {
+                                pill.backgroundColor = topBadgeBg[min(idx, topBadgeBg.count - 1)]
+                                pill.textColor = topBadgeFg[min(idx, topBadgeFg.count - 1)]
+                            } else {
+                                pill.backgroundColor = botBadgeBg[min(fromBottom, botBadgeBg.count - 1)]
+                                pill.textColor = botBadgeFg[min(fromBottom, botBadgeFg.count - 1)]
+                            }
+                            vDong.addSubview(pill)
+                        } else {
+                            let lb = UILabel(frame: CGRect(x: cx, y: 0, width: col.w, height: rowH))
+                            lb.text = "\(hang)"
+                            lb.font = .monospacedDigitSystemFont(ofSize: 13.5, weight: .bold)
+                            lb.textColor = UIColor(red: 0.392, green: 0.455, blue: 0.545, alpha: 1)
+                            lb.textAlignment = .center
+                            vDong.addSubview(lb)
+                        }
+                    case "name":
+                        let lbTen = UILabel(frame: CGRect(x: cx + 10, y: 8, width: col.w - 16, height: 24))
+                        lbTen.text = nv.nhanVien.hoTen
+                        lbTen.font = .systemFont(ofSize: 16.5, weight: .heavy)
+                        lbTen.textColor = textMain
+                        lbTen.numberOfLines = 1
+                        lbTen.adjustsFontSizeToFitWidth = true
+                        lbTen.minimumScaleFactor = 0.78
+                        vDong.addSubview(lbTen)
+
+                        let coGio = !laRT && (nv.gioCongTaiST > 0.001 || nv.gioCongHoTro > 0.001)
+                        let lbSubNV = UILabel(frame: CGRect(x: cx + 10, y: 33, width: col.w - 16, height: 17))
+                        lbSubNV.text = coGio
+                            ? "id: \(nv.nhanVien.maNV) • \(nv.gioCongTaiST.chuoiSoMotLeVN)h (+\(nv.gioCongHoTro.chuoiSoMotLeVN)h)"
+                            : "id: \(nv.nhanVien.maNV)"
+                        lbSubNV.font = .systemFont(ofSize: 11.5, weight: .semibold)
+                        lbSubNV.textColor = textSub
+                        lbSubNV.numberOfLines = 1
+                        lbSubNV.adjustsFontSizeToFitWidth = true
+                        lbSubNV.minimumScaleFactor = 0.80
+                        vDong.addSubview(lbSubNV)
+                    case "titrong":
+                        let lb = UILabel(frame: CGRect(x: cx + 6, y: 0, width: col.w - 16, height: rowH))
+                        lb.text = String(format: "%.1f%%", nv.phanTramTiTrong).replacingOccurrences(of: ".", with: ",")
+                        lb.font = .monospacedDigitSystemFont(ofSize: 13, weight: .bold)
+                        lb.textColor = nv.phanTramTiTrong < 0 ? .systemRed : textMain
+                        lb.textAlignment = .right
+                        vDong.addSubview(lb)
+                    case "dt":
+                        let mauDT = nv.doanhThuQD < 0
+                            ? UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1)
+                            : UIColor(red: 0.078, green: 0.502, blue: 0.239, alpha: 1)
+                        veOThongSoNgang(
+                            trong: vDong,
+                            x: cx,
+                            w: col.w,
+                            giaTri: nv.doanhThuQD.chuoiSoLieu,
+                            mau: mauDT,
+                            badge: badgeChoHang(rankDT[nv.nhanVien.maNV])
+                        )
+                    case "ptdt":
+                        if targetMoiNV > 0.0001 {
+                            let pt = (nv.doanhThuQD / targetMoiNV) * 100.0
+                            let pillW = min(col.w - 16, 92)
+                            let pill = UILabel(frame: CGRect(x: cx + (col.w - pillW) / 2, y: (rowH - 26) / 2, width: pillW, height: 26))
+                            pill.text = String(format: "%.1f%%", pt).replacingOccurrences(of: ".", with: ",")
+                            pill.font = .monospacedDigitSystemFont(ofSize: 12.5, weight: .heavy)
+                            pill.textAlignment = .center
+                            pill.layer.cornerRadius = 7
+                            pill.clipsToBounds = true
+                            if pt >= 100.0 {
+                                pill.backgroundColor = UIColor(red: 0.863, green: 0.988, blue: 0.906, alpha: 1)
+                                pill.textColor = UIColor(red: 0.078, green: 0.502, blue: 0.239, alpha: 1)
+                            } else if pt >= 80.0 {
+                                pill.backgroundColor = UIColor(red: 0.996, green: 0.953, blue: 0.780, alpha: 1)
+                                pill.textColor = UIColor(red: 0.722, green: 0.361, blue: 0.039, alpha: 1)
+                            } else {
+                                pill.backgroundColor = UIColor(red: 0.996, green: 0.886, blue: 0.886, alpha: 1)
+                                pill.textColor = UIColor(red: 0.780, green: 0.141, blue: 0.141, alpha: 1)
+                            }
+                            vDong.addSubview(pill)
+                        } else {
+                            let lb = UILabel(frame: CGRect(x: cx, y: 0, width: col.w, height: rowH))
+                            lb.text = "--"
+                            lb.font = .monospacedDigitSystemFont(ofSize: 13, weight: .bold)
+                            lb.textColor = UIColor(red: 0.392, green: 0.455, blue: 0.545, alpha: 1)
+                            lb.textAlignment = .center
+                            vDong.addSubview(lb)
+                        }
+                    case "pttb":
+                        if nv.tongMonGiao > 0 {
+                            veOThongSoNgang(
+                                trong: vDong,
+                                x: cx,
+                                w: col.w,
+                                giaTri: String(format: "%.1f%%", nv.phanTramHTTB).replacingOccurrences(of: ".", with: ","),
+                                mau: textMain,
+                                badge: badgeChoHang(rankPTTB[nv.nhanVien.maNV])
+                            )
+                        } else {
+                            let lb = UILabel(frame: CGRect(x: cx, y: 0, width: col.w, height: rowH))
+                            lb.text = "--"
+                            lb.font = .monospacedDigitSystemFont(ofSize: 13, weight: .bold)
+                            lb.textColor = UIColor(red: 0.392, green: 0.455, blue: 0.545, alpha: 1)
+                            lb.textAlignment = .center
+                            vDong.addSubview(lb)
+                        }
+                    case "sl":
+                        let lb = UILabel(frame: CGRect(x: cx + 6, y: 0, width: col.w - 16, height: rowH))
+                        lb.text = nv.soLuongDon.chuoiSoNguyenVN
+                        lb.font = .monospacedDigitSystemFont(ofSize: 13.5, weight: .bold)
+                        lb.textColor = nv.soLuongDon < 0 ? .systemRed : (laRT ? textMain : textSub)
+                        lb.textAlignment = .right
+                        vDong.addSubview(lb)
+                    case "mon":
+                        let pillW = min(col.w - 14, 98)
+                        let pill = UILabel(frame: CGRect(x: cx + (col.w - pillW) / 2, y: (rowH - 26) / 2, width: pillW, height: 26))
+                        pill.text = "\(nv.soMonDat)/\(nv.tongMonGiao) môn"
+                        pill.font = .monospacedDigitSystemFont(ofSize: 12, weight: .heavy)
+                        pill.textAlignment = .center
+                        pill.layer.cornerRadius = 7
+                        pill.clipsToBounds = true
+                        let ok = nv.soMonDat > 0
+                        pill.backgroundColor = ok
+                            ? UIColor(red: 0.863, green: 0.988, blue: 0.906, alpha: 1)
+                            : UIColor(red: 0.996, green: 0.886, blue: 0.886, alpha: 1)
+                        pill.textColor = ok
+                            ? UIColor(red: 0.078, green: 0.502, blue: 0.239, alpha: 1)
+                            : UIColor(red: 0.780, green: 0.141, blue: 0.141, alpha: 1)
+                        vDong.addSubview(pill)
+                    case "giost":
+                        let lb = UILabel(frame: CGRect(x: cx + 6, y: 0, width: col.w - 16, height: rowH))
+                        lb.text = nv.gioCongTaiST > 0.001 ? "\(nv.gioCongTaiST.chuoiSoMotLeVN)h" : "0,0h"
+                        lb.font = .monospacedDigitSystemFont(ofSize: 13, weight: .bold)
+                        lb.textColor = nv.gioCongTaiST > 0.001
+                            ? UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: 1)
+                            : UIColor(red: 0.392, green: 0.455, blue: 0.545, alpha: 1)
+                        lb.textAlignment = .right
+                        vDong.addSubview(lb)
+                    case "gioht":
+                        let lb = UILabel(frame: CGRect(x: cx + 6, y: 0, width: col.w - 16, height: rowH))
+                        lb.text = nv.gioCongHoTro > 0.001 ? "\(nv.gioCongHoTro.chuoiSoMotLeVN)h" : "0,0h"
+                        lb.font = .monospacedDigitSystemFont(ofSize: 13, weight: .bold)
+                        lb.textColor = nv.gioCongHoTro > 0.001
+                            ? UIColor(red: 0.486, green: 0.227, blue: 0.929, alpha: 1)
+                            : UIColor(red: 0.392, green: 0.455, blue: 0.545, alpha: 1)
+                        lb.textAlignment = .right
+                        vDong.addSubview(lb)
+                    case "vay":
+                        let lb = UILabel(frame: CGRect(x: cx + 6, y: 0, width: col.w - 16, height: rowH))
+                        lb.text = nv.dtQDKhoanVay > 0 ? nv.dtQDKhoanVay.chuoiSoLieu : "0"
+                        lb.font = .monospacedDigitSystemFont(ofSize: 13, weight: .bold)
+                        lb.textColor = textSub
+                        lb.textAlignment = .right
+                        vDong.addSubview(lb)
+                    default:
+                        break
+                    }
+                    cx += col.w
+                }
+
+                if idx < ds.count - 1 {
+                    let vach = UIView(frame: CGRect(x: 0, y: rowH - 1, width: cw, height: 1))
+                    vach.backgroundColor = UIColor(red: 0.796, green: 0.835, blue: 0.882, alpha: 1)
+                    vDong.addSubview(vach)
+                }
+                khungBang.addSubview(vDong)
+            }
         }
 
-        if caoFooter > 0 {
-            let lbFooter = UILabel(frame: CGRect(x: le, y: khungBang.frame.maxY + 8, width: rongBang, height: 20))
-            lbFooter.text = tenDonViChan.uppercased()
-            lbFooter.font = .systemFont(ofSize: 13.5, weight: .heavy)
-            lbFooter.textColor = UIColor(red: 0.06, green: 0.19, blue: 0.45, alpha: 1.0)
-            lbFooter.textAlignment = .center
-            khungBaoCao.addSubview(lbFooter)
-        }
+        // 4. Footer gọn gàng (tên đơn vị bên trái, DMX-V2 bên phải)
+        let yFooter = khungBang.frame.maxY + 12
+        let lbFooterTrai = UILabel(frame: CGRect(x: pad + 4, y: yFooter, width: cw * 0.7, height: 18))
+        lbFooterTrai.text = tenDonViUpper
+        lbFooterTrai.font = .systemFont(ofSize: 11.5, weight: .semibold)
+        lbFooterTrai.textColor = UIColor(red: 0.392, green: 0.455, blue: 0.545, alpha: 1)
+        khungBaoCao.addSubview(lbFooterTrai)
 
-        let anh = khungBaoCao.ketXuatAnhChuanSang(scale: 3.0)
-        bang.reloadData()
-        return anh
+        let lbFooterPhai = UILabel(frame: CGRect(x: pad + cw * 0.7, y: yFooter, width: cw * 0.3 - 4, height: 18))
+        lbFooterPhai.text = "DMX-V2"
+        lbFooterPhai.font = .systemFont(ofSize: 11.5, weight: .semibold)
+        lbFooterPhai.textColor = UIColor(red: 0.580, green: 0.639, blue: 0.722, alpha: 1)
+        lbFooterPhai.textAlignment = .right
+        khungBaoCao.addSubview(lbFooterPhai)
+
+        return khungBaoCao.ketXuatAnhChuanSang(scale: 2.5)
     }
 }
 
