@@ -2860,7 +2860,7 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
   const cols = realtime
     ? [
         { key: "rank", lines: ["HẠNG"], w: 62, align: "center", highlight: false },
-        { key: "name", lines: ["NHÂN VIÊN"], w: 258, align: "left", highlight: false },
+        { key: "name", lines: ["NHÂN VIÊN"], w: 286, align: "left", highlight: false },
         { key: "sl", lines: ["SỐ LƯỢNG"], w: 106, align: "right", highlight: false },
         { key: "dt", lines: ["DOANH THU", "QUY ĐỔI"], w: 172, align: "right", highlight: true },
         { key: "ptdt", lines: ["% HOÀN THÀNH", "DOANH THU"], w: 146, align: "center", highlight: true },
@@ -2869,7 +2869,7 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
       ]
     : [
         { key: "rank", lines: ["HẠNG"], w: 58, align: "center", highlight: false },
-        { key: "name", lines: ["NHÂN VIÊN"], w: 220, align: "left", highlight: false },
+        { key: "name", lines: ["NHÂN VIÊN"], w: 264, align: "left", highlight: false },
         { key: "titrong", lines: ["% TỈ TRỌNG"], w: 88, align: "right", highlight: false },
         { key: "dt", lines: ["DOANH THU", "QUY ĐỔI"], w: 146, align: "right", highlight: true },
         { key: "ptdt", lines: ["% HOÀN THÀNH", "DOANH THU"], w: 116, align: "center", highlight: true },
@@ -2935,7 +2935,7 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
     y += 116;
   } else {
     const headerH = 50;
-    const rowH = 54;
+    const rowH = 58;
     const tableH = headerH + list.length * rowH;
 
     // Viền ngoài bảng + Header xanh ĐMX (#266BE9) kèm vạch vàng ĐMX (#FACC15)
@@ -3035,8 +3035,8 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
             const subLine = hasGio
               ? `id: ${nv.maNV} • ${fmtNum(nv.gioCongTaiST, 1)}h (+${fmtNum(nv.gioCongHoTro, 1)}h)`
               : `id: ${nv.maNV || "—"}`;
-            body += `<text x="${c.x + 10}" y="${ry + 23}" font-size="13.5" font-weight="700" fill="${textMain}">${esc(trunc(nv.hoTen, realtime ? 29 : 25))}</text>`;
-            body += `<text x="${c.x + 10}" y="${ry + 41}" font-size="11.5" font-weight="600" fill="${textSub}">${esc(trunc(subLine, realtime ? 34 : 29))}</text>`;
+            body += `<text x="${c.x + 10}" y="${ry + 25}" font-size="17" font-weight="800" fill="${textMain}">${esc(trunc(nv.hoTen, realtime ? 27 : 24))}</text>`;
+            body += `<text x="${c.x + 10}" y="${ry + 45}" font-size="11.5" font-weight="600" fill="${textSub}">${esc(trunc(subLine, realtime ? 34 : 30))}</text>`;
             break;
           }
           case "titrong": {
