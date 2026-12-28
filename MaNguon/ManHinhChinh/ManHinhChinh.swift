@@ -367,7 +367,9 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
               TienIchNgay.khoa.string(from: ngay) == TienIchNgay.khoa.string(from: ngayHienTai) else { return }
         congViecThuKyAI?.cancel()
         let cv = DispatchWorkItem { [weak self] in
-            self?.chayThuKyAIHoacLayCache(epChayLai: false)
+            guard let self else { return }
+            let dlMoi = KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai)
+            self.chayPhanTichThuKyAI(dl: dlMoi, epChayLai: false)
         }
         congViecThuKyAI = cv
         DispatchQueue.main.asyncAfter(deadline: .now() + 4.0, execute: cv)

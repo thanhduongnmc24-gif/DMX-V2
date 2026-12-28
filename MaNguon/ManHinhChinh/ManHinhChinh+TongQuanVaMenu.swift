@@ -3597,7 +3597,8 @@ extension ManHinhChinh {
     }
 
     @objc func bamTaoBaoCaoTongKetNgay() {
-        chayThuKyAIHoacLayCache(epChayLai: true)
+        let dl = KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
+        chayPhanTichThuKyAI(dl: dl, epChayLai: true)
     }
 
     @objc func bamSaoChepBaoCaoTongKet() {
