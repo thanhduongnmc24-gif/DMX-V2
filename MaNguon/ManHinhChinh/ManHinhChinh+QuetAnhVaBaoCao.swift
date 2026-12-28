@@ -1642,8 +1642,7 @@ extension ManHinhChinh {
     func moMenuXuatBaoCaoCu() {
         let dl = KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
         let tenDonVi = KhoDuLieu.dungChung.tenDonViHienThi(cho: dl)
-        let kieu = KhoDuLieu.dungChung.caiDat.kieuHienThi
-        let moTaKieu = (kieu == .bangChiTiet) ? "Bảng 8 cột" : ((kieu == .bangTienDoNhom) ? "Bảng tiến độ" : "Thẻ \(KhoDuLieu.dungChung.caiDat.soCotXuatAnh) cột")
+        let moTaKieu = "Bảng tiến độ"
         let cheDoNV = cheDoDoanhThu
         let cheDoCSV = cheDoDoanhThu
         let dtDangChon = (cheDoCSV == .luyKe) ? dl.doanhThu : dl.doanhThuRealtime

@@ -49,9 +49,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
     private let rongBangTienDoXuatAnh: CGFloat = 1064
     private var rangBuocRongBang: NSLayoutConstraint?
     private var kieuHienThiDangDung: KieuHienThiBaoCao {
-        let kieuCaiDat = KhoDuLieu.dungChung.caiDat.kieuHienThi
-        if kieuCaiDat == .bangTienDoNhom { return .bangTienDoNhom }
-        return hieuLucXemDuKien ? .theGon : kieuCaiDat
+        .bangTienDoNhom
     }
 
     private var rongBangTienDoManHinh: CGFloat {
@@ -2513,39 +2511,15 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         }
         let dsXuat = danhSach.map { locVaSapXep($0, xemDuKien: xemDK, cheDoLoc: cheDoDoanhThu) }
             ?? locVaSapXep(danhSachGoc, xemDuKien: xemDK, cheDoLoc: cheDoDoanhThu)
-        let kieu: KieuHienThiBaoCao = KhoDuLieu.dungChung.caiDat.kieuHienThi
-        switch kieu {
-        case .bangChiTiet:
-            return taoAnhMauBang8Cot(
-                ngay: ngay,
-                doanhThu: doanhThu,
-                danhSach: dsXuat,
-                cheDoDoanhThu: cheDoDoanhThu,
-                xemDuKien: xemDK,
-                thongTinDonVi: thongTinDonVi,
-                capNhatLuc: capNhatLuc
-            )
-        case .theGon:
-            return taoAnhMauTheGon(
-                ngay: ngay,
-                doanhThu: doanhThu,
-                danhSach: dsXuat,
-                cheDoDoanhThu: cheDoDoanhThu,
-                xemDuKien: xemDK,
-                thongTinDonVi: thongTinDonVi,
-                capNhatLuc: capNhatLuc
-            )
-        case .bangTienDoNhom:
-            return taoAnhMauBangTienDoNhom(
-                ngay: ngay,
-                doanhThu: doanhThu,
-                danhSach: dsXuat,
-                cheDoDoanhThu: cheDoDoanhThu,
-                xemDuKien: xemDK,
-                thongTinDonVi: thongTinDonVi,
-                capNhatLuc: capNhatLuc
-            )
-        }
+        return taoAnhMauBangTienDoNhom(
+            ngay: ngay,
+            doanhThu: doanhThu,
+            danhSach: dsXuat,
+            cheDoDoanhThu: cheDoDoanhThu,
+            xemDuKien: xemDK,
+            thongTinDonVi: thongTinDonVi,
+            capNhatLuc: capNhatLuc
+        )
     }
 
     private func taoAnhMauBang8Cot(

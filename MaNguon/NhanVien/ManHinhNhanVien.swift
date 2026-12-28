@@ -37,9 +37,9 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
 
     private var chieuRongCot: [CGFloat] {
         if cheDoDoanhThu == .realtime {
-            return [44, 178, 80, 87, 82, 108, 86]
+            return [34, 118, 46, 62, 54, 62, 48]
         } else {
-            return [44, 168, 74, 84, 82, 83, 76, 96, 88, 86, 90]
+            return [34, 118, 48, 62, 54, 56, 46, 56, 54, 52, 60]
         }
     }
     private var tongChieuRongBang: CGFloat { chieuRongCot.reduce(0, +) }
@@ -512,8 +512,8 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
 
         let laRT = (cheDoDoanhThu == .realtime)
         let tieuDe: [String] = laRT
-            ? ["HẠNG", "NHÂN VIÊN", "SỐ LƯỢNG", "DOANH THU\nQUY ĐỔI", "% HOÀN THÀNH\nDOANH THU", "DOANH THU QUY ĐỔI\nKHOẢN VAY", "% TỈ TRỌNG"]
-            : ["HẠNG", "NHÂN VIÊN\n(CHẠM XEM SỨC KHỎE)", "% TỈ TRỌNG", "DOANH THU\nQUY ĐỔI", "% HOÀN THÀNH\nDOANH THU", "% HOÀN THÀNH\nTRUNG BÌNH", "SỐ LƯỢNG", "SỐ MÔN ĐẠT", "GIỜ CÔNG\nTẠI SIÊU THỊ", "GIỜ CÔNG\nHỖ TRỢ", "DOANH THU\nKHOẢN VAY"]
+            ? ["HẠNG", "NHÂN VIÊN", "SL", "DT QUY\nĐỔI", "% HT\nDT", "DT QĐ\nK.VAY", "% TỈ\nTRỌNG"]
+            : ["HẠNG", "NHÂN VIÊN\n(CHẠM XEM SK)", "% TỈ\nTRỌNG", "DT QUY\nĐỔI", "% HT\nDT", "% HT\nTB", "SL", "MÔN\nĐẠT", "GIỜ\nTẠI ST", "GIỜ\nHỖ TRỢ", "DT\nK.VAY"]
 
         var xHienTai: CGFloat = 0
         var vCotTenSticky: UIView?
@@ -685,22 +685,22 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
             badge: (chu: String, laTop: Bool)?
         ) {
             guard let b = badge else {
-                let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
+                let lb = UILabel(frame: rect.insetBy(dx: 3, dy: 2))
                 lb.text = giaTri
                 lb.font = fontDongNhat
                 lb.textColor = mauGiaTri
                 lb.textAlignment = .right
                 lb.adjustsFontSizeToFitWidth = true
-                lb.minimumScaleFactor = 0.8
+                lb.minimumScaleFactor = 0.72
                 khung.addSubview(lb)
                 return
             }
-            let rongPill: CGFloat = b.laTop ? 31 : 38
-            let caoPill: CGFloat = 16
-            let yPill = rect.minY + (rect.height - caoPill) / 2.0
-            let pill = UILabel(frame: CGRect(x: rect.minX + 3, y: yPill, width: rongPill, height: caoPill))
+            let rongPill: CGFloat = b.laTop ? 29 : 36
+            let caoPill: CGFloat = 13
+            let yPill = rect.minY + max(4, (rect.height - (caoPill + 18)) / 2.0)
+            let pill = UILabel(frame: CGRect(x: rect.maxX - rongPill - 3, y: yPill, width: rongPill, height: caoPill))
             pill.text = b.chu
-            pill.font = .systemFont(ofSize: 7.5, weight: .heavy)
+            pill.font = .systemFont(ofSize: 7.0, weight: .heavy)
             pill.textColor = .white
             pill.textAlignment = .center
             pill.backgroundColor = b.laTop
@@ -710,15 +710,13 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
             pill.clipsToBounds = true
             khung.addSubview(pill)
 
-            let xVal = pill.frame.maxX + 3
-            let wVal = max(22, rect.maxX - xVal - 4)
-            let lb = UILabel(frame: CGRect(x: xVal, y: rect.minY + 2, width: wVal, height: rect.height - 4))
+            let lb = UILabel(frame: CGRect(x: rect.minX + 3, y: pill.frame.maxY + 2, width: rect.width - 6, height: 18))
             lb.text = giaTri
             lb.font = UIFont.monospacedDigitSystemFont(ofSize: 12.0, weight: .bold)
             lb.textColor = mauGiaTri
             lb.textAlignment = .right
             lb.adjustsFontSizeToFitWidth = true
-            lb.minimumScaleFactor = 0.72
+            lb.minimumScaleFactor = 0.70
             khung.addSubview(lb)
         }
 

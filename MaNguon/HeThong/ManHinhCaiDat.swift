@@ -3,15 +3,11 @@ import UIKit
 final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate {
     var khiThayDoiCaiDat: (() -> Void)?
     private var ngay: Date
-    private let nhanHopThuThongBao = UILabel()
-    private let nutDongBoNgay = UIButton(type: .system)
     private let nhanSieuThiHienTai = UILabel()
     private let nutChonSieuThi = UIButton(type: .system)
     private let nutDoiTenSieuThi = UIButton(type: .system)
     private let nutThemSieuThi = UIButton(type: .system)
 
-    private let chonKieuHienThi = UISegmentedControl(items: ["Bảng 8 cột", "Thẻ tiến độ", "Bảng tiến độ"])
-    private let chonSoCotXuat = UISegmentedControl(items: ["1 cột", "2 cột", "3 cột", "4 cột"])
     private let congTacBaoSucKhoeTrongNhom = UISwitch()
 
     // Cấu hình 3 ô nhập Gemini Flash API Key (nhập 1 dùng 1, nhập 2 dùng 2, nhập 3 dùng 3)
@@ -23,19 +19,9 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
     private let nutDungKeyCoSan = UIButton(type: .system)
     private let nutKiemTraGeminiKey = UIButton(type: .system)
     private let nutChonModelGemini = UIButton(type: .system)
-    private let chonNoiQuetGemini = UISegmentedControl(items: ["📱 Quét trên máy", "☁️ Quét qua VPS"])
+    private let nutChonNoiQuetGemini = UIButton(type: .system)
 
-    // Cấu hình Kho ảnh báo cáo (chuyển từ tab Báo cáo sang tab Cài đặt)
-    private let chonKhoAnh = UISegmentedControl(items: KhoAnhBaoCaoBot.allCases.map(\.tieuDe))
-    private let oApiKeyImgBB = UITextField()
-    private let nganCauHinhApiKey = UIStackView()
-    private let oDriveClientId = UITextField()
-    private let oDriveClientSecret = UITextField()
-    private let oDriveRefreshToken = UITextField()
-    private let oURLAppsScript = UITextField()
-    private let oKhoaDrive = UITextField()
-    private let oFolderId = UITextField()
-    private let nganCauHinhDrive = UIStackView()
+    // Kho ảnh báo cáo mặc định Cloudflare R2
     private let nhanTrangThaiKhoAnh = UILabel()
 
     private let oNhapCumTu = UITextField()
@@ -52,15 +38,12 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         self.ngay = ngayMoi
         guard isViewLoaded else { return }
         let cd = KhoDuLieu.dungChung.caiDat
-        chonKieuHienThi.selectedSegmentIndex = cd.kieuHienThi.rawValue
         capNhatHienThiSieuThi()
         danhSachCumTu = cd.danhSachCumTuLocBo
-        chonSoCotXuat.selectedSegmentIndex = max(0, min(3, cd.soCotXuatAnh - 1))
         congTacBaoSucKhoeTrongNhom.isOn = cd.choPhepBaoSucKhoeTrongNhom
         capNhatHienThiGeminiKey(tu: cd)
         napCauHinhKhoAnh()
         bangCumTu.reloadData()
-        capNhatThongBaoHeThong()
     }
 
     required init?(coder: NSCoder) {
@@ -71,8 +54,6 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         super.viewDidLoad()
         title = "Cài đặt"
         view.backgroundColor = BangMauBCTD.nenTrang
-        chonKieuHienThi.addTarget(self, action: #selector(thayDoiTuyChonHienThi), for: .valueChanged)
-        chonSoCotXuat.addTarget(self, action: #selector(thayDoiTuyChonHienThi), for: .valueChanged)
         congTacBaoSucKhoeTrongNhom.addTarget(self, action: #selector(thayDoiTuyChonHienThi), for: .valueChanged)
         [oNhapGeminiKey, oNhapGeminiKey2, oNhapGeminiKey3].forEach { tf in
             tf.addTarget(self, action: #selector(dangGoGeminiKey), for: .editingChanged)
@@ -88,17 +69,13 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         navigationItem.rightBarButtonItem = nutLuu
 
         let cd = KhoDuLieu.dungChung.caiDat
-        chonKieuHienThi.selectedSegmentIndex = cd.kieuHienThi.rawValue
         capNhatHienThiSieuThi()
         danhSachCumTu = cd.danhSachCumTuLocBo
-        let chiSoCot = max(0, min(3, cd.soCotXuatAnh - 1))
-        chonSoCotXuat.selectedSegmentIndex = chiSoCot
         congTacBaoSucKhoeTrongNhom.isOn = cd.choPhepBaoSucKhoeTrongNhom
 
         taoGiaoDien()
         capNhatHienThiGeminiKey(tu: cd)
         napCauHinhKhoAnh()
-        capNhatThongBaoHeThong()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -135,15 +112,37 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         }
         let tenModel = CaiDatDMX.tenHienThiModelQuetAnh(cd.geminiModel)
         nutChonModelGemini.setTitle("🤖 Model quét ảnh ưu tiên: \(tenModel) ▾", for: .normal)
-        chonNoiQuetGemini.selectedSegmentIndex = cd.quetAnhQuaVPS ? 1 : 0
+        let tenNoiQuet = cd.quetAnhQuaVPS ? "☁️ Quét qua VPS" : "📱 Quét trên máy"
+        nutChonNoiQuetGemini.setTitle("⚙️ Kiểu quét ảnh: \(tenNoiQuet) ▾", for: .normal)
     }
 
-    @objc private func doiNoiQuetGemini() {
-        let dungVPS = (chonNoiQuetGemini.selectedSegmentIndex == 1)
-        UserDefaults.standard.set(dungVPS, forKey: CaiDatDMX.khoaUserDefaultsQuetQuaVPS)
-        var moi = KhoDuLieu.dungChung.caiDat
-        moi.quetAnhQuaVPS = dungVPS
-        KhoDuLieu.dungChung.luuCaiDat(moi)
+    @objc private func bamChonNoiQuetGemini() {
+        let dungVPSHienTai = KhoDuLieu.dungChung.caiDat.quetAnhQuaVPS
+        let ac = UIAlertController(
+            title: "Chọn kiểu quét ảnh AI",
+            message: "Quét trên máy chạy trực tiếp từ thiết bị; Quét qua VPS gửi ảnh lên máy chủ xử lý nền.",
+            preferredStyle: .actionSheet
+        )
+        let tuyChon: [(Bool, String)] = [
+            (false, "📱 Quét trên máy"),
+            (true, "☁️ Quét qua VPS")
+        ]
+        for (dungVPS, ten) in tuyChon {
+            let nhan = (dungVPS == dungVPSHienTai) ? "✓ \(ten)" : ten
+            ac.addAction(UIAlertAction(title: nhan, style: .default) { [weak self] _ in
+                UserDefaults.standard.set(dungVPS, forKey: CaiDatDMX.khoaUserDefaultsQuetQuaVPS)
+                var moi = KhoDuLieu.dungChung.caiDat
+                moi.quetAnhQuaVPS = dungVPS
+                KhoDuLieu.dungChung.luuCaiDat(moi)
+                self?.capNhatHienThiGeminiKey(tu: KhoDuLieu.dungChung.caiDat, giuNguyenONhap: true)
+            })
+        }
+        ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        if let pop = ac.popoverPresentationController {
+            pop.sourceView = nutChonNoiQuetGemini
+            pop.sourceRect = nutChonNoiQuetGemini.bounds
+        }
+        present(ac, animated: true)
     }
 
     @objc private func bamChonModelGemini() {
@@ -170,12 +169,6 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
             pop.sourceRect = nutChonModelGemini.bounds
         }
         present(ac, animated: true)
-    }
-
-    private func capNhatThongBaoHeThong() {
-        let ten = DichVuDongBo.dungChung.tenDangNhap.isEmpty ? "Chưa đăng nhập" : DichVuDongBo.dungChung.tenDangNhap
-        let ngayStr = TienIchNgay.hienThiNgay.string(from: ngay)
-        nhanHopThuThongBao.text = "📩 Hệ thống ĐMX (\(ngayStr)): Dữ liệu và cài đặt của tài khoản \(ten) được đồng bộ đám mây tự động."
     }
 
     @objc private func thayDoiTuyChonHienThi() {
@@ -257,11 +250,6 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         }
     }
 
-    @objc private func bamDongBoDamMayNgay() {
-        DichVuDongBo.dungChung.taiDuLieu()
-        hienThongBao(tieuDe: "🔄 Đang đồng bộ", noiDung: "Đã gửi yêu cầu đồng bộ dữ liệu mới nhất từ đám mây.")
-    }
-
     private func hienThongBao(tieuDe: String, noiDung: String) {
         hienHopThongBaoDMX(tieuDe: tieuDe, noiDung: noiDung, nutDong: "Đóng")
     }
@@ -274,22 +262,18 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
             oNhapCumTu.text = ""
         }
 
-        let kieu = KieuHienThiBaoCao(rawValue: chonKieuHienThi.selectedSegmentIndex) ?? .bangChiTiet
-        let soCot = chonSoCotXuat.selectedSegmentIndex + 1
         let keyNhap1 = (oNhapGeminiKey.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let keyNhap2 = (oNhapGeminiKey2.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let keyNhap3 = (oNhapGeminiKey3.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
         var moi = KhoDuLieu.dungChung.caiDat
         moi.phuongPhapQuetThiDua = .gemini
-        moi.kieuHienThi = kieu
+        moi.kieuHienThi = .bangTienDoNhom
         moi.danhSachCumTuLocBo = danhSachCumTu
-        moi.soCotXuatAnh = soCot
         moi.choPhepBaoSucKhoeTrongNhom = congTacBaoSucKhoeTrongNhom.isOn
         moi.geminiApiKey = keyNhap1.isEmpty ? CaiDatDMX.geminiKeyMacDinh : keyNhap1
         moi.geminiApiKey2 = keyNhap2
         moi.geminiApiKey3 = keyNhap3
-        moi.geminiModel = CaiDatDMX.geminiModelMacDinh
         moi.dungGeminiQuetAnh = true
         moi.giaoDienHienThi = BangMauBCTD.giaoDienHienTai.rawValue
         KhoDuLieu.dungChung.luuCaiDat(moi)
@@ -412,40 +396,6 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         nganTong.spacing = 10
         nganTong.translatesAutoresizingMaskIntoConstraints = false
         cuon.addSubview(nganTong)
-
-        // 1. HỘP THƯ & ĐỒNG BỘ
-        let tieuDeHopThu = taoTieuDeNhom("📬 HỘP THƯ & THÔNG BÁO HỆ THỐNG")
-        let khungHopThu = UIView()
-        khungHopThu.backgroundColor = BangMauBCTD.nenThe
-        khungHopThu.layer.cornerRadius = 12
-        khungHopThu.layer.borderWidth = 1
-        khungHopThu.layer.borderColor = BangMauBCTD.vienThe.cgColor
-
-        nhanHopThuThongBao.font = .systemFont(ofSize: 13, weight: .medium)
-        nhanHopThuThongBao.textColor = BangMauBCTD.chuChinh
-        nhanHopThuThongBao.numberOfLines = 0
-        nhanHopThuThongBao.lineBreakMode = .byWordWrapping
-        nhanHopThuThongBao.adjustsFontSizeToFitWidth = false
-
-        nutDongBoNgay.setTitle("🔄 Đồng bộ dữ liệu đám mây ngay", for: .normal)
-        nutDongBoNgay.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
-        nutDongBoNgay.titleLabel?.numberOfLines = 0
-        nutDongBoNgay.titleLabel?.lineBreakMode = .byWordWrapping
-        nutDongBoNgay.titleLabel?.adjustsFontSizeToFitWidth = false
-        nutDongBoNgay.backgroundColor = BangMauBCTD.nenHeaderPhu
-        nutDongBoNgay.tintColor = BangMauBCTD.xanhChuDaoDam
-        nutDongBoNgay.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
-        nutDongBoNgay.layer.cornerRadius = 9
-        nutDongBoNgay.layer.borderWidth = 1
-        nutDongBoNgay.layer.borderColor = BangMauBCTD.vienXanhNhat.cgColor
-        nutDongBoNgay.contentEdgeInsets = UIEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
-        nutDongBoNgay.addTarget(self, action: #selector(bamDongBoDamMayNgay), for: .touchUpInside)
-
-        let nganHopThu = UIStackView(arrangedSubviews: [nhanHopThuThongBao, nutDongBoNgay])
-        nganHopThu.axis = .vertical
-        nganHopThu.spacing = 8
-        nganHopThu.translatesAutoresizingMaskIntoConstraints = false
-        khungHopThu.addSubview(nganHopThu)
 
         // 0.5 QUẢN LÝ SIÊU THỊ (Chọn / Đổi tên / Thêm mới)
         let tieuDeSieuThi = taoTieuDeNhom("🏢 QUẢN LÝ SIÊU THỊ")
@@ -609,18 +559,19 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         hangNutGemini.spacing = 6
         hangNutGemini.distribution = .fillProportionally
 
-        nutChonModelGemini.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .semibold)
-        nutChonModelGemini.backgroundColor = BangMauBCTD.nenThePhu
-        nutChonModelGemini.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
-        nutChonModelGemini.layer.cornerRadius = 8
-        nutChonModelGemini.layer.borderWidth = 1
-        nutChonModelGemini.layer.borderColor = BangMauBCTD.vienThe.cgColor
-        nutChonModelGemini.contentHorizontalAlignment = .left
-        nutChonModelGemini.contentEdgeInsets = UIEdgeInsets(top: 9, left: 10, bottom: 9, right: 10)
+        [nutChonModelGemini, nutChonNoiQuetGemini].forEach { nut in
+            nut.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .semibold)
+            nut.titleLabel?.lineBreakMode = .byTruncatingMiddle
+            nut.backgroundColor = BangMauBCTD.nenThePhu
+            nut.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
+            nut.layer.cornerRadius = 8
+            nut.layer.borderWidth = 1
+            nut.layer.borderColor = BangMauBCTD.vienThe.cgColor
+            nut.contentHorizontalAlignment = .left
+            nut.contentEdgeInsets = UIEdgeInsets(top: 9, left: 10, bottom: 9, right: 10)
+        }
         nutChonModelGemini.addTarget(self, action: #selector(bamChonModelGemini), for: .touchUpInside)
-
-        chonNoiQuetGemini.selectedSegmentIndex = KhoDuLieu.dungChung.caiDat.quetAnhQuaVPS ? 1 : 0
-        chonNoiQuetGemini.addTarget(self, action: #selector(doiNoiQuetGemini), for: .valueChanged)
+        nutChonNoiQuetGemini.addTarget(self, action: #selector(bamChonNoiQuetGemini), for: .touchUpInside)
 
         let nganGemini = UIStackView(arrangedSubviews: [
             nhanTieuDeGemini,
@@ -630,129 +581,39 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
             oNhapGeminiKey3,
             hangNutGemini,
             nutChonModelGemini,
-            chonNoiQuetGemini
+            nutChonNoiQuetGemini
         ])
         nganGemini.axis = .vertical
         nganGemini.spacing = 6
         nganGemini.translatesAutoresizingMaskIntoConstraints = false
         khungGemini.addSubview(nganGemini)
 
-        let nhanMoTaKieu = UILabel()
-        nhanMoTaKieu.text = "Chọn 1 trong 2 mẫu hiển thị trên màn hình và khi xuất ảnh:"
-        nhanMoTaKieu.font = .systemFont(ofSize: 13)
-        nhanMoTaKieu.textColor = BangMauBCTD.chuPhu
-        nhanMoTaKieu.numberOfLines = 0
-        nhanMoTaKieu.lineBreakMode = .byWordWrapping
-        nhanMoTaKieu.adjustsFontSizeToFitWidth = false
-
-        let nhanMoTaCot = UILabel()
-        nhanMoTaCot.text = "Số cột khi xuất ảnh (áp dụng cho mẫu Thẻ tiến độ):"
-        nhanMoTaCot.font = .systemFont(ofSize: 13)
-        nhanMoTaCot.textColor = BangMauBCTD.chuPhu
-        nhanMoTaCot.numberOfLines = 0
-        nhanMoTaCot.lineBreakMode = .byWordWrapping
-        nhanMoTaCot.adjustsFontSizeToFitWidth = false
-
-        [chonKieuHienThi, chonSoCotXuat, chonKhoAnh].forEach { seg in
-            seg.backgroundColor = BangMauBCTD.nenThePhu
-            seg.selectedSegmentTintColor = BangMauBCTD.vangSang
-            seg.setTitleTextAttributes([
-                .font: UIFont.systemFont(ofSize: 11.5, weight: .semibold),
-                .foregroundColor: BangMauBCTD.chuPhu
-            ], for: .normal)
-            seg.setTitleTextAttributes([
-                .font: UIFont.systemFont(ofSize: 11.5, weight: .bold),
-                .foregroundColor: BangMauBCTD.chuTrenNenVang
-            ], for: .selected)
-            seg.damBaoHienThiDayDuText()
-        }
-
         let nganKieu = UIStackView(arrangedSubviews: [
             khungThongBaoGemini,
-            khungGemini,
-            nhanMoTaKieu,
-            chonKieuHienThi,
-            nhanMoTaCot,
-            chonSoCotXuat
+            khungGemini
         ])
         nganKieu.axis = .vertical
         nganKieu.spacing = 8
         nganKieu.translatesAutoresizingMaskIntoConstraints = false
         khungKieu.addSubview(nganKieu)
 
-        // KHO ẢNH BÁO CÁO (chuyển từ Tab Báo cáo sang Tab Cài đặt)
-        let tieuDeKhoAnh = taoTieuDeNhom("☁️ CÀI ĐẶT KHO ẢNH BÁO CÁO")
+        // KHO ẢNH BÁO CÁO (chỉ dùng Cloudflare R2)
+        let tieuDeKhoAnh = taoTieuDeNhom("☁️ KHO ẢNH BÁO CÁO")
         let khungKhoAnh = UIView()
         khungKhoAnh.backgroundColor = BangMauBCTD.nenThe
         khungKhoAnh.layer.cornerRadius = 12
         khungKhoAnh.layer.borderWidth = 1
         khungKhoAnh.layer.borderColor = BangMauBCTD.vienThe.cgColor
 
-        let nhanMoTaKhoAnhVPS = UILabel()
-        nhanMoTaKhoAnhVPS.text = "🖥️ Ảnh báo cáo Bot LINE hiện được dựng tự động trực tiếp trên VPS từ dữ liệu đã đồng bộ (không cần tải ảnh từ ứng dụng). Tùy chọn kho ảnh dự phòng:"
-        nhanMoTaKhoAnhVPS.font = .systemFont(ofSize: 12.5, weight: .medium)
-        nhanMoTaKhoAnhVPS.textColor = BangMauBCTD.chuPhu
-        nhanMoTaKhoAnhVPS.numberOfLines = 0
-        nhanMoTaKhoAnhVPS.lineBreakMode = .byWordWrapping
-
-        chonKhoAnh.addTarget(self, action: #selector(doiKhoAnh), for: .valueChanged)
-
-        nganCauHinhApiKey.axis = .vertical
-        nganCauHinhApiKey.spacing = 7
-        let lbApiImgBB = UILabel()
-        lbApiImgBB.text = "⚡ API Key ImgBB (lấy miễn phí tại api.imgbb.com):"
-        lbApiImgBB.font = .systemFont(ofSize: 12.5)
-        lbApiImgBB.textColor = BangMauBCTD.chuPhu
-        lbApiImgBB.numberOfLines = 0
-        cauHinhOKhoAnh(oApiKeyImgBB, goiY: "Nhập API Key ImgBB", baoMat: true)
-        nganCauHinhApiKey.addArrangedSubview(lbApiImgBB)
-        nganCauHinhApiKey.addArrangedSubview(oApiKeyImgBB)
-
-        nganCauHinhDrive.axis = .vertical
-        nganCauHinhDrive.spacing = 7
-        let lbDrive1 = UILabel()
-        lbDrive1.text = "⚡ Google Drive API v3 (OAuth):"
-        lbDrive1.font = .systemFont(ofSize: 12.5)
-        lbDrive1.textColor = BangMauBCTD.chuPhu
-        lbDrive1.numberOfLines = 0
-        cauHinhOKhoAnh(oDriveClientId, goiY: "Google OAuth Client ID (trống nếu dùng ya29...)")
-        cauHinhOKhoAnh(oDriveClientSecret, goiY: "Google OAuth Client Secret", baoMat: true)
-        cauHinhOKhoAnh(oDriveRefreshToken, goiY: "Google OAuth Refresh Token (1//...) hoặc Access Token", baoMat: true)
-        let lbDrive2 = UILabel()
-        lbDrive2.text = "🌐 Hoặc Google Apps Script Web App:"
-        lbDrive2.font = .systemFont(ofSize: 12.5)
-        lbDrive2.textColor = BangMauBCTD.chuPhu
-        lbDrive2.numberOfLines = 0
-        cauHinhOKhoAnh(oURLAppsScript, goiY: "URL Google Apps Script Web App")
-        cauHinhOKhoAnh(oKhoaDrive, goiY: "Khóa bí mật Apps Script", baoMat: true)
-        cauHinhOKhoAnh(oFolderId, goiY: "ID thư mục Google Drive")
-        [lbDrive1, oDriveClientId, oDriveClientSecret, oDriveRefreshToken, lbDrive2, oURLAppsScript, oKhoaDrive, oFolderId].forEach {
-            nganCauHinhDrive.addArrangedSubview($0)
-        }
-
-        let nutLuuKhoAnh = UIButton(type: .system)
-        nutLuuKhoAnh.setTitle("💾 Lưu cấu hình kho ảnh", for: .normal)
-        nutLuuKhoAnh.titleLabel?.font = .systemFont(ofSize: 13.5, weight: .bold)
-        nutLuuKhoAnh.backgroundColor = BangMauBCTD.xanhChuDao
-        nutLuuKhoAnh.setTitleColor(.white, for: .normal)
-        nutLuuKhoAnh.layer.cornerRadius = 9
-        nutLuuKhoAnh.contentEdgeInsets = UIEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
-        nutLuuKhoAnh.addTarget(self, action: #selector(luuCauHinhKhoAnh), for: .touchUpInside)
-
         nhanTrangThaiKhoAnh.font = .systemFont(ofSize: 12.5, weight: .semibold)
         nhanTrangThaiKhoAnh.textColor = BangMauBCTD.xanhLaDam
         nhanTrangThaiKhoAnh.numberOfLines = 0
 
         let nganKhoAnh = UIStackView(arrangedSubviews: [
-            nhanMoTaKhoAnhVPS,
-            chonKhoAnh,
-            nganCauHinhApiKey,
-            nganCauHinhDrive,
-            nutLuuKhoAnh,
             nhanTrangThaiKhoAnh
         ])
         nganKhoAnh.axis = .vertical
-        nganKhoAnh.spacing = 8
+        nganKhoAnh.spacing = 6
         nganKhoAnh.translatesAutoresizingMaskIntoConstraints = false
         khungKhoAnh.addSubview(nganKhoAnh)
 
@@ -809,8 +670,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
             tieuDeGiaoDien, nganChonGiaoDien,
             tieuDeKieu, khungKieu,
             tieuDeKhoAnh, khungKhoAnh,
-            tieuDeLoc, khungLoc,
-            tieuDeHopThu, khungHopThu
+            tieuDeLoc, khungLoc
         ].forEach {
             nganTong.addArrangedSubview($0)
         }
@@ -841,11 +701,6 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
             nganBotNhom.leadingAnchor.constraint(equalTo: khungBotNhom.leadingAnchor, constant: 12),
             nganBotNhom.trailingAnchor.constraint(equalTo: khungBotNhom.trailingAnchor, constant: -12),
             nganBotNhom.bottomAnchor.constraint(equalTo: khungBotNhom.bottomAnchor, constant: -10),
-
-            nganHopThu.topAnchor.constraint(equalTo: khungHopThu.topAnchor, constant: 10),
-            nganHopThu.leadingAnchor.constraint(equalTo: khungHopThu.leadingAnchor, constant: 12),
-            nganHopThu.trailingAnchor.constraint(equalTo: khungHopThu.trailingAnchor, constant: -12),
-            nganHopThu.bottomAnchor.constraint(equalTo: khungHopThu.bottomAnchor, constant: -10),
 
             nganGemini.topAnchor.constraint(equalTo: khungGemini.topAnchor, constant: 10),
             nganGemini.leadingAnchor.constraint(equalTo: khungGemini.leadingAnchor, constant: 10),
@@ -966,124 +821,14 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         }
     }
 
-    private func cauHinhOKhoAnh(_ o: UITextField, goiY: String, baoMat: Bool = false) {
-        o.placeholder = goiY
-        o.font = .systemFont(ofSize: 13)
-        o.textColor = BangMauBCTD.chuChinh
-        o.backgroundColor = BangMauBCTD.nenThePhu
-        o.layer.cornerRadius = 8
-        o.layer.borderWidth = 1
-        o.layer.borderColor = BangMauBCTD.vienDam.cgColor
-        o.isSecureTextEntry = baoMat
-        o.autocapitalizationType = .none
-        o.autocorrectionType = .no
-        o.clearButtonMode = .whileEditing
-        o.returnKeyType = .done
-        o.delegate = self
-        o.heightAnchor.constraint(equalToConstant: 40).isActive = true
-        let dem = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 1))
-        o.leftView = dem
-        o.leftViewMode = .always
-    }
-
-    private func khoDangChonTrenGiaoDien() -> KhoAnhBaoCaoBot {
-        let tatCa = KhoAnhBaoCaoBot.allCases
-        let idx = chonKhoAnh.selectedSegmentIndex
-        guard tatCa.indices.contains(idx) else { return .supabase }
-        return tatCa[idx]
-    }
-
-    private func docCauHinhKhoAnhTuCacO() -> CauHinhKhoAnhBaoCaoBot {
+    private func napCauHinhKhoAnh() {
         var cfg = DichVuAnhBaoCaoBot.dungChung.cauHinh
-        cfg.kho = khoDangChonTrenGiaoDien()
-        cfg.apiKeyImgBB = (oApiKeyImgBB.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        cfg.driveClientId = (oDriveClientId.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        cfg.driveClientSecret = (oDriveClientSecret.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        cfg.driveRefreshToken = (oDriveRefreshToken.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        cfg.urlAppsScript = (oURLAppsScript.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        cfg.khoaBiMat = (oKhoaDrive.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        cfg.folderId = (oFolderId.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return cfg
-    }
-
-    @objc private func doiKhoAnh() {
-        let kho = khoDangChonTrenGiaoDien()
-        nganCauHinhApiKey.isHidden = kho != .apiKey
-        nganCauHinhDrive.isHidden = kho != .googleDrive
-        let cfg = docCauHinhKhoAnhTuCacO()
-        if kho == .supabase || (kho == .apiKey && cfg.apiKeyDaSanSang) || (kho == .googleDrive && cfg.driveDaSanSang) {
+        if cfg.kho != .supabase {
+            cfg.kho = .supabase
             DichVuAnhBaoCaoBot.dungChung.cauHinh = cfg
         }
-        capNhatNhanTrangThaiKhoAnh(cfg: DichVuAnhBaoCaoBot.dungChung.cauHinh)
-    }
-
-    @objc private func luuCauHinhKhoAnh() {
-        let cfg = docCauHinhKhoAnhTuCacO()
-        switch cfg.kho {
-        case .supabase:
-            break
-        case .apiKey:
-            if !cfg.apiKeyDaSanSang {
-                hienThongBao(tieuDe: "Thiếu API Key", noiDung: "Vui lòng nhập API Key ImgBB trước khi lưu.")
-                return
-            }
-        case .googleDrive:
-            if !cfg.driveDaSanSang {
-                hienThongBao(
-                    tieuDe: "Thiếu thông tin Drive",
-                    noiDung: "Google Drive cần nhập bộ OAuth (Client ID + Secret + Refresh Token) HOẶC bộ Apps Script (URL + Khóa bí mật + Folder ID)."
-                )
-                return
-            }
-        }
-        DichVuAnhBaoCaoBot.dungChung.cauHinh = cfg
-        capNhatNhanTrangThaiKhoAnh(cfg: cfg)
-        view.endEditing(true)
-        hienThongBao(tieuDe: "✅ Đã lưu kho ảnh", noiDung: "Đã lưu cấu hình kho ảnh: \(cfg.tenKhoHieuLuc). Ảnh báo cáo Bot LINE được dựng tự động trực tiếp trên VPS.")
-    }
-
-    private func capNhatNhanTrangThaiKhoAnh(cfg: CauHinhKhoAnhBaoCaoBot) {
         nhanTrangThaiKhoAnh.textColor = BangMauBCTD.xanhLaDam
-        switch cfg.kho {
-        case .supabase:
-            nhanTrangThaiKhoAnh.text = "🟢 Kho đang dùng: Cloudflare R2 (ảnh Bot LINE do VPS tự dựng & đồng bộ)."
-        case .apiKey:
-            if cfg.apiKeyDaSanSang {
-                nhanTrangThaiKhoAnh.text = "🟢 Kho đang dùng: API Key (ImgBB)."
-            } else {
-                nhanTrangThaiKhoAnh.textColor = .systemOrange
-                nhanTrangThaiKhoAnh.text = "🟠 Đang chọn API Key (ImgBB) nhưng chưa nhập khóa."
-            }
-        case .googleDrive:
-            if cfg.driveTrucTiepDaSanSang {
-                nhanTrangThaiKhoAnh.text = "🟢 Kho đang dùng: Google Drive (API trực tiếp)."
-            } else if cfg.driveAppsScriptDaSanSang {
-                nhanTrangThaiKhoAnh.text = "🟢 Kho đang dùng: Google Drive (qua Apps Script)."
-            } else {
-                nhanTrangThaiKhoAnh.textColor = .systemOrange
-                nhanTrangThaiKhoAnh.text = "🟠 Đang chọn Google Drive nhưng chưa đủ thông tin xác thực."
-            }
-        }
-    }
-
-    private func napCauHinhKhoAnh() {
-        let cfg = DichVuAnhBaoCaoBot.dungChung.cauHinh
-        if let idx = KhoAnhBaoCaoBot.allCases.firstIndex(of: cfg.kho) {
-            chonKhoAnh.selectedSegmentIndex = idx
-        } else {
-            chonKhoAnh.selectedSegmentIndex = 0
-        }
-        oApiKeyImgBB.text = cfg.apiKeyImgBB
-        oDriveClientId.text = cfg.driveClientId
-        oDriveClientSecret.text = cfg.driveClientSecret
-        oDriveRefreshToken.text = cfg.driveRefreshToken
-        oURLAppsScript.text = cfg.urlAppsScript
-        oKhoaDrive.text = cfg.khoaBiMat
-        oFolderId.text = cfg.folderId
-        let kho = khoDangChonTrenGiaoDien()
-        nganCauHinhApiKey.isHidden = kho != .apiKey
-        nganCauHinhDrive.isHidden = kho != .googleDrive
-        capNhatNhanTrangThaiKhoAnh(cfg: cfg)
+        nhanTrangThaiKhoAnh.text = "🟢 Kho đang dùng: Cloudflare R2 (ảnh Bot LINE do VPS tự dựng & đồng bộ)."
     }
 
     @objc private func bamThemCumTu() {

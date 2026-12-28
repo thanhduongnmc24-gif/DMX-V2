@@ -49,7 +49,7 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
     var ngayHienTai = TienIchNgay.lich.startOfDay(for: Date())
     var ngayHomNayKhiMoApp = TienIchNgay.lich.startOfDay(for: Date())
-    var mucMenuChinh: MucMenuChinh = .tongQuan
+    var mucMenuChinh: MucMenuChinh = .doSoXemSo
     var mucConDoSo: MucConDoSo = .xemSo
     var tabXemSo: TabXemSo = .luyKe
     var cheDoDoanhThu: LoaiCheDoDoanhThu = .luyKe
@@ -255,8 +255,8 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     let nhanTienTrinh = UILabel()
     let vongQuay = UIActivityIndicatorView(style: .large)
 
-    init(mucMoDau: MucMenuChinh = .tongQuan) {
-        self.mucMenuChinh = DichVuDongBo.dungChung.coQuyenMoMuc(mucMoDau) ? mucMoDau : .tongQuan
+    init(mucMoDau: MucMenuChinh = .doSoXemSo) {
+        self.mucMenuChinh = DichVuDongBo.dungChung.coQuyenMoMuc(mucMoDau) ? mucMoDau : .doSoXemSo
         super.init(nibName: nil, bundle: nil)
     }
 

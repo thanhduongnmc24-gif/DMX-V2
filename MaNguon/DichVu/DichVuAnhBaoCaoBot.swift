@@ -47,14 +47,15 @@ struct CauHinhKhoAnhBaoCaoBot: Codable, Equatable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        kho = (try? c.decode(KhoAnhBaoCaoBot.self, forKey: .kho)) ?? .supabase
-        apiKeyImgBB = (try? c.decode(String.self, forKey: .apiKeyImgBB)) ?? ""
-        driveClientId = (try? c.decode(String.self, forKey: .driveClientId)) ?? ""
-        driveClientSecret = (try? c.decode(String.self, forKey: .driveClientSecret)) ?? ""
-        driveRefreshToken = (try? c.decode(String.self, forKey: .driveRefreshToken)) ?? ""
-        urlAppsScript = (try? c.decode(String.self, forKey: .urlAppsScript)) ?? ""
-        khoaBiMat = (try? c.decode(String.self, forKey: .khoaBiMat)) ?? ""
-        folderId = (try? c.decode(String.self, forKey: .folderId)) ?? ""
+        _ = try? c.decode(KhoAnhBaoCaoBot.self, forKey: .kho)
+        kho = .supabase
+        apiKeyImgBB = ""
+        driveClientId = ""
+        driveClientSecret = ""
+        driveRefreshToken = ""
+        urlAppsScript = ""
+        khoaBiMat = ""
+        folderId = ""
     }
 
     var apiKeyDaSanSang: Bool {
@@ -83,16 +84,7 @@ struct CauHinhKhoAnhBaoCaoBot: Codable, Equatable {
     }
 
     var tenKhoHieuLuc: String {
-        switch kho {
-        case .supabase:
-            return "Cloudflare R2"
-        case .apiKey:
-            return apiKeyDaSanSang ? "API Key (ImgBB)" : "Cloudflare R2"
-        case .googleDrive:
-            if driveTrucTiepDaSanSang { return "Google Drive (API trực tiếp)" }
-            if driveAppsScriptDaSanSang { return "Google Drive" }
-            return "Cloudflare R2"
-        }
+        "Cloudflare R2"
     }
 }
 

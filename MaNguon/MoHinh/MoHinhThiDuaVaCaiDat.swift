@@ -615,7 +615,7 @@ struct CaiDatDMX: Codable {
         return danhSachModelQuetAnh.first(where: { $0.id == chuan })?.ten ?? "Tự động (3.6 Flash → 3.5 Lite)"
     }
 
-    var kieuHienThi: KieuHienThiBaoCao = .bangChiTiet
+    var kieuHienThi: KieuHienThiBaoCao = .bangTienDoNhom
     var phuongPhapQuetThiDua: PhuongPhapQuetThiDua = .bangDoc
     var danhSachCumTuLocBo: [String] = []
     var soCotXuatAnh: Int = 3
@@ -717,7 +717,7 @@ struct CaiDatDMX: Codable {
     ]
 
     init(
-        kieuHienThi: KieuHienThiBaoCao = .bangChiTiet,
+        kieuHienThi: KieuHienThiBaoCao = .bangTienDoNhom,
         phuongPhapQuetThiDua: PhuongPhapQuetThiDua = .bangDoc,
         danhSachCumTuLocBo: [String] = [],
         soCotXuatAnh: Int = 3,
@@ -791,7 +791,8 @@ struct CaiDatDMX: Codable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        kieuHienThi = (try? c.decode(KieuHienThiBaoCao.self, forKey: .kieuHienThi)) ?? .bangChiTiet
+        _ = try? c.decode(KieuHienThiBaoCao.self, forKey: .kieuHienThi)
+        kieuHienThi = .bangTienDoNhom
         if UserDefaults.standard.object(forKey: "dmx.caiDat.phuongPhapQuetThiDua.v2") != nil,
            let luuPP = PhuongPhapQuetThiDua(rawValue: UserDefaults.standard.integer(forKey: "dmx.caiDat.phuongPhapQuetThiDua.v2")) {
             phuongPhapQuetThiDua = luuPP
