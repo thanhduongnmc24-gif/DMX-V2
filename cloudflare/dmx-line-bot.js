@@ -8379,6 +8379,9 @@ async function handleDmxApi(request, env, url, ctx = null) {
           return jsonResponse({ loi: "Không tìm thấy siêu thị cần xoá." }, 404);
         }
         const targetOwnerId = access.ownerUserId;
+        if (targetOwnerId !== user.id) {
+          return jsonResponse({ loi: "Bạn chỉ có thể xóa siêu thị do chính mình quản lý. Không được phép xóa siêu thị của tài khoản khác." }, 403);
+        }
         const { results: allStores } = await db
           .prepare("SELECT id FROM dmx_sieu_thi WHERE nguoi_dung_id = ? ORDER BY ngay_tao ASC")
           .bind(targetOwnerId)
@@ -10032,6 +10035,10 @@ async function handleDmxApi(request, env, url, ctx = null) {
 
     if (method === "GET" && path === "/api/dmx/app-release/latest") {
       return handleAppReleaseLatest(request, env, url);
+    }
+
+    if (method === "POST" && path === "/api/dmx/app-release/publish") {
+      return handleAppReleasePublish(request, env, url, user);
     }
 
     return jsonResponse({ loi: "Không tìm thấy API yêu cầu." }, 404);
@@ -14296,10 +14303,20 @@ async function ensureAppReleaseTable(db) {
         ipa_filename TEXT NOT NULL DEFAULT '',
         ipa_size_bytes INTEGER NOT NULL DEFAULT 0,
         release_url TEXT NOT NULL DEFAULT '',
-        released_at TEXT NOT NULL DEFAULT ''
+        released_at TEXT NOT NULL DEFAULT '',
+        notify_enabled INTEGER NOT NULL DEFAULT 0,
+        published_build_number INTEGER NOT NULL DEFAULT 0,
+        published_at TEXT NOT NULL DEFAULT ''
       )`
     )
     .run();
+  for (const colSql of [
+    "ALTER TABLE dmx_app_release ADD COLUMN notify_enabled INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE dmx_app_release ADD COLUMN published_build_number INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE dmx_app_release ADD COLUMN published_at TEXT NOT NULL DEFAULT ''",
+  ]) {
+    await db.prepare(colSql).run().catch(() => {});
+  }
   appReleaseTableReadyDbs.add(db);
 }
 
@@ -14608,7 +14625,7 @@ async function handleAppReleaseLatest(request, env, url) {
 
   let row = await db
     .prepare(
-      `SELECT platform, app_version, build_number, tag_name, release_notes, ipa_r2_key, ipa_filename, ipa_size_bytes, release_url, released_at
+      `SELECT platform, app_version, build_number, tag_name, release_notes, ipa_r2_key, ipa_filename, ipa_size_bytes, release_url, released_at, notify_enabled, published_build_number, published_at
        FROM dmx_app_release
        WHERE platform = ?
        LIMIT 1`
@@ -14646,8 +14663,58 @@ async function handleAppReleaseLatest(request, env, url) {
       download_url: downloadUrl,
       release_url: String(row.release_url || ""),
       released_at: String(row.released_at || ""),
+      notify_enabled: Boolean(row.notify_enabled),
+      published_build_number: Number(row.published_build_number || 0),
+      published_at: String(row.published_at || ""),
     },
   });
+}
+
+async function handleAppReleasePublish(request, env, url, user) {
+  if (!isRootSuperAdmin(user)) {
+    return jsonResponse({ loi: "Chỉ tài khoản siêu cấp duongnt mới có quyền phát hành thông báo phiên bản mới." }, 403);
+  }
+  const db = getDb(env);
+  await ensureAppReleaseTable(db);
+  const body = await request.json().catch(() => ({}));
+  const platform = String(body?.platform || url.searchParams.get("platform") || "ios")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "") || "ios";
+  const notifyEnabled = body?.notify_enabled !== false;
+
+  const existing = await db
+    .prepare("SELECT platform, build_number FROM dmx_app_release WHERE platform = ? LIMIT 1")
+    .bind(platform)
+    .first();
+  if (!existing) {
+    return jsonResponse({ loi: "Chưa có bản phát hành IPA nào trên máy chủ để thông báo." }, 404);
+  }
+
+  const isoNow = new Date().toISOString();
+  if (notifyEnabled) {
+    await db
+      .prepare(
+        `UPDATE dmx_app_release
+         SET notify_enabled = 1, published_build_number = build_number, published_at = ?
+         WHERE platform = ?`
+      )
+      .bind(isoNow, platform)
+      .run();
+  } else {
+    await db
+      .prepare(
+        `UPDATE dmx_app_release
+         SET notify_enabled = 0, published_build_number = 0, published_at = ''
+         WHERE platform = ?`
+      )
+      .bind(platform)
+      .run();
+  }
+
+  const nextUrl = new URL(url.toString());
+  nextUrl.searchParams.set("platform", platform);
+  return handleAppReleaseLatest(request, env, nextUrl);
 }
 
 async function handleAppReleaseDownload(request, env, url) {
