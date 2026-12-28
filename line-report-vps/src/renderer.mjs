@@ -2111,8 +2111,8 @@ function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }
   body += `<defs><clipPath id="${clipId}"><rect x="${PAD}" y="${y}" width="${CW}" height="${tableH}" rx="10"/></clipPath></defs>`;
   body += `<g clip-path="url(#${clipId})">`;
 
-  // Header xanh navy đậm chuẩn mẫu mới + vạch ngăn cột mảnh (cỡ chữ lớn 15px)
-  body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${headerH}" fill="#0D3B7A"/>`;
+  // Header xám xanh sáng trung tính (#E2E8F0) để không trùng bất kỳ màu nhóm hàng nào + vạch ngăn cột
+  body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${headerH}" fill="#E2E8F0"/>`;
   const headers = realtime
     ? [
         { txt: "STT", align: "middle", tx: colX[0] + colW[0] / 2 },
@@ -2132,12 +2132,13 @@ function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }
         { txt: "DK cuối tháng", align: "middle", tx: colX[5] + colW[5] / 2 },
       ];
   headers.forEach((h, idx) => {
-    body += `<text x="${h.tx}" y="${y + 34}" text-anchor="${h.align}" font-size="18" font-weight="800" fill="#FFFFFF">${esc(h.txt)}</text>`;
+    body += `<text x="${h.tx}" y="${y + 34}" text-anchor="${h.align}" font-size="18" font-weight="800" fill="#0F172A">${esc(h.txt)}</text>`;
     if (idx < headers.length - 1) {
       const vx = colX[idx] + colW[idx];
-      body += `<line x1="${vx}" y1="${y + 4}" x2="${vx}" y2="${y + headerH - 4}" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1"/>`;
+      body += `<line x1="${vx}" y1="${y + 4}" x2="${vx}" y2="${y + headerH - 4}" stroke="#94A3B8" stroke-opacity="0.55" stroke-width="1"/>`;
     }
   });
+  body += `<rect x="${PAD}" y="${y + headerH - 1.5}" width="${CW}" height="1.5" fill="#94A3B8"/>`;
 
   let ry = y + headerH;
   if (items.length === 0) {
@@ -2297,8 +2298,8 @@ function renderThiDuaBang8Cot(dataset, items, groups, { realtime, duKien }, font
   body += `<defs><clipPath id="${clipId}"><rect x="${PAD}" y="${y}" width="${CW}" height="${tableH}" rx="9"/></clipPath></defs>`;
   body += `<g clip-path="url(#${clipId})">`;
 
-  // Header xanh navy ĐMX + gạch vàng đáy
-  body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${headerH}" fill="#0D2B6B"/>`;
+  // Header xám xanh sáng trung tính (#E2E8F0) để không trùng bất kỳ màu nhóm hàng nào
+  body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${headerH}" fill="#E2E8F0"/>`;
   const colTitles = duKien
     ? ["STT", "NGÀNH HÀNG", "ĐVT", "THỰC HIỆN", "TARGET", "THỪA/THIẾU", "% HT THÁNG", "DT/SL DỰ KIẾN", "% DỰ KIẾN"]
     : [
@@ -2316,12 +2317,12 @@ function renderThiDuaBang8Cot(dataset, items, groups, { realtime, duKien }, font
     const highlight = (duKien && i === 8) || (!duKien && i === 6);
     const tx = i === 1 ? colX[i] + 10 : colX[i] + colW[i] / 2;
     const anchor = i === 1 ? "start" : "middle";
-    body += `<text x="${tx}" y="${y + 27}" text-anchor="${anchor}" font-size="11.5" font-weight="800" fill="${highlight ? "#FFCC00" : "#FFFFFF"}">${esc(t)}</text>`;
+    body += `<text x="${tx}" y="${y + 27}" text-anchor="${anchor}" font-size="11.5" font-weight="800" fill="${highlight ? "#0B4DBB" : "#0F172A"}">${esc(t)}</text>`;
     if (i < colTitles.length - 1) {
-      body += `<line x1="${colX[i] + colW[i]}" y1="${y}" x2="${colX[i] + colW[i]}" y2="${y + headerH - 3}" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1"/>`;
+      body += `<line x1="${colX[i] + colW[i]}" y1="${y}" x2="${colX[i] + colW[i]}" y2="${y + headerH - 2}" stroke="#94A3B8" stroke-opacity="0.55" stroke-width="1"/>`;
     }
   });
-  body += `<rect x="${PAD}" y="${y + headerH - 3}" width="${CW}" height="3" fill="#FFCC00"/>`;
+  body += `<rect x="${PAD}" y="${y + headerH - 2}" width="${CW}" height="2" fill="#94A3B8"/>`;
 
   let ry = y + headerH;
   if (items.length === 0) {

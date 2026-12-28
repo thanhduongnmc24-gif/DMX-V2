@@ -118,57 +118,47 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
 
     @objc private func bamChonNoiQuetGemini() {
         let dungVPSHienTai = KhoDuLieu.dungChung.caiDat.quetAnhQuaVPS
-        let ac = UIAlertController(
-            title: "Chọn kiểu quét ảnh AI",
-            message: "Quét trên máy chạy trực tiếp từ thiết bị; Quét qua VPS gửi ảnh lên máy chủ xử lý nền.",
-            preferredStyle: .actionSheet
-        )
         let tuyChon: [(Bool, String)] = [
             (false, "📱 Quét trên máy"),
             (true, "☁️ Quét qua VPS")
         ]
-        for (dungVPS, ten) in tuyChon {
-            let nhan = (dungVPS == dungVPSHienTai) ? "✓ \(ten)" : ten
-            ac.addAction(UIAlertAction(title: nhan, style: .default) { [weak self] _ in
+        var cacMuc: [MucChonDMX] = tuyChon.map { dungVPS, ten in
+            MucChonDMX(tieuDe: ten, dangChon: dungVPS == dungVPSHienTai) { [weak self] in
                 UserDefaults.standard.set(dungVPS, forKey: CaiDatDMX.khoaUserDefaultsQuetQuaVPS)
                 var moi = KhoDuLieu.dungChung.caiDat
                 moi.quetAnhQuaVPS = dungVPS
                 KhoDuLieu.dungChung.luuCaiDat(moi)
                 self?.capNhatHienThiGeminiKey(tu: KhoDuLieu.dungChung.caiDat, giuNguyenONhap: true)
-            })
+            }
         }
-        ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
-        if let pop = ac.popoverPresentationController {
-            pop.sourceView = nutChonNoiQuetGemini
-            pop.sourceRect = nutChonNoiQuetGemini.bounds
-        }
-        present(ac, animated: true)
+        cacMuc.append(MucChonDMX(tieuDe: "Hủy", kieu: .huy))
+        hienMenuChon(
+            tieuDe: "Chọn kiểu quét ảnh AI",
+            thongDiep: "Quét trên máy chạy trực tiếp từ thiết bị; Quét qua VPS gửi ảnh lên máy chủ xử lý nền.",
+            cacMuc: cacMuc,
+            canGiuaText: true
+        )
     }
 
     @objc private func bamChonModelGemini() {
         let cd = KhoDuLieu.dungChung.caiDat
         let hienTai = CaiDatDMX.chuanHoaModelQuetAnh(cd.geminiModel)
-        let ac = UIAlertController(
-            title: "Chọn Model Gemini quét ảnh",
-            message: "Model được chọn sẽ chạy đầu tiên; nếu lỗi mạng/hết hạn mức app vẫn tự dự phòng sang các model còn lại.",
-            preferredStyle: .actionSheet
-        )
-        for item in CaiDatDMX.danhSachModelQuetAnh {
-            let nhan = (item.id == hienTai) ? "✓ \(item.ten)" : item.ten
-            ac.addAction(UIAlertAction(title: nhan, style: .default) { [weak self] _ in
+        var cacMuc: [MucChonDMX] = CaiDatDMX.danhSachModelQuetAnh.map { item in
+            MucChonDMX(tieuDe: item.ten, dangChon: item.id == hienTai) { [weak self] in
                 UserDefaults.standard.set(item.id, forKey: CaiDatDMX.khoaUserDefaultsModelGemini)
                 var moi = KhoDuLieu.dungChung.caiDat
                 moi.geminiModel = item.id
                 KhoDuLieu.dungChung.luuCaiDat(moi)
                 self?.capNhatHienThiGeminiKey(tu: KhoDuLieu.dungChung.caiDat, giuNguyenONhap: true)
-            })
+            }
         }
-        ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
-        if let pop = ac.popoverPresentationController {
-            pop.sourceView = nutChonModelGemini
-            pop.sourceRect = nutChonModelGemini.bounds
-        }
-        present(ac, animated: true)
+        cacMuc.append(MucChonDMX(tieuDe: "Hủy", kieu: .huy))
+        hienMenuChon(
+            tieuDe: "Chọn Model Gemini quét ảnh",
+            thongDiep: "Model được chọn sẽ chạy đầu tiên; nếu lỗi mạng/hết hạn mức app vẫn tự dự phòng sang các model còn lại.",
+            cacMuc: cacMuc,
+            canGiuaText: true
+        )
     }
 
     @objc private func thayDoiTuyChonHienThi() {
@@ -298,26 +288,25 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
     @objc private func bamChonSieuThi() {
         let ds = DichVuDongBo.dungChung.danhSachSieuThi
         guard !ds.isEmpty else {
-            hienThongBaoNho(tieuDe: "Chưa có danh sách siêu thị", noiDung: "Hãy đăng nhập và đồng bộ đám mây trước.")
+            hienThongBao(tieuDe: "Chưa có danh sách siêu thị", noiDung: "Hãy đăng nhập và đồng bộ đám mây trước.")
             return
         }
         let idChon = BoNhoSieuThiDMX.idDangChon
-        let ac = UIAlertController(title: "Chọn siêu thị làm việc", message: nil, preferredStyle: .actionSheet)
-        for st in ds {
-            let dau = (st.id == idChon) ? "✓ " : ""
-            ac.addAction(UIAlertAction(title: "\(dau)\(st.tenSieuThi) (\(st.maSieuThi))", style: .default) { [weak self] _ in
+        var cacMuc: [MucChonDMX] = ds.map { st in
+            MucChonDMX(tieuDe: "\(st.tenSieuThi) (\(st.maSieuThi))", dangChon: st.id == idChon) { [weak self] in
                 DichVuDongBo.dungChung.chonSieuThi(id: st.id) { _ in
                     self?.capNhatHienThiSieuThi()
                     self?.khiThayDoiCaiDat?()
                 }
-            })
+            }
         }
-        ac.addAction(UIAlertAction(title: "Đóng", style: .cancel))
-        if let pop = ac.popoverPresentationController {
-            pop.sourceView = nutChonSieuThi
-            pop.sourceRect = nutChonSieuThi.bounds
-        }
-        present(ac, animated: true)
+        cacMuc.append(MucChonDMX(tieuDe: "Đóng", kieu: .huy))
+        hienMenuChon(
+            tieuDe: "Chọn siêu thị làm việc",
+            thongDiep: "Dữ liệu doanh thu, thi đua và nhân viên sẽ đồng bộ theo siêu thị đã chọn.",
+            cacMuc: cacMuc,
+            canGiuaText: false
+        )
     }
 
     @objc private func bamDoiTenSieuThi() {
@@ -417,7 +406,9 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
             nut.layer.cornerRadius = 8
             nut.heightAnchor.constraint(equalToConstant: 36).isActive = true
         }
-        cauHinhNutST(nutChonSieuThi, "🏢 Chọn ST", BangMauBCTD.nenHeaderPhu, BangMauBCTD.xanhChuDaoDam)
+        cauHinhNutST(nutChonSieuThi, "🏢 Chọn ST ▾", BangMauBCTD.nenHeaderPhu, BangMauBCTD.xanhChuDaoDam)
+        nutChonSieuThi.layer.borderWidth = 1.2
+        nutChonSieuThi.layer.borderColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.45).cgColor
         cauHinhNutST(nutDoiTenSieuThi, "✏️ Đổi tên", BangMauBCTD.nenHeaderPhu, BangMauBCTD.xanhChuDaoDam)
         cauHinhNutST(nutThemSieuThi, "➕ Thêm ST", BangMauBCTD.xanhChuDao, .white)
         nutChonSieuThi.addTarget(self, action: #selector(bamChonSieuThi), for: .touchUpInside)
@@ -560,15 +551,28 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         hangNutGemini.distribution = .fillProportionally
 
         [nutChonModelGemini, nutChonNoiQuetGemini].forEach { nut in
-            nut.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .semibold)
+            nut.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .bold)
             nut.titleLabel?.lineBreakMode = .byTruncatingMiddle
-            nut.backgroundColor = BangMauBCTD.nenThePhu
-            nut.setTitleColor(BangMauBCTD.chuChinh, for: .normal)
-            nut.layer.cornerRadius = 8
-            nut.layer.borderWidth = 1
-            nut.layer.borderColor = BangMauBCTD.vienThe.cgColor
+            nut.backgroundColor = BangMauBCTD.nenHeaderPhu
+            nut.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+            nut.layer.cornerRadius = 9
+            nut.layer.borderWidth = 1.3
+            nut.layer.borderColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.55).cgColor
+            nut.clipsToBounds = true
             nut.contentHorizontalAlignment = .left
-            nut.contentEdgeInsets = UIEdgeInsets(top: 9, left: 10, bottom: 9, right: 10)
+            nut.contentEdgeInsets = UIEdgeInsets(top: 10, left: 14, bottom: 10, right: 10)
+
+            let vachVangDMX = UIView()
+            vachVangDMX.backgroundColor = BangMauBCTD.vangChuDao
+            vachVangDMX.isUserInteractionEnabled = false
+            vachVangDMX.translatesAutoresizingMaskIntoConstraints = false
+            nut.addSubview(vachVangDMX)
+            NSLayoutConstraint.activate([
+                vachVangDMX.topAnchor.constraint(equalTo: nut.topAnchor),
+                vachVangDMX.bottomAnchor.constraint(equalTo: nut.bottomAnchor),
+                vachVangDMX.leadingAnchor.constraint(equalTo: nut.leadingAnchor),
+                vachVangDMX.widthAnchor.constraint(equalToConstant: 4)
+            ])
         }
         nutChonModelGemini.addTarget(self, action: #selector(bamChonModelGemini), for: .touchUpInside)
         nutChonNoiQuetGemini.addTarget(self, action: #selector(bamChonNoiQuetGemini), for: .touchUpInside)

@@ -37,9 +37,9 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
 
     private var chieuRongCot: [CGFloat] {
         if cheDoDoanhThu == .realtime {
-            return [34, 118, 46, 62, 54, 62, 48]
+            return [38, 136, 54, 66, 66, 68, 60]
         } else {
-            return [34, 118, 48, 62, 54, 56, 46, 56, 54, 52, 60]
+            return [38, 136, 60, 66, 66, 66, 54, 68, 68, 66, 68]
         }
     }
     private var tongChieuRongBang: CGFloat { chieuRongCot.reduce(0, +) }
@@ -475,7 +475,6 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
     private func tinhChieuCaoDongNV(_ row: TongHopNhanVien) -> CGFloat {
         let rongTen = chieuRongCot[1] - 16
         let fontTen = UIFont.systemFont(ofSize: 12.5, weight: .bold)
-        let fontMa = UIFont.systemFont(ofSize: 12.0, weight: .medium)
         let rectTen = (row.nhanVien.hoTen as NSString).boundingRect(
             with: CGSize(width: rongTen, height: CGFloat.greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
@@ -484,12 +483,13 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         )
         let coGioCong = (cheDoDoanhThu == .luyKe) && (row.gioCongTaiST > 0.001 || row.gioCongHoTro > 0.001)
         let chuoiMa = coGioCong
-            ? "id: \(row.nhanVien.maNV) • ⏱️ \(row.gioCongTaiST.chuoiSoMotLeVN)h (+\(row.gioCongHoTro.chuoiSoMotLeVN)h)"
+            ? "id: \(row.nhanVien.maNV)\n⏱️ \(row.gioCongTaiST.chuoiSoMotLeVN)h (+\(row.gioCongHoTro.chuoiSoMotLeVN)h)"
             : "id: \(row.nhanVien.maNV)"
+        let fontMaThucTe = UIFont.systemFont(ofSize: coGioCong ? 11.0 : 11.5, weight: .medium)
         let rectMa = (chuoiMa as NSString).boundingRect(
             with: CGSize(width: rongTen, height: CGFloat.greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: fontMa],
+            attributes: [.font: fontMaThucTe],
             context: nil
         )
         return max(56, ceil(rectTen.height) + ceil(rectMa.height) + 16)
@@ -685,20 +685,22 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
             badge: (chu: String, laTop: Bool)?
         ) {
             guard let b = badge else {
-                let lb = UILabel(frame: rect.insetBy(dx: 3, dy: 2))
+                let lb = UILabel(frame: rect.insetBy(dx: 4, dy: 2))
                 lb.text = giaTri
                 lb.font = fontDongNhat
                 lb.textColor = mauGiaTri
                 lb.textAlignment = .right
+                lb.numberOfLines = 1
+                lb.lineBreakMode = .byClipping
                 lb.adjustsFontSizeToFitWidth = true
-                lb.minimumScaleFactor = 0.72
+                lb.minimumScaleFactor = 0.68
                 khung.addSubview(lb)
                 return
             }
-            let rongPill: CGFloat = b.laTop ? 29 : 36
+            let rongPill: CGFloat = b.laTop ? 30 : 38
             let caoPill: CGFloat = 13
             let yPill = rect.minY + max(4, (rect.height - (caoPill + 18)) / 2.0)
-            let pill = UILabel(frame: CGRect(x: rect.maxX - rongPill - 3, y: yPill, width: rongPill, height: caoPill))
+            let pill = UILabel(frame: CGRect(x: rect.maxX - rongPill - 4, y: yPill, width: rongPill, height: caoPill))
             pill.text = b.chu
             pill.font = .systemFont(ofSize: 7.0, weight: .heavy)
             pill.textColor = .white
@@ -710,13 +712,15 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
             pill.clipsToBounds = true
             khung.addSubview(pill)
 
-            let lb = UILabel(frame: CGRect(x: rect.minX + 3, y: pill.frame.maxY + 2, width: rect.width - 6, height: 18))
+            let lb = UILabel(frame: CGRect(x: rect.minX + 4, y: pill.frame.maxY + 2, width: rect.width - 8, height: 18))
             lb.text = giaTri
             lb.font = UIFont.monospacedDigitSystemFont(ofSize: 12.0, weight: .bold)
             lb.textColor = mauGiaTri
             lb.textAlignment = .right
+            lb.numberOfLines = 1
+            lb.lineBreakMode = .byClipping
             lb.adjustsFontSizeToFitWidth = true
-            lb.minimumScaleFactor = 0.70
+            lb.minimumScaleFactor = 0.68
             khung.addSubview(lb)
         }
 
@@ -760,11 +764,12 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
 
             let lbMa = UILabel(frame: CGRect(x: 8, y: 5 + caoTen + 2, width: rongTen, height: caoMa))
             if coGioCong && (row.gioCongTaiST > 0.001 || row.gioCongHoTro > 0.001) {
-                lbMa.text = "id: \(row.nhanVien.maNV) • ⏱️ \(row.gioCongTaiST.chuoiSoMotLeVN)h (+\(row.gioCongHoTro.chuoiSoMotLeVN)h)"
+                lbMa.text = "id: \(row.nhanVien.maNV)\n⏱️ \(row.gioCongTaiST.chuoiSoMotLeVN)h (+\(row.gioCongHoTro.chuoiSoMotLeVN)h)"
+                lbMa.font = .systemFont(ofSize: 11.0, weight: .medium)
             } else {
                 lbMa.text = "id: \(row.nhanVien.maNV)"
+                lbMa.font = .systemFont(ofSize: 11.5, weight: .medium)
             }
-            lbMa.font = .systemFont(ofSize: coGioCong ? 11.5 : 12.0, weight: .medium)
             lbMa.textColor = mauChuPhuDong
             lbMa.numberOfLines = 0
             lbMa.lineBreakMode = .byWordWrapping
@@ -787,22 +792,29 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
             if laRT {
                 switch i {
                 case 0: // HẠNG
-                    let lb = UILabel(frame: rect)
+                    let lb = UILabel(frame: rect.insetBy(dx: 2, dy: 2))
                     lb.text = KhoDuLieu.huyChuongHang(hang, gioiHanTop: soTop)
                     lb.font = fontDongNhat
                     lb.textColor = mauChuChinhDong
                     lb.textAlignment = .center
+                    lb.numberOfLines = 1
+                    lb.adjustsFontSizeToFitWidth = true
+                    lb.minimumScaleFactor = 0.72
                     khung.addSubview(lb)
                 case 1: // NHÂN VIÊN (Cố định khi trượt ngang)
                     let hopTen = taoCotTenSticky(x: x, w: w, coGioCong: false)
                     vCotTenStickyCell = hopTen
                     khung.addSubview(hopTen)
                 case 2: // SỐ LƯỢNG
-                    let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
+                    let lb = UILabel(frame: rect.insetBy(dx: 4, dy: 2))
                     lb.text = row.soLuongDon.chuoiSoNguyenVN
                     lb.font = fontDongNhat
                     lb.textColor = row.soLuongDon < 0 ? .systemRed : mauChuChinhDong
                     lb.textAlignment = .right
+                    lb.numberOfLines = 1
+                    lb.lineBreakMode = .byClipping
+                    lb.adjustsFontSizeToFitWidth = true
+                    lb.minimumScaleFactor = 0.70
                     khung.addSubview(lb)
                 case 3: // DOANH THU QĐ (có nút TOP/BOTTOM)
                     let mauDT = row.doanhThuQD < 0 ? UIColor.systemRed : UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1)
@@ -810,10 +822,14 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                 case 4: // % HT DOANH THU (không điền nút TOP/BOTTOM)
                     if targetDoanhThuMoiNV > 0.0001 {
                         let ptHTDT = (row.doanhThuQD / targetDoanhThuMoiNV) * 100.0
-                        let pill = UILabel(frame: rect.insetBy(dx: 5, dy: max(8, (caoDong - 28) / 2)))
+                        let pill = UILabel(frame: rect.insetBy(dx: 4, dy: max(8, (caoDong - 26) / 2)))
                         pill.text = String(format: "%.1f%%", ptHTDT)
                         pill.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .heavy)
                         pill.textAlignment = .center
+                        pill.numberOfLines = 1
+                        pill.lineBreakMode = .byClipping
+                        pill.adjustsFontSizeToFitWidth = true
+                        pill.minimumScaleFactor = 0.68
                         pill.layer.cornerRadius = 7
                         pill.clipsToBounds = true
                         if ptHTDT >= 100.0 {
@@ -836,18 +852,26 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                         khung.addSubview(lb)
                     }
                 case 5: // DT QĐ KHOẢN VAY
-                    let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
+                    let lb = UILabel(frame: rect.insetBy(dx: 4, dy: 2))
                     lb.text = row.dtQDKhoanVay > 0 ? row.dtQDKhoanVay.chuoiSoLieu : "0"
                     lb.font = fontDongNhat
                     lb.textColor = mauChuPhuDong
                     lb.textAlignment = .right
+                    lb.numberOfLines = 1
+                    lb.lineBreakMode = .byClipping
+                    lb.adjustsFontSizeToFitWidth = true
+                    lb.minimumScaleFactor = 0.70
                     khung.addSubview(lb)
                 case 6: // % TỈ TRỌNG
-                    let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
+                    let lb = UILabel(frame: rect.insetBy(dx: 4, dy: 2))
                     lb.text = String(format: "%.1f%%", row.phanTramTiTrong)
                     lb.font = fontDongNhat
                     lb.textColor = row.phanTramTiTrong < 0 ? .systemRed : mauChuChinhDong
                     lb.textAlignment = .right
+                    lb.numberOfLines = 1
+                    lb.lineBreakMode = .byClipping
+                    lb.adjustsFontSizeToFitWidth = true
+                    lb.minimumScaleFactor = 0.70
                     khung.addSubview(lb)
                 default:
                     break
@@ -855,28 +879,29 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
             } else {
                 switch i {
                 case 0:
-                    let lb = UILabel(frame: rect)
+                    let lb = UILabel(frame: rect.insetBy(dx: 2, dy: 2))
                     lb.text = KhoDuLieu.huyChuongHang(hang, gioiHanTop: soTop)
                     lb.font = fontDongNhat
                     lb.textColor = mauChuChinhDong
                     lb.textAlignment = .center
-                    lb.numberOfLines = 0
-                    lb.lineBreakMode = .byWordWrapping
-                    lb.adjustsFontSizeToFitWidth = false
+                    lb.numberOfLines = 1
+                    lb.adjustsFontSizeToFitWidth = true
+                    lb.minimumScaleFactor = 0.72
                     khung.addSubview(lb)
                 case 1: // NHÂN VIÊN (Cố định khi trượt ngang)
                     let hopTen = taoCotTenSticky(x: x, w: w, coGioCong: true)
                     vCotTenStickyCell = hopTen
                     khung.addSubview(hopTen)
                 case 2:
-                    let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
+                    let lb = UILabel(frame: rect.insetBy(dx: 4, dy: 2))
                     lb.text = String(format: "%.1f%%", row.phanTramTiTrong)
                     lb.font = fontDongNhat
                     lb.textColor = row.phanTramTiTrong < 0 ? .systemRed : mauChuChinhDong
                     lb.textAlignment = .right
-                    lb.numberOfLines = 0
-                    lb.lineBreakMode = .byWordWrapping
-                    lb.adjustsFontSizeToFitWidth = false
+                    lb.numberOfLines = 1
+                    lb.lineBreakMode = .byClipping
+                    lb.adjustsFontSizeToFitWidth = true
+                    lb.minimumScaleFactor = 0.70
                     khung.addSubview(lb)
                 case 3: // DOANH THU QĐ (có nút TOP/BOTTOM)
                     let mauDT = row.doanhThuQD < 0 ? UIColor.systemRed : UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1)
@@ -884,10 +909,14 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                 case 4: // % HT DOANH THU (không điền nút TOP/BOTTOM)
                     if targetDoanhThuMoiNV > 0.0001 {
                         let ptHTDT = (row.doanhThuQD / targetDoanhThuMoiNV) * 100.0
-                        let pill = UILabel(frame: rect.insetBy(dx: 5, dy: max(8, (caoDong - 28) / 2)))
+                        let pill = UILabel(frame: rect.insetBy(dx: 4, dy: max(8, (caoDong - 26) / 2)))
                         pill.text = String(format: "%.1f%%", ptHTDT)
                         pill.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .heavy)
                         pill.textAlignment = .center
+                        pill.numberOfLines = 1
+                        pill.lineBreakMode = .byClipping
+                        pill.adjustsFontSizeToFitWidth = true
+                        pill.minimumScaleFactor = 0.68
                         pill.layer.cornerRadius = 7
                         pill.clipsToBounds = true
                         if ptHTDT >= 100.0 {
@@ -921,61 +950,66 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                         khung.addSubview(lb)
                     }
                 case 6:
-                    let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
+                    let lb = UILabel(frame: rect.insetBy(dx: 4, dy: 2))
                     lb.text = row.soLuongDon.chuoiSoNguyenVN
                     lb.font = fontDongNhat
                     lb.textColor = row.soLuongDon < 0 ? .systemRed : mauChuPhuDong
                     lb.textAlignment = .right
-                    lb.numberOfLines = 0
-                    lb.lineBreakMode = .byWordWrapping
-                    lb.adjustsFontSizeToFitWidth = false
+                    lb.numberOfLines = 1
+                    lb.lineBreakMode = .byClipping
+                    lb.adjustsFontSizeToFitWidth = true
+                    lb.minimumScaleFactor = 0.70
                     khung.addSubview(lb)
                 case 7: // SỐ MÔN ĐẠT (không điền nút TOP/BOTTOM)
-                    let pill = UILabel(frame: rect.insetBy(dx: 5, dy: max(6, (caoDong - 34) / 2)))
-                    pill.text = "🏆 \(row.soMonDat)/\(row.tongMonGiao) môn"
-                    pill.font = fontChuDongNhat
+                    let pill = UILabel(frame: rect.insetBy(dx: 4, dy: max(8, (caoDong - 26) / 2)))
+                    pill.text = "🏆 \(row.soMonDat)/\(row.tongMonGiao)"
+                    pill.font = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .bold)
                     pill.textAlignment = .center
-                    pill.numberOfLines = 0
-                    pill.lineBreakMode = .byWordWrapping
-                    pill.adjustsFontSizeToFitWidth = false
-                    pill.layer.cornerRadius = 8
+                    pill.numberOfLines = 1
+                    pill.lineBreakMode = .byClipping
+                    pill.adjustsFontSizeToFitWidth = true
+                    pill.minimumScaleFactor = 0.70
+                    pill.layer.cornerRadius = 7
                     pill.clipsToBounds = true
                     pill.backgroundColor = row.soMonDat > 0 ? UIColor.systemGreen.withAlphaComponent(0.16) : UIColor.systemRed.withAlphaComponent(0.14)
                     pill.textColor = row.soMonDat > 0 ? UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1) : UIColor(red: 0.78, green: 0.14, blue: 0.14, alpha: 1)
                     khung.addSubview(pill)
                 case 8: // GIỜ CÔNG TẠI ST LÀM VIỆC
-                    let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
+                    let lb = UILabel(frame: rect.insetBy(dx: 4, dy: 2))
                     lb.text = row.gioCongTaiST > 0.001 ? "\(row.gioCongTaiST.chuoiSoMotLeVN)h" : "0,0h"
                     lb.font = fontDongNhat
                     lb.textColor = row.gioCongTaiST > 0.001
                         ? UIColor(red: 0.05, green: 0.44, blue: 0.72, alpha: 1)
                         : .secondaryLabel
                     lb.textAlignment = .right
-                    lb.numberOfLines = 0
-                    lb.lineBreakMode = .byWordWrapping
-                    lb.adjustsFontSizeToFitWidth = false
+                    lb.numberOfLines = 1
+                    lb.lineBreakMode = .byClipping
+                    lb.adjustsFontSizeToFitWidth = true
+                    lb.minimumScaleFactor = 0.70
                     khung.addSubview(lb)
                 case 9: // GIỜ CÔNG HỖ TRỢ ST KHÁC
-                    let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
+                    let lb = UILabel(frame: rect.insetBy(dx: 4, dy: 2))
                     lb.text = row.gioCongHoTro > 0.001 ? "\(row.gioCongHoTro.chuoiSoMotLeVN)h" : "0,0h"
                     lb.font = fontDongNhat
                     lb.textColor = row.gioCongHoTro > 0.001
                         ? UIColor(red: 0.56, green: 0.24, blue: 0.82, alpha: 1)
                         : .secondaryLabel
                     lb.textAlignment = .right
-                    lb.numberOfLines = 0
-                    lb.lineBreakMode = .byWordWrapping
-                    lb.adjustsFontSizeToFitWidth = false
+                    lb.numberOfLines = 1
+                    lb.lineBreakMode = .byClipping
+                    lb.adjustsFontSizeToFitWidth = true
+                    lb.minimumScaleFactor = 0.70
                     khung.addSubview(lb)
                 case 10: // DT KHOẢN VAY
-                    let lb = UILabel(frame: rect.insetBy(dx: 6, dy: 2))
+                    let lb = UILabel(frame: rect.insetBy(dx: 4, dy: 2))
                     lb.text = row.dtQDKhoanVay > 0 ? row.dtQDKhoanVay.chuoiSoLieu : "0"
                     lb.font = fontDongNhat
                     lb.textColor = mauChuPhuDong
                     lb.textAlignment = .right
-                    lb.numberOfLines = 0
-                    lb.lineBreakMode = .byWordWrapping
-                    lb.adjustsFontSizeToFitWidth = false
+                    lb.numberOfLines = 1
+                    lb.lineBreakMode = .byClipping
+                    lb.adjustsFontSizeToFitWidth = true
+                    lb.minimumScaleFactor = 0.70
                     khung.addSubview(lb)
                 default:
                     break
