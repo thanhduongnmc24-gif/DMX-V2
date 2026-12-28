@@ -151,27 +151,28 @@ async function loadAppSettings() {
 /* ==================== CÀI ĐẶT GIAO DIỆN ==================== */
 function getSavedTheme() {
   try {
-    return localStorage.getItem(THEME_KEY) === 'dark-neon' ? 'dark-neon' : 'light';
+    const saved = localStorage.getItem(THEME_KEY);
+    return (saved === 'dark' || saved === 'dark-neon') ? 'dark' : 'light';
   } catch {
     return 'light';
   }
 }
 
 function applyTheme(theme) {
-  const isNeon = theme === 'dark-neon';
-  if (isNeon) {
-    document.documentElement.setAttribute('data-theme', 'dark-neon');
+  const isDark = theme === 'dark' || theme === 'dark-neon';
+  if (isDark) {
+    document.documentElement.setAttribute('data-theme', 'dark');
   } else {
     document.documentElement.removeAttribute('data-theme');
   }
   const meta = $('meta-theme-color');
   if (meta) {
-    meta.setAttribute('content', isNeon ? '#14174a' : '#1659e8');
+    meta.setAttribute('content', isDark ? '#0b0f19' : '#1659e8');
   }
   try {
-    localStorage.setItem(THEME_KEY, isNeon ? 'dark-neon' : 'light');
+    localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
   } catch {}
-  syncThemePickerUI(isNeon ? 'dark-neon' : 'light');
+  syncThemePickerUI(isDark ? 'dark' : 'light');
 }
 
 function syncThemePickerUI(activeTheme) {
@@ -2277,7 +2278,7 @@ document.querySelectorAll('.theme-option[data-theme-choice]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const choice = btn.dataset.themeChoice;
     applyTheme(choice);
-    showToast(choice === 'dark-neon' ? 'Đã chuyển sang Giao diện Tối Neon.' : 'Đã chuyển sang Giao diện Sáng.');
+    showToast(choice === 'dark' ? 'Đã chuyển sang Giao diện Tối (OLED Slate).' : 'Đã chuyển sang Giao diện Sáng.');
   });
 });
 

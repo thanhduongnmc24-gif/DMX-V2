@@ -29,10 +29,10 @@
     (function () {
       try {
         var t = localStorage.getItem('dmx275_theme');
-        if (t === 'dark-neon') {
-          document.documentElement.setAttribute('data-theme', 'dark-neon');
+        if (t === 'dark' || t === 'dark-neon') {
+          document.documentElement.setAttribute('data-theme', 'dark');
           var m = document.getElementById('meta-theme-color');
-          if (m) m.setAttribute('content', '#14174a');
+          if (m) m.setAttribute('content', '#0b0f19');
         }
       } catch (e) {}
     })();
@@ -2435,15 +2435,15 @@
               </div>
             </button>
 
-            <button type="button" class="theme-option" data-theme-choice="dark-neon" id="theme-opt-dark">
+            <button type="button" class="theme-option" data-theme-choice="dark" id="theme-opt-dark">
               <div class="theme-swatch theme-swatch-neon">
                 <span class="swatch-bar"></span>
                 <span class="swatch-line"></span>
                 <span class="swatch-line short"></span>
               </div>
               <div class="theme-option-info">
-                <strong>Giao diện Tối Neon</strong>
-                <span>Nền xanh tím đậm, nhấn vàng – cyan – hồng</span>
+                <strong>Giao diện Tối (OLED Slate)</strong>
+                <span>Nền đen sâu dịu mắt, tương phản cao chuẩn OLED</span>
               </div>
             </button>
           </div>

@@ -2845,7 +2845,7 @@
                                   <div class="app-nv-sub-txt">id: ${esc(r.maNV)} · ${subNeed}</div>
                                 </div>
                                 <div class="app-nv-c-dt">
-                                  <div class="app-nv-dt-top"><b style="color:#15803d">${C.fmtNum(r.tongDT)}</b></div>
+                                  <div class="app-nv-dt-top"><b style="color:var(--success)">${C.fmtNum(r.tongDT)}</b></div>
                                   <div class="app-nv-sub-txt">/ ${C.fmtNum(r.target)} tr</div>
                                 </div>
                                 <div class="app-nv-c-td">
@@ -2877,7 +2877,7 @@
                                   <tr class="${r.isTop ? 'hub-tr-top1' : r.isBottom ? 'hub-tr-bot1' : ''}">
                                     <td class="hub-col-sticky-rank" style="text-align:center"><b>${esc(r.medalText)}</b></td>
                                     <td class="hub-col-sticky-nv"><strong class="hub-link-nv" data-inspect-nv="${esc(r.maNV)}">${esc(r.hoTen)}</strong> <small class="muted">(${esc(r.maNV)})</small></td>
-                                    <td style="text-align:right;font-weight:700;color:#15803d">${C.fmtNum(r.tongDT)} tr</td>
+                                    <td style="text-align:right;font-weight:700;color:var(--success)">${C.fmtNum(r.tongDT)} tr</td>
                                     <td style="text-align:right">${C.fmtNum(r.target)} tr</td>
                                     <td style="text-align:center"><span class="hub-pill ${r.phanTramHT >= 100 ? 'ok' : r.phanTramHT >= 80 ? 'warn' : 'bad'}">${C.fmtPct(r.phanTramHT)}</span></td>
                                     <td style="text-align:right">${r.conThieu <= 0.01 ? '✅ Đạt' : evReport.soNgayConLai > 0 ? `${C.fmtNum(r.canMoiNgay)} tr/ng` : `Thiếu ${C.fmtNum(r.conThieu)}`}</td>
@@ -3046,7 +3046,7 @@
                           : '';
                         const dtCell = `
                           ${nv.badgeDT ? `<span class="hub-rank-pill ${nv.badgeDT.isTop ? 'top' : 'bot'}">${esc(nv.badgeDT.text)}</span>` : ''}
-                          <b style="color:#15803d">${C.fmtNum(nv.dtQD)}</b>
+                          <b style="color:var(--success)">${C.fmtNum(nv.dtQD)}</b>
                         `;
                         const pctPill =
                           nv.phanTramHTDT !== null
@@ -5834,8 +5834,8 @@
       if (btnMerge) btnMerge.classList.toggle('hidden', daDongBo);
       box.innerHTML = `
         <div class="storage-stats" style="margin-top:8px">
-          <div class="stat-box"><span class="stat-label">Chế độ D1</span><strong style="${daDongBo ? 'color:#16a34a' : ''}">${daDongBo ? '✅ Đã đồng bộ' : '1 D1 Hợp Nhất'}</strong></div>
-          <div class="stat-box"><span class="stat-label">Chế độ R2</span><strong style="color:#16a34a">2 Bucket Riêng</strong></div>
+          <div class="stat-box"><span class="stat-label">Chế độ D1</span><strong style="${daDongBo ? 'color:var(--success)' : ''}">${daDongBo ? '✅ Đã đồng bộ' : '1 D1 Hợp Nhất'}</strong></div>
+          <div class="stat-box"><span class="stat-label">Chế độ R2</span><strong style="color:var(--success)">2 Bucket Riêng</strong></div>
           <div class="stat-box"><span class="stat-label">Siêu thị / Ngày số</span><strong>${c.dmx_stores || 0} ST / ${c.dmx_daily_rows || 0}</strong></div>
           <div class="stat-box"><span class="stat-label">User / Bài / Check-in</span><strong>${c.web_users || 0} / ${c.web_posts || 0} / ${c.web_checkins || 0}</strong></div>
         </div>
