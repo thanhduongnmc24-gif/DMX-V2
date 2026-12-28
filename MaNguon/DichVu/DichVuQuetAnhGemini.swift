@@ -1,4 +1,5 @@
 import UIKit
+import CryptoKit
 
 /// Phân tích ảnh bảng số liệu bằng Gemini Flash (Phương pháp 3) với API Key tích hợp sẵn trong app hoặc API Key nhập mới ở Cài đặt.
 final class DichVuQuetAnhGemini {
@@ -24,10 +25,16 @@ final class DichVuQuetAnhGemini {
         napCache404TuUserDefaults()
     }
 
+    private static func taoKhoaCache404(key: String, model: String) -> String {
+        let digest = SHA256.hash(data: Data(key.utf8))
+        let hexPrefix = digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+        return "h:\(hexPrefix)|\(model)"
+    }
+
     private func napCache404TuUserDefaults() {
         guard let raw = UserDefaults.standard.dictionary(forKey: Self.khoaCache404UD) as? [String: TimeInterval] else { return }
         let now = Date().timeIntervalSince1970
-        let hopLe = raw.filter { now - $0.value < Self.ttlCache404 }
+        let hopLe = raw.filter { $0.key.hasPrefix("h:") && (now - $0.value < Self.ttlCache404) }
         khoaModel404.lock()
         thoiDiem404TheoCap = hopLe
         cacCapKhongHoTro = Set(hopLe.keys)
@@ -281,7 +288,7 @@ final class DichVuQuetAnhGemini {
         var cacCap: [CauHinhThuGemini] = []
         for model in modelSapXep {
             for key in keyXoayVong.prefix(3) {
-                let khoaCap = "\(key)|\(model.model)"
+                let khoaCap = Self.taoKhoaCache404(key: key, model: model.model)
                 if !ds404.contains(khoaCap) {
                     cacCap.append(CauHinhThuGemini(key: key, model: model.model, thinking: model.thinking))
                 }
@@ -652,7 +659,7 @@ final class DichVuQuetAnhGemini {
             guard let self, !phien.daXong else { return }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status == 404 {
-                self.ghiNhanCap404("\(cap.key)|\(cap.model)")
+                self.ghiNhanCap404(Self.taoKhoaCache404(key: cap.key, model: cap.model))
             }
 
             func timChiSoKeTiep(nhayModelKhac: Bool) -> Int {
@@ -766,7 +773,7 @@ final class DichVuQuetAnhGemini {
             }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status == 404 {
-                self.ghiNhanCap404("\(cap.key)|\(cap.model)")
+                self.ghiNhanCap404(Self.taoKhoaCache404(key: cap.key, model: cap.model))
             }
             guard error == nil, status == 200,
                   let data,

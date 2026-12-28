@@ -8264,11 +8264,25 @@ async function handleDmxApi(request, env, url, ctx = null) {
 
     if (method === "POST" && path === "/api/dmx/auth/password") {
       const body = await request.json().catch(() => ({}));
+      const matKhauCu = String(body?.mat_khau_cu || body?.old_password || body?.current_password || "");
       const matKhauMoi = String(body?.mat_khau_moi || body?.password || "");
+      if (!matKhauCu) {
+        return jsonResponse({ loi: "Vui lòng nhập mật khẩu hiện tại để xác nhận." }, 400);
+      }
       if (matKhauMoi.length < 6) {
         return jsonResponse({ loi: "Mật khẩu mới cần có ít nhất 6 ký tự." }, 400);
       }
       const db = getDb(env);
+      const currentRow = await db
+        .prepare("SELECT password_hash, salt FROM dmx_users WHERE id = ? LIMIT 1")
+        .bind(user.id)
+        .first();
+      const validOld = currentRow
+        ? await verifyPassword(matKhauCu, String(currentRow.salt || ""), String(currentRow.password_hash || ""))
+        : false;
+      if (!validOld) {
+        return jsonResponse({ loi: "Mật khẩu hiện tại không đúng." }, 403);
+      }
       const salt = generateSaltHex(16);
       const hash = await hashPassword(matKhauMoi, salt);
       await db
@@ -12878,7 +12892,10 @@ async function handleWebHubBridgeApi(request, env, url) {
 
       const reqTenant = normalizeDmxUsername(request.headers.get("X-DMX-Tenant") || url.searchParams.get("tenant") || "");
       const reqIsSuper = request.headers.get("X-DMX-Super") === "1";
-      if (reqTenant && !reqIsSuper) {
+      if (!reqIsSuper) {
+        if (!reqTenant) {
+          return jsonResponse({ loi: "Thiếu định danh cụm (X-DMX-Tenant) khi tải ảnh quét." }, 403);
+        }
         const ownerRow = await db
           .prepare("SELECT username FROM dmx_users WHERE id = ? LIMIT 1")
           .bind(String(job.nguoi_dung_id))

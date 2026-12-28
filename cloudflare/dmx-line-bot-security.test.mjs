@@ -167,12 +167,34 @@ test("D1 bootstrap admin login, JWT refresh, password change revokes old tokens,
   const refData = await refRes.json();
   assert.ok(refData.access_token);
 
-  // 4. Changing password bumps token_version -> old access/refresh tokens become invalid
-  const pwRes = await worker.fetch(
+  // 4. Changing password requires current password & bumps token_version -> old tokens become invalid
+  const pwMissingOld = await worker.fetch(
     new Request("https://dmx-line-bot.example/api/dmx/auth/password", {
       method: "POST",
       headers: { Authorization: `Bearer ${first.data.access_token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ mat_khau_moi: "NewAdmin#2026" }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(pwMissingOld.status, 400);
+
+  const pwWrongOld = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/auth/password", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${first.data.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ mat_khau_cu: "WrongPass#999", mat_khau_moi: "NewAdmin#2026" }),
+    }),
+    env,
+    {}
+  );
+  assert.equal(pwWrongOld.status, 403);
+
+  const pwRes = await worker.fetch(
+    new Request("https://dmx-line-bot.example/api/dmx/auth/password", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${first.data.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ mat_khau_cu: "InitAdmin#2026", mat_khau_moi: "NewAdmin#2026" }),
     }),
     env,
     {}

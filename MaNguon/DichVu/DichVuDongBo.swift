@@ -718,7 +718,11 @@ final class DichVuDongBo {
         }
     }
 
-    func doiMatKhauCaNhan(matKhauMoi: String, hoanTat: @escaping (Result<Void, Error>) -> Void) {
+    func doiMatKhauCaNhan(matKhauCu: String, matKhauMoi: String, hoanTat: @escaping (Result<Void, Error>) -> Void) {
+        guard !matKhauCu.isEmpty else {
+            hoanTat(.failure(NSError.dmx("Vui lòng nhập mật khẩu hiện tại.")))
+            return
+        }
         guard matKhauMoi.count >= 6 else {
             hoanTat(.failure(NSError.dmx("Mật khẩu mới cần có ít nhất 6 ký tự.")))
             return
@@ -726,7 +730,7 @@ final class DichVuDongBo {
         guiWorkerDMX(
             path: "/api/dmx/auth/password",
             method: "POST",
-            bodyDict: ["mat_khau_moi": matKhauMoi]
+            bodyDict: ["mat_khau_cu": matKhauCu, "mat_khau_moi": matKhauMoi]
         ) { [weak self] (kq: Result<PhanHoiDoiMatKhauDMX, Error>) in
             guard let self else { return }
             switch kq {

@@ -1405,8 +1405,9 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
     @objc private func bamDoiMatKhauCaNhan() {
         hienHopThoaiDMX(
             tieuDe: "🔑 Đổi mật khẩu",
-            huongDan: "Nhập mật khẩu mới tối thiểu 6 ký tự và xác nhận lại.",
+            huongDan: "Nhập mật khẩu hiện tại và mật khẩu mới tối thiểu 6 ký tự.",
             cacTruong: [
+                TruongNhapDMX(nhan: "Mật khẩu hiện tại", goiY: "Nhập mật khẩu đang dùng", laMatKhau: true),
                 TruongNhapDMX(nhan: "Mật khẩu mới", goiY: "Tối thiểu 6 ký tự", laMatKhau: true),
                 TruongNhapDMX(nhan: "Nhập lại mật khẩu", goiY: "Nhập lại mật khẩu mới", laMatKhau: true)
             ],
@@ -1416,15 +1417,18 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
                     tieuDe: "Lưu mật khẩu",
                     kieu: .chinh,
                     kiemTra: { vals in
-                        let mk1 = vals.first ?? ""
-                        let mk2 = vals.count > 1 ? vals[1] : ""
-                        if mk1.count < 6 { return "⚠️ Mật khẩu phải có ít nhất 6 ký tự." }
-                        if mk1 != mk2 { return "⚠️ Hai lần nhập mật khẩu chưa giống nhau." }
+                        let mkCu = vals.first ?? ""
+                        let mk1 = vals.count > 1 ? vals[1] : ""
+                        let mk2 = vals.count > 2 ? vals[2] : ""
+                        if mkCu.isEmpty { return "⚠️ Vui lòng nhập mật khẩu hiện tại." }
+                        if mk1.count < 6 { return "⚠️ Mật khẩu mới phải có ít nhất 6 ký tự." }
+                        if mk1 != mk2 { return "⚠️ Hai lần nhập mật khẩu mới chưa giống nhau." }
                         return nil
                     },
                     khiBam: { [weak self] vals in
-                        let mk1 = vals.first ?? ""
-                        DichVuDongBo.dungChung.doiMatKhauCaNhan(matKhauMoi: mk1) { [weak self] kq in
+                        let mkCu = vals.first ?? ""
+                        let mk1 = vals.count > 1 ? vals[1] : ""
+                        DichVuDongBo.dungChung.doiMatKhauCaNhan(matKhauCu: mkCu, matKhauMoi: mk1) { [weak self] kq in
                             switch kq {
                             case .success: self?.hienThongBao(tieuDe: "✅ Thành công", noiDung: "Đã đổi mật khẩu.")
                             case .failure(let loi): self?.hienThongBao(tieuDe: "Không đổi được mật khẩu", noiDung: loi.localizedDescription)

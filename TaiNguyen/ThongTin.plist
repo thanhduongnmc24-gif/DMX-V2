@@ -11,8 +11,8 @@
 <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 <key>LSRequiresIPhoneOS</key><true/>
-<key>UIFileSharingEnabled</key><true/>
-<key>LSSupportsOpeningDocumentsInPlace</key><true/>
+<key>UIFileSharingEnabled</key><false/>
+<key>LSSupportsOpeningDocumentsInPlace</key><false/>
 <key>NSPhotoLibraryUsageDescription</key><string>Ứng dụng cần quyền truy cập Thư viện ảnh để chọn ảnh chụp màn hình tổng hợp số liệu.</string>
 <key>NSPhotoLibraryAddUsageDescription</key><string>Ứng dụng cần quyền lưu ảnh bảng tổng hợp vào Thư viện ảnh.</string>
 <key>NSCameraUsageDescription</key><string>Ứng dụng cần quyền Camera để chụp ảnh minh chứng đã phát tờ rơi tại địa điểm.</string>

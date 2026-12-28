@@ -1,4 +1,95 @@
 import UIKit
+import Security
+
+/// Lưu trữ bảo mật các Gemini API Key trong iOS Keychain (không lưu dạng rõ ở UserDefaults hay file JSON Documents).
+enum KhoKeychainGemini {
+    private static let dichVu = "com.thanhduong.v2dmx.gemini-keys"
+    private static let taiKhoan1 = "geminiApiKey"
+    private static let taiKhoan2 = "geminiApiKey2"
+    private static let taiKhoan3 = "geminiApiKey3"
+
+    private static func doc(taiKhoan: String) -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: dichVu,
+            kSecAttrAccount as String: taiKhoan,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var ref: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &ref) == errSecSuccess,
+              let data = ref as? Data,
+              let str = String(data: data, encoding: .utf8) else {
+            return nil
+        }
+        return str
+    }
+
+    private static func luu(_ giaTri: String, taiKhoan: String) {
+        let sach = giaTri.trimmingCharacters(in: .whitespacesAndNewlines)
+        let xoaQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: dichVu,
+            kSecAttrAccount as String: taiKhoan
+        ]
+        SecItemDelete(xoaQuery as CFDictionary)
+        guard !sach.isEmpty, let data = sach.data(using: .utf8) else { return }
+        let themQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: dichVu,
+            kSecAttrAccount as String: taiKhoan,
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        SecItemAdd(themQuery as CFDictionary, nil)
+    }
+
+    static func luuCacKey(k1: String, k2: String, k3: String) {
+        luu(k1, taiKhoan: taiKhoan1)
+        luu(k2, taiKhoan: taiKhoan2)
+        luu(k3, taiKhoan: taiKhoan3)
+        UserDefaults.standard.removeObject(forKey: "dmx.caiDat.geminiApiKey")
+        UserDefaults.standard.removeObject(forKey: "dmx.caiDat.geminiApiKey2")
+        UserDefaults.standard.removeObject(forKey: "dmx.caiDat.geminiApiKey3")
+    }
+
+    static func napHoacDiChuyenVao(_ cd: inout CaiDatDMX) {
+        let kc1 = doc(taiKhoan: taiKhoan1)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let kc2 = doc(taiKhoan: taiKhoan2)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let kc3 = doc(taiKhoan: taiKhoan3)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+        let ud1 = UserDefaults.standard.string(forKey: "dmx.caiDat.geminiApiKey")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let ud2 = UserDefaults.standard.string(forKey: "dmx.caiDat.geminiApiKey2")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let ud3 = UserDefaults.standard.string(forKey: "dmx.caiDat.geminiApiKey3")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+        let json1 = cd.geminiApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let json2 = cd.geminiApiKey2.trimmingCharacters(in: .whitespacesAndNewlines)
+        let json3 = cd.geminiApiKey3.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let k1 = !kc1.isEmpty ? kc1 : (!ud1.isEmpty ? ud1 : json1)
+        let k2 = !kc2.isEmpty ? kc2 : (!ud2.isEmpty ? ud2 : json2)
+        let k3 = !kc3.isEmpty ? kc3 : (!ud3.isEmpty ? ud3 : json3)
+
+        if !ud1.isEmpty || !ud2.isEmpty || !ud3.isEmpty ||
+           (kc1.isEmpty && !json1.isEmpty) ||
+           (kc2.isEmpty && !json2.isEmpty) ||
+           (kc3.isEmpty && !json3.isEmpty) {
+            luuCacKey(k1: k1, k2: k2, k3: k3)
+        }
+
+        if !k1.isEmpty { cd.geminiApiKey = k1 }
+        if !k2.isEmpty { cd.geminiApiKey2 = k2 }
+        if !k3.isEmpty { cd.geminiApiKey3 = k3 }
+    }
+
+    static func loaiBoKeyKhiGhiDia(_ cd: CaiDatDMX) -> CaiDatDMX {
+        var banSach = cd
+        banSach.geminiApiKey = ""
+        banSach.geminiApiKey2 = ""
+        banSach.geminiApiKey3 = ""
+        return banSach
+    }
+}
 
 final class ThuMucDuLieu {
     static let dungChung = ThuMucDuLieu()
@@ -50,8 +141,9 @@ final class ThuMucDuLieu {
         let ngayMoi = doc([String: DuLieuNgayDMX].self, tu: tepNgayMoi)
         guard ngayMoi == nil || ngayMoi?.isEmpty == true else { return false }
         let daGhiNgay = ghi(ngayCu, vao: tepNgayMoi)
-        if let caiDatCu = doc(CaiDatDMX.self, tu: tepCaiDatCu) {
-            _ = ghi(caiDatCu, vao: tepCaiDatMoi)
+        if var caiDatCu = doc(CaiDatDMX.self, tu: tepCaiDatCu) {
+            KhoKeychainGemini.napHoacDiChuyenVao(&caiDatCu)
+            _ = ghi(KhoKeychainGemini.loaiBoKeyKhiGhiDia(caiDatCu), vao: tepCaiDatMoi)
         }
         return daGhiNgay
     }
@@ -88,9 +180,9 @@ final class ThuMucDuLieu {
         }
     }
 
-    /// Ghi dữ liệu cài đặt xuống đĩa trên luồng nền (debounce 0.25s)
+    /// Ghi dữ liệu cài đặt xuống đĩa trên luồng nền (debounce 0.25s) — luôn loại bỏ Gemini API Key khỏi file JSON trên đĩa
     func ghiCaiDatBatDongBo(_ caiDat: CaiDatDMX) {
-        let banSao = caiDat
+        let banSao = KhoKeychainGemini.loaiBoKeyKhiGhiDia(caiDat)
         let tep = tepCaiDat
         hangDoiGhiFile.async { [weak self] in
             guard let self else { return }
@@ -251,10 +343,17 @@ final class KhoDuLieu {
         khoaTruyCap.lock()
         defer { khoaTruyCap.unlock() }
         let thuMuc = ThuMucDuLieu.dungChung
-        if let cd = thuMuc.doc(CaiDatDMX.self, tu: thuMuc.tepCaiDat) {
+        if var cd = thuMuc.doc(CaiDatDMX.self, tu: thuMuc.tepCaiDat) {
+            let coKeyTrongJson = !cd.geminiApiKey.isEmpty || !cd.geminiApiKey2.isEmpty || !cd.geminiApiKey3.isEmpty
+            KhoKeychainGemini.napHoacDiChuyenVao(&cd)
             caiDat = cd
+            if coKeyTrongJson {
+                thuMuc.ghiCaiDatBatDongBo(cd)
+            }
         } else {
-            caiDat = CaiDatDMX()
+            var cd = CaiDatDMX()
+            KhoKeychainGemini.napHoacDiChuyenVao(&cd)
+            caiDat = cd
         }
         Self.khoaBoNhoDemTinh.lock()
         Self.danhSachCumTuLocBoTinh = caiDat.danhSachCumTuLocBo
@@ -293,7 +392,8 @@ final class KhoDuLieu {
         }
         khoaTruyCap.unlock()
 
-        let cd = thuMuc.doc(CaiDatDMX.self, tu: thuMuc.tepCaiDat(choSieuThi: idMoi)) ?? CaiDatDMX()
+        var cd = thuMuc.doc(CaiDatDMX.self, tu: thuMuc.tepCaiDat(choSieuThi: idMoi)) ?? CaiDatDMX()
+        KhoKeychainGemini.napHoacDiChuyenVao(&cd)
         let ngay = thuMuc.doc([String: DuLieuNgayDMX].self, tu: thuMuc.tepNgay(choSieuThi: idMoi)) ?? [:]
         khoaTruyCap.lock()
         caiDat = cd
@@ -312,7 +412,8 @@ final class KhoDuLieu {
         guard !daCo else { return }
         let thuMuc = ThuMucDuLieu.dungChung
         _ = thuMuc.khoiPhucDuLieuCuNeuCan(choSieuThi: id, laMacDinh: laMacDinh)
-        let cd = thuMuc.doc(CaiDatDMX.self, tu: thuMuc.tepCaiDat(choSieuThi: id)) ?? CaiDatDMX()
+        var cd = thuMuc.doc(CaiDatDMX.self, tu: thuMuc.tepCaiDat(choSieuThi: id)) ?? CaiDatDMX()
+        KhoKeychainGemini.napHoacDiChuyenVao(&cd)
         let ngay = thuMuc.doc([String: DuLieuNgayDMX].self, tu: thuMuc.tepNgay(choSieuThi: id)) ?? [:]
         khoaTruyCap.lock()
         if boNhoSieuThi[id] == nil { boNhoSieuThi[id] = (cd, ngay) }
@@ -1209,9 +1310,7 @@ final class KhoDuLieu {
         let doiCumTu = (caiDat.danhSachCumTuLocBo != moi.danhSachCumTuLocBo)
         UserDefaults.standard.set(moi.phuongPhapQuetThiDua.rawValue, forKey: "dmx.caiDat.phuongPhapQuetThiDua.v2")
         UserDefaults.standard.set(moi.phuongPhapQuetThiDua.rawValue, forKey: "dmx.caiDat.phuongPhapQuetThiDua")
-        UserDefaults.standard.set(moi.geminiApiKey.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "dmx.caiDat.geminiApiKey")
-        UserDefaults.standard.set(moi.geminiApiKey2.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "dmx.caiDat.geminiApiKey2")
-        UserDefaults.standard.set(moi.geminiApiKey3.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "dmx.caiDat.geminiApiKey3")
+        KhoKeychainGemini.luuCacKey(k1: moi.geminiApiKey, k2: moi.geminiApiKey2, k3: moi.geminiApiKey3)
         UserDefaults.standard.set(moi.hienThiNangSuatNhanVien, forKey: "dmx.caiDat.hienThiNangSuatNhanVien")
         caiDat = moi
         xoaBoNhoDem(xoaonLocTen: doiCumTu)
@@ -1253,20 +1352,7 @@ final class KhoDuLieu {
                let luuPP = PhuongPhapQuetThiDua(rawValue: UserDefaults.standard.integer(forKey: "dmx.caiDat.phuongPhapQuetThiDua.v2")) {
                 moi.phuongPhapQuetThiDua = luuPP
             }
-            if let luuKey = UserDefaults.standard.string(forKey: "dmx.caiDat.geminiApiKey")?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !luuKey.isEmpty {
-                if luuKey != CaiDatDMX.geminiKeyMacDinh || moi.geminiApiKey.isEmpty {
-                    moi.geminiApiKey = luuKey
-                }
-            }
-            if let luuKey2 = UserDefaults.standard.string(forKey: "dmx.caiDat.geminiApiKey2")?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !luuKey2.isEmpty {
-                moi.geminiApiKey2 = luuKey2
-            }
-            if let luuKey3 = UserDefaults.standard.string(forKey: "dmx.caiDat.geminiApiKey3")?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !luuKey3.isEmpty {
-                moi.geminiApiKey3 = luuKey3
-            }
+            KhoKeychainGemini.napHoacDiChuyenVao(&moi)
             caiDat = moi
         }
         xoaBoNhoDem(xoaonLocTen: true)

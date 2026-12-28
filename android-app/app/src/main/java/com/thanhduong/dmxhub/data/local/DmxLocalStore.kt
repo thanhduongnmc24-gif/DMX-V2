@@ -1,6 +1,9 @@
 package com.thanhduong.dmxhub.data.local
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 import com.thanhduong.dmxhub.data.model.AreaMapCacheData
 import com.thanhduong.dmxhub.data.model.DiaDiemSieuThiLuu
 import com.thanhduong.dmxhub.data.model.DoiThuBiLoaiTru
@@ -22,7 +25,51 @@ import java.io.File
  */
 class DmxLocalStore(private val context: Context) {
     private val prefs = context.getSharedPreferences("dmx_v2_prefs", Context.MODE_PRIVATE)
+    private val securePrefs: SharedPreferences = createSecurePrefs(context)
     private val cacheDir = File(context.filesDir, "dmx_cache").apply { mkdirs() }
+
+    init {
+        migrateLegacySecrets()
+    }
+
+    private fun createSecurePrefs(ctx: Context): SharedPreferences {
+        return runCatching {
+            val masterKey = MasterKey.Builder(ctx)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            EncryptedSharedPreferences.create(
+                ctx,
+                "dmx_v2_secure_prefs",
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+        }.getOrElse {
+            prefs
+        }
+    }
+
+    private fun migrateLegacySecrets() {
+        if (securePrefs === prefs) return
+        val keysToMigrate = listOf(KEY_SESSION, KEY_GEMINI_KEYS, KEY_AREA_GOOGLE_KEY)
+        val secureEditor = securePrefs.edit()
+        val legacyEditor = prefs.edit()
+        var migrated = false
+        for (k in keysToMigrate) {
+            if (prefs.contains(k)) {
+                val existing = prefs.getString(k, null)
+                if (!existing.isNullOrEmpty() && !securePrefs.contains(k)) {
+                    secureEditor.putString(k, existing)
+                }
+                legacyEditor.remove(k)
+                migrated = true
+            }
+        }
+        if (migrated) {
+            secureEditor.apply()
+            legacyEditor.apply()
+        }
+    }
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -32,15 +79,16 @@ class DmxLocalStore(private val context: Context) {
     }
 
     fun loadSession(): PhienDangNhapDMX? {
-        val raw = prefs.getString(KEY_SESSION, null) ?: return null
+        val raw = securePrefs.getString(KEY_SESSION, null) ?: return null
         return runCatching { json.decodeFromString<PhienDangNhapDMX>(raw) }.getOrNull()
     }
 
     fun saveSession(session: PhienDangNhapDMX) {
-        prefs.edit().putString(KEY_SESSION, json.encodeToString(session)).apply()
+        securePrefs.edit().putString(KEY_SESSION, json.encodeToString(session)).apply()
     }
 
     fun clearSession() {
+        securePrefs.edit().remove(KEY_SESSION).apply()
         prefs.edit()
             .remove(KEY_SESSION)
             .remove(KEY_STORES)
@@ -70,13 +118,13 @@ class DmxLocalStore(private val context: Context) {
     }
 
     fun getLocalGeminiKeys(): List<String> {
-        val raw = prefs.getString(KEY_GEMINI_KEYS, "") ?: ""
+        val raw = securePrefs.getString(KEY_GEMINI_KEYS, "") ?: ""
         return raw.split("\n", ",", ";").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     }
 
     fun saveLocalGeminiKeys(keys: List<String>) {
         val cleaned = keys.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n")
-        prefs.edit().putString(KEY_GEMINI_KEYS, cleaned).apply()
+        securePrefs.edit().putString(KEY_GEMINI_KEYS, cleaned).apply()
     }
 
     fun getVtbSheetUrl(mode: String): String =
@@ -190,8 +238,8 @@ class DmxLocalStore(private val context: Context) {
         runCatching { file.writeText(json.encodeToString(data), Charsets.UTF_8) }
     }
 
-    fun getAreaGooglePlacesKey(): String = prefs.getString(KEY_AREA_GOOGLE_KEY, "") ?: ""
-    fun saveAreaGooglePlacesKey(key: String) = prefs.edit().putString(KEY_AREA_GOOGLE_KEY, key.trim()).apply()
+    fun getAreaGooglePlacesKey(): String = securePrefs.getString(KEY_AREA_GOOGLE_KEY, "") ?: ""
+    fun saveAreaGooglePlacesKey(key: String) = securePrefs.edit().putString(KEY_AREA_GOOGLE_KEY, key.trim()).apply()
 
     fun clearAllCaches() {
         cacheDir.listFiles()?.forEach { runCatching { it.delete() } }
