@@ -3,6 +3,7 @@ import PhotosUI
 import UniformTypeIdentifiers
 import ImageIO
 import UserNotifications
+import CoreText
 
 extension ManHinhChinh {
     // MARK: - Khung nội dung Tổng quan, Báo cáo AI, Cài đặt, Quản trị và các mục mở rộng
@@ -1753,7 +1754,7 @@ extension ManHinhChinh {
         dfGio.dateFormat = "HH:mm dd/MM"
         let luc = dfGio.string(from: Date())
         let nguon = (job.nguon?.isEmpty == false) ? job.nguon! : "VPS AI"
-        let dangXemTabAI = (mucMenuChinh == .tongQuan && tabTongQuanDangChon == .troLyAI && !dangXemBanTinSangAI)
+        let dangXemTabAI = (mucMenuChinh == .xuatFileBaoCao) || (mucMenuChinh == .tongQuan && tabTongQuanDangChon == .troLyAI && !dangXemBanTinSangAI)
 
         luuCacheThuKyAI(
             ngayStr: ngayStr,
@@ -1768,12 +1769,13 @@ extension ManHinhChinh {
         coBaoCaoThuKyAIMoiChuaXem = !dangXemTabAI
         capNhatThanhThongBao1DongTongQuan()
         capNhatGiaoDienTabTroLyAI(dl: dlHienTai)
+        capNhatGiaoDienTabTongKet()
         if !dangXemTabAI {
             let tenST = (job.tenSieuThi?.isEmpty == false) ? job.tenSieuThi! : (DichVuDongBo.dungChung.sieuThiDangChon?.tenSieuThi ?? "Siêu thị")
             guiThongBaoCucBoBaoCaoAI(
                 id: "dmx.baoCaoAI.\(job.id)",
-                tieuDe: "🤖 Trợ lý AI đã phân tích xong",
-                noiDung: "VPS vừa hoàn tất báo cáo điều hành cho \(tenST). Chạm để xem chi tiết!"
+                tieuDe: "📊 Báo cáo Tổng kết mới đã sẵn sàng",
+                noiDung: "VPS vừa viết xong báo cáo tổng kết kinh doanh cho \(tenST). Mở mục Tổng kết để xem!"
             )
         }
     }
@@ -1965,7 +1967,9 @@ extension ManHinhChinh {
         dangChayThuKyAI = true
         dauVanTayDangChayAI = fp
         capNhatGiaoDienTabTroLyAI(dl: dl)
+        capNhatGiaoDienTabTongKet()
         lbTrangThaiTroLyAI.text = "🖥️ Đang gửi yêu cầu phân tích lên máy chủ VPS..."
+        lbTrangThaiBaoCaoTongKet.text = "🖥️ Đang gửi yêu cầu lên máy chủ VPS viết báo cáo tổng kết..."
 
         let summaryDict = taoGoiTomTatGuiVpsThuKyAI(dl: dl, ngay: ngayMucTieu)
         DichVuDongBo.dungChung.guiYeuCauBaoCaoAILenVPS(
@@ -1983,6 +1987,7 @@ extension ManHinhChinh {
                 if queued, let jobId = job?.id, !jobId.isEmpty {
                     self.idJobThuKyAIDangCho = jobId
                     self.lbTrangThaiTroLyAI.text = "🖥️ VPS đang phân tích báo cáo — bạn cứ dùng bình thường, khi xong app sẽ báo ngay!"
+                    self.lbTrangThaiBaoCaoTongKet.text = "🖥️ VPS đang viết báo cáo tổng kết từ đầu tháng đến hiện tại — khi xong sẽ hiện số 1 bên cạnh mục Tổng kết!"
                     self.batDauThamDoBaoCaoAIVPS()
                 } else if let job, let noiDung = job.noiDung, !noiDung.isEmpty {
                     self.dangChayThuKyAI = false
@@ -1991,7 +1996,7 @@ extension ManHinhChinh {
                     dfGio.dateFormat = "HH:mm dd/MM"
                     let luc = dfGio.string(from: Date())
                     let nguon = (job.nguon?.isEmpty == false) ? job.nguon! : "VPS AI"
-                    let dangXemTabAI = epChayLai || (self.mucMenuChinh == .tongQuan && self.tabTongQuanDangChon == .troLyAI && !self.dangXemBanTinSangAI)
+                    let dangXemTabAI = epChayLai || (self.mucMenuChinh == .xuatFileBaoCao) || (self.mucMenuChinh == .tongQuan && self.tabTongQuanDangChon == .troLyAI && !self.dangXemBanTinSangAI)
                     self.luuCacheThuKyAI(
                         ngayStr: ngayStr,
                         fingerprint: fp,
@@ -2004,15 +2009,19 @@ extension ManHinhChinh {
                     self.coBaoCaoThuKyAIMoiChuaXem = !dangXemTabAI
                     self.capNhatThanhThongBao1DongTongQuan()
                     self.capNhatGiaoDienTabTroLyAI(dl: KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai))
+                    self.capNhatGiaoDienTabTongKet()
                 } else {
                     self.dangChayThuKyAI = false
                     self.capNhatGiaoDienTabTroLyAI(dl: KhoDuLieu.dungChung.duLieu(cho: self.ngayHienTai))
+                    self.capNhatGiaoDienTabTongKet()
                 }
             case .failure(let loi):
                 self.dangChayThuKyAI = false
                 self.vongQuayTroLyAI.stopAnimating()
                 self.nutPhanTichLaiAI.isEnabled = true
                 self.lbTrangThaiTroLyAI.text = "⚠️ Không gửi được lên VPS: \(loi.localizedDescription)"
+                self.capNhatGiaoDienTabTongKet()
+                self.lbTrangThaiBaoCaoTongKet.text = "⚠️ Không gửi được lên VPS: \(loi.localizedDescription)"
             }
         }
     }
@@ -3256,13 +3265,18 @@ extension ManHinhChinh {
     }
 
     func capNhatNoiDungMucMoRong(_ muc: MucMenuChinh) {
-        let laXuatFile = (muc == .xuatFileBaoCao)
+        let laTongKet = (muc == .xuatFileBaoCao)
         let laGuiBaoCao = (muc == .guiBaoCao)
-        bieuTuongMucMoRong.isHidden = laXuatFile || laGuiBaoCao
-        nhanTieuDeMucMoRong.isHidden = laXuatFile || laGuiBaoCao
-        nhanMoTaMucMoRong.isHidden = laGuiBaoCao
+        bieuTuongMucMoRong.isHidden = laTongKet || laGuiBaoCao
+        nhanTieuDeMucMoRong.isHidden = laTongKet || laGuiBaoCao
+        nhanMoTaMucMoRong.isHidden = laTongKet || laGuiBaoCao
         // Giữ nội dung đang sửa, trạng thái mở/ẩn và vị trí cuộn khi dữ liệu nền vừa đồng bộ.
-        if laXuatFile, oCauLenhXuatFile.superview === nganHanhDongMucMoRong { return }
+        if laTongKet, theBaoCaoTongKet.superview === nganHanhDongMucMoRong {
+            danhDauDaXemBaoCaoTongKet()
+            capNhatGiaoDienTabTongKet()
+            taiBaoCaoTongKetMoiNhatTuVPS()
+            return
+        }
         if laGuiBaoCao, bangGuiBaoCao.superview === nganHanhDongMucMoRong {
             bangGuiBaoCao.napDuLieu()
             return
@@ -3289,7 +3303,20 @@ extension ManHinhChinh {
             nganHanhDongMucMoRong.addArrangedSubview(taoNutHanhDongMoRong("📈 Mở Biểu đồ & Tổng hợp Realtime tháng", action: #selector(moNhanhBieuDoTuMucMoRong)))
 
         case .xuatFileBaoCao:
-            nhanMoTaMucMoRong.text = "Chọn nội dung và loại file. Ứng dụng sẽ tự sinh câu lệnh, copy vào clipboard và xuất đúng ảnh dữ liệu để gửi sang ứng dụng AI khác."
+            nhanMoTaMucMoRong.text = nil
+            cauHinhTheBaoCaoTongKet()
+            nganHanhDongMucMoRong.addArrangedSubview(theBaoCaoTongKet)
+            danhDauDaXemBaoCaoTongKet()
+            capNhatGiaoDienTabTongKet()
+            taiBaoCaoTongKetMoiNhatTuVPS()
+
+            let lbPhanXuatFile = UILabel()
+            lbPhanXuatFile.text = "📎 XUẤT ẢNH & CÂU LỆNH TẠO FILE EXCEL / POWERPOINT"
+            lbPhanXuatFile.font = .systemFont(ofSize: 12, weight: .heavy)
+            lbPhanXuatFile.textColor = BangMauBCTD.chuPhu
+            lbPhanXuatFile.numberOfLines = 0
+            nganHanhDongMucMoRong.addArrangedSubview(lbPhanXuatFile)
+
             cauHinhKhuVucXuatFileBaoCao()
             nganHanhDongMucMoRong.addArrangedSubview(nutChonNoiDungXuatFile)
             nganHanhDongMucMoRong.addArrangedSubview(nutChonDinhDangFile)
@@ -3307,6 +3334,373 @@ extension ManHinhChinh {
         default:
             nhanMoTaMucMoRong.text = "Mục \"\(muc.tieuDe)\" đã sẵn sàng phục vụ quản lý siêu thị."
             nganHanhDongMucMoRong.addArrangedSubview(taoNutHanhDongMoRong("📊 Quay lại Đổ số - Xem số", action: #selector(quayLaiDoSoXemSo)))
+        }
+    }
+
+    func cauHinhTheBaoCaoTongKet() {
+        guard !daKhoiTaoGiaoDienTongKet else { return }
+        daKhoiTaoGiaoDienTongKet = true
+
+        theBaoCaoTongKet.backgroundColor = BangMauBCTD.nenThe
+        theBaoCaoTongKet.layer.cornerRadius = 14
+        theBaoCaoTongKet.layer.borderWidth = 1.2
+        theBaoCaoTongKet.layer.borderColor = BangMauBCTD.vienThe.cgColor
+        theBaoCaoTongKet.clipsToBounds = true
+
+        let khungHeader = UIView()
+        khungHeader.backgroundColor = BangMauBCTD.nenMenuToi
+        khungHeader.translatesAutoresizingMaskIntoConstraints = false
+        theBaoCaoTongKet.addSubview(khungHeader)
+
+        let vachVang = UIView()
+        vachVang.backgroundColor = BangMauBCTD.vangChuDao
+        vachVang.translatesAutoresizingMaskIntoConstraints = false
+        khungHeader.addSubview(vachVang)
+
+        lbTieuDeBaoCaoTongKet.text = "📊 BÁO CÁO TỔNG KẾT KINH DOANH THÁNG"
+        lbTieuDeBaoCaoTongKet.font = .systemFont(ofSize: 14, weight: .heavy)
+        lbTieuDeBaoCaoTongKet.textColor = BangMauBCTD.vangSang
+        lbTieuDeBaoCaoTongKet.numberOfLines = 0
+        lbTieuDeBaoCaoTongKet.translatesAutoresizingMaskIntoConstraints = false
+        khungHeader.addSubview(lbTieuDeBaoCaoTongKet)
+
+        let lbPhuDe = UILabel()
+        lbPhuDe.text = "AI trên VPS tự động phân tích tổng quan tình hình kinh doanh từ đầu tháng đến hiện tại mỗi khi có dữ liệu mới."
+        lbPhuDe.font = .systemFont(ofSize: 11.5, weight: .medium)
+        lbPhuDe.textColor = BangMauBCTD.chuTrenNenToi.withAlphaComponent(0.92)
+        lbPhuDe.numberOfLines = 0
+        lbPhuDe.translatesAutoresizingMaskIntoConstraints = false
+        khungHeader.addSubview(lbPhuDe)
+
+        lbTrangThaiBaoCaoTongKet.font = .systemFont(ofSize: 12, weight: .semibold)
+        lbTrangThaiBaoCaoTongKet.textColor = BangMauBCTD.xanhChuDaoDam
+        lbTrangThaiBaoCaoTongKet.numberOfLines = 0
+
+        vongQuayBaoCaoTongKet.hidesWhenStopped = true
+        vongQuayBaoCaoTongKet.color = BangMauBCTD.xanhChuDao
+
+        let hangTrangThai = UIStackView(arrangedSubviews: [vongQuayBaoCaoTongKet, lbTrangThaiBaoCaoTongKet])
+        hangTrangThai.axis = .horizontal
+        hangTrangThai.spacing = 6
+        hangTrangThai.alignment = .center
+
+        nutTaoBaoCaoTongKetNgay.setTitle("✨ Tạo báo cáo ngay", for: .normal)
+        nutTaoBaoCaoTongKetNgay.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
+        nutTaoBaoCaoTongKetNgay.backgroundColor = BangMauBCTD.xanhChuDao
+        nutTaoBaoCaoTongKetNgay.setTitleColor(.white, for: .normal)
+        nutTaoBaoCaoTongKetNgay.layer.cornerRadius = 9
+        nutTaoBaoCaoTongKetNgay.contentEdgeInsets = UIEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
+        nutTaoBaoCaoTongKetNgay.addTarget(self, action: #selector(bamTaoBaoCaoTongKetNgay), for: .touchUpInside)
+
+        nutTaiBaoCaoTongKet.setTitle("⬇️ Tải về (PDF)", for: .normal)
+        nutTaiBaoCaoTongKet.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
+        nutTaiBaoCaoTongKet.backgroundColor = BangMauBCTD.vangChuDao
+        nutTaiBaoCaoTongKet.setTitleColor(UIColor(red: 0.07, green: 0.09, blue: 0.15, alpha: 1), for: .normal)
+        nutTaiBaoCaoTongKet.layer.cornerRadius = 9
+        nutTaiBaoCaoTongKet.contentEdgeInsets = UIEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
+        nutTaiBaoCaoTongKet.addTarget(self, action: #selector(bamTaiBaoCaoTongKet), for: .touchUpInside)
+
+        nutSaoChepBaoCaoTongKet.setTitle("📋 Sao chép", for: .normal)
+        nutSaoChepBaoCaoTongKet.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
+        nutSaoChepBaoCaoTongKet.backgroundColor = BangMauBCTD.nenHeaderPhu
+        nutSaoChepBaoCaoTongKet.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutSaoChepBaoCaoTongKet.layer.cornerRadius = 9
+        nutSaoChepBaoCaoTongKet.layer.borderWidth = 1
+        nutSaoChepBaoCaoTongKet.layer.borderColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.35).cgColor
+        nutSaoChepBaoCaoTongKet.contentEdgeInsets = UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
+        nutSaoChepBaoCaoTongKet.addTarget(self, action: #selector(bamSaoChepBaoCaoTongKet), for: .touchUpInside)
+
+        let hangNutPhu = UIStackView(arrangedSubviews: [nutTaiBaoCaoTongKet, nutSaoChepBaoCaoTongKet])
+        hangNutPhu.axis = .horizontal
+        hangNutPhu.spacing = 8
+        hangNutPhu.distribution = .fillEqually
+
+        tvNoiDungBaoCaoTongKet.isEditable = false
+        tvNoiDungBaoCaoTongKet.isSelectable = true
+        tvNoiDungBaoCaoTongKet.isScrollEnabled = false
+        tvNoiDungBaoCaoTongKet.backgroundColor = BangMauBCTD.nenThePhu
+        tvNoiDungBaoCaoTongKet.layer.cornerRadius = 10
+        tvNoiDungBaoCaoTongKet.layer.borderWidth = 1
+        tvNoiDungBaoCaoTongKet.layer.borderColor = BangMauBCTD.vienThe.cgColor
+        tvNoiDungBaoCaoTongKet.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        tvNoiDungBaoCaoTongKet.font = .systemFont(ofSize: 13.5, weight: .regular)
+        tvNoiDungBaoCaoTongKet.textColor = BangMauBCTD.chuChinh
+
+        let nganNoiDung = UIStackView(arrangedSubviews: [
+            hangTrangThai,
+            nutTaoBaoCaoTongKetNgay,
+            hangNutPhu,
+            tvNoiDungBaoCaoTongKet
+        ])
+        nganNoiDung.axis = .vertical
+        nganNoiDung.spacing = 10
+        nganNoiDung.translatesAutoresizingMaskIntoConstraints = false
+        theBaoCaoTongKet.addSubview(nganNoiDung)
+
+        NSLayoutConstraint.activate([
+            khungHeader.topAnchor.constraint(equalTo: theBaoCaoTongKet.topAnchor),
+            khungHeader.leadingAnchor.constraint(equalTo: theBaoCaoTongKet.leadingAnchor),
+            khungHeader.trailingAnchor.constraint(equalTo: theBaoCaoTongKet.trailingAnchor),
+
+            lbTieuDeBaoCaoTongKet.topAnchor.constraint(equalTo: khungHeader.topAnchor, constant: 12),
+            lbTieuDeBaoCaoTongKet.leadingAnchor.constraint(equalTo: khungHeader.leadingAnchor, constant: 14),
+            lbTieuDeBaoCaoTongKet.trailingAnchor.constraint(equalTo: khungHeader.trailingAnchor, constant: -14),
+
+            lbPhuDe.topAnchor.constraint(equalTo: lbTieuDeBaoCaoTongKet.bottomAnchor, constant: 4),
+            lbPhuDe.leadingAnchor.constraint(equalTo: khungHeader.leadingAnchor, constant: 14),
+            lbPhuDe.trailingAnchor.constraint(equalTo: khungHeader.trailingAnchor, constant: -14),
+            lbPhuDe.bottomAnchor.constraint(equalTo: khungHeader.bottomAnchor, constant: -12),
+
+            vachVang.leadingAnchor.constraint(equalTo: khungHeader.leadingAnchor),
+            vachVang.trailingAnchor.constraint(equalTo: khungHeader.trailingAnchor),
+            vachVang.bottomAnchor.constraint(equalTo: khungHeader.bottomAnchor),
+            vachVang.heightAnchor.constraint(equalToConstant: 3),
+
+            nganNoiDung.topAnchor.constraint(equalTo: khungHeader.bottomAnchor, constant: 12),
+            nganNoiDung.leadingAnchor.constraint(equalTo: theBaoCaoTongKet.leadingAnchor, constant: 12),
+            nganNoiDung.trailingAnchor.constraint(equalTo: theBaoCaoTongKet.trailingAnchor, constant: -12),
+            nganNoiDung.bottomAnchor.constraint(equalTo: theBaoCaoTongKet.bottomAnchor, constant: -14),
+
+            tvNoiDungBaoCaoTongKet.heightAnchor.constraint(greaterThanOrEqualToConstant: 180)
+        ])
+    }
+
+    func danhDauDaXemBaoCaoTongKet() {
+        let dl = KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
+        let ngayStr = dl.khoaNgay.isEmpty ? TienIchNgay.khoa.string(from: ngayHienTai) : dl.khoaNgay
+        if let cache = docCacheThuKyAI(ngayStr: ngayStr), cache["daXem"] != "1" {
+            luuCacheThuKyAI(
+                ngayStr: ngayStr,
+                fingerprint: cache["fingerprint"] ?? "",
+                noiDung: cache["noiDung"] ?? "",
+                nguon: cache["nguon"] ?? "VPS AI",
+                capNhatLuc: cache["capNhatLuc"] ?? "",
+                daPopup: true,
+                daXem: true
+            )
+        }
+        if coBaoCaoThuKyAIMoiChuaXem {
+            coBaoCaoThuKyAIMoiChuaXem = false
+            capNhatThanhThongBao1DongTongQuan()
+        }
+    }
+
+    func capNhatGiaoDienTabTongKet() {
+        guard daKhoiTaoGiaoDienTongKet else { return }
+        let dl = KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
+        let ngayStr = dl.khoaNgay.isEmpty ? TienIchNgay.khoa.string(from: ngayHienTai) : dl.khoaNgay
+        let dfThang = DateFormatter()
+        dfThang.locale = Locale(identifier: "vi_VN")
+        dfThang.dateFormat = "MM/yyyy"
+        let tenST = KhoDuLieu.dungChung.tenDonViHienThi(cho: dl)
+        lbTieuDeBaoCaoTongKet.text = "📊 TỔNG KẾT KINH DOANH T\(dfThang.string(from: ngayHienTai))\(tenST.isEmpty ? "" : " · \(tenST.uppercased())")"
+
+        if dangChayThuKyAI {
+            vongQuayBaoCaoTongKet.startAnimating()
+            nutTaoBaoCaoTongKetNgay.isEnabled = false
+            nutTaoBaoCaoTongKetNgay.alpha = 0.65
+            lbTrangThaiBaoCaoTongKet.text = "🖥️ VPS đang dùng AI viết báo cáo tổng kết từ đầu tháng đến hiện tại..."
+        } else {
+            vongQuayBaoCaoTongKet.stopAnimating()
+            nutTaoBaoCaoTongKetNgay.isEnabled = true
+            nutTaoBaoCaoTongKetNgay.alpha = 1.0
+        }
+
+        if let cache = docCacheThuKyAI(ngayStr: ngayStr),
+           let noiDung = cache["noiDung"], !noiDung.isEmpty {
+            let luc = cache["capNhatLuc"] ?? ""
+            let nguon = cache["nguon"] ?? "VPS AI"
+            if !dangChayThuKyAI {
+                lbTrangThaiBaoCaoTongKet.text = "✅ Báo cáo mới nhất\(luc.isEmpty ? "" : " lúc \(luc)") · Nguồn: \(nguon)"
+                lbTrangThaiBaoCaoTongKet.textColor = BangMauBCTD.xanhLaDam
+            }
+            tvNoiDungBaoCaoTongKet.attributedText = dinhDangVanBanBaoCaoTongKet(noiDung)
+            nutTaiBaoCaoTongKet.isEnabled = true
+            nutTaiBaoCaoTongKet.alpha = 1.0
+            nutSaoChepBaoCaoTongKet.isEnabled = true
+            nutSaoChepBaoCaoTongKet.alpha = 1.0
+        } else {
+            if !dangChayThuKyAI {
+                lbTrangThaiBaoCaoTongKet.text = "Chưa có bài báo cáo tổng kết cho ngày này. Bấm \"Tạo báo cáo ngay\" để VPS AI viết báo cáo."
+                lbTrangThaiBaoCaoTongKet.textColor = BangMauBCTD.chuPhu
+            }
+            tvNoiDungBaoCaoTongKet.attributedText = nil
+            tvNoiDungBaoCaoTongKet.text = "📌 Khi có dữ liệu mới đổ lên hệ thống, VPS sẽ tự động dùng AI tổng hợp báo cáo kinh doanh từ đầu tháng đến hiện tại và báo số 1 bên cạnh mục Tổng kết.\n\nBạn cũng có thể bấm nút \"✨ Tạo báo cáo ngay\" ở trên để tạo bài tổng kết mới bất cứ lúc nào."
+            tvNoiDungBaoCaoTongKet.textColor = BangMauBCTD.chuPhu
+            nutTaiBaoCaoTongKet.isEnabled = false
+            nutTaiBaoCaoTongKet.alpha = 0.5
+            nutSaoChepBaoCaoTongKet.isEnabled = false
+            nutSaoChepBaoCaoTongKet.alpha = 0.5
+        }
+    }
+
+    func taiBaoCaoTongKetMoiNhatTuVPS() {
+        guard DichVuDongBo.dungChung.daDangNhap else { return }
+        let dl = KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
+        let ngayStr = dl.khoaNgay.isEmpty ? TienIchNgay.khoa.string(from: ngayHienTai) : dl.khoaNgay
+        let sid = BoNhoSieuThiDMX.idDangChon
+        DichVuDongBo.dungChung.layBaoCaoAIMoiNhatTuVPS(sieuThiId: sid, ngay: ngayStr) { [weak self] latestDone, activeJob in
+            guard let self else { return }
+            if let active = activeJob, active.status == "pending" || active.status == "processing" {
+                self.dangChayThuKyAI = true
+                self.idJobThuKyAIDangCho = active.id
+                self.batDauThamDoBaoCaoAIVPS()
+                self.capNhatGiaoDienTabTongKet()
+                return
+            }
+            if let done = latestDone, let noiDung = done.noiDung, !noiDung.isEmpty {
+                let fp = self.taoDauVanTayDuLieuThuKyAI(dl: dl)
+                let dfGio = DateFormatter()
+                dfGio.locale = Locale(identifier: "vi_VN")
+                dfGio.dateFormat = "HH:mm dd/MM"
+                let luc = dfGio.string(from: Date())
+                let nguon = (done.nguon?.isEmpty == false) ? done.nguon! : "VPS AI"
+                let daXem = (self.mucMenuChinh == .xuatFileBaoCao)
+                self.luuCacheThuKyAI(
+                    ngayStr: ngayStr,
+                    fingerprint: fp,
+                    noiDung: noiDung,
+                    nguon: nguon,
+                    capNhatLuc: luc,
+                    daPopup: true,
+                    daXem: daXem
+                )
+                self.capNhatGiaoDienTabTongKet()
+            }
+        }
+    }
+
+    private func dinhDangVanBanBaoCaoTongKet(_ text: String) -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 4.5
+        paragraph.paragraphSpacing = 6
+        let baseAttrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 13.5, weight: .regular),
+            .foregroundColor: BangMauBCTD.chuChinh,
+            .paragraphStyle: paragraph
+        ]
+        let headingAttrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 14.5, weight: .heavy),
+            .foregroundColor: BangMauBCTD.xanhChuDaoDam,
+            .paragraphStyle: paragraph
+        ]
+        let result = NSMutableAttributedString()
+        let lines = text.components(separatedBy: "\n")
+        for (idx, raw) in lines.enumerated() {
+            let line = raw.replacingOccurrences(of: "**", with: "")
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let isHeading = trimmed.hasPrefix("#") || trimmed.hasPrefix("1.") || trimmed.hasPrefix("2.") || trimmed.hasPrefix("3.") || trimmed.hasPrefix("4.") || trimmed.hasPrefix("5.") || trimmed.hasPrefix("📊") || trimmed.hasPrefix("🏆") || trimmed.hasPrefix("🎯") || trimmed.hasPrefix("⚠️") || trimmed.hasPrefix("🔥")
+            let cleanLine = trimmed.hasPrefix("#") ? trimmed.drop(while: { $0 == "#" || $0 == " " }).description : line
+            result.append(NSAttributedString(string: cleanLine + (idx < lines.count - 1 ? "\n" : ""), attributes: isHeading ? headingAttrs : baseAttrs))
+        }
+        return result
+    }
+
+    @objc func bamTaoBaoCaoTongKetNgay() {
+        chayThuKyAIHoacLayCache(epChayLai: true)
+    }
+
+    @objc func bamSaoChepBaoCaoTongKet() {
+        let noiDung = (tvNoiDungBaoCaoTongKet.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !noiDung.isEmpty else { return }
+        UIPasteboard.general.string = noiDung
+        hienHopThongBaoDMX(tieuDe: "✅ Đã sao chép", noiDung: "Đã sao chép toàn bộ báo cáo Tổng kết vào clipboard.", nutDong: "Đóng")
+    }
+
+    @objc func bamTaiBaoCaoTongKet() {
+        let dl = KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
+        let ngayStr = dl.khoaNgay.isEmpty ? TienIchNgay.khoa.string(from: ngayHienTai) : dl.khoaNgay
+        let noiDung = (docCacheThuKyAI(ngayStr: ngayStr)?["noiDung"] ?? tvNoiDungBaoCaoTongKet.text ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !noiDung.isEmpty else {
+            hienHopThongBaoDMX(tieuDe: "Chưa có báo cáo", noiDung: "Hãy bấm \"Tạo báo cáo ngay\" trước khi tải về.", nutDong: "Đóng")
+            return
+        }
+
+        let tenST = KhoDuLieu.dungChung.tenDonViHienThi(cho: dl)
+        let ngayHienThi = TienIchNgay.hienThiNgay.string(from: ngayHienTai)
+        let pageRect = CGRect(x: 0, y: 0, width: 595.2, height: 841.8) // A4
+        let margin: CGFloat = 36
+        let contentWidth = pageRect.width - margin * 2
+        let renderer = UIGraphicsPDFRenderer(bounds: pageRect)
+
+        let cleanText = noiDung.replacingOccurrences(of: "**", with: "")
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 4.5
+        paragraph.paragraphSpacing = 6
+        let bodyAttr = NSAttributedString(
+            string: cleanText,
+            attributes: [
+                .font: UIFont.systemFont(ofSize: 11.5, weight: .regular),
+                .foregroundColor: UIColor(red: 0.08, green: 0.12, blue: 0.20, alpha: 1),
+                .paragraphStyle: paragraph
+            ]
+        )
+
+        let pdfData = renderer.pdfData { ctx in
+            let framesetter = CTFramesetterCreateWithAttributedString(bodyAttr)
+            var currentRange = CFRange(location: 0, length: 0)
+            var pageIndex = 0
+            while currentRange.location < bodyAttr.length {
+                ctx.beginPage()
+                var topY = margin
+                if pageIndex == 0 {
+                    let headerRect = CGRect(x: margin, y: margin, width: contentWidth, height: 58)
+                    UIColor(red: 0.05, green: 0.23, blue: 0.48, alpha: 1).setFill()
+                    UIBezierPath(roundedRect: headerRect, cornerRadius: 8).fill()
+                    UIColor(red: 1.0, green: 0.84, blue: 0.10, alpha: 1).setFill()
+                    UIBezierPath(rect: CGRect(x: margin, y: headerRect.maxY - 3, width: contentWidth, height: 3)).fill()
+
+                    let titleStr = "BÁO CÁO TỔNG KẾT KINH DOANH THÁNG" as NSString
+                    titleStr.draw(
+                        in: CGRect(x: margin + 14, y: margin + 10, width: contentWidth - 28, height: 22),
+                        withAttributes: [
+                            .font: UIFont.systemFont(ofSize: 15, weight: .heavy),
+                            .foregroundColor: UIColor(red: 1.0, green: 0.88, blue: 0.22, alpha: 1)
+                        ]
+                    )
+                    let subStr = "\(tenST.isEmpty ? "Siêu thị ĐMX" : tenST)  •  Tính đến ngày \(ngayHienThi)" as NSString
+                    subStr.draw(
+                        in: CGRect(x: margin + 14, y: margin + 34, width: contentWidth - 28, height: 18),
+                        withAttributes: [
+                            .font: UIFont.systemFont(ofSize: 10.5, weight: .semibold),
+                            .foregroundColor: UIColor.white
+                        ]
+                    )
+                    topY = headerRect.maxY + 18
+                }
+
+                let textBox = CGRect(x: margin, y: topY, width: contentWidth, height: pageRect.height - topY - margin)
+                let cgCtx = ctx.cgContext
+                cgCtx.saveGState()
+                cgCtx.textMatrix = .identity
+                cgCtx.translateBy(x: 0, y: pageRect.height)
+                cgCtx.scaleBy(x: 1.0, y: -1.0)
+                let flippedRect = CGRect(
+                    x: textBox.minX,
+                    y: pageRect.height - textBox.maxY,
+                    width: textBox.width,
+                    height: textBox.height
+                )
+                let path = CGPath(rect: flippedRect, transform: nil)
+                let frame = CTFramesetterCreateFrame(framesetter, currentRange, path, nil)
+                CTFrameDraw(frame, cgCtx)
+                cgCtx.restoreGState()
+
+                let visibleRange = CTFrameGetVisibleStringRange(frame)
+                if visibleRange.length <= 0 { break }
+                currentRange = CFRange(location: visibleRange.location + visibleRange.length, length: 0)
+                pageIndex += 1
+            }
+        }
+
+        let tenFile = "TongKet_KinhDoanh_\(ngayStr).pdf"
+        let urlTam = FileManager.default.temporaryDirectory.appendingPathComponent(tenFile)
+        do {
+            try pdfData.write(to: urlTam, options: .atomic)
+            chiaSe([urlTam])
+        } catch {
+            hienHopThongBaoDMX(tieuDe: "Lỗi tạo file", noiDung: error.localizedDescription, nutDong: "Đóng")
         }
     }
 

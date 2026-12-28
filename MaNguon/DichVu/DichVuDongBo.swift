@@ -1209,7 +1209,32 @@ final class DichVuDongBo {
         }
     }
 
+    func laSieuThiCuaMinh(_ st: SieuThiDMX) -> Bool {
+        if st.laCuaMinh == false { return false }
+        if let chu = st.chuTaiKhoan?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+           !chu.isEmpty {
+            let hienTai = tenDangNhap.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !hienTai.isEmpty && chu != hienTai { return false }
+        }
+        return true
+    }
+
     func xoaSieuThi(id: String, hoanTat: @escaping (Result<[SieuThiDMX], Error>) -> Void) {
+        if let st = danhSachSieuThi.first(where: { $0.id == id }) {
+            guard laSieuThiCuaMinh(st) else {
+                DispatchQueue.main.async {
+                    hoanTat(.failure(NSError.dmx("Bạn chỉ có thể xóa siêu thị do chính mình quản lý. Không được phép xóa siêu thị của tài khoản khác.")))
+                }
+                return
+            }
+            let soCuaMinh = danhSachSieuThi.filter { laSieuThiCuaMinh($0) }.count
+            if soCuaMinh <= 1 {
+                DispatchQueue.main.async {
+                    hoanTat(.failure(NSError.dmx("Tài khoản của bạn phải giữ lại ít nhất 1 siêu thị.")))
+                }
+                return
+            }
+        }
         let idCu = BoNhoSieuThiDMX.idDangChon
         thaoTacSieuThi(.init(hanhDong: "xoa", sieuThiId: id, maSieuThi: nil, tenSieuThi: nil)) { [weak self] ketQua in
             if case .success(let ds) = ketQua, idCu != BoNhoSieuThiDMX.idDangChon {
@@ -2718,7 +2743,8 @@ final class DichVuDongBo {
 
     var coBanCapNhatMoi: Bool {
         guard let ban = banCapNhatMoiNhat, ban.urlTaiVe != nil else { return false }
-        return ban.build_number > Self.soBuildHienTai
+        guard ban.build_number > Self.soBuildHienTai else { return false }
+        return ban.daCongBoChoMoiNguoi
     }
 
     func kiemTraBanCapNhatApp(hoanTat: ((PhienBanAppMoiNhatDMX?) -> Void)? = nil) {
@@ -2740,6 +2766,42 @@ final class DichVuDongBo {
                 hoanTat?(res.release)
             case .failure:
                 hoanTat?(self.banCapNhatMoiNhat)
+            }
+        }
+    }
+
+    func congBoThongBaoPhienBanMoi(
+        bat: Bool,
+        hoanTat: @escaping (Result<PhienBanAppMoiNhatDMX?, Error>) -> Void
+    ) {
+        guard laDuongNT else {
+            DispatchQueue.main.async {
+                hoanTat(.failure(NSError.dmx("Chỉ tài khoản siêu cấp duongnt mới có quyền phát hành thông báo phiên bản mới.")))
+            }
+            return
+        }
+        let body: [String: Any] = [
+            "platform": "ios",
+            "notify_enabled": bat
+        ]
+        guiWorkerDMX(
+            path: "/api/dmx/app-release/publish",
+            method: "POST",
+            bodyDict: body,
+            timeout: 18
+        ) { [weak self] (kq: Result<PhanHoiBanCapNhatAppDMX, Error>) in
+            guard let self else { return }
+            DispatchQueue.main.async {
+                switch kq {
+                case .success(let res):
+                    if let rel = res.release {
+                        self.banCapNhatMoiNhat = rel
+                        NotificationCenter.default.post(name: .coBanCapNhatAppDMX, object: rel)
+                    }
+                    hoanTat(.success(res.release))
+                case .failure(let err):
+                    hoanTat(.failure(err))
+                }
             }
         }
     }
@@ -2774,6 +2836,17 @@ struct PhienBanAppMoiNhatDMX: Decodable {
     let download_url: String
     let release_url: String
     let released_at: String
+    let notify_enabled: Bool?
+    let published_build_number: Int?
+    let published_at: String?
+
+    var daCongBoChoMoiNguoi: Bool {
+        guard notify_enabled == true else { return false }
+        if let pub = published_build_number, pub > 0 {
+            return pub >= build_number
+        }
+        return true
+    }
 
     var urlTaiVe: URL? {
         if !download_url.isEmpty, let u = URL(string: download_url) { return u }

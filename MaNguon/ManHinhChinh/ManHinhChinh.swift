@@ -193,7 +193,12 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     let thanhThongBao1DongTongQuan = UIView()
     let nutMoThongBao1DongTongQuan = UIButton(type: .system)
     let nutDongThongBao1DongTongQuan = UIButton(type: .system)
-    var coBaoCaoThuKyAIMoiChuaXem: Bool = false
+    var coBaoCaoThuKyAIMoiChuaXem: Bool = false {
+        didSet {
+            menuBenTrai.coThongBaoTongKetMoi = coBaoCaoThuKyAIMoiChuaXem
+            capNhatBadgeNutMoMenu()
+        }
+    }
     var coBanTinSangMoiChuaXem: Bool = false
     var caTongQuanDangChon: CaBaoCaoTongQuan = .dauCa
     let nutChonCaTongQuan = UIButton(type: .system)
@@ -235,6 +240,17 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
     let nhanTieuDeMucMoRong = UILabel()
     let nhanMoTaMucMoRong = UILabel()
     let nganHanhDongMucMoRong = UIStackView()
+    // Tab Tổng kết (Báo cáo tổng quan kinh doanh từ đầu tháng đến hiện tại do AI VPS viết)
+    let theBaoCaoTongKet = UIView()
+    let lbTieuDeBaoCaoTongKet = UILabel()
+    let lbTrangThaiBaoCaoTongKet = UILabel()
+    let vongQuayBaoCaoTongKet = UIActivityIndicatorView(style: .medium)
+    let nutTaoBaoCaoTongKetNgay = UIButton(type: .system)
+    let nutTaiBaoCaoTongKet = UIButton(type: .system)
+    let nutSaoChepBaoCaoTongKet = UIButton(type: .system)
+    let tvNoiDungBaoCaoTongKet = UITextView()
+    let lbBadgeMenuTongKet = UILabel()
+    var daKhoiTaoGiaoDienTongKet = false
     var noiDungXuatFileDangChon: LoaiBaoCaoXuatAnh = .doanhThuThiDuaLuyKe
     var dinhDangFileDangChon: DinhDangFileBaoCao = .excel
     let nutChonNoiDungXuatFile = UIButton(type: .system)
@@ -334,6 +350,10 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         napDuLieu()
         let dl = KhoDuLieu.dungChung.duLieu(cho: ngayHienTai)
         lenLichCapNhatAnhBaoCaoBot(dl: dl, ngay: ngayHienTai)
+        kiemTraKetQuaBaoCaoAIVPSChuaXem()
+        if mucMenuChinh == .xuatFileBaoCao {
+            capNhatGiaoDienTabTongKet()
+        }
     }
 
     @objc func duLieuDaThayDoiTaiMay(_ thongBao: Notification) {
@@ -341,6 +361,16 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
               let ngay = TienIchNgay.khoa.date(from: khoaNgay) else { return }
         let dl = KhoDuLieu.dungChung.duLieu(cho: ngay)
         lenLichCapNhatAnhBaoCaoBot(dl: dl, ngay: ngay)
+
+        // Tự động gửi VPS dùng AI viết báo cáo Tổng kết khi có dữ liệu mới (debounce 4s, kiểm tra fingerprint để không chạy trùng)
+        guard DichVuDongBo.dungChung.daDangNhap,
+              TienIchNgay.khoa.string(from: ngay) == TienIchNgay.khoa.string(from: ngayHienTai) else { return }
+        congViecThuKyAI?.cancel()
+        let cv = DispatchWorkItem { [weak self] in
+            self?.chayThuKyAIHoacLayCache(epChayLai: false)
+        }
+        congViecThuKyAI = cv
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0, execute: cv)
     }
 
     @objc func taoLaiAnhBaoCaoBot() {
@@ -412,13 +442,13 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             let coBanMoi = ban.build_number > buildHienTai
             let khoaBoQua = "dmx.daBoQuaBuildCapNhat"
             if !chuDong {
-                guard coBanMoi else { return }
+                guard coBanMoi, ban.daCongBoChoMoiNguoi else { return }
                 let daBoQua = UserDefaults.standard.integer(forKey: khoaBoQua)
                 guard ban.build_number > daBoQua else { return }
                 guard self.presentedViewController == nil else { return }
             }
 
-            if !coBanMoi {
+            if !coBanMoi || (!DichVuDongBo.dungChung.laDuongNT && !ban.daCongBoChoMoiNguoi) {
                 let nhanBan = ban.tag_name.isEmpty ? "v\(ban.app_version)" : ban.tag_name
                 let ac = UIAlertController(
                     title: "✅ Bạn đang dùng bản mới nhất",
@@ -453,6 +483,10 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
 
     // MARK: - Thanh điều hướng trên cùng (Nút mở Menu + Chọn ngày + Nhập số / Xuất ảnh / Cài đặt)
 
+    func capNhatBadgeNutMoMenu() {
+        lbBadgeMenuTongKet.isHidden = !coBaoCaoThuKyAIMoiChuaXem
+    }
+
     func cauHinhThanhDieuHuong() {
         let cfgMenu = UIImage.SymbolConfiguration(pointSize: 14.0, weight: .bold)
         nutMoMenu.setImage(UIImage(systemName: "line.3.horizontal", withConfiguration: cfgMenu), for: .normal)
@@ -466,8 +500,28 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
         nutMoMenu.setTitleColor(.white, for: .normal)
         nutMoMenu.backgroundColor = BangMauBCTD.xanhChuDao
         nutMoMenu.layer.cornerRadius = 9
-        nutMoMenu.clipsToBounds = true
+        nutMoMenu.clipsToBounds = false
         nutMoMenu.contentEdgeInsets = UIEdgeInsets(top: 5, left: 8, bottom: 5, right: 9)
+
+        lbBadgeMenuTongKet.text = "1"
+        lbBadgeMenuTongKet.font = .systemFont(ofSize: 10, weight: .heavy)
+        lbBadgeMenuTongKet.textColor = .white
+        lbBadgeMenuTongKet.backgroundColor = .systemRed
+        lbBadgeMenuTongKet.textAlignment = .center
+        lbBadgeMenuTongKet.layer.cornerRadius = 8.5
+        lbBadgeMenuTongKet.layer.borderWidth = 1.5
+        lbBadgeMenuTongKet.layer.borderColor = UIColor.white.cgColor
+        lbBadgeMenuTongKet.clipsToBounds = true
+        lbBadgeMenuTongKet.isUserInteractionEnabled = false
+        lbBadgeMenuTongKet.isHidden = !coBaoCaoThuKyAIMoiChuaXem
+        lbBadgeMenuTongKet.translatesAutoresizingMaskIntoConstraints = false
+        nutMoMenu.addSubview(lbBadgeMenuTongKet)
+        NSLayoutConstraint.activate([
+            lbBadgeMenuTongKet.topAnchor.constraint(equalTo: nutMoMenu.topAnchor, constant: -5),
+            lbBadgeMenuTongKet.trailingAnchor.constraint(equalTo: nutMoMenu.trailingAnchor, constant: 5),
+            lbBadgeMenuTongKet.widthAnchor.constraint(equalToConstant: 17),
+            lbBadgeMenuTongKet.heightAnchor.constraint(equalToConstant: 17)
+        ])
         nutMoMenu.translatesAutoresizingMaskIntoConstraints = false
         nutMoMenu.heightAnchor.constraint(equalToConstant: 31).isActive = true
         nutMoMenu.setContentHuggingPriority(.required, for: .horizontal)

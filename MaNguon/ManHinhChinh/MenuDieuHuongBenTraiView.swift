@@ -283,6 +283,14 @@ final class MenuDieuHuongBenTraiView: UIView {
         dungLaiDanhSachMenu()
     }
 
+    var coThongBaoTongKetMoi: Bool = false {
+        didSet {
+            if oldValue != coThongBaoTongKetMoi {
+                dungLaiDanhSachMenu()
+            }
+        }
+    }
+
     private func dungLaiDanhSachMenu() {
         nganDanhSach.arrangedSubviews.forEach {
             nganDanhSach.removeArrangedSubview($0)
@@ -353,6 +361,23 @@ final class MenuDieuHuongBenTraiView: UIView {
         nganPhai.isUserInteractionEnabled = false
         nganPhai.translatesAutoresizingMaskIntoConstraints = false
         nut.addSubview(nganPhai)
+
+        if muc == .xuatFileBaoCao && coThongBaoTongKetMoi {
+            let badge = UILabel()
+            badge.text = "1"
+            badge.font = .systemFont(ofSize: 11, weight: .heavy)
+            badge.textColor = .white
+            badge.backgroundColor = .systemRed
+            badge.textAlignment = .center
+            badge.layer.cornerRadius = 9.5
+            badge.clipsToBounds = true
+            badge.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                badge.widthAnchor.constraint(equalToConstant: 19),
+                badge.heightAnchor.constraint(equalToConstant: 19)
+            ])
+            nganPhai.addArrangedSubview(badge)
+        }
 
         if muc.coMenuCon {
             let tenMuiTen = dangMoMenuConDoSo ? "chevron.down" : "chevron.right"

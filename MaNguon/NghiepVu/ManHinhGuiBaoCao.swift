@@ -648,6 +648,10 @@ final class BangGuiBaoCaoView: UIView, UITextViewDelegate {
 
     @objc private func xoaSieuThiDangChon() {
         guard let vc = timViewControllerCha(), let sieuThi = DichVuDongBo.dungChung.sieuThiDangChon else { return }
+        guard DichVuDongBo.dungChung.laSieuThiCuaMinh(sieuThi) else {
+            hienLoi("Bạn chỉ có thể xóa siêu thị do chính mình quản lý. Không được xóa siêu thị của tài khoản khác.")
+            return
+        }
         let hop = UIAlertController(
             title: "Xóa \(sieuThi.tenSieuThi)?",
             message: "Dữ liệu, ảnh và lịch gửi của riêng siêu thị này sẽ bị xóa. Các siêu thị khác vẫn hoạt động.",

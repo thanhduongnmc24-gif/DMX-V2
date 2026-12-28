@@ -7,6 +7,12 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
     private let nutChonSieuThi = UIButton(type: .system)
     private let nutDoiTenSieuThi = UIButton(type: .system)
     private let nutThemSieuThi = UIButton(type: .system)
+    private let nutXoaSieuThi = UIButton(type: .system)
+
+    // Phát hành thông báo phiên bản mới (chỉ tài khoản siêu cấp duongnt)
+    private let nhanTrangThaiPhatHanhBanMoi = UILabel()
+    private let nutBatBaoPhienBanMoi = UIButton(type: .system)
+    private let nutTatBaoPhienBanMoi = UIButton(type: .system)
 
     private let congTacBaoSucKhoeTrongNhom = UISwitch()
 
@@ -279,9 +285,20 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         let ds = DichVuDongBo.dungChung.danhSachSieuThi
         let idChon = BoNhoSieuThiDMX.idDangChon
         if let st = ds.first(where: { $0.id == idChon }) ?? ds.first {
-            nhanSieuThiHienTai.text = "🏢 Đang chọn: \(st.tenSieuThi) (\(st.maSieuThi)) · Tổng \(ds.count) siêu thị"
+            let laCuaMinh = DichVuDongBo.dungChung.laSieuThiCuaMinh(st)
+            let soCuaMinh = ds.filter { DichVuDongBo.dungChung.laSieuThiCuaMinh($0) }.count
+            let chuSoHuuText: String
+            if !laCuaMinh, let chu = st.chuTaiKhoan, !chu.isEmpty {
+                chuSoHuuText = " · Của tài khoản \(chu) (chỉ xem)"
+            } else {
+                chuSoHuuText = ""
+            }
+            nhanSieuThiHienTai.text = "🏢 Đang chọn: \(st.tenSieuThi) (\(st.maSieuThi))\(chuSoHuuText) · Tổng \(ds.count) siêu thị"
+            let coTheXoa = laCuaMinh && soCuaMinh > 1
+            nutXoaSieuThi.alpha = coTheXoa ? 1.0 : 0.45
         } else {
             nhanSieuThiHienTai.text = "🏢 Siêu thị mặc định (chưa đăng nhập hoặc chưa đồng bộ danh sách)"
+            nutXoaSieuThi.alpha = 0.45
         }
     }
 
@@ -373,6 +390,114 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         present(hop, animated: true)
     }
 
+    @objc private func bamXoaSieuThi() {
+        let ds = DichVuDongBo.dungChung.danhSachSieuThi
+        let idChon = BoNhoSieuThiDMX.idDangChon
+        guard let st = ds.first(where: { $0.id == idChon }) ?? ds.first else {
+            hienThongBao(tieuDe: "Chưa chọn siêu thị", noiDung: "Hãy đăng nhập và đồng bộ danh sách siêu thị trước.")
+            return
+        }
+        guard DichVuDongBo.dungChung.laSieuThiCuaMinh(st) else {
+            hienThongBao(
+                tieuDe: "⛔ Không thể xóa siêu thị này",
+                noiDung: "Bạn chỉ được xóa siêu thị do chính tài khoản của mình quản lý. Không được xóa siêu thị của người khác (kể cả tài khoản siêu cấp)."
+            )
+            return
+        }
+        let soCuaMinh = ds.filter { DichVuDongBo.dungChung.laSieuThiCuaMinh($0) }.count
+        guard soCuaMinh > 1 else {
+            hienThongBao(
+                tieuDe: "⚠️ Không thể xóa siêu thị cuối cùng",
+                noiDung: "Tài khoản của bạn cần giữ lại ít nhất 1 siêu thị để làm việc."
+            )
+            return
+        }
+        hienHopXacNhanDMX(
+            tieuDe: "🗑️ Xóa siêu thị \(st.tenSieuThi)?",
+            noiDung: "Toàn bộ dữ liệu doanh thu, thi đua, nhân viên và lịch gửi của siêu thị \(st.tenSieuThi) (\(st.maSieuThi)) sẽ bị xóa vĩnh viễn. Các siêu thị khác không bị ảnh hưởng.",
+            nutXacNhan: "Xóa vĩnh viễn",
+            nguyHiem: true,
+            nutHuy: "Hủy"
+        ) { [weak self] in
+            DichVuDongBo.dungChung.xoaSieuThi(id: st.id) { ketQua in
+                switch ketQua {
+                case .success:
+                    self?.capNhatHienThiSieuThi()
+                    self?.khiThayDoiCaiDat?()
+                    self?.hienThongBao(
+                        tieuDe: "✅ Đã xóa siêu thị",
+                        noiDung: "Đã xóa \(st.tenSieuThi) (\(st.maSieuThi)) khỏi danh sách quản lý của bạn."
+                    )
+                case .failure(let loi):
+                    self?.hienThongBao(tieuDe: "⚠️ Chưa xóa được siêu thị", noiDung: loi.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func capNhatTrangThaiPhatHanhBanMoi(_ ban: PhienBanAppMoiNhatDMX? = DichVuDongBo.dungChung.banCapNhatMoiNhat) {
+        let verHienTai = "\(BangMauBCTD.phienBanApp) (Build \(DichVuDongBo.soBuildHienTai))"
+        guard let ban else {
+            nhanTrangThaiPhatHanhBanMoi.text = "📱 Bản đang cài: v\(verHienTai)\n⏳ Đang tải thông tin bản phát hành mới nhất trên máy chủ..."
+            nhanTrangThaiPhatHanhBanMoi.textColor = BangMauBCTD.chuPhu
+            return
+        }
+        let nhanBan = ban.tag_name.isEmpty ? "v\(ban.app_version)" : ban.tag_name
+        if ban.daCongBoChoMoiNguoi {
+            nhanTrangThaiPhatHanhBanMoi.text = "📱 Bản trên máy chủ: \(nhanBan) (Build \(ban.build_number))\n✅ ĐANG BẬT thông báo cập nhật — các tài khoản khác sẽ hiện popup tải bản mới."
+            nhanTrangThaiPhatHanhBanMoi.textColor = BangMauBCTD.xanhLaDam
+        } else {
+            nhanTrangThaiPhatHanhBanMoi.text = "📱 Bản trên máy chủ: \(nhanBan) (Build \(ban.build_number))\n⏸️ CHƯA BẬT thông báo — các tài khoản khác sẽ chưa thấy popup phiên bản mới cho tới khi bạn bấm phát hành."
+            nhanTrangThaiPhatHanhBanMoi.textColor = BangMauBCTD.chuChinh
+        }
+    }
+
+    @objc private func bamBatBaoPhienBanMoi() {
+        let ban = DichVuDongBo.dungChung.banCapNhatMoiNhat
+        let nhanBan = ban.map { $0.tag_name.isEmpty ? "v\($0.app_version) (Build \($0.build_number))" : "\($0.tag_name) (Build \($0.build_number))" } ?? "mới nhất"
+        hienHopXacNhanDMX(
+            tieuDe: "📢 Phát hành thông báo bản \(nhanBan)?",
+            noiDung: "Tất cả các tài khoản khác đang dùng bản cũ sẽ hiện popup thông báo có phiên bản mới để tải về.",
+            nutXacNhan: "Báo lên ngay",
+            nguyHiem: false,
+            nutHuy: "Hủy"
+        ) { [weak self] in
+            self?.nutBatBaoPhienBanMoi.isEnabled = false
+            DichVuDongBo.dungChung.congBoThongBaoPhienBanMoi(bat: true) { [weak self] kq in
+                guard let self else { return }
+                self.nutBatBaoPhienBanMoi.isEnabled = true
+                switch kq {
+                case .success(let rel):
+                    self.capNhatTrangThaiPhatHanhBanMoi(rel)
+                    self.hienThongBao(
+                        tieuDe: "✅ Đã bật thông báo phiên bản mới",
+                        noiDung: "Các tài khoản khác khi mở app sẽ nhận được popup cập nhật phiên bản mới nhất."
+                    )
+                case .failure(let loi):
+                    self.hienThongBao(tieuDe: "⚠️ Chưa bật được thông báo", noiDung: loi.localizedDescription)
+                }
+            }
+        }
+    }
+
+    @objc private func bamTatBaoPhienBanMoi() {
+        nutTatBaoPhienBanMoi.isEnabled = false
+        DichVuDongBo.dungChung.congBoThongBaoPhienBanMoi(bat: false) { [weak self] kq in
+            guard let self else { return }
+            self.nutTatBaoPhienBanMoi.isEnabled = true
+            switch kq {
+            case .success(let rel):
+                self.capNhatTrangThaiPhatHanhBanMoi(rel)
+                self.hienThongBao(
+                    tieuDe: "🔇 Đã tắt thông báo bản mới",
+                    noiDung: "Các tài khoản khác sẽ không hiện popup phiên bản mới nữa."
+                )
+            case .failure(let loi):
+                self.hienThongBao(tieuDe: "⚠️ Chưa tắt được thông báo", noiDung: loi.localizedDescription)
+            }
+        }
+    }
+
     private func taoGiaoDien() {
         let cuon = UIScrollView()
         cuon.alwaysBounceVertical = true
@@ -386,7 +511,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         nganTong.translatesAutoresizingMaskIntoConstraints = false
         cuon.addSubview(nganTong)
 
-        // 0.5 QUẢN LÝ SIÊU THỊ (Chọn / Đổi tên / Thêm mới)
+        // 0.5 QUẢN LÝ SIÊU THỊ (Chọn / Đổi tên / Thêm mới / Xóa của mình)
         let tieuDeSieuThi = taoTieuDeNhom("🏢 QUẢN LÝ SIÊU THỊ")
         let khungSieuThi = UIView()
         khungSieuThi.backgroundColor = BangMauBCTD.nenThe
@@ -411,16 +536,25 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         nutChonSieuThi.layer.borderColor = BangMauBCTD.xanhChuDao.withAlphaComponent(0.45).cgColor
         cauHinhNutST(nutDoiTenSieuThi, "✏️ Đổi tên", BangMauBCTD.nenHeaderPhu, BangMauBCTD.xanhChuDaoDam)
         cauHinhNutST(nutThemSieuThi, "➕ Thêm ST", BangMauBCTD.xanhChuDao, .white)
+        cauHinhNutST(nutXoaSieuThi, "🗑️ Xóa ST", UIColor.systemRed.withAlphaComponent(0.12), .systemRed)
+        nutXoaSieuThi.layer.borderWidth = 1
+        nutXoaSieuThi.layer.borderColor = UIColor.systemRed.withAlphaComponent(0.35).cgColor
         nutChonSieuThi.addTarget(self, action: #selector(bamChonSieuThi), for: .touchUpInside)
         nutDoiTenSieuThi.addTarget(self, action: #selector(bamDoiTenSieuThi), for: .touchUpInside)
         nutThemSieuThi.addTarget(self, action: #selector(bamThemSieuThi), for: .touchUpInside)
+        nutXoaSieuThi.addTarget(self, action: #selector(bamXoaSieuThi), for: .touchUpInside)
 
-        let hangNutST = UIStackView(arrangedSubviews: [nutChonSieuThi, nutDoiTenSieuThi, nutThemSieuThi])
-        hangNutST.axis = .horizontal
-        hangNutST.spacing = 8
-        hangNutST.distribution = .fillEqually
+        let hangNutST1 = UIStackView(arrangedSubviews: [nutChonSieuThi, nutDoiTenSieuThi])
+        hangNutST1.axis = .horizontal
+        hangNutST1.spacing = 8
+        hangNutST1.distribution = .fillEqually
 
-        let nganSieuThi = UIStackView(arrangedSubviews: [nhanSieuThiHienTai, hangNutST])
+        let hangNutST2 = UIStackView(arrangedSubviews: [nutThemSieuThi, nutXoaSieuThi])
+        hangNutST2.axis = .horizontal
+        hangNutST2.spacing = 8
+        hangNutST2.distribution = .fillEqually
+
+        let nganSieuThi = UIStackView(arrangedSubviews: [nhanSieuThiHienTai, hangNutST1, hangNutST2])
         nganSieuThi.axis = .vertical
         nganSieuThi.spacing = 8
         nganSieuThi.translatesAutoresizingMaskIntoConstraints = false
@@ -668,16 +802,78 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
             khungLoc.addSubview($0)
         }
 
-        [
-            tieuDeSieuThi, khungSieuThi,
+        // 0.55 PHÁT HÀNH PHIÊN BẢN MỚI (CHỈ TÀI KHOẢN SIÊU CẤP duongnt)
+        let laSieuCap = DichVuDongBo.dungChung.laDuongNT
+        let tieuDePhatHanh = taoTieuDeNhom("🚀 PHÁT HÀNH PHIÊN BẢN MỚI (SIÊU CẤP)")
+        let khungPhatHanh = UIView()
+        khungPhatHanh.backgroundColor = BangMauBCTD.nenThe
+        khungPhatHanh.layer.cornerRadius = 12
+        khungPhatHanh.layer.borderWidth = 1.3
+        khungPhatHanh.layer.borderColor = BangMauBCTD.vangChuDao.cgColor
+
+        nhanTrangThaiPhatHanhBanMoi.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        nhanTrangThaiPhatHanhBanMoi.textColor = BangMauBCTD.chuChinh
+        nhanTrangThaiPhatHanhBanMoi.numberOfLines = 0
+
+        nutBatBaoPhienBanMoi.setTitle("📢 Báo bản mới lên các app khác", for: .normal)
+        nutBatBaoPhienBanMoi.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .bold)
+        nutBatBaoPhienBanMoi.titleLabel?.numberOfLines = 1
+        nutBatBaoPhienBanMoi.titleLabel?.adjustsFontSizeToFitWidth = true
+        nutBatBaoPhienBanMoi.titleLabel?.minimumScaleFactor = 0.8
+        nutBatBaoPhienBanMoi.backgroundColor = BangMauBCTD.xanhChuDao
+        nutBatBaoPhienBanMoi.setTitleColor(.white, for: .normal)
+        nutBatBaoPhienBanMoi.layer.cornerRadius = 8
+        nutBatBaoPhienBanMoi.contentEdgeInsets = UIEdgeInsets(top: 9, left: 10, bottom: 9, right: 10)
+        nutBatBaoPhienBanMoi.addTarget(self, action: #selector(bamBatBaoPhienBanMoi), for: .touchUpInside)
+
+        nutTatBaoPhienBanMoi.setTitle("🔇 Tắt báo", for: .normal)
+        nutTatBaoPhienBanMoi.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .bold)
+        nutTatBaoPhienBanMoi.backgroundColor = BangMauBCTD.nenHeaderPhu
+        nutTatBaoPhienBanMoi.setTitleColor(BangMauBCTD.xanhChuDaoDam, for: .normal)
+        nutTatBaoPhienBanMoi.layer.cornerRadius = 8
+        nutTatBaoPhienBanMoi.layer.borderWidth = 1
+        nutTatBaoPhienBanMoi.layer.borderColor = BangMauBCTD.vienDam.cgColor
+        nutTatBaoPhienBanMoi.contentEdgeInsets = UIEdgeInsets(top: 9, left: 10, bottom: 9, right: 10)
+        nutTatBaoPhienBanMoi.setContentHuggingPriority(.required, for: .horizontal)
+        nutTatBaoPhienBanMoi.addTarget(self, action: #selector(bamTatBaoPhienBanMoi), for: .touchUpInside)
+
+        let hangNutPhatHanh = UIStackView(arrangedSubviews: [nutBatBaoPhienBanMoi, nutTatBaoPhienBanMoi])
+        hangNutPhatHanh.axis = .horizontal
+        hangNutPhatHanh.spacing = 8
+
+        let nganPhatHanh = UIStackView(arrangedSubviews: [nhanTrangThaiPhatHanhBanMoi, hangNutPhatHanh])
+        nganPhatHanh.axis = .vertical
+        nganPhatHanh.spacing = 8
+        nganPhatHanh.translatesAutoresizingMaskIntoConstraints = false
+        khungPhatHanh.addSubview(nganPhatHanh)
+        if laSieuCap {
+            capNhatTrangThaiPhatHanhBanMoi()
+            DichVuDongBo.dungChung.kiemTraBanCapNhatApp { [weak self] rel in
+                self?.capNhatTrangThaiPhatHanhBanMoi(rel)
+            }
+        }
+
+        var cacMucCaiDat: [UIView] = [tieuDeSieuThi, khungSieuThi]
+        if laSieuCap {
+            cacMucCaiDat.append(contentsOf: [tieuDePhatHanh, khungPhatHanh])
+        }
+        cacMucCaiDat.append(contentsOf: [
             tieuDeBotNhom, khungBotNhom,
             tieuDeGiaoDien, nganChonGiaoDien,
             tieuDeKieu, khungKieu,
             tieuDeKhoAnh, khungKhoAnh,
             tieuDeLoc, khungLoc
-        ].forEach {
+        ])
+        cacMucCaiDat.forEach {
             nganTong.addArrangedSubview($0)
         }
+
+        NSLayoutConstraint.activate([
+            nganPhatHanh.topAnchor.constraint(equalTo: khungPhatHanh.topAnchor, constant: 10),
+            nganPhatHanh.leadingAnchor.constraint(equalTo: khungPhatHanh.leadingAnchor, constant: 12),
+            nganPhatHanh.trailingAnchor.constraint(equalTo: khungPhatHanh.trailingAnchor, constant: -12),
+            nganPhatHanh.bottomAnchor.constraint(equalTo: khungPhatHanh.bottomAnchor, constant: -10)
+        ])
 
         NSLayoutConstraint.activate([
             cuon.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),

@@ -35,11 +35,18 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
     private var doDichCotTenCoDinh: CGFloat = 0
     private weak var khungTenHeaderCoDinh: UIView?
 
+    private var dangXuatAnh: Bool = false
+
+    private var fontTenNhanVien: UIFont {
+        UIFont.systemFont(ofSize: dangXuatAnh ? 15.5 : 12.5, weight: dangXuatAnh ? .heavy : .bold)
+    }
+
     private var chieuRongCot: [CGFloat] {
+        let wTen: CGFloat = dangXuatAnh ? 174 : 136
         if cheDoDoanhThu == .realtime {
-            return [38, 136, 54, 66, 66, 68, 60]
+            return [38, wTen, 54, 66, 66, 68, 60]
         } else {
-            return [38, 136, 60, 66, 66, 66, 54, 68, 68, 66, 68]
+            return [38, wTen, 60, 66, 66, 66, 54, 68, 68, 66, 68]
         }
     }
     private var tongChieuRongBang: CGFloat { chieuRongCot.reduce(0, +) }
@@ -474,7 +481,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
 
     private func tinhChieuCaoDongNV(_ row: TongHopNhanVien) -> CGFloat {
         let rongTen = chieuRongCot[1] - 16
-        let fontTen = UIFont.systemFont(ofSize: 12.5, weight: .bold)
+        let fontTen = fontTenNhanVien
         let rectTen = (row.nhanVien.hoTen as NSString).boundingRect(
             with: CGSize(width: rongTen, height: CGFloat.greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
@@ -745,18 +752,19 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
             hopTen.transform = CGAffineTransform(translationX: doDichCotTenCoDinh, y: 0)
 
             let rongTen = w - 16
+            let fontTen = fontTenNhanVien
             let rectTen = (row.nhanVien.hoTen as NSString).boundingRect(
                 with: CGSize(width: rongTen, height: CGFloat.greatestFiniteMagnitude),
                 options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: [.font: fontChuDongNhat],
+                attributes: [.font: fontTen],
                 context: nil
             )
-            let caoTen = max(20, ceil(rectTen.height))
+            let caoTen = max(dangXuatAnh ? 24 : 20, ceil(rectTen.height))
             let caoMa = max(18, caoDong - caoTen - 12)
 
             let lbTen = UILabel(frame: CGRect(x: 8, y: 5, width: rongTen, height: caoTen))
             lbTen.text = row.nhanVien.hoTen
-            lbTen.font = fontChuDongNhat
+            lbTen.font = fontTen
             lbTen.textColor = mauChuChinhDong
             lbTen.numberOfLines = 0
             lbTen.lineBreakMode = .byWordWrapping
@@ -1051,11 +1059,13 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         let headerStickyCu = self.khungTenHeaderCoDinh
         self.cheDoDoanhThu = cheDoXuat
         self.doDichCotTenCoDinh = 0
+        self.dangXuatAnh = true
         defer {
             self.cheDoDoanhThu = cheDoCu
             self.targetDoanhThuMoiNV = targetCu
             self.doDichCotTenCoDinh = dichCu
             self.khungTenHeaderCoDinh = headerStickyCu
+            self.dangXuatAnh = false
         }
 
         let ds = KhoDuLieu.dungChung.tongHopNhanVien(den: ngay, sapXep: kieuSapXep, cheDo: cheDoXuat)

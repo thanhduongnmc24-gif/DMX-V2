@@ -98,12 +98,12 @@ jobs:
           import os, re
           from pathlib import Path
 
-          run_num = int(os.environ.get("GITHUB_RUN_NUMBER", "333"))
-          base_run = 333
+          run_num = int(os.environ.get("GITHUB_RUN_NUMBER", "418"))
+          base_run = 418
           p = Path("project.yml")
           txt = p.read_text(encoding="utf-8")
           m = re.search(r"MARKETING_VERSION:\s*(\d+)\.(\d+)\.(\d+)", txt)
-          maj, mn, pt = (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else (2, 2, 0)
+          maj, mn, pt = (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else (3, 0, 0)
           new_patch = pt + max(0, run_num - base_run)
           new_ver = f"{maj}.{mn}.{new_patch}"
 
