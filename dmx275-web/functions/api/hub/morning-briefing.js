@@ -58,8 +58,6 @@ export async function onRequestGet(context) {
 
   const ngay = String(url.searchParams.get('ngay') || '').trim();
   const auto = url.searchParams.get('auto') === '1';
-  const reqTenant = String(url.searchParams.get('tenant') || '').trim();
-  const tenantId = isSuperAdminUser(auth.user) && reqTenant ? normalizeTenantId(reqTenant) : getUserTenantId(auth.user);
 
   const resp = await fetch(`${workerBase}/api/dmx/web-hub/bridge`, {
     method: 'POST',
