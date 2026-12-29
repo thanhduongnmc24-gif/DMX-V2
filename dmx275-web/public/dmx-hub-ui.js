@@ -146,6 +146,7 @@
   }
 
   function computeEffectiveShell(pref) {
+    if (window.innerWidth < 820) return 'pwa';
     if (pref === 'pc') return 'pc';
     if (pref === 'pwa') return 'pwa';
     if (isStandalonePwa()) return 'pwa';
@@ -1121,7 +1122,11 @@
       return;
     }
 
-    const isPC = hubState.effectiveShell === 'pc';
+    const isPC = hubState.effectiveShell === 'pc' && window.innerWidth >= 820;
+    if (!isPC && document.documentElement.getAttribute('data-shell') !== 'pwa') {
+      hubState.effectiveShell = 'pwa';
+      document.documentElement.setAttribute('data-shell', 'pwa');
+    }
     const isAdmin = user.role === 'admin' || user.is_super_admin === true;
     const isStaffOnly = user.role === 'user';
 

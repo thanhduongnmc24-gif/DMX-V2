@@ -9746,17 +9746,26 @@ html[data-theme='dark'] .hub-subj-pct.is-bad {
   flex-direction: column;
   gap: 6px;
   margin-bottom: 8px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  touch-action: pan-y;
 }
 
 .app-pwa-ctx-row1 {
   display: flex;
   align-items: center;
   gap: 5px;
+  width: 100%;
+  min-width: 0;
 }
 
-.app-pwa-select {
-  flex: 1;
+.app-pwa-select,
+select.app-pwa-select {
+  flex: 1 1 0;
   min-width: 0;
+  width: 0;
   height: 34px;
   padding: 0 8px;
   border-radius: 9px;
@@ -9765,13 +9774,17 @@ html[data-theme='dark'] .hub-subj-pct.is-bad {
   color: var(--title-color, #0f172a);
   font-size: 0.78rem;
   font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-sizing: border-box;
 }
 
 .app-pwa-date,
 input[type='date'].app-pwa-date {
-  width: auto;
-  min-width: 120px;
-  max-width: 144px;
+  width: 118px;
+  min-width: 108px;
+  max-width: 128px;
+  flex-shrink: 0;
   height: 34px;
   padding: 0 6px;
   border-radius: 9px;
@@ -10125,6 +10138,11 @@ html[data-shell='pc'] .hub-pc-kpi-banner .app-kpi-ms {
   border-radius: 16px;
   padding: 10px 8px 8px;
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  touch-action: pan-y;
 }
 
 .app-td-filter-bar {
@@ -10227,18 +10245,23 @@ select.app-td-big-sel {
   border-radius: 12px;
   overflow: hidden;
   background: var(--surface, #ffffff);
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .app-td-thead {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1.32fr) 92px 54px 60px;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(78px, auto) 48px 54px;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   background: #ffd60a;
   color: #0f172a;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 900;
-  padding: 10px 6px;
+  padding: 9px 5px;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .app-td-thead .app-td-th,
@@ -10253,7 +10276,7 @@ select.app-td-big-sel {
   align-items: center;
   background: #0f2e66;
   color: #ffffff;
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 800;
   text-transform: uppercase;
   padding: 8px 8px;
@@ -10267,15 +10290,17 @@ select.app-td-big-sel {
 .app-td-row {
   position: relative;
   display: grid;
-  grid-template-columns: 24px minmax(0, 1.32fr) 92px 54px 60px;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(78px, auto) 48px 54px;
   align-items: center;
-  gap: 4px;
-  padding: 10px 6px;
+  gap: 3px;
+  padding: 9px 5px;
   margin-top: 4px;
   border-radius: 8px;
   background: #f8fbff;
   overflow: hidden;
   cursor: pointer;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .app-td-fill {
