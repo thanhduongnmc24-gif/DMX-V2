@@ -10,7 +10,7 @@
   const TET_TEMPLATES = [
     {
       id: 'decor_tet_1',
-      badge: 'mientay2.pro',
+      badge: '',
       title: 'Decor Tết (Chữ Tết hình thoi)',
       subtitle: 'Hỗ trợ chọn in 1, 2 hoặc 4 ảnh trên 1 tờ A4',
       img: 'decor-tet-1.png',
@@ -23,9 +23,9 @@
     },
     {
       id: 'a8_phukien',
-      badge: 'File đính kèm',
+      badge: '',
       title: 'A8 Phụ kiện (Chữ Tết thư pháp)',
-      subtitle: 'Chuẩn 15 ảnh / tờ A4 ngang (5×3) từ file CHỮ TẾT THƯ PHÁP',
+      subtitle: 'Chuẩn 15 ảnh / tờ A4 ngang (5×3)',
       img: 'decor-tet-a8-phukien.jpg',
       defaultLayout: '15',
       layouts: [
@@ -86,7 +86,7 @@
         <button type="button" class="svct-tpl-thumb tet-tpl-thumb" data-tet-tpl="${tpl.id}" data-tet-ly="${tpl.defaultLayout}">
           <img src="${ASSET_BASE}${tpl.img}" alt="${esc(tpl.title)}" loading="lazy" />
         </button>
-        <div class="tet-tpl-badge">${esc(tpl.badge)}</div>
+        ${tpl.badge ? `<div class="tet-tpl-badge">${esc(tpl.badge)}</div>` : ''}
         <div class="svct-tpl-title">${esc(tpl.title)}</div>
         <div class="tet-tpl-sub">${esc(tpl.subtitle)}</div>
         <div class="svct-sz-row">${pills}</div>
