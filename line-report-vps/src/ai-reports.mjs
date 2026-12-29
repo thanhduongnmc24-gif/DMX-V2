@@ -268,9 +268,17 @@ export function buildSecretarySummaryFromJob(job) {
     };
   });
 
+  const ymdMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(job?.ngay || ""));
+  const namHienTai = ymdMatch ? Number(ymdMatch[1]) : new Date().getUTCFullYear();
+  const thangHienTai = ymdMatch ? Number(ymdMatch[2]) : new Date().getUTCMonth() + 1;
+  const ngayTrongThang = ymdMatch ? Number(ymdMatch[3]) : new Date().getUTCDate();
+  const tongSoNgayThang = new Date(Date.UTC(namHienTai, thangHienTai, 0)).getUTCDate();
+  const soNgayDaQua = Math.min(tongSoNgayThang, Math.max(1, ngayTrongThang));
   const soNgayConLai = computeDaysLeftInMonth(job?.ngay);
+
   const monManh = dsCoTarget.filter((x) => x.ptDK >= 100).sort((a, b) => b.ptDK - a.ptDK);
   const monSatDich = dsCoTarget.filter((x) => x.ptDK >= 85 && x.ptDK < 100).sort((a, b) => b.ptDK - a.ptDK);
+  const monBaoDong = dsCoTarget.filter((x) => x.ptDK < 50).sort((a, b) => a.ptDK - b.ptDK);
   const monYeu = dsCoTarget.filter((x) => x.ptDK < 85).sort((a, b) => a.ptDK - b.ptDK);
   const monSao = dsCoTarget.filter((x) => x.isStar);
 
@@ -288,21 +296,39 @@ export function buildSecretarySummaryFromJob(job) {
       maNV: String(x.maNV || "").trim(),
       hoTen: String(x.hoTen || x.maNV || "").trim(),
       dtQD: num(x.doanhThuQD),
+      soLuong: num(x.soLuong),
     }))
     .filter((x) => x.hoTen)
     .sort((a, b) => b.dtQD - a.dtQD);
 
+  const targetMoiNV = nvSorted.length > 0 && targetQD > 0 ? targetQD / nvSorted.length : 0;
+  const soNVDat100 = targetMoiNV > 0
+    ? nvSorted.filter((nv) => nv.dtQD >= targetMoiNV - 0.001).length
+    : 0;
+
+  const fmtNvLine = (nv, rank) => {
+    const ptStr = targetMoiNV > 0 ? `, ${fmtPctVN((nv.dtQD / targetMoiNV) * 100)} target` : "";
+    const billStr = nv.soLuong > 0 ? `, ${fmtNumVN(nv.soLuong, 0)} bill` : "";
+    return `#${rank} ${nv.hoTen} (${nv.maNV}): ${fmtNumVN(nv.dtQD)} tr${ptStr}${billStr}`;
+  };
+
   const soTop = Math.min(3, nvSorted.length);
   const soBot = nvSorted.length > soTop ? Math.min(3, nvSorted.length - soTop) : 0;
-  const nvTop = nvSorted.slice(0, soTop).map((nv, i) => `#${i + 1} ${nv.hoTen} (${nv.maNV}): ${fmtNumVN(nv.dtQD)} tr`);
+  const nvTop = nvSorted.slice(0, soTop).map((nv, i) => fmtNvLine(nv, i + 1));
   const nvBottom = soBot > 0
-    ? nvSorted.slice(-soBot).map((nv, i) => `#${nvSorted.length - soBot + i + 1} ${nv.hoTen} (${nv.maNV}): ${fmtNumVN(nv.dtQD)} tr`)
+    ? nvSorted.slice(-soBot).map((nv, i) => fmtNvLine(nv, nvSorted.length - soBot + i + 1))
     : [];
 
   return {
+    thangHienTai,
+    namHienTai,
+    soNgayDaQua,
+    tongSoNgayThang,
+    soNgayConLai,
     dtQD,
     targetQD,
     duKienQD,
+    ptHTHienTai: targetQD > 0 ? (dtQD / targetQD) * 100 : 0,
     ptDuKien,
     dtThuc,
     phanTramQuyDoi,
@@ -317,45 +343,66 @@ export function buildSecretarySummaryFromJob(job) {
     ptRT: ptRTV,
     soMonDat: monManh.length,
     tongMon: dsCoTarget.length,
-    soNgayConLai,
-    monManh: monManh.slice(0, 6).map((m) => `${m.ten}: ${fmtNumVN(m.th)}/${fmtNumVN(m.tg)} (${fmtPctVN(m.ptDK)})`),
-    monSatDich: monSatDich.slice(0, 6).map((m) => `${m.ten}: ${fmtNumVN(m.th)}/${fmtNumVN(m.tg)} (${fmtPctVN(m.ptDK)}, thiếu ${fmtNumVN(Math.max(0, m.tg - m.th))})`),
+    monManh: monManh.slice(0, 8).map((m) => `${m.ten}: ${fmtNumVN(m.th)}/${fmtNumVN(m.tg)} (${fmtPctVN(m.ptDK)})`),
+    monSatDich: monSatDich.slice(0, 8).map((m) => `${m.ten}: ${fmtNumVN(m.th)}/${fmtNumVN(m.tg)} (${fmtPctVN(m.ptDK)}, thiếu ${fmtNumVN(Math.max(0, m.tg - m.th))})`),
+    monBaoDong: monBaoDong.slice(0, 8).map((m) => `${m.ten}: ${fmtNumVN(m.th)}/${fmtNumVN(m.tg)} (${fmtPctVN(m.ptDK)}, thiếu ${fmtNumVN(Math.max(0, m.tg - m.th))})`),
     monYeu: monYeu.slice(0, 8).map((m) => `${m.ten}: ${fmtNumVN(m.th)}/${fmtNumVN(m.tg)} (${fmtPctVN(m.ptDK)}, cần ${fmtNumVN(Math.max(0, m.tg - m.th) / soNgayConLai)}/ngày)`),
     monSao: monSao.slice(0, 6).map((m) => `${m.ten} (${fmtPctVN(m.ptDK)})`),
     tongNV: nvSorted.length,
+    targetMoiNV,
+    soNVDat100,
     nvTop,
     nvBottom,
     nvCanKem: [],
   };
 }
 
+function resolveMonthContextVN(ngayVN, summary) {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(ngayVN || "").trim());
+  const day = m ? Number(m[1]) : Number(summary?.soNgayDaQua || 1);
+  const month = m ? Number(m[2]) : Number(summary?.thangHienTai || new Date().getUTCMonth() + 1);
+  const year = m ? Number(m[3]) : Number(summary?.namHienTai || new Date().getUTCFullYear());
+  const totalDays = Number(summary?.tongSoNgayThang) || new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const daysLeft = Math.max(1, Number(summary?.soNgayConLai) || (totalDays - day + 1));
+  return { day, month, year, totalDays, daysLeft };
+}
+
 function buildExecutiveSecretaryPrompt(storeName, ngayVN, summary) {
-  const ngayCon = Math.max(1, Number(summary.soNgayConLai || 1));
+  const ctx = resolveMonthContextVN(ngayVN, summary);
+  const thangStr = String(ctx.month).padStart(2, "0");
   return [
-    `Bạn là **Thư ký Điều hành chuyên nghiệp** báo cáo trực tiếp cho Quản lý siêu thị ${storeName} (Điện Máy Xanh) vào ngày ${ngayVN}.`,
-    "Hãy đọc kỹ toàn bộ số liệu thực tế JSON bên dưới, KHÔNG bịa bất kỳ con số hay tên nhân viên nào, và tổng hợp thành một **Báo cáo Chi tiết & Kế hoạch Hành động** sắc bén, thực chiến theo đúng 5 phần:",
+    `Đóng vai một Quản lý siêu thị điện máy/bán lẻ dày dạn kinh nghiệm và chuyên gia phân tích dữ liệu kinh doanh. Dựa trên dữ liệu báo cáo kinh doanh lũy kế và bảng xếp hạng nhân viên đính kèm của siêu thị **${storeName}**, hãy viết một **Báo cáo Tổng kết Kinh doanh Tháng ${thangStr}/${ctx.year}** chuyên nghiệp, sắc bén và có tính hành động cao để trình cấp trên (Quản lý khu vực) và họp rút kinh nghiệm với nhân viên.`,
     "",
-    "📊 1. ĐÁNH GIÁ DOANH THU & CHỈ SỐ VẬN HÀNH",
-    "- Phân tích thẳng thắn tiến độ Doanh thu QĐ, Dự kiến cuối tháng vs Target, % Quy đổi, Trả chậm, Lượt khách / Bill / TLPVTC, Tăng/giảm cùng kỳ vs TB3T và nhịp Realtime trong ngày. Chỉ rõ điểm mạnh & điểm yếu.",
+    `### BỐI CẢNH THỜI ĐIỂM HIỆN TẠI (BẮT BUỘC LƯU Ý):`,
+    `- Thời điểm lập báo cáo: **Ngày ${ngayVN}** — đang là **Tháng ${ctx.month}/${ctx.year}** (đã đi qua **${ctx.day}/${ctx.totalDays} ngày**, quỹ thời gian còn lại trong tháng là **${ctx.daysLeft} ngày**).`,
+    `- Hãy đánh giá số liệu, sức mua ngành hàng và đề xuất kế hoạch hành động bám sát đúng đặc thù mùa vụ/thời điểm của **Tháng ${ctx.month}/${ctx.year}** tại Việt Nam và số ngày còn lại thực tế của tháng (nếu chỉ còn rất ít ngày cuối tháng thì kết hợp hành động nước rút chốt số và định hướng ngay cho tháng tiếp theo).`,
     "",
-    "🏆 2. ĐÁNH GIÁ THI ĐUA NGÀNH HÀNG (ĐIỂM MẠNH & ĐIỂM NGHẼN)",
-    "- Ghi nhận các ngành dẫn đầu (>=100%) cần giữ nhịp.",
-    "- Chỉ đích danh các ngành trọng tâm ⭐ hoặc sát đích (85–99%) cần chốt ngay để nâng số môn đạt.",
-    `- Cảnh báo các ngành hụt sâu (<85%) kèm số còn thiếu và định mức cần bán mỗi ngày trong ${ngayCon} ngày còn lại.`,
+    "### YÊU CẦU CẤU TRÚC BÁO CÁO:",
+    "1. **Tổng quan kết quả (Executive Summary):**",
+    "   - Tóm tắt bằng bảng Markdown các chỉ số cốt lõi: Doanh thu quy đổi (thực hiện vs. target, % hoàn thành, dự kiến cuối tháng), Tăng trưởng cùng kỳ (SSG), Lượt khách, Số bill, Tỷ lệ phục vụ thành công (TLPVTC), Tỷ lệ hoàn thành môn thi đua và Quỹ thời gian còn lại.",
+    "   - Đưa ra 1 câu nhận định tổng quan ngắn gọn về \"sức khỏe\" siêu thị ở thời điểm hiện tại.",
     "",
-    "👥 3. ĐÁNH GIÁ ĐỘI NGŨ NHÂN VIÊN (TOP & NHÓM CẦN KÈM CẶP)",
-    "- Biểu dương Top dẫn đầu kèm số cụ thể và vai trò làm đầu tàu.",
-    "- Chỉ rõ nhóm cuối bảng / sức khỏe yếu cần Quản lý kèm 1-1 ngay (số đang hụt & các môn cần gỡ).",
+    "2. **Phân tích Ngành hàng & Thi đua:**",
+    "   - Chia rõ theo từng nhóm ngành (CE, ICT, Gia dụng, Dịch vụ... dựa trên tên các môn có trong dữ liệu).",
+    "   - **Điểm sáng:** Liệt kê các môn vượt target xuất sắc và đang gánh doanh thu.",
+    "   - **Nhóm cận đích (85% - 99%):** Chỉ mặt đặt tên các môn chỉ cần đẩy nhẹ là về đích để ăn thưởng.",
+    "   - **Nhóm báo động (<50% hoặc thiếu số tuyệt đối lớn):** Phân tích mức độ ảnh hưởng đến tổng thể.",
     "",
-    "🎯 4. VIỆC CẦN LÀM NGAY HÔM NAY (ƯU TIÊN SỐ 1)",
-    "- 4–5 hành động thực chiến ngay trong ca (giao việc cho ai, đẩy nhóm hàng nào, kịch bản bán kèm / trả chậm kéo % quy đổi).",
+    "3. **Đánh giá Hiệu suất Nhân sự:**",
+    "   - Thống kê số lượng nhân viên đã đạt ≥100% target cá nhân (nếu dữ liệu có cung cấp).",
+    "   - **Vinh danh:** Phân tích Top 3 doanh thu và các nhân sự có % hoàn thành trung bình/số môn đạt cao nhất (độ đồng đều tốt).",
+    "   - **Cần kèm cặp:** Chỉ rõ nhóm Bottom 3 doanh thu và nhóm có % hoàn thành trung bình thấp, nêu rõ chỉ số họ đang yếu (thiếu doanh thu, ít đơn hay rớt nhiều môn).",
     "",
-    "🚀 5. KẾ HOẠCH PHÁT TRIỂN & VỀ ĐÍCH CUỐI THÁNG",
-    `- Lộ trình hành động cho ${ngayCon} ngày còn lại: mục tiêu DT QĐ/ngày, kế hoạch nâng tỷ lệ hoàn thành thi đua lên 100%+ và kéo nhóm Bottom thoát vùng đỏ.`,
+    "4. **Kế hoạch hành động (Action Plan):**",
+    `   - Dựa trên ${ctx.daysLeft} ngày còn lại của Tháng ${ctx.month}/${ctx.year} (hoặc cho tháng tiếp theo), đề xuất 3–4 hành động cụ thể, thực tế, bám sát vào các con số đang thiếu.`,
+    "   - Mỗi hành động phải nêu rõ: **Làm gì – Tập trung vào nhóm hàng/nhân sự nào – Mục tiêu kỳ vọng**.",
     "",
-    `DỮ LIỆU THỰC TẾ SIÊU THỊ (JSON): ${JSON.stringify(summary).slice(0, 10500)}`,
+    "### NGUYÊN TẮC BẮT BUỘC:",
+    "- **Trung thực tuyệt đối với số liệu:** Chỉ sử dụng chính xác con số có trong dữ liệu JSON bên dưới. Tuyệt đối không tự bịa số liệu hay tên nhân viên. Nếu chỉ số nào không có trong dữ liệu, hãy ghi chú rõ ràng (VD: Chưa có dữ liệu).",
+    "- **Tách bạch dữ kiện và nhận định:** Phân biệt rõ đâu là số liệu thực tế, đâu là đề xuất/nhận định phân tích.",
+    "- **Văn phong:** Chuyên nghiệp, gãy gọn, đi thẳng vào vấn đề, dùng bảng biểu Markdown và **in đậm** các con số quan trọng để người đọc nắm bắt trong 30 giây. Không viết câu chữ sáo rỗng.",
     "",
-    "Yêu cầu định dạng: Văn phong như thư ký báo cáo sếp, rõ ràng, không dùng bảng Markdown phức tạp, mỗi mục trình bày bằng gạch đầu dòng súc tích (khoảng 450–700 từ).",
+    `DỮ LIỆU THỰC TẾ SIÊU THỊ (JSON): ${JSON.stringify(summary).slice(0, 11500)}`,
   ].join("\n");
 }
 
@@ -1165,7 +1212,7 @@ export async function processNextVpsAiReportJob({ claimFn = vpsClaimAiReportJob,
             prompt,
             apiKeys: job.api_keys,
             preferredModel: job.preferred_model || "auto",
-            maxOutputTokens: 2800,
+            maxOutputTokens: 4000,
             temperature: 0.4,
           });
           if (aiRes.ok && aiRes.text) {
