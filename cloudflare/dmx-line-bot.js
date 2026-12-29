@@ -4597,7 +4597,7 @@ const oaFunPromoLastSent = new Map();
 const FUN_COMMAND_PROMO_HINTS_OA = [
   "💡 Mẹo vui: Rảnh tay gõ `boique` (hoặc `boique cho [tên]`) để gieo quẻ chốt đơn, hoặc `nhavia [tên]` để nhả vía cho đồng nghiệp nha!",
   "🎲 Góc giải trí nhóm: Gõ `nhavia` để xin vía mở hàng, hay `nhavia cho [tên]` để truyền 200% công lực chốt bill cho đồng đội nhé!",
-  "🔮 Thử chưa cả nhà: Gõ `boique [tên đồng nghiệp]` để bói quẻ bán hàng giùm nhau hoặc `quesieuthi` xem quẻ chung đầu ca nha!",
+  "🔮 Thử chưa cả nhà: Gõ `boique [tên đồng nghiệp]` để bói quẻ bán hàng giùm nhau hoặc `nhavia [tên]` để truyền vía chốt đơn nha!",
 ];
 
 function stripVietnameseTonesFunOA(str) {
@@ -4644,9 +4644,6 @@ function parseFunGroupCommandOA(rawText) {
   if (!stripped) return null;
   const norm = stripVietnameseTonesFunOA(stripped);
 
-  if (/^(?:quesieuthi|que\s+sieu\s+thi|que\s+dau\s+ca|quedauca|muctieuca|muc\s+tieu\s+ca)$/i.test(norm)) {
-    return { kind: "quesieuthi", targetRaw: "" };
-  }
   const mBoi = /^(?:boique|boi\s+que|gieoque|gieo\s+que|xemque|xem\s+que)(?:\s+(.+))?$/i.exec(norm);
   if (mBoi) {
     let targetRaw = "";
@@ -4917,10 +4914,6 @@ async function handleFunGroupCommandOA(env, event, { funCmd, sourceType, groupId
         if (stRow.ten_sieu_thi) storeLabel = String(stRow.ten_sieu_thi).trim();
         caiDat = doiTuong(safeJsonParse(stRow.cai_dat, {}));
       }
-      if (funCmd.kind === "quesieuthi" && sieuThiId) {
-        const resDl = await docDuLieuNgay(env, userId, sieuThiId, "").catch(() => null);
-        if (resDl?.duLieu) duLieu = resDl.duLieu;
-      }
     }
   } catch {
     // Không chặn lệnh giải trí nếu chưa gắn siêu thị
@@ -4936,22 +4929,14 @@ async function handleFunGroupCommandOA(env, event, { funCmd, sourceType, groupId
   } catch {}
   if (!senderName) senderName = "chiến binh";
 
-  let text = "";
-  if (funCmd.kind === "quesieuthi") {
-    text = await buildStoreShiftOpeningFortuneOA(env, {
-      storeLabel,
-      scopeKey: groupId || lineUserId || storeLabel,
-    });
-  } else {
-    const targetName = funCmd.targetRaw ? resolveColleagueDisplayNameOA(funCmd.targetRaw, caiDat) : "";
-    text = await generateFunGroupReplyOA(env, {
-      kind: funCmd.kind,
-      senderName,
-      targetName,
-      storeLabel,
-      caiDat,
-    });
-  }
+  const targetName = funCmd.targetRaw ? resolveColleagueDisplayNameOA(funCmd.targetRaw, caiDat) : "";
+  const text = await generateFunGroupReplyOA(env, {
+    kind: funCmd.kind,
+    senderName,
+    targetName,
+    storeLabel,
+    caiDat,
+  });
 
   await replyReport(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, { text });
 }
@@ -6515,7 +6500,7 @@ function commandMenuReport() {
       "• Ảnh sức khỏe 1 NV: sk MÃ_NV (VD: sk 116719)",
       "• Chi tiết chữ + ảnh 1 NV: msnv MÃ_NV (VD: msnv 116719)",
       "• Gắn nhóm 1 lần cho cả Bot VPS & Bot OA: /gannhom MÃ_6_SỐ (lấy mã trong App)",
-      "• Giải trí khuấy động nhóm (100% bảo mật): boique [tên], nhavia [tên], quesieuthi",
+      "• Giải trí khuấy động nhóm (100% bảo mật): boique [tên], nhavia [tên]",
       "• Admin điểm danh nhân viên tra SK: /kiemtrask (hôm nay) hoặc /kiemtrask homqua (hôm qua)",
     ].join("\n"),
     quickReply: {

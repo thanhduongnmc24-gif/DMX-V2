@@ -1337,7 +1337,7 @@ test("VPS AI Truyền Lửa cycles all 18 personas with ZERO repeats in 18 turns
   }
 });
 
-test("Turn 6: parseFunGroupCommand, colleague targeting (Tuấn -> Ánh), promo cooldown, and privacy-safe group buzz/shift fortune", async () => {
+test("Turn 6: parseFunGroupCommand, colleague targeting (Tuấn -> Ánh), promo cooldown, and privacy-safe group buzz", async () => {
   const {
     parseFunGroupCommand,
     resolveColleagueDisplayName,
@@ -1345,7 +1345,6 @@ test("Turn 6: parseFunGroupCommand, colleague targeting (Tuấn -> Ánh), promo 
     buildGroupPrivateSentTeaser,
     maybeAppendFunCommandHint,
     resetFunPromoCooldownForTest,
-    buildStoreShiftOpeningFortune,
     detectAnonymousGroupBuzz,
   } = await import("./staff-commands.mjs");
 
@@ -1355,7 +1354,7 @@ test("Turn 6: parseFunGroupCommand, colleague targeting (Tuấn -> Ánh), promo 
   assert.deepEqual(parseFunGroupCommand("bói quẻ giúp @Ánh"), { kind: "boique", targetRaw: "Ánh" });
   assert.deepEqual(parseFunGroupCommand("nhavia Ánh"), { kind: "nhavia", targetRaw: "Ánh" });
   assert.deepEqual(parseFunGroupCommand("nhả vía cho Tuấn"), { kind: "nhavia", targetRaw: "Tuấn" });
-  assert.deepEqual(parseFunGroupCommand("quesieuthi"), { kind: "quesieuthi", targetRaw: "" });
+  assert.equal(parseFunGroupCommand("quesieuthi"), null);
   assert.equal(parseFunGroupCommand("xin chào cả nhà"), null);
 
   // 2. Resolve colleague name against store roster
@@ -1417,23 +1416,7 @@ test("Turn 6: parseFunGroupCommand, colleague targeting (Tuấn -> Ánh), promo 
   assert.match(teaser, /Ánh/);
   assert.doesNotMatch(teaser, /1002|\d+,\d+tr/);
 
-  // 6. Daily store fortune has ZERO store data/percentages, returns same fortune within same day, and rotates 18 unique styles over 18 days
-  const seenFortunes = new Set();
-  const baseDay = new Date("2026-12-01T02:00:00Z");
-  const day1a = buildStoreShiftOpeningFortune({ dataset: mockDataset, storeLabel: "ĐMX 275", scopeKey: "grp-18cycle", now: baseDay });
-  const day1b = buildStoreShiftOpeningFortune({ dataset: mockDataset, storeLabel: "ĐMX 275", scopeKey: "grp-18cycle", now: new Date("2026-12-01T08:00:00Z") });
-  assert.equal(day1a, day1b, "same day must return the exact same 1 daily fortune");
-  assert.doesNotMatch(day1a, /88%|72%|Tivi \(|Máy lạnh \(|Tuấn|Ánh|1001|1002/, "must NOT contain any store competition numbers or staff names");
-  seenFortunes.add(day1a.split("\n")[1]);
-  for (let d = 1; d < 18; d++) {
-    const dt = new Date(baseDay.getTime() + d * 86400 * 1000);
-    const f = buildStoreShiftOpeningFortune({ dataset: mockDataset, storeLabel: "ĐMX 275", scopeKey: "grp-18cycle", now: dt });
-    assert.doesNotMatch(f, /88%|72%|Tivi \(|Máy lạnh \(/);
-    seenFortunes.add(f.split("\n")[1]);
-  }
-  assert.equal(seenFortunes.size, 18, "all 18 consecutive days must have 18 distinct comedy fortune styles");
-
-  // 7. Anonymous buzz NEVER fires target milestones (removed) and stays silent before 08:00 VN
+  // 6. Anonymous buzz NEVER fires target milestones (removed) and stays silent before 08:00 VN
   const buzzState = {};
   const earlyMorning = new Date("2026-12-22T00:07:00Z"); // 07:07 giờ VN
   const openHours = new Date("2026-12-22T03:00:00Z"); // 10:00 giờ VN

@@ -2375,10 +2375,6 @@ export function parseFunGroupCommand(rawText) {
     return { kind: "nhavia", targetRaw: cleanTargetColleagueArg(origRest) };
   }
 
-  if (/^(?:que\s*sieu\s*thi|muc\s*tieu\s*ca|que\s*dau\s*ca)$/i.test(norm)) {
-    return { kind: "quesieuthi", targetRaw: "" };
-  }
-
   return null;
 }
 

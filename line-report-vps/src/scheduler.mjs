@@ -54,7 +54,6 @@ const renderMultiReportJpegs = rendererMod.renderMultiReportJpegs || (async () =
 import {
   appendPersonalRankCheerToStoreReport,
   buildGroupPrivateSentTeaser,
-  buildStoreShiftOpeningFortune,
   detectAnonymousGroupBuzz,
   evaluateEmployeeStoreRank,
   extractGeminiKeysFromStores,
@@ -1209,21 +1208,17 @@ async function handleFunGroupCommand({ chat, senderMid, funCmd, groupStoreInfo, 
     const scopeKey = chat?.mid || senderMid || storeLabel;
 
     let replyText = "";
-    if (funCmd.kind === "quesieuthi") {
-      replyText = buildStoreShiftOpeningFortune({ dataset, storeLabel, scopeKey });
-    } else {
-      const targetName = funCmd.targetRaw ? resolveColleagueDisplayName(funCmd.targetRaw, dataset) : "";
-      const geminiKeys = dataset ? extractGeminiKeysFromStores([{ dataset }]) : [];
-      const preferredModel = dataset?.caiDat?.geminiModel || "auto";
-      replyText = await generateFunGroupReply({
-        kind: funCmd.kind,
-        senderName,
-        targetName,
-        storeLabel,
-        geminiKeys,
-        preferredModel,
-      });
-    }
+    const targetName = funCmd.targetRaw ? resolveColleagueDisplayName(funCmd.targetRaw, dataset) : "";
+    const geminiKeys = dataset ? extractGeminiKeysFromStores([{ dataset }]) : [];
+    const preferredModel = dataset?.caiDat?.geminiModel || "auto";
+    replyText = await generateFunGroupReply({
+      kind: funCmd.kind,
+      senderName,
+      targetName,
+      storeLabel,
+      geminiKeys,
+      preferredModel,
+    });
 
     if (!replyText) return;
     if (chat) {
@@ -1234,54 +1229,6 @@ async function handleFunGroupCommand({ chat, senderMid, funCmd, groupStoreInfo, 
     console.log(`STAFF_FUN_CMD_SENT=${chat?.mid || "DM"} kind=${funCmd.kind} sender=${senderMid} target=${funCmd.targetRaw || "-"}`);
   } catch (err) {
     console.warn(`STAFF_FUN_CMD_ERROR=${chat?.mid || "DM"} kind=${funCmd?.kind}`, err?.message || err);
-  }
-}
-
-async function checkAndSendShiftOpeningFortunes(groupStoreMap, chatByMid, stateChangedRef) {
-  const vnNow = new Date(Date.now() + 7 * 3600 * 1000);
-  const vnHour = vnNow.getUTCHours();
-  const vnMin = vnNow.getUTCMinutes();
-  const totalMins = vnHour * 60 + vnMin;
-
-  // Mỗi ngày chỉ gieo quẻ mở hàng 1 lần duy nhất vào buổi sáng (08:15 - 09:30 giờ VN)
-  if (totalMins < 8 * 60 + 15 || totalMins > 9 * 60 + 30) {
-    return;
-  }
-
-  const vnDateKey = vnNow.toISOString().slice(0, 10);
-  if (!state.groupShiftFortuneSent || typeof state.groupShiftFortuneSent !== "object") {
-    state.groupShiftFortuneSent = {};
-  }
-
-  // Dọn mốc cũ hơn 7 ngày để file state luôn gọn nhẹ
-  const cutoffMs = Date.now() - 7 * 24 * 3600 * 1000;
-  for (const [k, ts] of Object.entries(state.groupShiftFortuneSent)) {
-    if (Number(ts || 0) < cutoffMs) {
-      delete state.groupShiftFortuneSent[k];
-      stateChangedRef.dirty = true;
-    }
-  }
-
-  for (const [groupKeyLower, info] of groupStoreMap.entries()) {
-    if (!info?.nguoiDungId || !info?.sieuThiId) continue;
-    const chat = chatByMid.get(groupKeyLower);
-    if (!chat) continue;
-    const dedupeKey = `${groupKeyLower}|${vnDateKey}`;
-    if (state.groupShiftFortuneSent[dedupeKey]) continue;
-
-    try {
-      const storeLabel = String(info?.tenNhom || chat.name || "Siêu thị ĐMX").trim();
-      const fortuneMsg = buildStoreShiftOpeningFortune({
-        storeLabel,
-        scopeKey: chat.mid,
-      });
-      await sendGroupTextWithMentions(chat, fortuneMsg);
-      state.groupShiftFortuneSent[dedupeKey] = Date.now();
-      stateChangedRef.dirty = true;
-      console.log(`VPS_DAILY_FORTUNE_SENT=${chat.mid} date=${vnDateKey}`);
-    } catch (err) {
-      console.warn(`VPS_DAILY_FORTUNE_ERROR=${chat.mid}`, err?.message || err);
-    }
   }
 }
 
@@ -2505,15 +2452,6 @@ async function runSingleTick() {
       } catch (error) {
         console.error(`SCHEDULE_FAILED=${schedule.id}`, error);
       }
-    }
-  }
-
-  // 3b. Quẻ mở hàng đầu ca sáng (08:15-09:30) & chiều (13:30-14:30) cho nhóm — chỉ chạy ở chế độ daemon, chỉ dữ liệu tập thể, 100% bảo mật
-  if (DAEMON_MODE || process.env.DMX_ENABLE_SHIFT_FORTUNE === "1") {
-    try {
-      await checkAndSendShiftOpeningFortunes(groupStoreMap, chatByMid, stateChangedRef);
-    } catch (err) {
-      console.warn("VPS_SHIFT_FORTUNE_TICK_ERROR", err?.message || err);
     }
   }
 
