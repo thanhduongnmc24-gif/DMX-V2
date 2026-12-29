@@ -40,6 +40,7 @@ import {
   extractIncomingMentions,
   formatPendingSummaryDM,
   formatUnrepliedPrivateReport,
+  markMentionRepliesFromReactions,
 } from "./mentions.mjs";
 import * as rendererMod from "./renderer.mjs";
 const {
@@ -1789,7 +1790,8 @@ function resolvePrivateReportTarget(binderMid, sourceGroupMid = "") {
 async function scanChatMessages(chat, reminderConfig, groupStoreInfo, stateChangedRef) {
   const isMonitored = Boolean(reminderConfig?.bat);
   const isLinkedGroup = Boolean(groupStoreInfo || getBinderForGroup(state, chat.mid));
-  const limit = isMonitored || isLinkedGroup ? 20 : 10;
+  const hasActiveMentions = isMonitored && state.trackedMentions.some((r) => r && !r.notified && r.groupMid === chat.mid);
+  const limit = hasActiveMentions ? 40 : (isMonitored || isLinkedGroup ? 20 : 10);
   const rawMessages = await chat.fetchMessages(limit);
   const messages = sortMessagesOldestFirst(rawMessages);
   if (messages.length === 0) return;
@@ -1938,6 +1940,11 @@ async function scanChatMessages(chat, reminderConfig, groupStoreInfo, stateChang
     return;
   }
 
+  // Quét reaction (like, tim, haha...) trên toàn bộ tin nhắn gần đây (kể cả tin cũ đã đọc ở tick trước)
+  if (markMentionRepliesFromReactions(state.trackedMentions, groupKey, messages, botMid)) {
+    stateChangedRef.dirty = true;
+  }
+
   let newestTime = Number(lastSeen.createdTime || 0);
   let newestId = String(lastSeen.messageId || "");
   let groupMemberMids = null;
@@ -2029,6 +2036,11 @@ async function scanChatMessages(chat, reminderConfig, groupStoreInfo, stateChang
         console.log(`TRACKED_MENTION=${trackId} targets=${extracted.targetMids.length} wait=${waitMinutes}m`);
       }
     }
+  }
+
+  // Quét lại reaction một lần nữa để tính luôn các cảm xúc đã thả trên tin mới vừa được ghi nhận trong cùng tick
+  if (markMentionRepliesFromReactions(state.trackedMentions, groupKey, messages, botMid)) {
+    stateChangedRef.dirty = true;
   }
 
   if (newestTime !== lastSeen.createdTime || newestId !== lastSeen.messageId) {

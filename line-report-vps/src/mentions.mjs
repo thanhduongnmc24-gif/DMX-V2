@@ -205,6 +205,106 @@ export function extractIncomingMentions(message, groupMemberMids = [], botMid = 
   };
 }
 
+function isUndoReaction(reaction) {
+  if (!reaction || typeof reaction !== "object") return false;
+  const rawType =
+    reaction?.reactionType?.predefinedReactionType ??
+    reaction?.predefinedReactionType ??
+    reaction?.reactionType ??
+    reaction?.type;
+  if (rawType === 1 || rawType === "1") return true;
+  if (typeof rawType === "string" && rawType.trim().toUpperCase() === "UNDO") return true;
+  return false;
+}
+
+/**
+ * Đọc danh sách user MID đã thả cảm xúc (Like, Tim, Haha, Wow, Sad, OMG...) trên một tin nhắn LINE.
+ * Hỗ trợ cấu trúc Thrift `Message.reactions: list<Reaction>` của @evex-dev/linejs (`fromUserMid`, `atMillis`, `reactionType`)
+ * và tự loại trừ trạng thái `UNDO` (bỏ cảm xúc) hoặc reaction từ chính bot.
+ */
+export function extractMessageReactors(message, botMid = "") {
+  const raw = message?.raw || message || {};
+  const list = raw.reactions ?? message?.reactions;
+  if (!list) return [];
+
+  const byMid = new Map();
+  const recordEntry = (midRaw, atRaw, reactionObj) => {
+    const mid = String(midRaw || "").trim();
+    if (!mid || (botMid && mid === botMid)) return;
+    if (isUndoReaction(reactionObj)) return;
+    const atNum = Number(atRaw ?? 0);
+    const atMillis = Number.isFinite(atNum) && atNum > 0 ? atNum : 0;
+    const prev = byMid.get(mid) ?? 0;
+    if (!byMid.has(mid) || atMillis > prev) {
+      byMid.set(mid, atMillis);
+    }
+  };
+
+  if (Array.isArray(list)) {
+    for (const rx of list) {
+      if (!rx || typeof rx !== "object") continue;
+      recordEntry(rx.fromUserMid || rx.from || rx.userMid || rx.mid, rx.atMillis ?? rx.createdTime, rx);
+    }
+  } else if (list instanceof Map) {
+    for (const [k, v] of list.entries()) {
+      const rx = v && typeof v === "object" ? v : { type: v };
+      recordEntry(rx.fromUserMid || k, rx.atMillis ?? rx.createdTime, rx);
+    }
+  } else if (typeof list === "object") {
+    for (const [k, v] of Object.entries(list)) {
+      const rx = v && typeof v === "object" ? v : { type: v };
+      recordEntry(rx.fromUserMid || k, rx.atMillis ?? rx.createdTime, rx);
+    }
+  }
+
+  return Array.from(byMid.entries()).map(([mid, atMillis]) => ({ mid, atMillis }));
+}
+
+/**
+ * Quét toàn bộ tin nhắn gần đây trong nhóm (kể cả tin cũ đã từng đọc trước đó) để phát hiện
+ * thành viên được @tag đã thả cảm xúc (like, tim...) vào tin nhắn được tag hoặc tin nhắn sau đó.
+ * Trả về true nếu có ít nhất 1 thành viên mới được gạch tên khỏi danh sách chưa trả lời.
+ */
+export function markMentionRepliesFromReactions(trackedMentions, groupKey, messages, botMid = "") {
+  if (!Array.isArray(trackedMentions) || !Array.isArray(messages) || messages.length === 0) {
+    return false;
+  }
+  const activeRecs = trackedMentions.filter((r) => r && !r.notified && r.groupMid === groupKey);
+  if (activeRecs.length === 0) return false;
+
+  let dirty = false;
+  for (const message of messages) {
+    const reactors = extractMessageReactors(message, botMid);
+    if (reactors.length === 0) continue;
+
+    const msgId = String(message?.raw?.id ?? message?.id ?? "").trim();
+    const msgTime = Number(message?.raw?.createdTime ?? message?.createdTime ?? 0);
+
+    for (const { mid: reactorMid, atMillis } of reactors) {
+      for (const rec of activeRecs) {
+        if (rec.notified) continue;
+        if (!Array.isArray(rec.targetMids) || !rec.targetMids.includes(reactorMid)) continue;
+        if (Array.isArray(rec.repliedMids) && rec.repliedMids.includes(reactorMid)) continue;
+
+        const isSameTaggedMessage = Boolean(msgId && rec.messageId && msgId === rec.messageId);
+        const isAfterMention =
+          (Number.isFinite(msgTime) && msgTime >= rec.createdAt) ||
+          (atMillis > 0 && atMillis >= rec.createdAt);
+
+        if (!isSameTaggedMessage && !isAfterMention) continue;
+
+        if (!Array.isArray(rec.repliedMids)) rec.repliedMids = [];
+        rec.repliedMids.push(reactorMid);
+        if (rec.targetMids.every((m) => rec.repliedMids.includes(m))) {
+          rec.notified = true;
+        }
+        dirty = true;
+      }
+    }
+  }
+  return dirty;
+}
+
 function formatGioPhutVN(ms) {
   const parts = new Intl.DateTimeFormat("vi-VN", {
     timeZone: "Asia/Ho_Chi_Minh",
