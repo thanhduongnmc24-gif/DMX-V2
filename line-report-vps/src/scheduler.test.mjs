@@ -971,7 +971,7 @@ test("renderSingleEmployeeHealth (sk_<maNV>) mirrors compact iOS app detail layo
   assert.match(sk.svg, /Môn thi đua cá nhân/);
   assert.match(sk.svg, /Thực hiện \/ Target NV/);
   assert.match(sk.svg, /% Hoàn thành/);
-  assert.match(sk.svg, /Đã đạt target ✓/);
+  assert.match(sk.svg, /Đã đạt target/);
   assert.match(sk.svg, /Số lượng \(SL\)/);
   assert.match(sk.svg, /Doanh thu \(DT\)/);
 });

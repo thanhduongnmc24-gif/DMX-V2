@@ -720,37 +720,46 @@ export function computeEmployeeHealth(duLieu, caiDat) {
     return { item, ten, tenGoc, kRaw, kLoc, kTenField, nguoiDuocGiao, mapMon };
   });
 
-  const managedSet = new Set(dsQuanLy.map((item) => str(item.maNV).trim()).filter(Boolean));
-  const maNVs = new Set([
-    ...managedSet,
-    ...luyKe.map((item) => str(item.maNV).trim()).filter(Boolean),
-    ...realtime.map((item) => str(item.maNV).trim()).filter(Boolean),
-    ...maNVTuThiDua,
-    ...Object.keys(sucKhoeBoSung).map((k) => k.trim()).filter(Boolean),
-  ]);
+  const normMa = (v) => str(v).trim().replace(/^0+(?=\d)/, "").toLowerCase();
+  const managedSet = new Set(dsQuanLy.map((item) => normMa(item.maNV)).filter(Boolean));
+  const maByNorm = new Map();
+  const registerMa = (raw) => {
+    const clean = str(raw).trim();
+    const k = normMa(clean);
+    if (!k) return;
+    if (!maByNorm.has(k)) maByNorm.set(k, clean);
+  };
+  dsQuanLy.forEach((item) => registerMa(item.maNV));
+  luyKe.forEach((item) => registerMa(item.maNV));
+  realtime.forEach((item) => registerMa(item.maNV));
+  maNVTuThiDua.forEach((m) => registerMa(m));
+  Object.keys(sucKhoeBoSung).forEach((k) => registerMa(k));
 
   const tongDT = luyKe.reduce((sum, item) => sum + Math.max(0, num(item.doanhThuQD)), 0);
   const revSTLK = obj(duLieu?.doanhThu);
   const scaleTargetLK = phanTramTarget(caiDat, false) / 100;
   const targetSieuThiLK = (num(revSTLK.targetQuyDoi) || num(revSTLK.targetThuc)) * scaleTargetLK;
-  const tongNVQuanLy = dsQuanLy.length > 0 ? dsQuanLy.length : maNVs.size;
+  const tongNVQuanLy = dsQuanLy.length > 0 ? dsQuanLy.length : maByNorm.size;
   const targetMoiNV = tongNVQuanLy > 0 && targetSieuThiLK > 0 ? targetSieuThiLK / tongNVQuanLy : 0;
 
-  return [...maNVs]
-    .map((maNV) => {
-      const nvQL = dsQuanLy.find((item) => str(item.maNV).trim() === maNV) || {};
-      const nvLK = luyKe.find((item) => str(item.maNV).trim() === maNV) || {};
-      const nvRT = realtime.find((item) => str(item.maNV).trim() === maNV) || {};
+  return [...maByNorm.entries()]
+    .map(([maKey, maNV]) => {
+      const nvQL = dsQuanLy.find((item) => normMa(item.maNV) === maKey) || {};
+      const nvLK = luyKe.find((item) => normMa(item.maNV) === maKey) || {};
+      const nvRT = realtime.find((item) => normMa(item.maNV) === maKey) || {};
       const nv = Object.keys(nvLK).length ? nvLK : Object.keys(nvRT).length ? nvRT : nvQL;
-      const sk = obj(sucKhoeBoSung[maNV]);
+      const skKey = Object.keys(sucKhoeBoSung).find((k) => normMa(k) === maKey);
+      const sk = obj(skKey ? sucKhoeBoSung[skKey] : null);
 
       const mon = [];
       const monMap = new Map();
       for (const { item, ten, tenGoc, kRaw, kLoc, kTenField, nguoiDuocGiao, mapMon } of cacMonPrepared) {
-        if (nguoiDuocGiao.length && !nguoiDuocGiao.includes(maNV)) continue;
+        if (nguoiDuocGiao.length && !nguoiDuocGiao.some((g) => normMa(g) === maKey)) continue;
         const soNguoi = Math.max(1, nguoiDuocGiao.length || dsQuanLy.length || 1);
-        const targetNV = num(mapMon[`__target_${maNV}__`]) || num(mapMon.__target_ca_nhan__) || (num(item.target) / soNguoi);
-        const thucHien = num(mapMon[maNV]);
+        const matchMonKey = Object.keys(mapMon).find((k) => !k.startsWith("__") && normMa(k) === maKey);
+        const matchTargetKey = Object.keys(mapMon).find((k) => k.startsWith("__target_") && k.endsWith("__") && normMa(k.slice(9, -2)) === maKey);
+        const targetNV = num(matchTargetKey ? mapMon[matchTargetKey] : 0) || num(mapMon.__target_ca_nhan__) || (num(item.target) / soNguoi);
+        const thucHien = num(matchMonKey ? mapMon[matchMonKey] : mapMon[maNV]);
         const pt = targetNV > 0 ? (thucHien / targetNV) * 100 : 0;
         const targetSTGoiY = num(item.target) > 0.0001 ? num(item.target) : num(mapMon.__target_sieu_thi__);
         const thTuMaTranNV = num(mapMon.__thuc_hien_sieu_thi__);
@@ -837,10 +846,17 @@ export function computeEmployeeHealth(duLieu, caiDat) {
         ? num(sk.dtqdTrenGioCong)
         : (dt > 0.001 && gioCong > 0.001 ? Math.round((dt / gioCong) * 100) / 100 : 0);
 
+      const hoTenResolved =
+        str(nvQL.hoTen || nvQL.ten).trim() ||
+        str(nvLK.hoTen || nvLK.ten).trim() ||
+        str(nvRT.hoTen || nvRT.ten).trim() ||
+        str(sk.hoTen || sk.tenNhanVien).trim() ||
+        `NV ${maNV}`;
+
       return {
         maNV,
-        hoTen: str(nvQL.hoTen).trim() || str(nv.hoTen).trim() || `NV ${maNV}`,
-        isManaged: managedSet.size > 0 ? managedSet.has(maNV) : true,
+        hoTen: hoTenResolved,
+        isManaged: managedSet.size > 0 ? managedSet.has(maKey) : true,
         diem,
         muc,
         soMonDat,
@@ -3585,20 +3601,42 @@ function renderSingleEmployeeHealth(dataset, maNVTarget, fontFamily) {
   const gioUp = tbGCTaiST != null && tbGCTaiST > 0 ? nv.gioCong >= tbGCTaiST - 0.001 : true;
   const ptTargetStr = mtQD > 0.0001 ? fmtPctSK(ptTarget) : "--";
 
+  const drawCardVectorIcon = (kind, ix, iy, color) => {
+    switch (kind) {
+      case "revenue":
+        return `<g transform="translate(${ix},${iy})"><circle cx="6.5" cy="6.5" r="5.5" fill="none" stroke="${color}" stroke-width="1.5"/><path d="M6.5 3.2v6.6M4.8 4.8c0-.7.7-1.1 1.7-1.1s1.7.4 1.7 1.1c0 .8-.7 1.1-1.7 1.3-1 .2-1.7.6-1.7 1.3 0 .8.7 1.2 1.7 1.2s1.7-.4 1.7-1.2" fill="none" stroke="${color}" stroke-width="1.2" stroke-linecap="round"/></g>`;
+      case "health":
+        return `<g transform="translate(${ix},${iy})"><path d="M6.5 11.4S1.5 8.2 1.5 4.6C1.5 2.8 2.9 1.5 4.5 1.5c1 0 1.7.5 2 1.2.3-.7 1-1.2 2-1.2 1.6 0 3 1.3 3 3.1 0 3.6-5 6.8-5 6.8z" fill="${color}"/></g>`;
+      case "trophy":
+        return `<g transform="translate(${ix},${iy})"><path d="M3.2 2h6.6v3.2c0 2-1.4 3.4-3.3 3.4S3.2 7.2 3.2 5.2V2z" fill="none" stroke="${color}" stroke-width="1.4"/><path d="M3.2 3.2H1.6v1.2c0 1.2.7 2 1.6 2M9.8 3.2h1.6v1.2c0 1.2-.7 2-1.6 2M6.5 8.6v2.2M4.3 11.2h4.4" fill="none" stroke="${color}" stroke-width="1.3" stroke-linecap="round"/></g>`;
+      case "bill":
+        return `<g transform="translate(${ix},${iy})"><rect x="2.2" y="1.4" width="8.6" height="10.2" rx="1.4" fill="none" stroke="${color}" stroke-width="1.4"/><line x1="4.2" y1="4.5" x2="8.8" y2="4.5" stroke="${color}" stroke-width="1.2" stroke-linecap="round"/><line x1="4.2" y1="7" x2="8.8" y2="7" stroke="${color}" stroke-width="1.2" stroke-linecap="round"/><line x1="4.2" y1="9.4" x2="7.2" y2="9.4" stroke="${color}" stroke-width="1.2" stroke-linecap="round"/></g>`;
+      case "ratio":
+        return `<g transform="translate(${ix},${iy})"><rect x="1.8" y="7" width="2.2" height="4.5" rx="0.6" fill="${color}"/><rect x="5.4" y="4.5" width="2.2" height="7" rx="0.6" fill="${color}"/><rect x="9" y="2" width="2.2" height="9.5" rx="0.6" fill="${color}"/></g>`;
+      case "clock":
+        return `<g transform="translate(${ix},${iy})"><circle cx="6.5" cy="6.5" r="5.3" fill="none" stroke="${color}" stroke-width="1.4"/><path d="M6.5 3.6v3.2l2.2 1.3" fill="none" stroke="${color}" stroke-width="1.4" stroke-linecap="round"/></g>`;
+      case "rank":
+      default:
+        return `<g transform="translate(${ix},${iy})"><polygon points="6.5,1.2 8.1,4.6 11.8,5.1 9.1,7.6 9.8,11.3 6.5,9.5 3.2,11.3 3.9,7.6 1.2,5.1 4.9,4.6" fill="${color}"/></g>`;
+    }
+  };
+
   const sixCards = [
     {
-      label: "💰 DT QĐ & TARGET",
+      icon: "revenue",
+      label: "DT QĐ & TARGET",
       val: mtQD > 0.0001 ? `${fmtFixed(nv.dt, 1)} tr · ${ptTargetStr}` : `${fmtFixed(nv.dt, 1)} tr`,
-      sub: mtQD > 0.0001
-        ? `MT ${fmtFixed(mtQD, 1)} tr · ${dtUp ? "↑" : "↓"} TB ${tbDTQD != null ? fmtFixed(tbDTQD, 1) : "0"} tr`
-        : `${dtUp ? "↑" : "↓"} TB ${tbDTQD != null ? fmtFixed(tbDTQD, 1) : "0"} tr`,
+      subPrefix: mtQD > 0.0001 ? `MT ${fmtFixed(mtQD, 1)} tr · ` : "",
+      tbDir: dtUp ? "up" : "down",
+      tbText: `TB ${tbDTQD != null ? fmtFixed(tbDTQD, 1) : "0"} tr`,
       solidGreen: true,
       border: "#16A34A",
       accent: "#16A34A",
       valColor: "#FFFFFF",
     },
     {
-      label: "💚 ĐIỂM SỨC KHỎE",
+      icon: "health",
+      label: "ĐIỂM SỨC KHỎE",
       val: `${fmtFixed(nv.diem, 2)}%`,
       sub: `Mức: ${mucSK}`,
       bg: skBg,
@@ -3607,7 +3645,8 @@ function renderSingleEmployeeHealth(dataset, maNVTarget, fontFamily) {
       valColor: skColor,
     },
     {
-      label: "🏆 MÔN THI ĐUA ĐẠT",
+      icon: "trophy",
+      label: "MÔN THI ĐUA ĐẠT",
       val: `${nv.soMonDat}/${nv.tongMon}`,
       sub: `TB % HT môn: ${fmtFixed(nv.phanTramHTTB, 2)}%`,
       bg: "#EFF6FF",
@@ -3616,18 +3655,22 @@ function renderSingleEmployeeHealth(dataset, maNVTarget, fontFamily) {
       valColor: "#1D4ED8",
     },
     {
-      label: "🧾 SỐ LƯỢT BILL",
+      icon: "bill",
+      label: "SỐ LƯỢT BILL",
       val: fmtInt(nv.soLuong),
-      sub: `${billUp ? "↑" : "↓"} TB ${tbBill != null ? fmtInt(tbBill) : "0"} bill`,
+      tbDir: billUp ? "up" : "down",
+      tbText: `TB ${tbBill != null ? fmtInt(tbBill) : "0"} bill`,
       bg: "#FFF7ED",
       border: "#FED7AA",
       accent: "#EA580C",
       valColor: "#9A3412",
     },
     {
-      label: "📊 % TỈ TRỌNG / QĐ",
+      icon: "ratio",
+      label: "% TỈ TRỌNG / QĐ",
       val: fmtPctSK(nv.tiTrong),
-      sub: `${ttUp ? "↑" : "↓"} TB ${tbQuyDoi != null ? fmtPctSK(tbQuyDoi) : "0%"}`,
+      tbDir: ttUp ? "up" : "down",
+      tbText: `TB ${tbQuyDoi != null ? fmtPctSK(tbQuyDoi) : "0%"}`,
       bg: "#F5F3FF",
       border: "#DDD6FE",
       accent: "#7C3AED",
@@ -3635,18 +3678,21 @@ function renderSingleEmployeeHealth(dataset, maNVTarget, fontFamily) {
     },
     showGioCong
       ? {
-          label: "⏱️ GIỜ CÔNG TẠI ST",
+          icon: "clock",
+          label: "GIỜ CÔNG TẠI ST",
           val: `${fmtFixed(nv.gioCong, 1)} giờ`,
-          sub: nv.gioCongHoTro > 0.001
-            ? `${gioUp ? "↑" : "↓"} TB ${tbGCTaiST != null ? fmtFixed(tbGCTaiST, 1) : "0,0"}h · HT +${fmtHoursSK(nv.gioCongHoTro)}`
-            : `${gioUp ? "↑" : "↓"} TB ${tbGCTaiST != null ? fmtFixed(tbGCTaiST, 1) : "0,0"}h`,
+          tbDir: gioUp ? "up" : "down",
+          tbText: nv.gioCongHoTro > 0.001
+            ? `TB ${tbGCTaiST != null ? fmtFixed(tbGCTaiST, 1) : "0,0"}h · HT +${fmtHoursSK(nv.gioCongHoTro)}`
+            : `TB ${tbGCTaiST != null ? fmtFixed(tbGCTaiST, 1) : "0,0"}h`,
           bg: "#ECFEFF",
           border: "#A5F3FC",
           accent: "#0891B2",
           valColor: "#0E7490",
         }
       : {
-          label: "🏅 XẾP HẠNG SIÊU THỊ",
+          icon: "rank",
+          label: "XẾP HẠNG SIÊU THỊ",
           val: `#${hangNV}/${soNVXepHang}`,
           sub: tierTag,
           bg: "#ECFEFF",
@@ -3668,10 +3714,36 @@ function renderSingleEmployeeHealth(dataset, maNVTarget, fontFamily) {
     }
     const lblColor = item.solidGreen ? "#F0FDF4" : "#475569";
     const subColor = item.solidGreen ? "#F0FDF4" : "#475569";
+    const iconColor = item.solidGreen ? "#FEF08A" : item.accent;
     const valFontSize = item.val.length > 13 ? 22 : item.val.length > 10 ? 25 : 28;
-    body += `<text x="${x + kW / 2}" y="${cy + 24}" text-anchor="middle" font-size="12" font-weight="800" fill="${lblColor}">${esc(item.label)}</text>`;
+
+    // Hàng tiêu đề gồm icon SVG vector + chữ căn giữa
+    const approxLblW = item.label.length * 6.8;
+    const groupW = 17 + approxLblW;
+    const startX = x + (kW - groupW) / 2;
+    body += drawCardVectorIcon(item.icon, Math.round(startX), cy + 12, iconColor);
+    body += `<text x="${Math.round(startX + 17)}" y="${cy + 23}" font-size="12" font-weight="800" fill="${lblColor}">${esc(item.label)}</text>`;
+
     body += `<text x="${x + kW / 2}" y="${cy + 65}" text-anchor="middle" font-size="${valFontSize}" font-weight="800" fill="${item.valColor}">${esc(item.val)}</text>`;
-    body += `<text x="${x + kW / 2}" y="${cy + 93}" text-anchor="middle" font-size="11.5" font-weight="700" fill="${subColor}">${esc(trunc(item.sub, 32))}</text>`;
+
+    if (item.tbText) {
+      const prefix = item.subPrefix || "";
+      const fullTxt = trunc(`${prefix}${item.tbText}`, 30);
+      const arrowColor = item.solidGreen
+        ? (item.tbDir === "up" ? "#BBF7D0" : "#FECACA")
+        : (item.tbDir === "up" ? "#15803D" : "#DC2626");
+      const approxSubW = fullTxt.length * 6.1;
+      const subStartX = x + (kW - (12 + approxSubW)) / 2;
+      const ax = Math.round(subStartX + 4);
+      const ay = cy + 89;
+      const pts = item.tbDir === "up"
+        ? `${ax},${ay - 3.5} ${ax - 3.5},${ay + 2.8} ${ax + 3.5},${ay + 2.8}`
+        : `${ax},${ay + 3.5} ${ax - 3.5},${ay - 2.8} ${ax + 3.5},${ay - 2.8}`;
+      body += `<polygon points="${pts}" fill="${arrowColor}"/>`;
+      body += `<text x="${Math.round(subStartX + 12)}" y="${cy + 93}" font-size="11.5" font-weight="700" fill="${subColor}">${esc(fullTxt)}</text>`;
+    } else {
+      body += `<text x="${x + kW / 2}" y="${cy + 93}" text-anchor="middle" font-size="11.5" font-weight="700" fill="${subColor}">${esc(trunc(item.sub || "", 32))}</text>`;
+    }
   });
   y += kH * 2 + kGap + 14;
 
@@ -3726,19 +3798,26 @@ function renderSingleEmployeeHealth(dataset, maNVTarget, fontFamily) {
 
       // Thực hiện / Target NV + trạng thái đạt/thiếu
       body += `<text x="${PAD + CW - 156}" y="${ry + 25}" text-anchor="end" font-size="15.5" font-weight="800" fill="#0F172A">${esc(`${fmtFixed(m.thucHien, 2)} / ${fmtFixed(m.target, 2)}`)}</text>`;
-      const diffTxt = diff >= -0.005 ? "Đã đạt target ✓" : `Còn thiếu ${fmtFixed(Math.abs(diff), 2)}`;
+      const diffTxt = diff >= -0.005 ? "Đã đạt target" : `Còn thiếu ${fmtFixed(Math.abs(diff), 2)}`;
       const diffFg = diff >= -0.005 ? "#15803D" : "#DC2626";
       body += `<text x="${PAD + CW - 156}" y="${ry + 44}" text-anchor="end" font-size="12" font-weight="700" fill="${diffFg}">${esc(diffTxt)}</text>`;
 
-      // Pill % Hoàn thành
+      // Pill % Hoàn thành (dùng SVG checkmark khi đạt, không dùng ký tự ✓ dễ lỗi font)
       const pillBg = ok ? "#DCFCE7" : pct >= 70 ? "#FEF3C7" : "#FEE2E2";
       const pillFg = ok ? "#14532D" : pct >= 70 ? "#92400E" : "#991B1B";
-      const pillLabel = `${fmtFixed(pct, 1)}%${ok ? " ✓" : ""}`;
-      const pillW = Math.max(88, pillLabel.length * 7.8 + 20);
+      const pillLabel = `${fmtFixed(pct, 1)}%`;
+      const pillW = Math.max(88, pillLabel.length * 7.8 + (ok ? 30 : 20));
       const pillX = PAD + CW - 14 - pillW;
       const pillY = ry + (rowH - 28) / 2;
       body += `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="28" rx="14" fill="${pillBg}"/>`;
-      body += `<text x="${pillX + pillW / 2}" y="${pillY + 18.5}" text-anchor="middle" font-size="13.5" font-weight="800" fill="${pillFg}">${esc(pillLabel)}</text>`;
+      if (ok) {
+        body += `<text x="${pillX + pillW / 2 - 7}" y="${pillY + 18.5}" text-anchor="middle" font-size="13.5" font-weight="800" fill="${pillFg}">${esc(pillLabel)}</text>`;
+        const cx = pillX + pillW - 18;
+        const cy2 = pillY + 14;
+        body += `<polyline points="${cx - 4},${cy2} ${cx - 1},${cy2 + 3.2} ${cx + 4.5},${cy2 - 3.2}" fill="none" stroke="${pillFg}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
+      } else {
+        body += `<text x="${pillX + pillW / 2}" y="${pillY + 18.5}" text-anchor="middle" font-size="13.5" font-weight="800" fill="${pillFg}">${esc(pillLabel)}</text>`;
+      }
 
       if (!isLast) {
         body += `<line x1="${PAD + 1}" y1="${ry + rowH}" x2="${PAD + CW - 1}" y2="${ry + rowH}" stroke="#E2E8F0"/>`;
