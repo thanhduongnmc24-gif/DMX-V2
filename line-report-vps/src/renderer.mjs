@@ -3901,13 +3901,15 @@ export async function renderReportJpeg(rawType, dataset, { scale = 2.2, quality 
       .toBuffer();
   }
 
+  const storeLabel = String(dataset?.donVi || dataset?.tenSieuThi || "").trim();
+  const storePart = storeLabel ? ` ${storeLabel}` : "";
   return {
     buffer: jpegBuffer,
     width: rendered.width,
     height: rendered.height,
     reportType: built.type,
     title: built.title,
-    text: `${built.title} ngày ${fmtDateVN(dataset.ngay)}`,
+    text: `${built.title}${storePart} ngày ${fmtDateVN(dataset.ngay)}`,
     date: dataset.ngay,
     updatedAt: dataset.updatedAt,
   };

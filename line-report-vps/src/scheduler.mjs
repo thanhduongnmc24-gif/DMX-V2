@@ -243,8 +243,10 @@ function buildTongQuanDauCaText(dataset) {
     ? nvList.slice(0, 5).map((nv, idx) => `${huyHieu[idx]}: ${nv.hoTen} – ${dinhDangSoGonVN(nv.dt)} QĐ · ${dinhDangSoGonVN(nv.sl)} SL`)
     : ["• Chưa có dữ liệu"];
 
+  const storeLabel = String(dataset?.donVi || dataset?.tenSieuThi || "").trim();
+  const storePart = storeLabel ? ` ${storeLabel}` : "";
   return [
-    `📊 BÁO CÁO KINH DOANH NGÀY ${ngayStr}`,
+    `📊 BÁO CÁO KINH DOANH${storePart} NGÀY ${ngayStr}`,
     "━━━━━━━━━━━━━━━━━━",
     "1. 💰 TÌNH HÌNH DOANH THU",
     "",
@@ -1677,8 +1679,10 @@ async function handleStaffInteractiveCommand({
         console.error(`STAFF_CMD_RENDER_STORE_FAILED=${m.storeKey}:${parsedCmd.reportType}`, err);
       }
       if (rendered?.buffer) {
-        const storePrefix = validStores.length > 1 && ev.tenSieuThi ? `[${ev.tenSieuThi}] ` : "";
-        const baseTitle = `${storePrefix}${String(rendered.text || `📊 Báo cáo ${parsedCmd.permKey}`).trim()}`;
+        const rawRenderedText = String(rendered.text || `📊 Báo cáo ${parsedCmd.permKey}`).trim();
+        const hasStoreName = ev.tenSieuThi && rawRenderedText.toLowerCase().includes(ev.tenSieuThi.toLowerCase());
+        const storePrefix = validStores.length > 1 && ev.tenSieuThi && !hasStoreName ? `[${ev.tenSieuThi}] ` : "";
+        const baseTitle = `${storePrefix}${rawRenderedText}`;
         const isLast = i === validStores.length - 1;
         const caption = isRankingCmd
           ? appendPersonalRankCheerToStoreReport(baseTitle, ev, {

@@ -6309,9 +6309,11 @@ async function loadDmxReport(env, reportType, lineUserId = "", dmxUserId = "", m
       ((imgMs > 0 && dataMs > 0 && (dataMs - imgMs) > 5000) ||
         (anhDaTao?.ngay && baoCao.ngay && anhDaTao.ngay < baoCao.ngay))
     );
+    const storeLabel = String(baoCao.donVi || "").trim();
+    const storePart = storeLabel ? ` ${storeLabel}` : "";
     const shortTitle = anhCuHonDuLieu
-      ? `${baoCao.tieuDe} ngày ${ngayHienThiCuoi}\n⏳ Dữ liệu mới vừa đồng bộ — VPS đang dựng ảnh mới, thử gõ lại sau ~15 giây.`
-      : `${baoCao.tieuDe} ngày ${ngayHienThiCuoi}`;
+      ? `${baoCao.tieuDe}${storePart} ngày ${ngayHienThiCuoi}\n⏳ Dữ liệu mới vừa đồng bộ — VPS đang dựng ảnh mới, thử gõ lại sau ~15 giây.`
+      : `${baoCao.tieuDe}${storePart} ngày ${ngayHienThiCuoi}`;
     const fullText = baoCao.noiDung || shortTitle;
     const reportDate = String(anhDaTao?.ngay || baoCao.ngay || "");
     const updatedAt = String(anhDaTao?.ngayCapNhat || baoCao.capNhatLuc || "");
