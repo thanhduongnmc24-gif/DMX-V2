@@ -4395,11 +4395,6 @@
         </div>
         <div class="modal-body" style="background:#F4F6F9;padding:12px">
           <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:12px">
-            <div style="background:linear-gradient(180deg,#16A34A,#0F683B);border-radius:11px;padding:10px 8px;text-align:center;color:#FFFFFF;box-shadow:0 2px 6px rgba(15,104,59,0.2);min-width:0">
-              <div style="font-size:10.5px;font-weight:800;opacity:0.92">${hubState.realtime ? '⚡ DT QĐ REALTIME' : '💰 DT QĐ LŨY KẾ'}</div>
-              <div style="font-size:26px;font-weight:900;margin:4px 0;line-height:1.12">${C.fmtNum(nv.dtQD)} tr</div>
-              <div style="font-size:11px;font-weight:600;opacity:0.92">${rk.targetMoiNV > 0 ? `Target NV: ${C.fmtNum(rk.targetMoiNV)} tr (${nv.phanTramHTDT !== null ? C.fmtPct(nv.phanTramHTDT) : '--'})` : `Tỉ trọng: ${C.fmtPct(nv.phanTramTiTrong)}`}</div>
-            </div>
             <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-left:4px solid ${skColor};border-radius:11px;padding:10px 8px;text-align:center;min-width:0">
               <div style="font-size:10.5px;font-weight:800;color:#64748B">💚 ĐIỂM SỨC KHỎE</div>
               <div style="font-size:26px;font-weight:900;margin:4px 0;line-height:1.12;color:${skColor}">${C.fmtPct(nv.diemSucKhoe)}</div>
@@ -4409,11 +4404,6 @@
               <div style="font-size:10.5px;font-weight:800;color:#64748B">🏆 MÔN THI ĐUA ĐẠT</div>
               <div style="font-size:26px;font-weight:900;margin:4px 0;line-height:1.12;color:#1D4ED8">${nv.soMonDat}/${nv.tongMonGiao}</div>
               <div style="font-size:11px;font-weight:600;color:#64748B">TB % HT môn: ${C.fmtPct(nv.phanTramHTTB)}</div>
-            </div>
-            <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-left:4px solid #F59E0B;border-radius:11px;padding:10px 8px;text-align:center;min-width:0">
-              <div style="font-size:10.5px;font-weight:800;color:#64748B">📦 ĐƠN &amp; GIỜ CÔNG</div>
-              <div style="font-size:26px;font-weight:900;margin:4px 0;line-height:1.12;color:#0F172A">${C.fmtNum(nv.soLuong, 0)} đơn</div>
-              <div style="font-size:11px;font-weight:600;color:#64748B">${esc(subDon)}</div>
             </div>
           </div>
 

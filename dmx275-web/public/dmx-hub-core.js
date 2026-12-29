@@ -3360,21 +3360,11 @@
       subtitle: `MSNV: ${nv.maNV}   •   ${tierTag}   •   Chế độ: ${realtime ? 'Realtime' : 'Lũy kế'}   •   Xếp loại: ${mucSK}`,
     });
 
-    // 4 thẻ KPI sức khỏe cá nhân (cỡ chữ lớn nổi bật)
+    // 2 thẻ KPI tổng quan (Điểm sức khỏe & Môn thi đua đạt — không trùng với 4 thẻ so sánh TB bên dưới)
     let y = bannerH + 14;
     const kGap = 10;
-    const kW = (CW - kGap * 3) / 4;
+    const kW = (CW - kGap) / 2;
     const kpiCards = [
-      {
-        label: realtime ? '⚡ DT QĐ REALTIME' : '💰 DT QĐ LŨY KẾ',
-        mainVal: `${fmtNum(nv.dtQD)} tr`,
-        subVal: targetMoiNV > 0 ? `Target NV: ${fmtNum(targetMoiNV)} tr (${nv.phanTramHTDT !== null ? fmtPct(nv.phanTramHTDT) : '--'})` : `Tỉ trọng: ${fmtPct(nv.phanTramTiTrong)}`,
-        accentColor: '#16A34A',
-        headerTint: '#E8F7EE',
-        gradFrom: '#16A34A',
-        gradTo: '#0F683B',
-        isRow1: true,
-      },
       {
         label: '💚 ĐIỂM SỨC KHỎE',
         mainVal: fmtPct(nv.diemSucKhoe),
@@ -3391,15 +3381,6 @@
         accentColor: '#2563EB',
         headerTint: '#EFF6FF',
         mainColor: '#1D4ED8',
-        isRow1: true,
-      },
-      {
-        label: '📦 ĐƠN & GIỜ CÔNG',
-        mainVal: `${fmtNum(nv.soLuong, 0)} đơn`,
-        subVal: nv.gioCongTaiST > 0 || nv.gioCongHoTro > 0 ? `ST: ${fmtNum(nv.gioCongTaiST, 1)}h · HT: ${fmtNum(nv.gioCongHoTro, 1)}h` : `Hạng #${nv.hang}/${totalStaff} siêu thị`,
-        accentColor: '#F59E0B',
-        headerTint: '#FEF6E4',
-        mainColor: '#0F172A',
         isRow1: true,
       },
     ];

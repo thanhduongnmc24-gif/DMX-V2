@@ -217,22 +217,6 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         nganChinh.addArrangedSubview(banner)
 
         // 2. 4 thẻ KPI chính (cỡ chữ lớn nổi bật)
-        let subDT: String = {
-            if tk.targetMoiNV > 0.0001 {
-                let ptStr = tk.ptHTDT.map { Self.fmtPhanTram($0) } ?? "--"
-                return "Target NV: \(Self.fmtSoGon(tk.targetMoiNV)) tr (\(ptStr))"
-            }
-            return "Tỉ trọng: \(Self.fmtPhanTram(tongHop.phanTramTiTrong))"
-        }()
-        let theDT = taoTheKPI(
-            tieuDe: cheDo == .realtime ? "⚡ DT QĐ REALTIME" : "💰 DT QĐ LŨY KẾ",
-            giaTri: "\(Self.fmtSoGon(tongHop.doanhThuQD)) tr",
-            phuDe: subDT,
-            laTheXanhDam: true,
-            mauNhan: UIColor(red: 0.086, green: 0.639, blue: 0.290, alpha: 1),
-            mauChuGiaTri: .white
-        )
-
         let mauSK: UIColor = tk.diemSK >= 95
             ? UIColor(red: 0.082, green: 0.502, blue: 0.239, alpha: 1)
             : (tk.diemSK >= 75
@@ -256,30 +240,12 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             mauChuGiaTri: UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: 1)
         )
 
-        let subDon = (tongHop.gioCongTaiST > 0.001 || tongHop.gioCongHoTro > 0.001)
-            ? "ST: \(tongHop.gioCongTaiST.chuoiSoMotLeVN)h · HT: \(tongHop.gioCongHoTro.chuoiSoMotLeVN)h"
-            : "Hạng #\(tk.hangNV)/\(tk.tongNV) siêu thị"
-        let theDon = taoTheKPI(
-            tieuDe: "📦 ĐƠN & GIỜ CÔNG",
-            giaTri: "\(tongHop.soLuongDon.chuoiSoNguyenVN) đơn",
-            phuDe: subDon,
-            laTheXanhDam: false,
-            mauNhan: UIColor(red: 0.961, green: 0.620, blue: 0.043, alpha: 1),
-            mauChuGiaTri: BangMauBCTD.chuChinh
-        )
+        let hangKPI = UIStackView(arrangedSubviews: [theSK, theMon])
+        hangKPI.axis = .horizontal
+        hangKPI.spacing = 8
+        hangKPI.distribution = .fillEqually
 
-        let hangKPI1 = UIStackView(arrangedSubviews: [theDT, theSK])
-        hangKPI1.axis = .horizontal
-        hangKPI1.spacing = 8
-        hangKPI1.distribution = .fillEqually
-
-        let hangKPI2 = UIStackView(arrangedSubviews: [theMon, theDon])
-        hangKPI2.axis = .horizontal
-        hangKPI2.spacing = 8
-        hangKPI2.distribution = .fillEqually
-
-        nganChinh.addArrangedSubview(hangKPI1)
-        nganChinh.addArrangedSubview(hangKPI2)
+        nganChinh.addArrangedSubview(hangKPI)
 
         // 2.5 Khối So sánh Trung bình siêu thị (DOANH THU QĐ, % TARGET, SỐ LƯỢT BILL, % TỈ TRỌNG / QĐ, GIỜ CÔNG TẠI ST)
         let theSS1 = taoTheSoSanhTB(
@@ -488,7 +454,7 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
 
         let pillTB = UILabel()
         pillTB.text = " \(caoHonTB ? "↑" : "↓") \(tbText) "
-        pillTB.font = .systemFont(ofSize: 10.5, weight: .heavy)
+        pillTB.font = .systemFont(ofSize: 9.8, weight: .heavy)
         pillTB.textColor = caoHonTB
             ? UIColor(red: 0.082, green: 0.502, blue: 0.239, alpha: 1)
             : UIColor(red: 0.780, green: 0.141, blue: 0.141, alpha: 1)
@@ -497,6 +463,9 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             : UIColor(red: 0.996, green: 0.886, blue: 0.886, alpha: 1)
         pillTB.layer.cornerRadius = 5
         pillTB.clipsToBounds = true
+        pillTB.numberOfLines = 1
+        pillTB.adjustsFontSizeToFitWidth = true
+        pillTB.minimumScaleFactor = 0.68
         pillTB.setContentHuggingPriority(.required, for: .horizontal)
         pillTB.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         pillTB.heightAnchor.constraint(equalToConstant: 21).isActive = true
@@ -508,11 +477,12 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         lbVal.textAlignment = .right
         lbVal.numberOfLines = 1
         lbVal.adjustsFontSizeToFitWidth = true
-        lbVal.minimumScaleFactor = 0.70
+        lbVal.minimumScaleFactor = 0.72
+        lbVal.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         let hangDuoi = UIStackView(arrangedSubviews: [pillTB, lbVal])
         hangDuoi.axis = .horizontal
-        hangDuoi.spacing = 6
+        hangDuoi.spacing = 4
         hangDuoi.alignment = .center
 
         let ngan = UIStackView(arrangedSubviews: [hangTren, hangDuoi])
@@ -896,26 +866,16 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         banner.addSubview(lbSub)
         khung.addSubview(banner)
 
-        // 2. 4 thẻ KPI chính (cỡ chữ lớn 30pt cho DT, Điểm SK, Môn đạt, Đơn)
+        // 2. 2 thẻ KPI tổng quan (Điểm sức khỏe & Môn thi đua đạt — không trùng với 4 thẻ so sánh TB bên dưới)
         var y = bannerH + 14
         let kGap: CGFloat = 10
-        let kW: CGFloat = (CW - kGap * 3) / 4.0
+        let kW: CGFloat = (CW - kGap) / 2.0
 
-        let subDT: String = {
-            if tk.targetMoiNV > 0.0001 {
-                let ptStr = tk.ptHTDT.map { fmtPhanTram($0) } ?? "--"
-                return "Target NV: \(fmtSoGon(tk.targetMoiNV)) tr (\(ptStr))"
-            }
-            return "Tỉ trọng: \(fmtPhanTram(tongHop.phanTramTiTrong))"
-        }()
         let mauSK: UIColor = tk.diemSK >= 95
             ? UIColor(red: 0.082, green: 0.502, blue: 0.239, alpha: 1)
             : (tk.diemSK >= 75
                 ? UIColor(red: 0.706, green: 0.325, blue: 0.035, alpha: 1)
                 : UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1))
-        let subDon = (tongHop.gioCongTaiST > 0.001 || tongHop.gioCongHoTro > 0.001)
-            ? "ST: \(tongHop.gioCongTaiST.chuoiSoMotLeVN)h · HT: \(tongHop.gioCongHoTro.chuoiSoMotLeVN)h"
-            : "Hạng #\(tk.hangNV)/\(tk.tongNV) siêu thị"
 
         struct KPIItem {
             let label: String
@@ -926,14 +886,6 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             let valColor: UIColor
         }
         let kpis: [KPIItem] = [
-            KPIItem(
-                label: cheDo == .realtime ? "⚡ DT QĐ REALTIME" : "💰 DT QĐ LŨY KẾ",
-                val: "\(fmtSoGon(tongHop.doanhThuQD)) tr",
-                sub: subDT,
-                solidGreen: true,
-                accent: UIColor(red: 0.086, green: 0.639, blue: 0.290, alpha: 1),
-                valColor: .white
-            ),
             KPIItem(
                 label: "💚 ĐIỂM SỨC KHỎE",
                 val: fmtPhanTram(tk.diemSK),
@@ -949,14 +901,6 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
                 solidGreen: false,
                 accent: UIColor(red: 0.145, green: 0.388, blue: 0.922, alpha: 1),
                 valColor: UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: 1)
-            ),
-            KPIItem(
-                label: "📦 ĐƠN & GIỜ CÔNG",
-                val: "\(tongHop.soLuongDon.chuoiSoNguyenVN) đơn",
-                sub: subDon,
-                solidGreen: false,
-                accent: UIColor(red: 0.961, green: 0.620, blue: 0.043, alpha: 1),
-                valColor: UIColor(red: 0.059, green: 0.090, blue: 0.165, alpha: 1)
             )
         ]
 
