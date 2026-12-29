@@ -216,19 +216,47 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         ])
         nganChinh.addArrangedSubview(banner)
 
-        // 2. 4 thẻ KPI chính (cỡ chữ lớn nổi bật)
+        // 2. 6 thẻ KPI đồng kích thước (lưới 2x3, mỗi thẻ có màu nền riêng; gộp Doanh thu QĐ & Target vào cùng 1 ô)
+        let ptTargetStr = tk.ptHTDT.map { String(format: "%.1f%%", $0).replacingOccurrences(of: ".", with: ",") } ?? "--"
+        let dtCaoHonTB = tongHop.doanhThuQD >= tk.tbDTQD - 0.01
+        let subDT: String = tk.targetMoiNV > 0.0001
+            ? "MT \(tk.targetMoiNV.chuoiSoMotLeVN) tr (\(ptTargetStr)) · \(dtCaoHonTB ? "↑" : "↓") TB \(tk.tbDTQD.chuoiSoMotLeVN)"
+            : "\(dtCaoHonTB ? "↑" : "↓") TB \(tk.tbDTQD.chuoiSoMotLeVN) tr"
+        let theDT = taoTheKPI(
+            tieuDe: cheDo == .realtime ? "💰 DT QĐ REALTIME" : "💰 DT QĐ & TARGET",
+            giaTri: tk.targetMoiNV > 0.0001 ? "\(tongHop.doanhThuQD.chuoiSoMotLeVN) tr · \(ptTargetStr)" : "\(tongHop.doanhThuQD.chuoiSoMotLeVN) tr",
+            phuDe: subDT,
+            laTheXanhDam: true,
+            mauNhan: UIColor(red: 0.086, green: 0.639, blue: 0.290, alpha: 1),
+            mauChuGiaTri: .white,
+            mauNen: nil,
+            mauVien: UIColor(red: 0.086, green: 0.639, blue: 0.290, alpha: 1)
+        )
+
         let mauSK: UIColor = tk.diemSK >= 95
             ? UIColor(red: 0.082, green: 0.502, blue: 0.239, alpha: 1)
             : (tk.diemSK >= 75
                 ? UIColor(red: 0.706, green: 0.325, blue: 0.035, alpha: 1)
                 : UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1))
+        let nenSK: UIColor = tk.diemSK >= 95
+            ? UIColor(red: 0.925, green: 0.992, blue: 0.961, alpha: 1)
+            : (tk.diemSK >= 75
+                ? UIColor(red: 1.000, green: 0.984, blue: 0.922, alpha: 1)
+                : UIColor(red: 0.996, green: 0.949, blue: 0.949, alpha: 1))
+        let vienSK: UIColor = tk.diemSK >= 95
+            ? UIColor(red: 0.525, green: 0.937, blue: 0.675, alpha: 1)
+            : (tk.diemSK >= 75
+                ? UIColor(red: 0.992, green: 0.902, blue: 0.541, alpha: 1)
+                : UIColor(red: 0.996, green: 0.792, blue: 0.792, alpha: 1))
         let theSK = taoTheKPI(
             tieuDe: "💚 ĐIỂM SỨC KHỎE",
             giaTri: Self.fmtPhanTram(tk.diemSK),
             phuDe: "Mức: \(tk.mucSK)",
             laTheXanhDam: false,
             mauNhan: mauSK,
-            mauChuGiaTri: mauSK
+            mauChuGiaTri: mauSK,
+            mauNen: nenSK,
+            mauVien: vienSK
         )
 
         let theMon = taoTheKPI(
@@ -237,93 +265,71 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             phuDe: "TB % HT môn: \(Self.fmtPhanTram(tongHop.phanTramHTTB))",
             laTheXanhDam: false,
             mauNhan: UIColor(red: 0.145, green: 0.388, blue: 0.922, alpha: 1),
-            mauChuGiaTri: UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: 1)
+            mauChuGiaTri: UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: 1),
+            mauNen: UIColor(red: 0.937, green: 0.965, blue: 1.000, alpha: 1),
+            mauVien: UIColor(red: 0.749, green: 0.859, blue: 0.996, alpha: 1)
         )
 
-        let hangKPI = UIStackView(arrangedSubviews: [theSK, theMon])
-        hangKPI.axis = .horizontal
-        hangKPI.spacing = 8
-        hangKPI.distribution = .fillEqually
-
-        nganChinh.addArrangedSubview(hangKPI)
-
-        // 2.5 Khối So sánh Trung bình siêu thị (DOANH THU QĐ, % TARGET, SỐ LƯỢT BILL, % TỈ TRỌNG / QĐ, GIỜ CÔNG TẠI ST)
-        let theSS1 = taoTheSoSanhTB(
-            tieuDe: "DOANH THU QĐ",
-            tagPhai: nil,
-            giaTri: "\(tongHop.doanhThuQD.chuoiSoMotLeVN) tr",
-            tbText: "TB \(tk.tbDTQD.chuoiSoMotLeVN) tr",
-            caoHonTB: tongHop.doanhThuQD >= tk.tbDTQD - 0.01
-        )
-        let ptTargetVal = tk.ptHTDT ?? 0
-        let theSS2 = taoTheSoSanhTB(
-            tieuDe: "% TARGET",
-            tagPhai: tk.targetMoiNV > 0.0001 ? "MT \(tk.targetMoiNV.chuoiSoMotLeVN) tr" : nil,
-            giaTri: tk.ptHTDT != nil ? String(format: "%.1f%%", ptTargetVal).replacingOccurrences(of: ".", with: ",") : "--",
-            tbText: tk.targetMoiNV > 0.0001 ? "TB \(String(format: "%.1f%%", tk.tbPTTarget).replacingOccurrences(of: ".", with: ","))" : "TB --",
-            caoHonTB: ptTargetVal >= tk.tbPTTarget - 0.01
-        )
-        let theSS3 = taoTheSoSanhTB(
-            tieuDe: "SỐ LƯỢT BILL",
-            tagPhai: nil,
+        let billCaoHonTB = tongHop.soLuongDon >= tk.tbSoBill - 0.01
+        let theBill = taoTheKPI(
+            tieuDe: "🧾 SỐ LƯỢT BILL",
             giaTri: tongHop.soLuongDon.chuoiSoNguyenVN,
-            tbText: "TB \(tk.tbSoBill.chuoiSoNguyenVN)",
-            caoHonTB: tongHop.soLuongDon >= tk.tbSoBill - 0.01
+            phuDe: "\(billCaoHonTB ? "↑" : "↓") TB \(tk.tbSoBill.chuoiSoNguyenVN) bill",
+            laTheXanhDam: false,
+            mauNhan: UIColor(red: 0.918, green: 0.345, blue: 0.047, alpha: 1),
+            mauChuGiaTri: UIColor(red: 0.604, green: 0.204, blue: 0.071, alpha: 1),
+            mauNen: UIColor(red: 1.000, green: 0.969, blue: 0.929, alpha: 1),
+            mauVien: UIColor(red: 0.996, green: 0.843, blue: 0.667, alpha: 1)
         )
-        let theSS4 = taoTheSoSanhTB(
-            tieuDe: "% TỈ TRỌNG / QĐ",
-            tagPhai: nil,
+
+        let ttCaoHonTB = tongHop.phanTramTiTrong >= tk.tbTiTrong - 0.01
+        let theTiTrong = taoTheKPI(
+            tieuDe: "📊 % TỈ TRỌNG / QĐ",
             giaTri: String(format: "%.1f%%", tongHop.phanTramTiTrong).replacingOccurrences(of: ".", with: ","),
-            tbText: "TB \(String(format: "%.1f%%", tk.tbTiTrong).replacingOccurrences(of: ".", with: ","))",
-            caoHonTB: tongHop.phanTramTiTrong >= tk.tbTiTrong - 0.01
+            phuDe: "\(ttCaoHonTB ? "↑" : "↓") TB \(String(format: "%.1f%%", tk.tbTiTrong).replacingOccurrences(of: ".", with: ","))",
+            laTheXanhDam: false,
+            mauNhan: UIColor(red: 0.486, green: 0.227, blue: 0.929, alpha: 1),
+            mauChuGiaTri: UIColor(red: 0.357, green: 0.129, blue: 0.714, alpha: 1),
+            mauNen: UIColor(red: 0.961, green: 0.953, blue: 1.000, alpha: 1),
+            mauVien: UIColor(red: 0.867, green: 0.839, blue: 0.996, alpha: 1)
         )
 
-        let hangSS1 = UIStackView(arrangedSubviews: [theSS1, theSS2])
-        hangSS1.axis = .horizontal
-        hangSS1.spacing = 8
-        hangSS1.distribution = .fillEqually
-
-        let hangSS2 = UIStackView(arrangedSubviews: [theSS3, theSS4])
-        hangSS2.axis = .horizontal
-        hangSS2.spacing = 8
-        hangSS2.distribution = .fillEqually
-
-        nganChinh.addArrangedSubview(hangSS1)
-        nganChinh.addArrangedSubview(hangSS2)
-
-        if cheDo == .luyKe {
-            let khungGioCong = UIView()
-            khungGioCong.backgroundColor = BangMauBCTD.nenThePhu
-            khungGioCong.layer.cornerRadius = 11
-            khungGioCong.layer.borderWidth = 1
-            khungGioCong.layer.borderColor = BangMauBCTD.vienThe.cgColor
-
-            let lbHeaderGC = UILabel()
-            let tongGio = tongHop.gioCongTaiST + tongHop.gioCongHoTro
-            lbHeaderGC.text = "⏱️ GIỜ CÔNG (LŨY KẾ)   ·   Tổng: \(tongGio.chuoiSoMotLeVN)h"
-            lbHeaderGC.font = .systemFont(ofSize: 11.5, weight: .heavy)
-            lbHeaderGC.textColor = BangMauBCTD.xanhChuDaoDam
-
-            let theGioST = taoTheSoSanhTB(
-                tieuDe: "GIỜ CÔNG TẠI ST",
-                tagPhai: tongHop.gioCongHoTro > 0.001 ? "HT: +\(tongHop.gioCongHoTro.chuoiSoMotLeVN)h" : nil,
-                giaTri: "\(tongHop.gioCongTaiST.chuoiSoMotLeVN) giờ",
-                tbText: "TB \(tk.tbGioST.chuoiSoMotLeVN)h",
-                caoHonTB: tongHop.gioCongTaiST >= tk.tbGioST - 0.01
+        let theGioHoacHang: UIView = {
+            if cheDo == .luyKe {
+                let gioCaoHonTB = tongHop.gioCongTaiST >= tk.tbGioST - 0.01
+                let subGio = tongHop.gioCongHoTro > 0.001
+                    ? "\(gioCaoHonTB ? "↑" : "↓") TB \(tk.tbGioST.chuoiSoMotLeVN)h · HT +\(tongHop.gioCongHoTro.chuoiSoMotLeVN)h"
+                    : "\(gioCaoHonTB ? "↑" : "↓") TB \(tk.tbGioST.chuoiSoMotLeVN)h"
+                return taoTheKPI(
+                    tieuDe: "⏱️ GIỜ CÔNG TẠI ST",
+                    giaTri: "\(tongHop.gioCongTaiST.chuoiSoMotLeVN) giờ",
+                    phuDe: subGio,
+                    laTheXanhDam: false,
+                    mauNhan: UIColor(red: 0.031, green: 0.569, blue: 0.698, alpha: 1),
+                    mauChuGiaTri: UIColor(red: 0.055, green: 0.455, blue: 0.565, alpha: 1),
+                    mauNen: UIColor(red: 0.925, green: 0.996, blue: 1.000, alpha: 1),
+                    mauVien: UIColor(red: 0.647, green: 0.953, blue: 0.988, alpha: 1)
+                )
+            }
+            return taoTheKPI(
+                tieuDe: "🏅 XẾP HẠNG SIÊU THỊ",
+                giaTri: "#\(tk.hangNV)/\(tk.tongNV)",
+                phuDe: tk.tierTag,
+                laTheXanhDam: false,
+                mauNhan: UIColor(red: 0.031, green: 0.569, blue: 0.698, alpha: 1),
+                mauChuGiaTri: UIColor(red: 0.055, green: 0.455, blue: 0.565, alpha: 1),
+                mauNen: UIColor(red: 0.925, green: 0.996, blue: 1.000, alpha: 1),
+                mauVien: UIColor(red: 0.647, green: 0.953, blue: 0.988, alpha: 1)
             )
+        }()
 
-            let nganGC = UIStackView(arrangedSubviews: [lbHeaderGC, theGioST])
-            nganGC.axis = .vertical
-            nganGC.spacing = 6
-            nganGC.translatesAutoresizingMaskIntoConstraints = false
-            khungGioCong.addSubview(nganGC)
-            NSLayoutConstraint.activate([
-                nganGC.topAnchor.constraint(equalTo: khungGioCong.topAnchor, constant: 8),
-                nganGC.bottomAnchor.constraint(equalTo: khungGioCong.bottomAnchor, constant: -8),
-                nganGC.leadingAnchor.constraint(equalTo: khungGioCong.leadingAnchor, constant: 8),
-                nganGC.trailingAnchor.constraint(equalTo: khungGioCong.trailingAnchor, constant: -8)
-            ])
-            nganChinh.addArrangedSubview(khungGioCong)
+        for pair in [[theDT, theSK], [theMon, theBill], [theTiTrong, theGioHoacHang]] {
+            let hang = UIStackView(arrangedSubviews: pair)
+            hang.axis = .horizontal
+            hang.spacing = 8
+            hang.distribution = .fillEqually
+            hang.heightAnchor.constraint(equalToConstant: 92).isActive = true
+            nganChinh.addArrangedSubview(hang)
         }
 
         // 3. Bảng tiến độ từng môn thi đua cá nhân (Header vàng ĐMX + thanh tiến độ nền màu)
@@ -523,15 +529,17 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         phuDe: String,
         laTheXanhDam: Bool,
         mauNhan: UIColor,
-        mauChuGiaTri: UIColor
+        mauChuGiaTri: UIColor,
+        mauNen: UIColor? = nil,
+        mauVien: UIColor? = nil
     ) -> UIView {
         let card: UIView = laTheXanhDam ? KhungTheXanhLaDMX() : UIView()
         if !laTheXanhDam {
-            card.backgroundColor = BangMauBCTD.nenThe
+            card.backgroundColor = mauNen ?? BangMauBCTD.nenThe
         }
         card.layer.cornerRadius = 11
         card.layer.borderWidth = 1
-        card.layer.borderColor = (laTheXanhDam ? mauNhan : BangMauBCTD.vienThe).cgColor
+        card.layer.borderColor = (laTheXanhDam ? mauNhan : (mauVien ?? BangMauBCTD.vienThe)).cgColor
         card.clipsToBounds = true
 
         if !laTheXanhDam {
@@ -818,14 +826,14 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         let PAD: CGFloat = 18
         let CW: CGFloat = W - PAD * 2
         let bannerH: CGFloat = 104
-        let kpiH: CGFloat = 106
-        let ssRowH: CGFloat = 68
-        let ssBlockH: CGFloat = ssRowH * 2 + 10
-        let gioCongH: CGFloat = coGioCong ? 96 : 0
+        let kGap: CGFloat = 10
+        let kW: CGFloat = (CW - kGap * 2) / 3.0
+        let kH: CGFloat = 110
+        let cardsBlockH: CGFloat = kH * 2 + kGap
         let tblHeadH: CGFloat = 44
         let rowH: CGFloat = 56
         let bodyH: CGFloat = CGFloat(max(1, subjects.count)) * rowH
-        let H: CGFloat = bannerH + 14 + kpiH + 12 + ssBlockH + (coGioCong ? (12 + gioCongH) : 0) + 14 + tblHeadH + bodyH + 46
+        let H: CGFloat = bannerH + 14 + cardsBlockH + 14 + tblHeadH + bodyH + 46
 
         let khung = UIView(frame: CGRect(x: 0, y: 0, width: W, height: H))
         khung.backgroundColor = UIColor(red: 0.957, green: 0.965, blue: 0.976, alpha: 1) // #F4F6F9
@@ -866,16 +874,34 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
         banner.addSubview(lbSub)
         khung.addSubview(banner)
 
-        // 2. 2 thẻ KPI tổng quan (Điểm sức khỏe & Môn thi đua đạt — không trùng với 4 thẻ so sánh TB bên dưới)
+        // 2. 6 thẻ KPI đồng kích thước (lưới 3x2, mỗi ô có màu nền riêng, gộp Doanh thu QĐ & Target chung 1 ô)
         var y = bannerH + 14
-        let kGap: CGFloat = 10
-        let kW: CGFloat = (CW - kGap) / 2.0
 
         let mauSK: UIColor = tk.diemSK >= 95
             ? UIColor(red: 0.082, green: 0.502, blue: 0.239, alpha: 1)
             : (tk.diemSK >= 75
                 ? UIColor(red: 0.706, green: 0.325, blue: 0.035, alpha: 1)
                 : UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1))
+        let nenSK: UIColor = tk.diemSK >= 95
+            ? UIColor(red: 0.925, green: 0.992, blue: 0.961, alpha: 1)
+            : (tk.diemSK >= 75
+                ? UIColor(red: 1.000, green: 0.984, blue: 0.922, alpha: 1)
+                : UIColor(red: 0.996, green: 0.949, blue: 0.949, alpha: 1))
+        let vienSK: UIColor = tk.diemSK >= 95
+            ? UIColor(red: 0.525, green: 0.937, blue: 0.675, alpha: 1)
+            : (tk.diemSK >= 75
+                ? UIColor(red: 0.992, green: 0.902, blue: 0.541, alpha: 1)
+                : UIColor(red: 0.996, green: 0.792, blue: 0.792, alpha: 1))
+
+        let ptTargetStr = tk.ptHTDT.map { String(format: "%.1f%%", $0).replacingOccurrences(of: ".", with: ",") } ?? "--"
+        let dtCaoHonTB = tongHop.doanhThuQD >= tk.tbDTQD - 0.01
+        let subDT: String = tk.targetMoiNV > 0.0001
+            ? "MT \(tk.targetMoiNV.chuoiSoMotLeVN) tr · \(dtCaoHonTB ? "↑" : "↓") TB \(tk.tbDTQD.chuoiSoMotLeVN) tr"
+            : "\(dtCaoHonTB ? "↑" : "↓") TB \(tk.tbDTQD.chuoiSoMotLeVN) tr"
+
+        let billCaoHonTB = tongHop.soLuongDon >= tk.tbSoBill - 0.01
+        let ttCaoHonTB = tongHop.phanTramTiTrong >= tk.tbTiTrong - 0.01
+        let gioCaoHonTB = tongHop.gioCongTaiST >= tk.tbGioST - 0.01
 
         struct KPIItem {
             let label: String
@@ -884,15 +910,29 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
             let solidGreen: Bool
             let accent: UIColor
             let valColor: UIColor
+            let bgColor: UIColor
+            let borderColor: UIColor
         }
         let kpis: [KPIItem] = [
+            KPIItem(
+                label: cheDo == .realtime ? "💰 DT QĐ REALTIME" : "💰 DT QĐ & TARGET",
+                val: tk.targetMoiNV > 0.0001 ? "\(tongHop.doanhThuQD.chuoiSoMotLeVN) tr · \(ptTargetStr)" : "\(tongHop.doanhThuQD.chuoiSoMotLeVN) tr",
+                sub: subDT,
+                solidGreen: true,
+                accent: UIColor(red: 0.086, green: 0.639, blue: 0.290, alpha: 1),
+                valColor: .white,
+                bgColor: UIColor(red: 0.086, green: 0.639, blue: 0.290, alpha: 1),
+                borderColor: UIColor(red: 0.086, green: 0.639, blue: 0.290, alpha: 1)
+            ),
             KPIItem(
                 label: "💚 ĐIỂM SỨC KHỎE",
                 val: fmtPhanTram(tk.diemSK),
                 sub: "Mức: \(tk.mucSK)",
                 solidGreen: false,
                 accent: mauSK,
-                valColor: mauSK
+                valColor: mauSK,
+                bgColor: nenSK,
+                borderColor: vienSK
             ),
             KPIItem(
                 label: "🏆 MÔN THI ĐUA ĐẠT",
@@ -900,16 +940,64 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
                 sub: "TB % HT môn: \(fmtPhanTram(tongHop.phanTramHTTB))",
                 solidGreen: false,
                 accent: UIColor(red: 0.145, green: 0.388, blue: 0.922, alpha: 1),
-                valColor: UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: 1)
-            )
+                valColor: UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: 1),
+                bgColor: UIColor(red: 0.937, green: 0.965, blue: 1.000, alpha: 1),
+                borderColor: UIColor(red: 0.749, green: 0.859, blue: 0.996, alpha: 1)
+            ),
+            KPIItem(
+                label: "🧾 SỐ LƯỢT BILL",
+                val: tongHop.soLuongDon.chuoiSoNguyenVN,
+                sub: "\(billCaoHonTB ? "↑" : "↓") TB \(tk.tbSoBill.chuoiSoNguyenVN) bill",
+                solidGreen: false,
+                accent: UIColor(red: 0.918, green: 0.345, blue: 0.047, alpha: 1),
+                valColor: UIColor(red: 0.604, green: 0.204, blue: 0.071, alpha: 1),
+                bgColor: UIColor(red: 1.000, green: 0.969, blue: 0.929, alpha: 1),
+                borderColor: UIColor(red: 0.996, green: 0.843, blue: 0.667, alpha: 1)
+            ),
+            KPIItem(
+                label: "📊 % TỈ TRỌNG / QĐ",
+                val: String(format: "%.1f%%", tongHop.phanTramTiTrong).replacingOccurrences(of: ".", with: ","),
+                sub: "\(ttCaoHonTB ? "↑" : "↓") TB \(String(format: "%.1f%%", tk.tbTiTrong).replacingOccurrences(of: ".", with: ","))",
+                solidGreen: false,
+                accent: UIColor(red: 0.486, green: 0.227, blue: 0.929, alpha: 1),
+                valColor: UIColor(red: 0.357, green: 0.129, blue: 0.714, alpha: 1),
+                bgColor: UIColor(red: 0.961, green: 0.953, blue: 1.000, alpha: 1),
+                borderColor: UIColor(red: 0.867, green: 0.839, blue: 0.996, alpha: 1)
+            ),
+            coGioCong
+                ? KPIItem(
+                    label: "⏱️ GIỜ CÔNG TẠI ST",
+                    val: "\(tongHop.gioCongTaiST.chuoiSoMotLeVN) giờ",
+                    sub: tongHop.gioCongHoTro > 0.001
+                        ? "\(gioCaoHonTB ? "↑" : "↓") TB \(tk.tbGioST.chuoiSoMotLeVN)h · HT +\(tongHop.gioCongHoTro.chuoiSoMotLeVN)h"
+                        : "\(gioCaoHonTB ? "↑" : "↓") TB \(tk.tbGioST.chuoiSoMotLeVN)h",
+                    solidGreen: false,
+                    accent: UIColor(red: 0.031, green: 0.569, blue: 0.698, alpha: 1),
+                    valColor: UIColor(red: 0.055, green: 0.455, blue: 0.565, alpha: 1),
+                    bgColor: UIColor(red: 0.925, green: 0.996, blue: 1.000, alpha: 1),
+                    borderColor: UIColor(red: 0.647, green: 0.953, blue: 0.988, alpha: 1)
+                )
+                : KPIItem(
+                    label: "🏅 XẾP HẠNG SIÊU THỊ",
+                    val: "#\(tk.hangNV)/\(tk.tongNV)",
+                    sub: tk.tierTag,
+                    solidGreen: false,
+                    accent: UIColor(red: 0.031, green: 0.569, blue: 0.698, alpha: 1),
+                    valColor: UIColor(red: 0.055, green: 0.455, blue: 0.565, alpha: 1),
+                    bgColor: UIColor(red: 0.925, green: 0.996, blue: 1.000, alpha: 1),
+                    borderColor: UIColor(red: 0.647, green: 0.953, blue: 0.988, alpha: 1)
+                )
         ]
 
         for (idx, item) in kpis.enumerated() {
-            let x = PAD + CGFloat(idx) * (kW + kGap)
-            let card = UIView(frame: CGRect(x: x, y: y, width: kW, height: kpiH))
+            let col = idx % 3
+            let row = idx / 3
+            let x = PAD + CGFloat(col) * (kW + kGap)
+            let cy = y + CGFloat(row) * (kH + kGap)
+            let card = UIView(frame: CGRect(x: x, y: cy, width: kW, height: kH))
             card.layer.cornerRadius = 11
-            card.layer.borderWidth = 1
-            card.layer.borderColor = (item.solidGreen ? item.accent : UIColor(red: 0.85, green: 0.89, blue: 0.94, alpha: 1)).cgColor
+            card.layer.borderWidth = 1.2
+            card.layer.borderColor = item.borderColor.cgColor
             card.clipsToBounds = true
             if item.solidGreen {
                 let g = CAGradientLayer()
@@ -922,161 +1010,41 @@ final class BangThongSoSucKhoeNhanVienView: UIView {
                 g.endPoint = CGPoint(x: 0.5, y: 1)
                 card.layer.addSublayer(g)
             } else {
-                card.backgroundColor = .white
-                let bar = UIView(frame: CGRect(x: 0, y: 0, width: 4, height: kpiH))
+                card.backgroundColor = item.bgColor
+                let bar = UIView(frame: CGRect(x: 0, y: 0, width: 4.5, height: kH))
                 bar.backgroundColor = item.accent
                 card.addSubview(bar)
             }
 
-            let lbL = UILabel(frame: CGRect(x: 8, y: 10, width: kW - 16, height: 17))
+            let lbL = UILabel(frame: CGRect(x: 10, y: 11, width: kW - 20, height: 18))
             lbL.text = item.label
             lbL.font = .systemFont(ofSize: 12.0, weight: .heavy)
-            lbL.textColor = item.solidGreen ? UIColor.white.withAlphaComponent(0.92) : UIColor(red: 0.392, green: 0.455, blue: 0.545, alpha: 1)
+            lbL.textColor = item.solidGreen ? UIColor.white.withAlphaComponent(0.94) : UIColor(red: 0.30, green: 0.36, blue: 0.46, alpha: 1)
             lbL.textAlignment = .center
             card.addSubview(lbL)
 
-            let lbV = UILabel(frame: CGRect(x: 8, y: 31, width: kW - 16, height: 38))
+            let lbV = UILabel(frame: CGRect(x: 10, y: 34, width: kW - 20, height: 38))
             lbV.text = item.val
-            lbV.font = .monospacedDigitSystemFont(ofSize: 30, weight: .heavy)
+            lbV.font = .monospacedDigitSystemFont(ofSize: 28, weight: .heavy)
             lbV.textColor = item.valColor
             lbV.textAlignment = .center
             lbV.adjustsFontSizeToFitWidth = true
-            lbV.minimumScaleFactor = 0.72
+            lbV.minimumScaleFactor = 0.68
             card.addSubview(lbV)
 
-            let lbS = UILabel(frame: CGRect(x: 8, y: 76, width: kW - 16, height: 18))
+            let lbS = UILabel(frame: CGRect(x: 10, y: 78, width: kW - 20, height: 20))
             lbS.text = item.sub
-            lbS.font = .systemFont(ofSize: 12.0, weight: .semibold)
-            lbS.textColor = item.solidGreen ? UIColor.white.withAlphaComponent(0.90) : UIColor(red: 0.392, green: 0.455, blue: 0.545, alpha: 1)
+            lbS.font = .systemFont(ofSize: 12.0, weight: .bold)
+            lbS.textColor = item.solidGreen ? UIColor.white.withAlphaComponent(0.94) : UIColor(red: 0.35, green: 0.42, blue: 0.52, alpha: 1)
             lbS.textAlignment = .center
             lbS.adjustsFontSizeToFitWidth = true
-            lbS.minimumScaleFactor = 0.78
+            lbS.minimumScaleFactor = 0.72
             card.addSubview(lbS)
 
             khung.addSubview(card)
         }
 
-        // 2.5 4 thẻ So sánh Trung bình (2x2) + Khối Giờ công tại ST
-        func veTheSoSanh(frame: CGRect, title: String, tag: String?, val: String, tb: String, ok: Bool) -> UIView {
-            let c = UIView(frame: frame)
-            c.backgroundColor = .white
-            c.layer.cornerRadius = 10
-            c.layer.borderWidth = 1
-            c.layer.borderColor = UIColor(red: 0.85, green: 0.89, blue: 0.94, alpha: 1).cgColor
-            c.clipsToBounds = true
-
-            let mau = ok ? UIColor(red: 0.086, green: 0.639, blue: 0.290, alpha: 1) : UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1)
-            let bar = UIView(frame: CGRect(x: 0, y: 0, width: 4, height: frame.height))
-            bar.backgroundColor = mau
-            c.addSubview(bar)
-
-            let lbT = UILabel(frame: CGRect(x: 14, y: 8, width: frame.width - 140, height: 18))
-            lbT.text = title
-            lbT.font = .systemFont(ofSize: 12.0, weight: .bold)
-            lbT.textColor = UIColor(red: 0.278, green: 0.333, blue: 0.412, alpha: 1)
-            c.addSubview(lbT)
-
-            if let tag, !tag.isEmpty {
-                let lbTag = UILabel(frame: CGRect(x: frame.width - 134, y: 7, width: 122, height: 19))
-                lbTag.text = " \(tag) "
-                lbTag.font = .systemFont(ofSize: 11.0, weight: .semibold)
-                lbTag.textColor = UIColor(red: 0.278, green: 0.333, blue: 0.412, alpha: 1)
-                lbTag.backgroundColor = UIColor(red: 0.945, green: 0.961, blue: 0.980, alpha: 1)
-                lbTag.textAlignment = .center
-                lbTag.layer.cornerRadius = 5
-                lbTag.clipsToBounds = true
-                c.addSubview(lbTag)
-            }
-
-            let pillW: CGFloat = 138
-            let pill = UILabel(frame: CGRect(x: 14, y: 34, width: pillW, height: 24))
-            pill.text = "\(ok ? "↑" : "↓") \(tb)"
-            pill.font = .systemFont(ofSize: 12.0, weight: .heavy)
-            pill.textAlignment = .center
-            pill.layer.cornerRadius = 6
-            pill.clipsToBounds = true
-            pill.backgroundColor = ok
-                ? UIColor(red: 0.863, green: 0.988, blue: 0.906, alpha: 1)
-                : UIColor(red: 0.996, green: 0.886, blue: 0.886, alpha: 1)
-            pill.textColor = ok
-                ? UIColor(red: 0.082, green: 0.502, blue: 0.239, alpha: 1)
-                : UIColor(red: 0.780, green: 0.141, blue: 0.141, alpha: 1)
-            c.addSubview(pill)
-
-            let lbV = UILabel(frame: CGRect(x: pill.frame.maxX + 8, y: 30, width: frame.width - pill.frame.maxX - 22, height: 30))
-            lbV.text = val
-            lbV.font = .monospacedDigitSystemFont(ofSize: 22.0, weight: .heavy)
-            lbV.textColor = UIColor(red: 0.059, green: 0.090, blue: 0.165, alpha: 1)
-            lbV.textAlignment = .right
-            lbV.adjustsFontSizeToFitWidth = true
-            lbV.minimumScaleFactor = 0.75
-            c.addSubview(lbV)
-            return c
-        }
-
-        y += kpiH + 12
-        let ssW = (CW - 10) / 2.0
-        let ptTargetVal = tk.ptHTDT ?? 0
-        khung.addSubview(veTheSoSanh(
-            frame: CGRect(x: PAD, y: y, width: ssW, height: ssRowH),
-            title: "DOANH THU QĐ",
-            tag: nil,
-            val: "\(tongHop.doanhThuQD.chuoiSoMotLeVN) tr",
-            tb: "TB \(tk.tbDTQD.chuoiSoMotLeVN) tr",
-            ok: tongHop.doanhThuQD >= tk.tbDTQD - 0.01
-        ))
-        khung.addSubview(veTheSoSanh(
-            frame: CGRect(x: PAD + ssW + 10, y: y, width: ssW, height: ssRowH),
-            title: "% TARGET",
-            tag: tk.targetMoiNV > 0.0001 ? "MT \(tk.targetMoiNV.chuoiSoMotLeVN) tr" : nil,
-            val: tk.ptHTDT != nil ? String(format: "%.1f%%", ptTargetVal).replacingOccurrences(of: ".", with: ",") : "--",
-            tb: tk.targetMoiNV > 0.0001 ? "TB \(String(format: "%.1f%%", tk.tbPTTarget).replacingOccurrences(of: ".", with: ","))" : "TB --",
-            ok: ptTargetVal >= tk.tbPTTarget - 0.01
-        ))
-        khung.addSubview(veTheSoSanh(
-            frame: CGRect(x: PAD, y: y + ssRowH + 10, width: ssW, height: ssRowH),
-            title: "SỐ LƯỢT BILL",
-            tag: nil,
-            val: tongHop.soLuongDon.chuoiSoNguyenVN,
-            tb: "TB \(tk.tbSoBill.chuoiSoNguyenVN)",
-            ok: tongHop.soLuongDon >= tk.tbSoBill - 0.01
-        ))
-        khung.addSubview(veTheSoSanh(
-            frame: CGRect(x: PAD + ssW + 10, y: y + ssRowH + 10, width: ssW, height: ssRowH),
-            title: "% TỈ TRỌNG / QĐ",
-            tag: nil,
-            val: String(format: "%.1f%%", tongHop.phanTramTiTrong).replacingOccurrences(of: ".", with: ","),
-            tb: "TB \(String(format: "%.1f%%", tk.tbTiTrong).replacingOccurrences(of: ".", with: ","))",
-            ok: tongHop.phanTramTiTrong >= tk.tbTiTrong - 0.01
-        ))
-        y += ssBlockH
-
-        if coGioCong {
-            y += 12
-            let khungGC = UIView(frame: CGRect(x: PAD, y: y, width: CW, height: gioCongH))
-            khungGC.backgroundColor = UIColor(red: 0.965, green: 0.976, blue: 0.996, alpha: 1)
-            khungGC.layer.cornerRadius = 11
-            khungGC.layer.borderWidth = 1
-            khungGC.layer.borderColor = UIColor(red: 0.85, green: 0.89, blue: 0.94, alpha: 1).cgColor
-
-            let tongGio = tongHop.gioCongTaiST + tongHop.gioCongHoTro
-            let lbHGC = UILabel(frame: CGRect(x: 12, y: 6, width: CW - 24, height: 18))
-            lbHGC.text = "⏱️ GIỜ CÔNG (LŨY KẾ)   ·   Tổng: \(tongGio.chuoiSoMotLeVN) giờ"
-            lbHGC.font = .systemFont(ofSize: 12.5, weight: .heavy)
-            lbHGC.textColor = UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: 1)
-            khungGC.addSubview(lbHGC)
-
-            khungGC.addSubview(veTheSoSanh(
-                frame: CGRect(x: 10, y: 26, width: CW - 20, height: 62),
-                title: "GIỜ CÔNG TẠI ST",
-                tag: tongHop.gioCongHoTro > 0.001 ? "Hỗ trợ: +\(tongHop.gioCongHoTro.chuoiSoMotLeVN)h" : nil,
-                val: "\(tongHop.gioCongTaiST.chuoiSoMotLeVN) giờ",
-                tb: "TB \(tk.tbGioST.chuoiSoMotLeVN)h",
-                ok: tongHop.gioCongTaiST >= tk.tbGioST - 0.01
-            ))
-            khung.addSubview(khungGC)
-            y += gioCongH
-        }
+        y += cardsBlockH
 
         // 3. Bảng tiến độ từng môn thi đua cá nhân (Header vàng #FFD914)
         y += 14

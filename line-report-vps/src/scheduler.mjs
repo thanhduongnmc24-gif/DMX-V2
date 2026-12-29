@@ -407,7 +407,7 @@ async function loadStoreDataset(userId, sieuThiId) {
   return dataset;
 }
 
-const RENDERER_VERSION = "v20";
+const RENDERER_VERSION = "v21";
 const R2_UPLOAD_CONCURRENCY = 4;
 
 function buildDatasetFingerprint(dataset) {

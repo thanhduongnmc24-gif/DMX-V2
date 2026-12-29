@@ -962,13 +962,11 @@ test("renderSingleEmployeeHealth (sk_<maNV>) mirrors compact iOS app detail layo
   assert.ok(sk?.svg);
   assert.match(sk.svg, /HỒ SƠ SỨC KHỎE: NGUYỄN THỊ THU THẢO/);
   assert.match(sk.svg, /MSNV: 65255/);
+  assert.match(sk.svg, /DT QĐ &amp; TARGET/);
   assert.match(sk.svg, /ĐIỂM SỨC KHỎE/);
   assert.match(sk.svg, /MÔN THI ĐUA ĐẠT/);
-  assert.match(sk.svg, /DOANH THU QĐ/);
-  assert.match(sk.svg, /% TARGET/);
   assert.match(sk.svg, /SỐ LƯỢT BILL/);
   assert.match(sk.svg, /% TỈ TRỌNG \/ QĐ/);
-  assert.match(sk.svg, /GIỜ CÔNG \(LŨY KẾ\)/);
   assert.match(sk.svg, /GIỜ CÔNG TẠI ST/);
   assert.match(sk.svg, /Môn thi đua cá nhân/);
   assert.match(sk.svg, /Thực hiện \/ Target NV/);

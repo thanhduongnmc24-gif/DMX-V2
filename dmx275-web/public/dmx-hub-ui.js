@@ -4301,81 +4301,96 @@
       : 0;
     const showGioCong = !hubState.realtime && (C.num(nv.gioCongTaiST) > 0 || tbGioST > 0);
 
-    const renderTbCard = ({ title, rightTag = '', valStr, tbStr, isUp }) => {
-      const accent = isUp ? '#16A34A' : '#DC2626';
-      const pillBg = isUp ? '#DCFCE7' : '#FEE2E2';
-      const pillFg = isUp ? '#15803D' : '#DC2626';
-      const arrow = isUp ? '↑' : '↓';
-      return `
-        <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-left:4px solid ${accent};border-radius:11px;padding:9px 10px;min-width:0">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:4px">
-            <span style="font-size:10.5px;font-weight:800;color:#64748B;letter-spacing:0.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(title)}</span>
-            ${rightTag ? `<span style="font-size:10px;font-weight:700;color:#94A3B8;white-space:nowrap;flex-shrink:0">${esc(rightTag)}</span>` : ''}
-          </div>
-          <div style="display:flex;align-items:baseline;justify-content:space-between;gap:6px;margin-top:7px;flex-wrap:wrap">
-            <span style="display:inline-block;padding:2.5px 6px;border-radius:6px;background:${pillBg};color:${pillFg};font-size:10.5px;font-weight:800;white-space:nowrap">${arrow} TB ${esc(tbStr)}</span>
-            <span style="font-size:19px;font-weight:900;color:#0F172A;white-space:nowrap;line-height:1.1">${esc(valStr)}</span>
-          </div>
-        </div>
-      `;
-    };
-
     const ptTargetVal = nv.phanTramHTDT !== null && nv.phanTramHTDT !== undefined ? C.num(nv.phanTramHTDT) : null;
-    const tbCardsHtml = `
-      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:12px">
-        ${renderTbCard({
-          title: 'DOANH THU QĐ',
-          valStr: `${C.fmtNum(nv.dtQD)} tr`,
-          tbStr: `${C.fmtNum(tbDTQD)} tr`,
-          isUp: C.num(nv.dtQD) >= tbDTQD,
-        })}
-        ${renderTbCard({
-          title: '% TARGET',
-          rightTag: rk.targetMoiNV > 0 ? `MT ${C.fmtNum(rk.targetMoiNV)} tr` : '',
-          valStr: ptTargetVal !== null ? C.fmtPct(ptTargetVal) : '--',
-          tbStr: C.fmtPct(tbPTTarget),
-          isUp: (ptTargetVal ?? 0) >= tbPTTarget,
-        })}
-        ${renderTbCard({
-          title: 'SỐ LƯỢT BILL',
-          valStr: C.fmtNum(nv.soLuong, 0),
-          tbStr: C.fmtNum(tbSoBill, 0),
-          isUp: C.num(nv.soLuong) >= tbSoBill,
-        })}
-        ${renderTbCard({
-          title: '% TỈ TRỌNG / QĐ',
-          valStr: C.fmtPct(nv.phanTramTiTrong),
-          tbStr: C.fmtPct(tbTiTrong),
-          isUp: C.num(nv.phanTramTiTrong) >= tbTiTrong,
-        })}
+    const ptTargetStr = ptTargetVal !== null ? C.fmtPct(ptTargetVal) : '--';
+    const dtUp = C.num(nv.dtQD) >= tbDTQD;
+    const billUp = C.num(nv.soLuong) >= tbSoBill;
+    const ttUp = C.num(nv.phanTramTiTrong) >= tbTiTrong;
+    const gioUp = C.num(nv.gioCongTaiST) >= tbGioST;
+    const skBg = nv.diemSucKhoe >= 95 ? '#ECFDF5' : nv.diemSucKhoe >= 75 ? '#FFFBEB' : '#FEF2F2';
+    const skBorder = nv.diemSucKhoe >= 95 ? '#86EFAC' : nv.diemSucKhoe >= 75 ? '#FDE68A' : '#FECACA';
+
+    const renderUniformCard = ({ title, mainVal, subVal, bg, border, accent, valColor, solidGreen = false }) => `
+      <div style="background:${solidGreen ? 'linear-gradient(180deg,#16A34A,#0F683B)' : bg};border:1.2px solid ${border};${solidGreen ? '' : `border-left:4px solid ${accent};`}border-radius:11px;padding:10px 8px;text-align:center;min-width:0;display:flex;flex-direction:column;justify-content:center;min-height:92px">
+        <div style="font-size:10.5px;font-weight:800;color:${solidGreen ? 'rgba(255,255,255,0.94)' : '#475569'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(title)}</div>
+        <div style="font-size:23px;font-weight:900;margin:4px 0;line-height:1.12;color:${solidGreen ? '#FFFFFF' : valColor};white-space:nowrap">${esc(mainVal)}</div>
+        <div style="font-size:10.5px;font-weight:700;color:${solidGreen ? 'rgba(255,255,255,0.92)' : '#475569'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(subVal)}</div>
       </div>
-      ${
-        showGioCong
-          ? `
-        <div style="margin-bottom:12px">
-          <div style="font-size:11.5px;font-weight:800;color:#1E293B;letter-spacing:0.3px;margin:0 0 6px 2px">⏱️ GIỜ CÔNG (LŨY KẾ)</div>
-          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px">
-            ${renderTbCard({
-              title: 'GIỜ CÔNG TẠI ST',
-              valStr: `${C.fmtNum(nv.gioCongTaiST, 1)} giờ`,
-              tbStr: `${C.fmtNum(tbGioST, 1)}h`,
-              isUp: C.num(nv.gioCongTaiST) >= tbGioST,
-            })}
-            ${
-              C.num(nv.gioCongHoTro) > 0
-                ? renderTbCard({
-                    title: 'GIỜ CÔNG HỖ TRỢ',
-                    valStr: `${C.fmtNum(nv.gioCongHoTro, 1)} giờ`,
-                    tbStr: '0h',
-                    isUp: true,
-                  })
-                : '<div></div>'
-            }
-          </div>
-        </div>
-      `
-          : ''
-      }
+    `;
+
+    const sixCardsHtml = `
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:12px">
+        ${renderUniformCard({
+          title: hubState.realtime ? '💰 DT QĐ REALTIME' : '💰 DT QĐ & TARGET',
+          mainVal: rk.targetMoiNV > 0 ? `${C.fmtNum(nv.dtQD)} tr · ${ptTargetStr}` : `${C.fmtNum(nv.dtQD)} tr`,
+          subVal: rk.targetMoiNV > 0
+            ? `MT ${C.fmtNum(rk.targetMoiNV)} tr · ${dtUp ? '↑' : '↓'} TB ${C.fmtNum(tbDTQD)} tr`
+            : `${dtUp ? '↑' : '↓'} TB ${C.fmtNum(tbDTQD)} tr`,
+          solidGreen: true,
+          border: '#16A34A',
+          accent: '#16A34A',
+          valColor: '#FFFFFF',
+        })}
+        ${renderUniformCard({
+          title: '💚 ĐIỂM SỨC KHỎE',
+          mainVal: C.fmtPct(nv.diemSucKhoe),
+          subVal: `Mức: ${mucSK}`,
+          bg: skBg,
+          border: skBorder,
+          accent: skColor,
+          valColor: skColor,
+        })}
+        ${renderUniformCard({
+          title: '🏆 MÔN THI ĐUA ĐẠT',
+          mainVal: `${nv.soMonDat}/${nv.tongMonGiao}`,
+          subVal: `TB % HT môn: ${C.fmtPct(nv.phanTramHTTB)}`,
+          bg: '#EFF6FF',
+          border: '#BFDBFE',
+          accent: '#2563EB',
+          valColor: '#1D4ED8',
+        })}
+        ${renderUniformCard({
+          title: '🧾 SỐ LƯỢT BILL',
+          mainVal: C.fmtNum(nv.soLuong, 0),
+          subVal: `${billUp ? '↑' : '↓'} TB ${C.fmtNum(tbSoBill, 0)} bill`,
+          bg: '#FFF7ED',
+          border: '#FED7AA',
+          accent: '#EA580C',
+          valColor: '#9A3412',
+        })}
+        ${renderUniformCard({
+          title: '📊 % TỈ TRỌNG / QĐ',
+          mainVal: C.fmtPct(nv.phanTramTiTrong),
+          subVal: `${ttUp ? '↑' : '↓'} TB ${C.fmtPct(tbTiTrong)}`,
+          bg: '#F5F3FF',
+          border: '#DDD6FE',
+          accent: '#7C3AED',
+          valColor: '#5B21B6',
+        })}
+        ${
+          !hubState.realtime
+            ? renderUniformCard({
+                title: '⏱️ GIỜ CÔNG TẠI ST',
+                mainVal: `${C.fmtNum(nv.gioCongTaiST, 1)} giờ`,
+                subVal: C.num(nv.gioCongHoTro) > 0
+                  ? `${gioUp ? '↑' : '↓'} TB ${C.fmtNum(tbGioST, 1)}h · HT +${C.fmtNum(nv.gioCongHoTro, 1)}h`
+                  : `${gioUp ? '↑' : '↓'} TB ${C.fmtNum(tbGioST, 1)}h`,
+                bg: '#ECFEFF',
+                border: '#A5F3FC',
+                accent: '#0891B2',
+                valColor: '#0E7490',
+              })
+            : renderUniformCard({
+                title: '🏅 XẾP HẠNG SIÊU THỊ',
+                mainVal: `#${nv.hang}/${rk.totalStaff}`,
+                subVal: tierTag,
+                bg: '#ECFEFF',
+                border: '#A5F3FC',
+                accent: '#0891B2',
+                valColor: '#0E7490',
+              })
+        }
+      </div>
     `;
 
     modal.classList.remove('hidden');
@@ -4394,20 +4409,7 @@
           </div>
         </div>
         <div class="modal-body" style="background:#F4F6F9;padding:12px">
-          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:12px">
-            <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-left:4px solid ${skColor};border-radius:11px;padding:10px 8px;text-align:center;min-width:0">
-              <div style="font-size:10.5px;font-weight:800;color:#64748B">💚 ĐIỂM SỨC KHỎE</div>
-              <div style="font-size:26px;font-weight:900;margin:4px 0;line-height:1.12;color:${skColor}">${C.fmtPct(nv.diemSucKhoe)}</div>
-              <div style="font-size:11px;font-weight:600;color:#64748B">Mức: ${esc(mucSK)}</div>
-            </div>
-            <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-left:4px solid #2563EB;border-radius:11px;padding:10px 8px;text-align:center;min-width:0">
-              <div style="font-size:10.5px;font-weight:800;color:#64748B">🏆 MÔN THI ĐUA ĐẠT</div>
-              <div style="font-size:26px;font-weight:900;margin:4px 0;line-height:1.12;color:#1D4ED8">${nv.soMonDat}/${nv.tongMonGiao}</div>
-              <div style="font-size:11px;font-weight:600;color:#64748B">TB % HT môn: ${C.fmtPct(nv.phanTramHTTB)}</div>
-            </div>
-          </div>
-
-          ${tbCardsHtml}
+          ${sixCardsHtml}
 
           ${!isReadonly ? '<p class="muted hub-modal-hint" style="margin:0 0 8px;color:#475569;font-size:12px">Bấm vào dòng môn thi đua bất kỳ để nhập % đóng góp hoặc số thực hiện của nhân viên này (giống hệt trên App iOS).</p>' : ''}
           <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:12px;overflow:hidden">

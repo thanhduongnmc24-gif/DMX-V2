@@ -3332,15 +3332,14 @@
     const PAD = 18;
     const CW = W - PAD * 2;
     const bannerH = 112;
-    const kpiH = 114;
-    const tbCardH = 74;
-    const tbGap = 10;
-    const tbGridH = tbCardH * 2 + tbGap;
-    const gioSectionH = showGioCong ? 26 + tbCardH + 12 : 0;
+    const kGap = 10;
+    const kW = (CW - kGap * 2) / 3;
+    const kH = 110;
+    const cardsBlockH = kH * 2 + kGap;
     const tblHeadH = 46;
     const rowH = 56;
     const bodyH = Math.max(1, subjects.length) * rowH;
-    const H = bannerH + 14 + kpiH + 12 + tbGridH + 12 + gioSectionH + tblHeadH + bodyH + 44;
+    const H = bannerH + 14 + cardsBlockH + 14 + tblHeadH + bodyH + 44;
 
     const canvas = document.createElement('canvas');
     canvas.width = W * 2;
@@ -3360,161 +3359,139 @@
       subtitle: `MSNV: ${nv.maNV}   •   ${tierTag}   •   Chế độ: ${realtime ? 'Realtime' : 'Lũy kế'}   •   Xếp loại: ${mucSK}`,
     });
 
-    // 2 thẻ KPI tổng quan (Điểm sức khỏe & Môn thi đua đạt — không trùng với 4 thẻ so sánh TB bên dưới)
+    // 6 thẻ KPI đồng kích thước (lưới 3x2, mỗi ô có màu nền riêng, gộp Doanh thu QĐ & Target chung 1 ô)
     let y = bannerH + 14;
-    const kGap = 10;
-    const kW = (CW - kGap) / 2;
-    const kpiCards = [
+    const ptTargetVal = nv.phanTramHTDT !== null && nv.phanTramHTDT !== undefined ? num(nv.phanTramHTDT) : null;
+    const ptTargetStr = ptTargetVal !== null ? fmtPct(ptTargetVal) : '--';
+    const dtUp = num(nv.dtQD) >= tbDTQD;
+    const billUp = num(nv.soLuong) >= tbSoBill;
+    const ttUp = num(nv.phanTramTiTrong) >= tbTiTrong;
+    const gioUp = num(nv.gioCongTaiST) >= tbGioST;
+    const skColor = nv.diemSucKhoe >= 95 ? '#15803D' : nv.diemSucKhoe >= 75 ? '#B45309' : '#DC2626';
+    const skAccent = nv.diemSucKhoe >= 95 ? '#16A34A' : nv.diemSucKhoe >= 75 ? '#D97706' : '#DC2626';
+    const skBg = nv.diemSucKhoe >= 95 ? '#ECFDF5' : nv.diemSucKhoe >= 75 ? '#FFFBEB' : '#FEF2F2';
+    const skBorder = nv.diemSucKhoe >= 95 ? '#86EFAC' : nv.diemSucKhoe >= 75 ? '#FDE68A' : '#FECACA';
+
+    const drawColoredKpiCard = ({ x, cy, w, h, label, mainVal, subVal, bg, border, accent, valColor, solidGreen = false }) => {
+      ctx.save();
+      roundRect(ctx, x, cy, w, h, 11);
+      if (solidGreen) {
+        const g = ctx.createLinearGradient(x, cy, x, cy + h);
+        g.addColorStop(0, '#16A34A');
+        g.addColorStop(1, '#0F683B');
+        ctx.fillStyle = g;
+      } else {
+        ctx.fillStyle = bg;
+      }
+      ctx.fill();
+      ctx.clip();
+      if (!solidGreen) {
+        ctx.fillStyle = accent;
+        ctx.fillRect(x, cy, 4.5, h);
+      }
+      ctx.restore();
+
+      ctx.save();
+      roundRect(ctx, x, cy, w, h, 11);
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = solidGreen ? 'rgba(255,255,255,0.94)' : '#475569';
+      fitTextCentered(ctx, label, x + w / 2 + 2, cy + 24, w - 16, 12, '800', 10);
+
+      ctx.fillStyle = solidGreen ? '#FFFFFF' : valColor;
+      fitTextCentered(ctx, mainVal, x + w / 2 + 2, cy + 64, w - 16, 27, '900', 16);
+
+      ctx.fillStyle = solidGreen ? 'rgba(255,255,255,0.94)' : '#475569';
+      fitTextCentered(ctx, subVal, x + w / 2 + 2, cy + 92, w - 16, 12, '700', 9.5);
+    };
+
+    const sixCards = [
+      {
+        label: realtime ? '💰 DT QĐ REALTIME' : '💰 DT QĐ & TARGET',
+        mainVal: targetMoiNV > 0 ? `${fmtNum(nv.dtQD)} tr · ${ptTargetStr}` : `${fmtNum(nv.dtQD)} tr`,
+        subVal: targetMoiNV > 0
+          ? `MT ${fmtNum(targetMoiNV)} tr · ${dtUp ? '↑' : '↓'} TB ${fmtNum(tbDTQD)} tr`
+          : `${dtUp ? '↑' : '↓'} TB ${fmtNum(tbDTQD)} tr`,
+        solidGreen: true,
+        border: '#16A34A',
+        accent: '#16A34A',
+        valColor: '#FFFFFF',
+      },
       {
         label: '💚 ĐIỂM SỨC KHỎE',
         mainVal: fmtPct(nv.diemSucKhoe),
         subVal: `Mức: ${mucSK}`,
-        accentColor: nv.diemSucKhoe >= 95 ? '#16A34A' : nv.diemSucKhoe >= 75 ? '#D97706' : '#DC2626',
-        headerTint: nv.diemSucKhoe >= 95 ? '#E8F7EE' : nv.diemSucKhoe >= 75 ? '#FEF6E4' : '#FEE2E2',
-        mainColor: nv.diemSucKhoe >= 95 ? '#15803D' : nv.diemSucKhoe >= 75 ? '#B45309' : '#DC2626',
-        isRow1: true,
+        bg: skBg,
+        border: skBorder,
+        accent: skAccent,
+        valColor: skColor,
       },
       {
         label: '🏆 MÔN THI ĐUA ĐẠT',
         mainVal: `${nv.soMonDat}/${nv.tongMonGiao}`,
         subVal: `TB % HT môn: ${fmtPct(nv.phanTramHTTB)}`,
-        accentColor: '#2563EB',
-        headerTint: '#EFF6FF',
-        mainColor: '#1D4ED8',
-        isRow1: true,
+        bg: '#EFF6FF',
+        border: '#BFDBFE',
+        accent: '#2563EB',
+        valColor: '#1D4ED8',
       },
+      {
+        label: '🧾 SỐ LƯỢT BILL',
+        mainVal: fmtNum(nv.soLuong, 0),
+        subVal: `${billUp ? '↑' : '↓'} TB ${fmtNum(tbSoBill, 0)} bill`,
+        bg: '#FFF7ED',
+        border: '#FED7AA',
+        accent: '#EA580C',
+        valColor: '#9A3412',
+      },
+      {
+        label: '📊 % TỈ TRỌNG / QĐ',
+        mainVal: fmtPct(nv.phanTramTiTrong),
+        subVal: `${ttUp ? '↑' : '↓'} TB ${fmtPct(tbTiTrong)}`,
+        bg: '#F5F3FF',
+        border: '#DDD6FE',
+        accent: '#7C3AED',
+        valColor: '#5B21B6',
+      },
+      !realtime
+        ? {
+            label: '⏱️ GIỜ CÔNG TẠI ST',
+            mainVal: `${fmtNum(nv.gioCongTaiST, 1)} giờ`,
+            subVal: num(nv.gioCongHoTro) > 0
+              ? `${gioUp ? '↑' : '↓'} TB ${fmtNum(tbGioST, 1)}h · HT +${fmtNum(nv.gioCongHoTro, 1)}h`
+              : `${gioUp ? '↑' : '↓'} TB ${fmtNum(tbGioST, 1)}h`,
+            bg: '#ECFEFF',
+            border: '#A5F3FC',
+            accent: '#0891B2',
+            valColor: '#0E7490',
+          }
+        : {
+            label: '🏅 XẾP HẠNG SIÊU THỊ',
+            mainVal: `#${nv.hang}/${totalStaff}`,
+            subVal: tierTag,
+            bg: '#ECFEFF',
+            border: '#A5F3FC',
+            accent: '#0891B2',
+            valColor: '#0E7490',
+          },
     ];
-    kpiCards.forEach((c, idx) => {
-      drawAppMetricCardCanvas(ctx, { x: PAD + idx * (kW + kGap), y, w: kW, h: kpiH, ...c });
-    });
 
-    const drawTbCompareCard = ({ x, cy, w, h, title, rightTag = '', valStr, tbStr, isUp }) => {
-      const accent = isUp ? '#16A34A' : '#DC2626';
-      const pillBg = isUp ? '#DCFCE7' : '#FEE2E2';
-      const pillFg = isUp ? '#15803D' : '#DC2626';
-      const arrow = isUp ? '↑' : '↓';
-
-      ctx.save();
-      roundRect(ctx, x, cy, w, h, 11);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fill();
-      ctx.clip();
-      ctx.fillStyle = accent;
-      ctx.fillRect(x, cy, 4.5, h);
-      ctx.restore();
-
-      ctx.save();
-      roundRect(ctx, x, cy, w, h, 11);
-      ctx.strokeStyle = '#CBD5E1';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.fillStyle = '#64748B';
-      ctx.font = '800 11.5px system-ui, -apple-system, "Segoe UI", sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText(title, x + 14, cy + 23);
-
-      if (rightTag) {
-        ctx.fillStyle = '#94A3B8';
-        ctx.font = '700 11px system-ui, -apple-system, "Segoe UI", sans-serif';
-        ctx.textAlign = 'right';
-        ctx.fillText(rightTag, x + w - 12, cy + 23);
-        ctx.textAlign = 'left';
-      }
-
-      const pillText = `${arrow} TB ${tbStr}`;
-      ctx.font = '800 12px system-ui, -apple-system, "Segoe UI", sans-serif';
-      const pillW = Math.min(w * 0.52, Math.ceil(ctx.measureText(pillText).width) + 16);
-      ctx.save();
-      roundRect(ctx, x + 14, cy + h - 32, pillW, 22, 6);
-      ctx.fillStyle = pillBg;
-      ctx.fill();
-      ctx.restore();
-      ctx.fillStyle = pillFg;
-      ctx.fillText(pillText, x + 22, cy + h - 17);
-
-      ctx.fillStyle = '#0F172A';
-      ctx.font = '900 22px system-ui, -apple-system, "Segoe UI", sans-serif';
-      ctx.textAlign = 'right';
-      ctx.fillText(valStr, x + w - 14, cy + h - 15);
-      ctx.textAlign = 'left';
-    };
-
-    // 4 thẻ so sánh TB siêu thị (2x2)
-    y += kpiH + 12;
-    const tbW = (CW - tbGap) / 2;
-    const ptTargetVal = nv.phanTramHTDT !== null && nv.phanTramHTDT !== undefined ? num(nv.phanTramHTDT) : null;
-    const tbCards = [
-      {
-        title: 'DOANH THU QĐ',
-        valStr: `${fmtNum(nv.dtQD)} tr`,
-        tbStr: `${fmtNum(tbDTQD)} tr`,
-        isUp: num(nv.dtQD) >= tbDTQD,
-      },
-      {
-        title: '% TARGET',
-        rightTag: targetMoiNV > 0 ? `MT ${fmtNum(targetMoiNV)} tr` : '',
-        valStr: ptTargetVal !== null ? fmtPct(ptTargetVal) : '--',
-        tbStr: fmtPct(tbPTTarget),
-        isUp: (ptTargetVal ?? 0) >= tbPTTarget,
-      },
-      {
-        title: 'SỐ LƯỢT BILL',
-        valStr: fmtNum(nv.soLuong, 0),
-        tbStr: fmtNum(tbSoBill, 0),
-        isUp: num(nv.soLuong) >= tbSoBill,
-      },
-      {
-        title: '% TỈ TRỌNG / QĐ',
-        valStr: fmtPct(nv.phanTramTiTrong),
-        tbStr: fmtPct(tbTiTrong),
-        isUp: num(nv.phanTramTiTrong) >= tbTiTrong,
-      },
-    ];
-    tbCards.forEach((c, idx) => {
-      const col = idx % 2;
-      const row = Math.floor(idx / 2);
-      drawTbCompareCard({
-        x: PAD + col * (tbW + tbGap),
-        cy: y + row * (tbCardH + tbGap),
-        w: tbW,
-        h: tbCardH,
+    sixCards.forEach((c, idx) => {
+      const col = idx % 3;
+      const row = Math.floor(idx / 3);
+      drawColoredKpiCard({
+        x: PAD + col * (kW + kGap),
+        cy: y + row * (kH + kGap),
+        w: kW,
+        h: kH,
         ...c,
       });
     });
 
-    y += tbGridH + 12;
-
-    if (showGioCong) {
-      ctx.fillStyle = '#1E293B';
-      ctx.font = '800 12.5px system-ui, -apple-system, "Segoe UI", sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText('⏱️ GIỜ CÔNG (LŨY KẾ)', PAD + 2, y + 16);
-      drawTbCompareCard({
-        x: PAD,
-        cy: y + 26,
-        w: tbW,
-        h: tbCardH,
-        title: 'GIỜ CÔNG TẠI ST',
-        valStr: `${fmtNum(nv.gioCongTaiST, 1)} giờ`,
-        tbStr: `${fmtNum(tbGioST, 1)}h`,
-        isUp: num(nv.gioCongTaiST) >= tbGioST,
-      });
-      if (num(nv.gioCongHoTro) > 0) {
-        drawTbCompareCard({
-          x: PAD + tbW + tbGap,
-          cy: y + 26,
-          w: tbW,
-          h: tbCardH,
-          title: 'GIỜ CÔNG HỖ TRỢ',
-          valStr: `${fmtNum(nv.gioCongHoTro, 1)} giờ`,
-          tbStr: '0h',
-          isUp: true,
-        });
-      }
-      y += gioSectionH;
-    }
+    y += cardsBlockH + 14;
 
     // Bảng tiến độ từng môn thi đua cá nhân
     ctx.save();
