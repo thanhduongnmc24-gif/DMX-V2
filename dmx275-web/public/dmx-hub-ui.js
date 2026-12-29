@@ -1237,17 +1237,28 @@
             ${!isReadonly ? `<button type="button" class="app-pwa-icon-btn app-pwa-icon-danger" id="btn-hub-clear-data" title="Xóa dữ liệu">${ico('trash')}</button>` : ''}
           </div>
           ${
-            !isVtbView
-              ? hubState.activeTab === 'competition'
-                ? `
+            hubState.activeTab === 'competition'
+              ? `
             <div class="app-pwa-mode-bar is-comp-4tabs">
               <button type="button" class="app-pwa-mode-btn${hubState.compSubTab === 'store' && !hubState.realtime ? ' active' : ''}" data-hub-rt="0">${ico('chart')} Lũy kế</button>
               <button type="button" class="app-pwa-mode-btn${hubState.compSubTab === 'store' && hubState.realtime ? ' active' : ''}" data-hub-rt="1">${ico('zap')} Realtime</button>
               <button type="button" class="app-pwa-mode-btn${hubState.compSubTab === 'tracked' ? ' active' : ''}" data-comp-sub="tracked">${ico('target')} Theo dõi</button>
               <button type="button" class="app-pwa-mode-btn${hubState.compSubTab === 'chart' ? ' active' : ''}" data-comp-sub="chart">${ico('trend')} Biểu đồ</button>
             </div>
+            ${
+              !isReadonly
+                ? `
+              <div class="app-pwa-comp-extras">
+                ${hubState.canViewProvinceVtb ? `<button type="button" class="app-pwa-extra-btn${hubState.compSubTab === 'vtb' ? ' active' : ''}" data-comp-sub="vtb">${ico('medal')} Thi đua Tỉnh</button>` : ''}
+                <button type="button" class="app-pwa-extra-btn${hubState.compSubTab === 'inventory' ? ' active' : ''}" data-comp-sub="inventory">${ico('box')} Tồn kho</button>
+                ${hubState.compSubTab === 'store' ? `<button type="button" class="app-pwa-extra-btn" id="btn-hub-add-subject">${ico('plus')} Thêm môn</button>` : ''}
+                ${hubState.compSubTab === 'store' ? `<button type="button" class="app-pwa-extra-btn" id="btn-hub-filter-words">${ico('filter')} Lọc từ</button>` : ''}
+              </div>
+            `
+                : ''
+            }
           `
-                : `
+              : `
             <div class="app-pwa-mode-bar">
               <button type="button" class="app-pwa-mode-btn${!hubState.realtime ? ' active' : ''}" data-hub-rt="0">${ico('chart')} Lũy kế</button>
               <button type="button" class="app-pwa-mode-btn${hubState.realtime ? ' active' : ''}" data-hub-rt="1">${ico('zap')} Realtime</button>
@@ -1255,7 +1266,6 @@
               ${isAdmin && !isReadonly ? `<button type="button" class="app-pwa-mode-btn app-pwa-mode-add" id="btn-hub-add-store" title="Thêm siêu thị mới">+ ST</button>` : ''}
             </div>
           `
-              : ''
           }
         </div>
       `;
@@ -1747,7 +1757,8 @@
 
   function renderCompetitionTab(isPC, isReadonly) {
     const C = window.DMXHubCore;
-    const subNav = `
+    const subNav = isPC
+      ? `
       <div class="hub-pill-tabs">
         <button type="button" class="hub-pill-tab${hubState.compSubTab === 'store' ? ' active' : ''}" data-comp-sub="store">${ico('trophy')} Thi đua Ngành hàng</button>
         <button type="button" class="hub-pill-tab${hubState.compSubTab === 'tracked' ? ' active' : ''}" data-comp-sub="tracked">${ico('target')} Theo dõi môn</button>
@@ -1755,7 +1766,8 @@
         ${!isReadonly && hubState.canViewProvinceVtb ? `<button type="button" class="hub-pill-tab${hubState.compSubTab === 'vtb' ? ' active' : ''}" data-comp-sub="vtb">${ico('medal')} Thi đua Tỉnh (VTB)</button>` : ''}
         ${!isReadonly ? `<button type="button" class="hub-pill-tab${hubState.compSubTab === 'inventory' ? ' active' : ''}" data-comp-sub="inventory">${ico('box')} Lọc Tồn kho Excel</button>` : ''}
       </div>
-    `;
+    `
+      : '';
 
     if (hubState.compSubTab === 'tracked') {
       const dsDot = Array.isArray(hubState.caiDat?.danhSachDotThiDua) ? hubState.caiDat.danhSachDotThiDua : [];

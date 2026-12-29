@@ -9781,9 +9781,9 @@ select.app-pwa-select {
 
 .app-pwa-date,
 input[type='date'].app-pwa-date {
-  width: 118px;
-  min-width: 108px;
-  max-width: 128px;
+  width: 130px;
+  min-width: 120px;
+  max-width: 138px;
   flex-shrink: 0;
   height: 34px;
   padding: 0 6px;
@@ -9791,7 +9791,7 @@ input[type='date'].app-pwa-date {
   border: 1px solid var(--border, #cbd5e1);
   background: var(--surface, #ffffff);
   color: var(--title-color, #0f172a);
-  font-size: 0.72rem;
+  font-size: 0.71rem;
   font-weight: 700;
   white-space: nowrap;
   box-sizing: border-box;
@@ -9837,6 +9837,42 @@ input[type='date'].app-pwa-date {
   padding: 4px;
   border-radius: 14px;
   border: 1px solid #dbe4f0;
+}
+
+.app-pwa-comp-extras {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.app-pwa-extra-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: 9px;
+  border: 1px solid #dbe4f0;
+  background: var(--surface, #ffffff);
+  color: #0f2e66;
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-pwa-extra-btn.active {
+  background: #0f2e66;
+  border-color: #0f2e66;
+  color: #facc15;
+  box-shadow: 0 2px 6px rgba(15, 46, 102, 0.22);
 }
 
 .app-pwa-mode-btn {
@@ -10172,10 +10208,10 @@ html[data-shell='pc'] .hub-pc-kpi-banner .app-kpi-ms {
 .app-td-seg-btn {
   border: 0;
   border-radius: 8px;
-  padding: 7px 3px;
+  padding: 6px 2px;
   background: transparent;
   color: #1e293b;
-  font-size: 0.72rem;
+  font-size: 0.69rem;
   font-weight: 800;
   cursor: pointer;
   white-space: nowrap;
@@ -10193,14 +10229,14 @@ html[data-shell='pc'] .hub-pc-kpi-banner .app-kpi-ms {
 select.app-td-scope-sel {
   flex: 0 0 auto;
   width: auto !important;
-  max-width: 112px;
-  height: 36px;
-  padding: 0 8px;
+  max-width: 98px;
+  height: 34px;
+  padding: 0 6px;
   border-radius: 10px;
   border: 1px solid #cbd5e1;
   background: #f8fafc;
   color: #0f2e66;
-  font-size: 0.74rem;
+  font-size: 0.7rem;
   font-weight: 800;
   white-space: nowrap;
   box-sizing: border-box;
@@ -10252,9 +10288,9 @@ select.app-td-big-sel {
 
 .app-td-thead {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) minmax(78px, auto) 48px 54px;
+  grid-template-columns: 24px minmax(0, 1fr) minmax(78px, auto) 48px 54px;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   background: #ffd60a;
   color: #0f172a;
   font-size: 0.7rem;
@@ -10290,9 +10326,9 @@ select.app-td-big-sel {
 .app-td-row {
   position: relative;
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) minmax(78px, auto) 48px 54px;
+  grid-template-columns: 24px minmax(0, 1fr) minmax(78px, auto) 48px 54px;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   padding: 9px 5px;
   margin-top: 4px;
   border-radius: 8px;
