@@ -14016,7 +14016,19 @@ async function handleWebHubBridgeApi(request, env, url) {
         return jsonResponse({ ok: true, key, mime: imgCheck.mime, size: rawBytes.byteLength });
       }
       if (method === "GET") {
-        const key = String(url.searchParams.get("key") || "").trim();
+        let key = String(url.searchParams.get("key") || "").trim();
+        if (!key) {
+          const fbId = String(url.searchParams.get("id") || "").trim();
+          if (fbId) {
+            const db = getDb(env);
+            await ensureFeedbackTable(db);
+            const fbRow = await db
+              .prepare("SELECT anh_r2_key FROM dmx_gop_y WHERE id = ? LIMIT 1")
+              .bind(fbId)
+              .first();
+            key = String(fbRow?.anh_r2_key || "").trim();
+          }
+        }
         if (!/^feedback\/[a-zA-Z0-9._-]+\.(jpg|png|webp|gif)$/.test(key)) {
           return new Response("Invalid key", { status: 400 });
         }
@@ -14036,6 +14048,106 @@ async function handleWebHubBridgeApi(request, env, url) {
           return jsonResponse({ loi: "Key ảnh góp ý không hợp lệ." }, 400);
         }
         await env.R2_IMAGES.delete(key).catch(() => {});
+        return jsonResponse({ ok: true });
+      }
+    }
+
+    if (path === "/api/dmx/web-hub/feedback") {
+      const db = getDb(env);
+      await ensureFeedbackTable(db);
+      if (method === "GET") {
+        const { results } = await db
+          .prepare(
+            `SELECT id, nguon, tenant_id, username, display_name, role, sieu_thi_ten, noi_dung, anh_r2_key, anh_storage, anh_mime, anh_size_bytes, da_xem, ngay_tao
+             FROM dmx_gop_y
+             ORDER BY ngay_tao DESC
+             LIMIT 100`
+          )
+          .all();
+        const items = (results || []).map((r) => ({
+          id: String(r.id),
+          nguon: String(r.nguon || "app"),
+          tenant_id: String(r.tenant_id || ""),
+          username: String(r.username || ""),
+          display_name: String(r.display_name || r.username || ""),
+          role: String(r.role || ""),
+          sieu_thi_ten: String(r.sieu_thi_ten || ""),
+          noi_dung: String(r.noi_dung || ""),
+          anh_r2_key: String(r.anh_r2_key || ""),
+          anh_storage: String(r.anh_storage || ""),
+          has_image: Boolean(r.anh_r2_key),
+          anh_mime: String(r.anh_mime || ""),
+          anh_size_bytes: Number(r.anh_size_bytes || 0),
+          da_xem: Number(r.da_xem || 0) === 1,
+          ngay_tao: String(r.ngay_tao || ""),
+        }));
+        const unreadCount = items.filter((it) => !it.da_xem).length;
+        return jsonResponse({ ok: true, items, unread_count: unreadCount });
+      }
+      if (method === "POST") {
+        const body = await request.json().catch(() => ({}));
+        const id = String(body?.id || crypto.randomUUID()).trim().slice(0, 80);
+        const nguon = String(body?.nguon || "web").trim().slice(0, 20);
+        const tenantId = String(body?.tenant_id || "").trim().slice(0, 80);
+        const username = String(body?.username || "").trim().slice(0, 80);
+        const displayName = String(body?.display_name || username || "").trim().slice(0, 120);
+        const role = String(body?.role || "user").trim().slice(0, 32);
+        const sieuThiTen = String(body?.sieu_thi_ten || "").trim().slice(0, 120);
+        const noiDung = String(body?.noi_dung || "").trim().slice(0, 4000);
+        const anhR2Key = String(body?.anh_r2_key || "").trim().slice(0, 200);
+        const anhStorage = String(body?.anh_storage || "").trim().slice(0, 32);
+        const anhMime = String(body?.anh_mime || "").trim().slice(0, 64);
+        const anhSizeBytes = Number(body?.anh_size_bytes || 0) || 0;
+        const ngayTao = String(body?.ngay_tao || new Date().toISOString()).trim().slice(0, 40);
+        if (!noiDung && !anhR2Key) {
+          return jsonResponse({ loi: "Thiếu nội dung góp ý." }, 400);
+        }
+        await db
+          .prepare(
+            `INSERT OR REPLACE INTO dmx_gop_y (id, nguon, tenant_id, username, display_name, role, sieu_thi_ten, noi_dung, anh_r2_key, anh_storage, anh_mime, anh_size_bytes, da_xem, ngay_tao)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
+          )
+          .bind(
+            id,
+            nguon,
+            tenantId,
+            username,
+            displayName,
+            role,
+            sieuThiTen,
+            noiDung,
+            anhR2Key,
+            anhStorage,
+            anhMime,
+            anhSizeBytes,
+            ngayTao
+          )
+          .run();
+        return jsonResponse({ ok: true, id }, 201);
+      }
+      if (method === "PATCH") {
+        const body = await request.json().catch(() => ({}));
+        if (body?.mark_all_read) {
+          await db.prepare("UPDATE dmx_gop_y SET da_xem = 1 WHERE da_xem = 0").run();
+          return jsonResponse({ ok: true });
+        }
+        const id = String(body?.id || "").trim();
+        if (!id) return jsonResponse({ loi: "Thiếu mã góp ý." }, 400);
+        await db.prepare("UPDATE dmx_gop_y SET da_xem = 1 WHERE id = ?").bind(id).run();
+        return jsonResponse({ ok: true });
+      }
+      if (method === "DELETE") {
+        const body = await request.json().catch(() => ({}));
+        const id = String(url.searchParams.get("id") || body?.id || "").trim();
+        if (!id) return jsonResponse({ loi: "Thiếu mã góp ý cần xóa." }, 400);
+        const row = await db
+          .prepare("SELECT anh_r2_key FROM dmx_gop_y WHERE id = ? LIMIT 1")
+          .bind(id)
+          .first();
+        await db.prepare("DELETE FROM dmx_gop_y WHERE id = ?").bind(id).run();
+        if (row?.anh_r2_key && env.R2_IMAGES) {
+          await env.R2_IMAGES.delete(String(row.anh_r2_key)).catch(() => {});
+        }
         return jsonResponse({ ok: true });
       }
     }

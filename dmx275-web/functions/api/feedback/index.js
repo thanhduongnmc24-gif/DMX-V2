@@ -101,6 +101,24 @@ async function deleteFeedbackImageFromWorker(env, key) {
   } catch {}
 }
 
+async function callWorkerFeedbackBridge(env, method, { query = '', body = null } = {}) {
+  const { base, secret } = getWorkerBridgeConfig(env);
+  if (!base || !secret) return null;
+  try {
+    const headers = { 'X-DMX-Sync-Secret': secret };
+    const init = { method, headers };
+    if (body !== null && body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(body);
+    }
+    const res = await fetch(`${base}/api/dmx/web-hub/feedback${query}`, init);
+    if (!res.ok) return null;
+    return await res.json().catch(() => null);
+  } catch {
+    return null;
+  }
+}
+
 export async function onRequestPost(context) {
   const { request, env } = context;
   const auth = await requireAuth(request, env);
@@ -184,6 +202,10 @@ export async function onRequestPost(context) {
 
   const isoNow = new Date().toISOString();
   const tenantId = getUserTenantId(auth.user);
+  const username = String(auth.user.username || '');
+  const displayName = String(auth.user.display_name || auth.user.username || '');
+  const role = String(auth.user.role || 'user');
+
   await env.DB.prepare(
     `INSERT INTO dmx_gop_y (id, nguon, tenant_id, username, display_name, role, sieu_thi_ten, noi_dung, anh_r2_key, anh_storage, anh_mime, anh_size_bytes, da_xem, ngay_tao)
      VALUES (?, 'web', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
@@ -191,9 +213,9 @@ export async function onRequestPost(context) {
     .bind(
       id,
       tenantId,
-      String(auth.user.username || ''),
-      String(auth.user.display_name || auth.user.username || ''),
-      String(auth.user.role || 'user'),
+      username,
+      displayName,
+      role,
       sieuThiTen,
       noiDung,
       anhR2Key,
@@ -203,6 +225,25 @@ export async function onRequestPost(context) {
       isoNow
     )
     .run();
+
+  // Đồng bộ sang D1 của Worker để App iOS cũng nhận được góp ý gửi từ Web 275
+  await callWorkerFeedbackBridge(env, 'POST', {
+    body: {
+      id,
+      nguon: 'web',
+      tenant_id: tenantId,
+      username,
+      display_name: displayName,
+      role,
+      sieu_thi_ten: sieuThiTen,
+      noi_dung: noiDung,
+      anh_r2_key: anhR2Key,
+      anh_storage: anhStorage,
+      anh_mime: imageMime,
+      anh_size_bytes: anhSizeBytes,
+      ngay_tao: isoNow,
+    },
+  });
 
   return jsonResponse({ ok: true, id, has_image: Boolean(anhR2Key), ngay_tao: isoNow }, 201);
 }
@@ -218,29 +259,78 @@ export async function onRequestGet(context) {
   }
 
   await ensureFeedbackTable(env.DB);
-  const { results } = await env.DB.prepare(
-    `SELECT id, nguon, tenant_id, username, display_name, role, sieu_thi_ten, noi_dung, anh_r2_key, anh_storage, anh_mime, anh_size_bytes, da_xem, ngay_tao
-     FROM dmx_gop_y
-     ORDER BY ngay_tao DESC
-     LIMIT 100`
-  ).all();
+  const [localRes, workerRes] = await Promise.all([
+    env.DB.prepare(
+      `SELECT id, nguon, tenant_id, username, display_name, role, sieu_thi_ten, noi_dung, anh_r2_key, anh_storage, anh_mime, anh_size_bytes, da_xem, ngay_tao
+       FROM dmx_gop_y
+       ORDER BY ngay_tao DESC
+       LIMIT 100`
+    ).all(),
+    callWorkerFeedbackBridge(env, 'GET'),
+  ]);
 
-  const items = (results || []).map((r) => ({
-    id: String(r.id),
-    nguon: String(r.nguon || 'web'),
-    tenant_id: String(r.tenant_id || ''),
-    username: String(r.username || ''),
-    display_name: String(r.display_name || r.username || ''),
-    role: String(r.role || ''),
-    sieu_thi_ten: String(r.sieu_thi_ten || ''),
-    noi_dung: String(r.noi_dung || ''),
-    has_image: Boolean(r.anh_r2_key),
-    image_url: r.anh_r2_key ? `/api/feedback/image?id=${encodeURIComponent(String(r.id))}` : '',
-    anh_mime: String(r.anh_mime || ''),
-    anh_size_bytes: Number(r.anh_size_bytes || 0),
-    da_xem: Number(r.da_xem || 0) === 1,
-    ngay_tao: String(r.ngay_tao || ''),
-  }));
+  const byId = new Map();
+  const upsertItem = (it) => {
+    if (!it || !it.id) return;
+    const prev = byId.get(it.id);
+    if (!prev) {
+      byId.set(it.id, it);
+    } else {
+      byId.set(it.id, {
+        ...prev,
+        ...it,
+        da_xem: Boolean(prev.da_xem || it.da_xem),
+        has_image: Boolean(prev.has_image || it.has_image),
+        image_url: prev.image_url || it.image_url,
+      });
+    }
+  };
+
+  for (const r of localRes?.results || []) {
+    const id = String(r.id);
+    upsertItem({
+      id,
+      nguon: String(r.nguon || 'web'),
+      tenant_id: String(r.tenant_id || ''),
+      username: String(r.username || ''),
+      display_name: String(r.display_name || r.username || ''),
+      role: String(r.role || ''),
+      sieu_thi_ten: String(r.sieu_thi_ten || ''),
+      noi_dung: String(r.noi_dung || ''),
+      has_image: Boolean(r.anh_r2_key),
+      image_url: r.anh_r2_key ? `/api/feedback/image?id=${encodeURIComponent(id)}` : '',
+      anh_mime: String(r.anh_mime || ''),
+      anh_size_bytes: Number(r.anh_size_bytes || 0),
+      da_xem: Number(r.da_xem || 0) === 1,
+      ngay_tao: String(r.ngay_tao || ''),
+    });
+  }
+
+  for (const r of workerRes?.items || []) {
+    const id = String(r.id || '');
+    if (!id) continue;
+    const hasImg = Boolean(r.has_image || r.anh_r2_key);
+    upsertItem({
+      id,
+      nguon: String(r.nguon || 'app'),
+      tenant_id: String(r.tenant_id || ''),
+      username: String(r.username || ''),
+      display_name: String(r.display_name || r.username || ''),
+      role: String(r.role || ''),
+      sieu_thi_ten: String(r.sieu_thi_ten || ''),
+      noi_dung: String(r.noi_dung || ''),
+      has_image: hasImg,
+      image_url: hasImg ? `/api/feedback/image?id=${encodeURIComponent(id)}` : '',
+      anh_mime: String(r.anh_mime || ''),
+      anh_size_bytes: Number(r.anh_size_bytes || 0),
+      da_xem: Boolean(r.da_xem),
+      ngay_tao: String(r.ngay_tao || ''),
+    });
+  }
+
+  const items = Array.from(byId.values())
+    .sort((a, b) => String(b.ngay_tao || '').localeCompare(String(a.ngay_tao || '')))
+    .slice(0, 100);
   const unreadCount = items.filter((it) => !it.da_xem).length;
   return jsonResponse({ ok: true, items, unread_count: unreadCount });
 }
@@ -257,12 +347,18 @@ export async function onRequestPatch(context) {
   await ensureFeedbackTable(env.DB);
   const body = await request.json().catch(() => ({}));
   if (body?.mark_all_read) {
-    await env.DB.prepare('UPDATE dmx_gop_y SET da_xem = 1 WHERE da_xem = 0').run();
+    await Promise.all([
+      env.DB.prepare('UPDATE dmx_gop_y SET da_xem = 1 WHERE da_xem = 0').run(),
+      callWorkerFeedbackBridge(env, 'PATCH', { body: { mark_all_read: true } }),
+    ]);
     return jsonResponse({ ok: true });
   }
   const id = String(body?.id || '').trim();
   if (!id) return jsonResponse({ error: 'Thiếu mã góp ý.' }, 400);
-  await env.DB.prepare('UPDATE dmx_gop_y SET da_xem = 1 WHERE id = ?').bind(id).run();
+  await Promise.all([
+    env.DB.prepare('UPDATE dmx_gop_y SET da_xem = 1 WHERE id = ?').bind(id).run(),
+    callWorkerFeedbackBridge(env, 'PATCH', { body: { id } }),
+  ]);
   return jsonResponse({ ok: true });
 }
 
@@ -284,7 +380,10 @@ export async function onRequestDelete(context) {
   const row = await env.DB.prepare('SELECT anh_r2_key, anh_storage FROM dmx_gop_y WHERE id = ? LIMIT 1')
     .bind(id)
     .first();
-  await env.DB.prepare('DELETE FROM dmx_gop_y WHERE id = ?').bind(id).run();
+  await Promise.all([
+    env.DB.prepare('DELETE FROM dmx_gop_y WHERE id = ?').bind(id).run(),
+    callWorkerFeedbackBridge(env, 'DELETE', { query: `?id=${encodeURIComponent(id)}` }),
+  ]);
 
   if (row?.anh_r2_key) {
     if (row.anh_storage === 'worker_r2') {

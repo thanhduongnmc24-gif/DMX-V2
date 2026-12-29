@@ -23,27 +23,25 @@ export async function onRequestGet(context) {
   )
     .bind(id)
     .first();
-  if (!row || !row.anh_r2_key) {
-    return new Response('Not Found', { status: 404 });
-  }
 
-  const key = String(row.anh_r2_key);
-  const storage = String(row.anh_storage || 'web_r2');
+  const key = String(row?.anh_r2_key || '');
+  const storage = row ? String(row.anh_storage || 'web_r2') : 'worker_r2';
 
-  if (storage === 'worker_r2') {
+  if (storage === 'worker_r2' || !row) {
     const base = String(env.DMX_WORKER_URL || env.DMX_SYNC_WORKER_URL || DEFAULT_DMX_WORKER_URL)
       .trim()
       .replace(/\/+$/, '');
     const secret = String(env.DMX_SYNC_SECRET || '').trim();
     if (!base || !secret) {
-      return new Response('Worker bridge not configured', { status: 503 });
+      return new Response(row ? 'Worker bridge not configured' : 'Not Found', { status: row ? 503 : 404 });
     }
-    const res = await fetch(`${base}/api/dmx/web-hub/feedback-image?key=${encodeURIComponent(key)}`, {
+    const queryParam = key ? `key=${encodeURIComponent(key)}` : `id=${encodeURIComponent(id)}`;
+    const res = await fetch(`${base}/api/dmx/web-hub/feedback-image?${queryParam}`, {
       method: 'GET',
       headers: { 'X-DMX-Sync-Secret': secret },
     });
     if (!res.ok) return new Response('Not Found', { status: res.status === 404 ? 404 : 502 });
-    const rawType = (res.headers.get('Content-Type') || row.anh_mime || 'image/jpeg')
+    const rawType = (res.headers.get('Content-Type') || row?.anh_mime || 'image/jpeg')
       .split(';')[0]
       .trim()
       .toLowerCase();
@@ -53,6 +51,10 @@ export async function onRequestGet(context) {
     headers.set('Content-Security-Policy', "default-src 'none'; sandbox");
     headers.set('Cache-Control', 'private, max-age=3600');
     return new Response(res.body, { status: 200, headers });
+  }
+
+  if (!key) {
+    return new Response('Not Found', { status: 404 });
   }
 
   if (!env.BUCKET) {
