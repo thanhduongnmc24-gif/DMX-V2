@@ -1233,7 +1233,16 @@
           </div>
           ${
             !isVtbView
-              ? `
+              ? hubState.activeTab === 'competition'
+                ? `
+            <div class="app-pwa-mode-bar is-comp-4tabs">
+              <button type="button" class="app-pwa-mode-btn${hubState.compSubTab === 'store' && !hubState.realtime ? ' active' : ''}" data-hub-rt="0">${ico('chart')} Lũy kế</button>
+              <button type="button" class="app-pwa-mode-btn${hubState.compSubTab === 'store' && hubState.realtime ? ' active' : ''}" data-hub-rt="1">${ico('zap')} Realtime</button>
+              <button type="button" class="app-pwa-mode-btn${hubState.compSubTab === 'tracked' ? ' active' : ''}" data-comp-sub="tracked">${ico('target')} Theo dõi</button>
+              <button type="button" class="app-pwa-mode-btn${hubState.compSubTab === 'chart' ? ' active' : ''}" data-comp-sub="chart">${ico('trend')} Biểu đồ</button>
+            </div>
+          `
+                : `
             <div class="app-pwa-mode-bar">
               <button type="button" class="app-pwa-mode-btn${!hubState.realtime ? ' active' : ''}" data-hub-rt="0">${ico('chart')} Lũy kế</button>
               <button type="button" class="app-pwa-mode-btn${hubState.realtime ? ' active' : ''}" data-hub-rt="1">${ico('zap')} Realtime</button>
@@ -1295,53 +1304,57 @@
   function renderAppStyleKpiGrid(ov, td) {
     const C = window.DMXHubCore;
     const pctMain = hubState.realtime ? ov.ptHTQD : ov.ptDuKienQD;
-    const tyLeThiDua = td.tongMonCoTarget > 0 ? Math.round((td.soMonDat / td.tongMonCoTarget) * 100) : 0;
+    const rows = Array.isArray(td.rows) ? td.rows : [];
+    const tongMon = td.tongMonCoTarget || rows.length;
+    const soDatThucTe = rows.filter((r) => r.phanTramHT >= 100).length;
+    const soDatDuKien = rows.filter((r) => r.phanTramDuBao >= 100).length;
+    const ptDatThucTe = tongMon > 0 ? Math.round((soDatThucTe / tongMon) * 100) : 0;
+    const ptDatDuKien = tongMon > 0 ? Math.round((soDatDuKien / tongMon) * 100) : 0;
+    const tyLeThiDua = tongMon > 0 ? Math.round((td.soMonDat / tongMon) * 100) : 0;
     const tgVal = ov.tangGiamCungKy || 0;
     const tgStr = `${tgVal > 0 ? '+' : ''}${C.fmtPct(tgVal)}`;
     const tgCls = tgVal > 0 ? 'is-up' : tgVal < 0 ? 'is-down' : '';
-    const targetSub = ov.targetQD > 0 && ov.ptHTQD > 0
-      ? `TARGET: ${C.fmtNum(ov.targetQD)} (${C.fmtPct(ov.ptHTQD)})`
-      : `TARGET: ${C.fmtNum(ov.targetQD)}`;
+    const targetSub = `TARGET: ${C.fmtNum(ov.targetQD)}`;
 
     return `
       <div class="app-kpi-wrap">
         <div class="app-kpi-row1">
           <div class="app-kpi-box app-kpi-green">
             <div class="app-kpi-t">🎯 DT QUY ĐỔI</div>
-            <div class="app-kpi-v">${C.fmtNum(ov.dtQD)}</div>
+            <div class="app-kpi-v">${C.fmtNum(ov.dtQD, 0)}</div>
             <div class="app-kpi-s">${targetSub}</div>
           </div>
           <div class="app-kpi-box app-kpi-blue">
             <div class="app-kpi-t">📈 ${hubState.realtime ? '% HT TARGET NGÀY' : '% HT QĐ DỰ KIẾN'}</div>
             <div class="app-kpi-v">${C.fmtPct(pctMain)}</div>
-            <div class="app-kpi-s">${hubState.realtime ? `DT QĐ / TARGET: ${C.fmtNum(ov.dtQD)} / ${C.fmtNum(ov.targetQD)}` : `DTQĐ DK: ${C.fmtNum(ov.duKienQD)}`}</div>
+            <div class="app-kpi-s">${hubState.realtime ? `TARGET: ${C.fmtNum(ov.targetQD)}` : `DTQĐ DK: ${C.fmtNum(ov.duKienQD, 0)}`}</div>
           </div>
           <div class="app-kpi-box app-kpi-sage">
-            <div class="app-kpi-t">🏆 THI ĐUA HOÀN THÀNH</div>
-            <div class="app-kpi-v">${td.soMonDat}/${td.tongMonCoTarget}</div>
-            <div class="app-kpi-s">TỶ LỆ: ${tyLeThiDua}%</div>
+            <div class="app-kpi-t">🏆 THI ĐUA</div>
+            <div class="app-kpi-v">${hubState.realtime ? `${td.soMonDat}/${tongMon} - ${tyLeThiDua}%` : `${soDatThucTe}/${tongMon} - ${ptDatThucTe}%`}</div>
+            <div class="app-kpi-s">${hubState.realtime ? `TB: ${C.fmtPct(td.tbPhanTram)}` : `DỰ KIẾN: ${soDatDuKien}/${tongMon} - ${ptDatDuKien}%`}</div>
           </div>
         </div>
         <div class="app-kpi-row2">
-          <div class="app-kpi-mini">
+          <div class="app-kpi-mini app-kpi-mini-amber">
             <div class="app-kpi-mt">💳 % TRẢ GÓP</div>
             <div class="app-kpi-mv">${C.fmtPct(ov.phanTramTraGop)}</div>
             <div class="app-kpi-ms">DT: ${C.fmtNum(ov.doanhThuTraGop)}</div>
           </div>
-          <div class="app-kpi-mini">
+          <div class="app-kpi-mini app-kpi-mini-sky">
             <div class="app-kpi-mt">👥 LƯỢT KHÁCH</div>
             <div class="app-kpi-mv">${C.fmtNum(ov.luotKhach, 0)}</div>
-            <div class="app-kpi-ms">BILL: ${C.fmtNum(ov.soBill, 0)} | PVTC: ${C.fmtPct(ov.phanTramPVTC)}</div>
+            <div class="app-kpi-ms">BILL: ${C.fmtNum(ov.soBill, 0)} | ${C.fmtPct(ov.phanTramPVTC)}</div>
           </div>
-          <div class="app-kpi-mini">
+          <div class="app-kpi-mini app-kpi-mini-gold">
             <div class="app-kpi-mt">🔄 % QUY ĐỔI</div>
-            <div class="app-kpi-mv">${C.fmtPct(ov.phanTramQuyDoi)}</div>
+            <div class="app-kpi-mv">${C.fmtPct(ov.phanTramQuyDoi, 2)}</div>
             <div class="app-kpi-ms">MỤC TIÊU: 50%</div>
           </div>
-          <div class="app-kpi-mini">
-            <div class="app-kpi-mt">📈 TĂNG/GIẢM CÙNG KỲ</div>
+          <div class="app-kpi-mini app-kpi-mini-indigo">
+            <div class="app-kpi-mt">📈 TĂNG/GIẢM</div>
             <div class="app-kpi-mv ${tgCls}">${tgStr}</div>
-            <div class="app-kpi-ms">TB3T: ${C.fmtNum(ov.tb3Thang)}</div>
+            <div class="app-kpi-ms">TB3T: ${C.fmtNum(ov.tb3Thang, 0)}</div>
           </div>
         </div>
       </div>
@@ -2012,12 +2025,12 @@
       </div>
     `;
 
-    // Giao diện PWA Di động: giống hệt App iOS (7 thẻ KPI + bộ lọc + bảng thi đua có thanh tiến độ phủ nền từng dòng)
+    // Giao diện PWA Di động: giống hệt App iOS (7 thẻ KPI + bộ lọc 2 hàng + bảng thi đua có thanh tiến độ phủ nền từng dòng)
     if (!isPC) {
       const ov = C.computeRevenueOverview(hubState.duLieu, hubState.caiDat, hubState.ngay, { realtime: hubState.realtime });
       const allRows = td.rows || [];
-      const passRows = allRows.filter((r) => (hubState.realtime ? r.phanTramHT : r.phanTramDuBao) >= 100);
-      const failRows = allRows.filter((r) => (hubState.realtime ? r.phanTramHT : r.phanTramDuBao) < 100);
+      const passRows = allRows.filter((r) => r.phanTramHT >= 100);
+      const failRows = allRows.filter((r) => r.phanTramHT < 100);
       const visibleRows =
         hubState.compFilter === 'pass' ? passRows : hubState.compFilter === 'fail' ? failRows : allRows;
 
@@ -2051,7 +2064,7 @@
                   const fillPct = Math.min(100, Math.max(0, pctHT));
                   const fillCls = pctDK >= 100 ? 'is-ok' : pctDK >= 80 ? 'is-warn' : 'is-bad';
                   const dkBadgeCls = pctDK >= 100 ? 'is-ok' : pctDK >= 80 ? 'is-warn' : 'is-bad';
-                  const htCls = pctHT >= 100 ? 'is-ok' : 'is-bad';
+                  const htCls = pctHT >= 100 ? 'is-ok' : pctHT >= 80 ? 'is-warn' : 'is-bad';
                   const subStatus =
                     r.chenhLech >= 0
                       ? `<span class="app-td-ok">Đã đạt</span>`
@@ -2066,7 +2079,7 @@
                         const txt = v >= -0.005 ? `+${C.fmtNum(Math.max(0, v))} ✓` : `-${C.fmtNum(Math.abs(v))}`;
                         return `<span class="app-td-dk-pill ${cls}">${txt}</span>`;
                       })()
-                    : `<span class="app-td-dk-pill ${dkBadgeCls}">${C.fmtPct(pctDK)}${pctDK >= 100 ? ' ✓' : ''}</span>`;
+                    : `<span class="app-td-dk-pill ${dkBadgeCls}">${Math.round(pctDK)}%${pctDK >= 100 ? ' ✓' : ''}</span>`;
                   return `
                     <div class="app-td-row" data-inspect-subject-idx="${r.idx}" title="Bấm xem thi đua toàn bộ nhân viên cho môn này">
                       <div class="app-td-fill ${fillCls}" style="width:${fillPct}%"></div>
@@ -2089,36 +2102,44 @@
             .join('')
         : '<div class="empty-state">Chưa có danh sách môn thi đua.</div>';
 
+      const scopeVal = hubState.compOnlyTracked && td.hasTrackedFilter ? 'tracked' : 'all';
+
       return `
         ${renderAppStyleKpiGrid(ov, td)}
-        <div class="app-td-filter-bar">
-          <div class="app-td-seg">
-            <button type="button" class="app-td-seg-btn${hubState.compFilter === 'all' ? ' active' : ''}" data-comp-filter="all">Tất cả (${allRows.length})</button>
-            <button type="button" class="app-td-seg-btn${hubState.compFilter === 'pass' ? ' active' : ''}" data-comp-filter="pass">Đạt (${passRows.length})</button>
-            <button type="button" class="app-td-seg-btn${hubState.compFilter === 'fail' ? ' active' : ''}" data-comp-filter="fail">Chưa đạt (${failRows.length})</button>
+        <div class="app-td-shell-card">
+          <div class="app-td-filter-bar">
+            <div class="app-td-filter-row1">
+              <div class="app-td-seg">
+                <button type="button" class="app-td-seg-btn${hubState.compFilter === 'all' ? ' active' : ''}" data-comp-filter="all">Tất cả (${allRows.length})</button>
+                <button type="button" class="app-td-seg-btn${hubState.compFilter === 'pass' ? ' active' : ''}" data-comp-filter="pass">Đạt (${passRows.length})</button>
+                <button type="button" class="app-td-seg-btn${hubState.compFilter === 'fail' ? ' active' : ''}" data-comp-filter="fail">Chưa đạt (${failRows.length})</button>
+              </div>
+              <select id="hub-comp-scope" class="app-td-scope-sel" aria-label="Phạm vi môn">
+                <option value="all"${scopeVal === 'all' ? ' selected' : ''}>Tất cả môn</option>
+                ${td.hasTrackedFilter ? `<option value="tracked"${scopeVal === 'tracked' ? ' selected' : ''}>Theo dõi (${td.trackedCount})</option>` : ''}
+                ${!isReadonly && hubState.canViewProvinceVtb ? `<option value="vtb">🏅 Thi đua Tỉnh</option>` : ''}
+              </select>
+            </div>
+            <div class="app-td-filter-row2">
+              <button type="button" class="app-td-big-btn${hubState.compGroupEnabled ? ' is-navy' : ''}" id="btn-hub-config-groups">🗂️ ${groupsDef.length > 0 ? `${groupsDef.length} nhóm` : 'Chia nhóm'}</button>
+              <select id="hub-comp-sort" class="app-td-big-sel" aria-label="Sắp xếp">
+                <option value="pct_desc"${hubState.compSort === 'pct_desc' ? ' selected' : ''}>${sortLabels.pct_desc}</option>
+                <option value="pct_asc"${hubState.compSort === 'pct_asc' ? ' selected' : ''}>${sortLabels.pct_asc}</option>
+                <option value="gap_desc"${hubState.compSort === 'gap_desc' ? ' selected' : ''}>${sortLabels.gap_desc}</option>
+                <option value="name_az"${hubState.compSort === 'name_az' ? ' selected' : ''}>${sortLabels.name_az}</option>
+              </select>
+            </div>
           </div>
-          <div class="app-td-tools">
-            <button type="button" class="app-td-tool-btn${hubState.compGroupEnabled ? ' active' : ''}" id="btn-hub-config-groups">🗂️ ${groupsDef.length > 0 ? `${groupsDef.length} nhóm` : 'Nhóm'}</button>
-            <select id="hub-comp-sort" class="app-td-sort-sel" aria-label="Sắp xếp">
-              <option value="pct_desc"${hubState.compSort === 'pct_desc' ? ' selected' : ''}>${sortLabels.pct_desc}</option>
-              <option value="pct_asc"${hubState.compSort === 'pct_asc' ? ' selected' : ''}>${sortLabels.pct_asc}</option>
-              <option value="gap_desc"${hubState.compSort === 'gap_desc' ? ' selected' : ''}>${sortLabels.gap_desc}</option>
-              <option value="name_az"${hubState.compSort === 'name_az' ? ' selected' : ''}>${sortLabels.name_az}</option>
-            </select>
-            ${!isReadonly ? `<button type="button" class="app-td-tool-btn" data-comp-sub="tracked">🎯 Theo dõi</button>` : ''}
-            <button type="button" class="app-td-tool-btn" data-comp-sub="chart">📈 Biểu đồ</button>
-            ${!isReadonly && hubState.canViewProvinceVtb ? `<button type="button" class="app-td-tool-btn" data-comp-sub="vtb">🏅 VTB</button>` : ''}
+          <div class="app-td-board">
+            <div class="app-td-thead">
+              <div class="app-td-stt">STT</div>
+              <div class="app-td-name">Môn thi đua</div>
+              <div class="app-td-th">TH / Target</div>
+              <div class="app-td-ht">HT</div>
+              <div class="app-td-dk">${hubState.realtime ? 'Thừa/Thiếu LK' : 'DK tháng'}</div>
+            </div>
+            ${rowsHtml}
           </div>
-        </div>
-        <div class="app-td-board">
-          <div class="app-td-thead">
-            <div class="app-td-stt">STT</div>
-            <div class="app-td-name">Môn thi đua</div>
-            <div class="app-td-th">TH / Target</div>
-            <div class="app-td-ht">HT</div>
-            <div class="app-td-dk">${hubState.realtime ? 'Thừa/Thiếu LK' : 'DK tháng'}</div>
-          </div>
-          ${rowsHtml}
         </div>
       `;
     }
@@ -4956,6 +4977,9 @@
     root.querySelectorAll('[data-hub-rt]').forEach((btn) => {
       btn.addEventListener('click', () => {
         hubState.realtime = btn.dataset.hubRt === '1';
+        if (hubState.activeTab === 'competition') {
+          hubState.compSubTab = 'store';
+        }
         renderHubWorkspace();
       });
     });
@@ -5212,6 +5236,15 @@
     });
     root.querySelector('#btn-hub-toggle-tracked')?.addEventListener('click', () => {
       hubState.compOnlyTracked = !hubState.compOnlyTracked;
+      renderHubWorkspace();
+    });
+    root.querySelector('#hub-comp-scope')?.addEventListener('change', (e) => {
+      const val = e.target.value;
+      if (val === 'vtb') {
+        hubState.compSubTab = 'vtb';
+      } else {
+        hubState.compOnlyTracked = val === 'tracked';
+      }
       renderHubWorkspace();
     });
     root.querySelector('#hub-ocr-model-select')?.addEventListener('change', async (e) => {
