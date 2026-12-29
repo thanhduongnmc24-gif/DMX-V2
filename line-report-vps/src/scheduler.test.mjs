@@ -960,21 +960,22 @@ test("renderSingleEmployeeHealth (sk_<maNV>) mirrors compact iOS app detail layo
 
   const sk = renderReportSvg("sk_65255", dataset);
   assert.ok(sk?.svg);
-  assert.match(sk.svg, /SỨC KHỎE CHI TIẾT: NGUYỄN THỊ THU THẢO/);
-  assert.match(sk.svg, /Hạng 1\/2 • Lũy kế/);
-  assert.match(sk.svg, /Ngày 4 \/ 31/);
-  assert.match(sk.svg, /DOANH THU \(LŨY KẾ\)/);
+  assert.match(sk.svg, /HỒ SƠ SỨC KHỎE: NGUYỄN THỊ THU THẢO/);
+  assert.match(sk.svg, /MSNV: 65255/);
+  assert.match(sk.svg, /ĐIỂM SỨC KHỎE/);
+  assert.match(sk.svg, /MÔN THI ĐUA ĐẠT/);
+  assert.match(sk.svg, /DOANH THU QĐ/);
+  assert.match(sk.svg, /% TARGET/);
+  assert.match(sk.svg, /SỐ LƯỢT BILL/);
+  assert.match(sk.svg, /% TỈ TRỌNG \/ QĐ/);
   assert.match(sk.svg, /GIỜ CÔNG \(LŨY KẾ\)/);
-  assert.match(sk.svg, /NĂNG SUẤT/);
-  assert.match(sk.svg, /TB \*/); // hienThiNangSuatNhanVien = false
-  assert.match(sk.svg, /MÔN THI ĐUA HOÀN THÀNH/);
-  assert.match(sk.svg, /% HT THI ĐUA TRUNG BÌNH/);
-  assert.match(sk.svg, /% HT ST/);
-  assert.match(sk.svg, /CÒN LẠI/);
-  assert.match(sk.svg, /TIẾN ĐỘ/);
-  assert.match(sk.svg, /\(DTLK\)/);
-  assert.match(sk.svg, /\(SLLK\)/);
-  assert.match(sk.svg, /\+17,34/); // 41.72 - 24.38 exceeded -> green +17,34
+  assert.match(sk.svg, /GIỜ CÔNG TẠI ST/);
+  assert.match(sk.svg, /Môn thi đua cá nhân/);
+  assert.match(sk.svg, /Thực hiện \/ Target NV/);
+  assert.match(sk.svg, /% Hoàn thành/);
+  assert.match(sk.svg, /Đã đạt target ✓/);
+  assert.match(sk.svg, /Số lượng \(SL\)/);
+  assert.match(sk.svg, /Doanh thu \(DT\)/);
 });
 
 test("daemon mode uses single /api/vps/poll per tick, caches unchanged schedules/data, and syncs R2 immediately when dataVer increments", async () => {
