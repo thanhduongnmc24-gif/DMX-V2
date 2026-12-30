@@ -152,9 +152,14 @@ export function stripHtmlTags(html) {
 }
 
 export function extractDriveFolderFromCell(cellHtml) {
-  const m = String(cellHtml || '').match(/https?:\/\/drive\.google\.com\/drive\/folders\/([a-zA-Z0-9_-]{10,80})/);
+  const raw = String(cellHtml || '');
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {}
+  const m = decoded.match(/https?:\/\/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([a-zA-Z0-9_-]{10,80})/);
   if (!m) return { url: '', id: '' };
-  return { url: m[0], id: m[1] };
+  return { url: `https://drive.google.com/drive/folders/${m[1]}`, id: m[1] };
 }
 
 export function parseNumericCell(rawText) {

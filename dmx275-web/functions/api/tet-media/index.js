@@ -10,12 +10,72 @@ import {
   TET_MEDIA_PROVINCES,
 } from '../../_lib/tet-media.js';
 
+function detectHeaderColumns(cells) {
+  const norm = (s) =>
+    stripHtmlTags(s)
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const texts = cells.map(norm);
+  const ngayIdx = texts.findIndex((t) => t === 'ngay');
+  const tenIdx = texts.findIndex((t) => t.includes('ten sieu thi'));
+  if (ngayIdx < 0 || tenIdx < 0) return null;
+
+  const findCol = (pred, fallback) => {
+    const idx = texts.findIndex(pred);
+    return idx >= 0 ? idx : fallback;
+  };
+
+  return {
+    ngay: ngayIdx,
+    kenh: findCol((t) => t === 'kenh', ngayIdx + 1),
+    maSt: findCol((t) => t.includes('ma sieu thi') || t === 'ma st', ngayIdx + 2),
+    tenSt: tenIdx,
+    standee: findCol((t) => t.includes('standee'), 5),
+    phuon: findCol((t) => t.includes('phuon'), 6),
+    roadshow: findCol((t) => t.includes('roadshow') && !t.includes('chi tieu') && !t.includes('dat'), 7),
+    mxh: findCol((t) => t.includes('mxh') && !t.includes('chi tieu') && !t.includes('dat') && !t.includes('co phi'), 8),
+    livestream: findCol((t) => (t.includes('livestream') || t === 'live') && !t.includes('chi tieu') && !t.includes('dat'), 9),
+    folder: findCol((t) => (t.includes('folder') || t.includes('minh chung')) && !t.includes('co phi'), 11),
+    ghiChu: findCol((t) => t.includes('ghi chu'), 12),
+    targetRoadshow: findCol((t) => t.includes('chi tieu') && t.includes('roadshow'), 14),
+    targetMxh: findCol((t) => t.includes('chi tieu') && t.includes('mxh'), 15),
+    targetLivestream: findCol((t) => t.includes('chi tieu') && t.includes('live'), 16),
+    mxhCoPhi: findCol((t) => t.includes('mxh co phi') && !t.includes('folder'), 21),
+    folderPaid: findCol((t) => t.includes('folder') && t.includes('co phi'), 22),
+  };
+}
+
 function parseHtmlSheetRows(html) {
   const rows = [];
   const tbodyMatch = html.match(/<tbody[^>]*>([\s\S]*?)<\/tbody>/i);
   const body = tbodyMatch ? tbodyMatch[1] : html;
   const trRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
   let trMatch;
+
+  // Mặc định theo cấu trúc mới nhất (có cột K = SL tờ rơi, L = Folder / Minh chứng, M = Ghi chú, O/P/Q = Chỉ tiêu)
+  let cols = {
+    ngay: 1,
+    kenh: 2,
+    maSt: 3,
+    tenSt: 4,
+    standee: 5,
+    phuon: 6,
+    roadshow: 7,
+    mxh: 8,
+    livestream: 9,
+    folder: 11,
+    ghiChu: 12,
+    targetRoadshow: 14,
+    targetMxh: 15,
+    targetLivestream: 16,
+    mxhCoPhi: 21,
+    folderPaid: 22,
+  };
 
   while ((trMatch = trRegex.exec(body)) !== null) {
     const trHtml = trMatch[1];
@@ -27,31 +87,35 @@ function parseHtmlSheetRows(html) {
     }
     if (cells.length < 16) continue;
 
-    // Cột A=0, B=1(Ngày), C=2(Kênh), D=3(Mã ST), E=4(Tên ST), F=5(Standee), G=6(Phướn),
-    // H=7(Roadshow), I=8(MXH), J=9(Livestream), K=10(Folder minh chứng), L=11(Ghi chú),
-    // N=13(Chỉ tiêu Roadshow), O=14(Chỉ tiêu MXH), P=15(Chỉ tiêu Live), V=21(MXH có phí), W=22(Folder có phí)
-    const ngay = stripHtmlTags(cells[1]);
+    const detected = detectHeaderColumns(cells);
+    if (detected) {
+      cols = detected;
+      continue;
+    }
+
+    const ngay = stripHtmlTags(cells[cols.ngay]);
     if (!/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(ngay)) continue;
 
-    const kenh = stripHtmlTags(cells[2]);
-    const maSt = stripHtmlTags(cells[3]);
-    const tenSt = stripHtmlTags(cells[4]);
+    const kenh = stripHtmlTags(cells[cols.kenh]);
+    const maSt = stripHtmlTags(cells[cols.maSt]);
+    const tenSt = stripHtmlTags(cells[cols.tenSt]);
     if (!tenSt && !maSt) continue;
 
-    const standee = stripHtmlTags(cells[5]);
-    const phuon = stripHtmlTags(cells[6]);
+    const standee = stripHtmlTags(cells[cols.standee]);
+    const phuon = stripHtmlTags(cells[cols.phuon]);
 
-    const roadshow = parseNumericCell(stripHtmlTags(cells[7]));
-    const mxh = parseNumericCell(stripHtmlTags(cells[8]));
-    const livestream = parseNumericCell(stripHtmlTags(cells[9]));
+    const roadshow = parseNumericCell(stripHtmlTags(cells[cols.roadshow]));
+    const mxh = parseNumericCell(stripHtmlTags(cells[cols.mxh]));
+    const livestream = parseNumericCell(stripHtmlTags(cells[cols.livestream]));
 
-    const folderInfo = extractDriveFolderFromCell(cells[10]);
-    const folderLabel = stripHtmlTags(cells[10]) || 'Folder siêu thị';
-    const ghiChu = stripHtmlTags(cells[11]);
+    const folderCell = cells[cols.folder] || '';
+    const folderInfo = extractDriveFolderFromCell(folderCell);
+    const folderLabel = stripHtmlTags(folderCell) || 'Folder siêu thị';
+    const ghiChu = stripHtmlTags(cells[cols.ghiChu]);
 
-    const targetRoadshow = parseNumericCell(stripHtmlTags(cells[13]));
-    const targetMxh = parseNumericCell(stripHtmlTags(cells[14]));
-    const targetLivestream = parseNumericCell(stripHtmlTags(cells[15]));
+    const targetRoadshow = parseNumericCell(stripHtmlTags(cells[cols.targetRoadshow]));
+    const targetMxh = parseNumericCell(stripHtmlTags(cells[cols.targetMxh]));
+    const targetLivestream = parseNumericCell(stripHtmlTags(cells[cols.targetLivestream]));
 
     const roadshowStatus = evalMetric(roadshow, targetRoadshow);
     const mxhStatus = evalMetric(mxh, targetMxh);
@@ -64,8 +128,8 @@ function parseHtmlSheetRows(html) {
       overall = 'fail';
     }
 
-    const mxhCoPhi = cells[21] ? stripHtmlTags(cells[21]) : '';
-    const folderPaid = cells[22] ? extractDriveFolderFromCell(cells[22]) : { url: '', id: '' };
+    const mxhCoPhi = cells[cols.mxhCoPhi] ? stripHtmlTags(cells[cols.mxhCoPhi]) : '';
+    const folderPaid = cells[cols.folderPaid] ? extractDriveFolderFromCell(cells[cols.folderPaid]) : { url: '', id: '' };
 
     rows.push({
       ngay,
