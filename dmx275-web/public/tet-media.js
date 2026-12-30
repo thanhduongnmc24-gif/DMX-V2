@@ -275,6 +275,7 @@
             <select id="tm-province-select" class="tm-province-select" aria-label="Chọn tỉnh">${provinceOptions}</select>
           </div>
           <div class="tm-top-actions">
+            <button type="button" class="tm-pill-btn tm-pill-export" id="tm-btn-export" ${tmState.loading || !filtered.length ? 'disabled' : ''}>📸 Xuất ảnh</button>
             ${canManage ? '<button type="button" class="tm-pill-btn tm-pill-perm" id="tm-btn-perms">🔐 Cấp quyền</button>' : ''}
             <button type="button" class="tm-pill-btn tm-pill-refresh" id="tm-btn-refresh" ${tmState.loading ? 'disabled' : ''} title="Làm mới">${tmState.loading ? '⏳' : '🔄'}</button>
           </div>
@@ -367,6 +368,7 @@
     });
     el('tm-btn-refresh')?.addEventListener('click', () => loadTetMediaData(true, tmState.selectedGid));
     el('tm-btn-perms')?.addEventListener('click', openTetMediaPermsModal);
+    el('tm-btn-export')?.addEventListener('click', exportTetMediaPng);
 
     root.querySelectorAll('.tm-folder-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -823,6 +825,447 @@
       }
     } finally {
       if (btn) btn.disabled = false;
+    }
+  }
+
+  /* ==================== XUẤT ẢNH PNG CHUẨN PHONG CÁCH LŨY KẾ ĐMX ==================== */
+  function drawRoundRect(ctx, x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  function truncateCanvasText(ctx, text, maxW) {
+    const s = String(text || '');
+    if (ctx.measureText(s).width <= maxW) return s;
+    let lo = 0;
+    let hi = s.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (ctx.measureText(s.slice(0, mid) + '…').width <= maxW) lo = mid;
+      else hi = mid - 1;
+    }
+    return s.slice(0, Math.max(1, lo)) + '…';
+  }
+
+  async function renderTetMediaCanvasBlob() {
+    const filtered = getFilteredRows();
+    const total = filtered.length;
+    let passAll = 0;
+    let passRS = 0;
+    let passMXH = 0;
+    let passLive = 0;
+    let emptyCnt = 0;
+    for (const r of filtered) {
+      if (r.overall === 'pass') passAll++;
+      if (r.overall === 'empty') emptyCnt++;
+      if (r.roadshow_status === 'pass') passRS++;
+      if (r.mxh_status === 'pass') passMXH++;
+      if (r.livestream_status === 'pass') passLive++;
+    }
+    const pctAll = total ? Math.round((passAll / total) * 100) : 0;
+
+    const W = 1080;
+    const PAD = 22;
+    const CW = W - PAD * 2;
+    const HDR_H = 92;
+    const KPI_H = 122;
+    const TBL_HEAD_H = 46;
+    const ROW_H = 46;
+    const FOOT_H = 42;
+    const H = HDR_H + 14 + KPI_H + 16 + TBL_HEAD_H + Math.max(1, total) * ROW_H + 18 + FOOT_H + 16;
+
+    const DPR = 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = W * DPR;
+    canvas.height = H * DPR;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(DPR, DPR);
+
+    // Nền tổng thể
+    ctx.fillStyle = '#F1F5F9';
+    ctx.fillRect(0, 0, W, H);
+
+    // 1. Header Banner ĐMX (giống hệt xuất ảnh Lũy kế)
+    const gHdr = ctx.createLinearGradient(0, 0, W, 0);
+    gHdr.addColorStop(0, '#083A8C');
+    gHdr.addColorStop(0.65, '#0E56BD');
+    gHdr.addColorStop(1, '#093988');
+    ctx.fillStyle = gHdr;
+    ctx.fillRect(0, 0, W, HDR_H);
+
+    const diagX = W - 230;
+    ctx.fillStyle = '#FFD400';
+    ctx.beginPath();
+    ctx.moveTo(diagX, 0); ctx.lineTo(diagX + 18, 0); ctx.lineTo(diagX - 8, HDR_H); ctx.lineTo(diagX - 26, HDR_H);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(7, 45, 107, 0.72)';
+    ctx.beginPath();
+    ctx.moveTo(diagX + 18, 0); ctx.lineTo(W, 0); ctx.lineTo(W, HDR_H); ctx.lineTo(diagX - 8, HDR_H);
+    ctx.closePath(); ctx.fill();
+
+    const centerX = Math.round((diagX - 26) / 2);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '900 26px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.fillText('BÁO CÁO TRUYỀN THÔNG TẾT', centerX, 41);
+
+    const subLabel = `TỈNH ${String(tmState.sheetName || 'Quảng Ngãi').toUpperCase()}${tmState.selectedChannel !== 'ALL' ? ` · KÊNH ${tmState.selectedChannel}` : ''}`;
+    ctx.fillStyle = '#E0F2FE';
+    ctx.font = '700 16px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.fillText(subLabel, centerX, 69);
+
+    const dateText = tmState.selectedDate === 'ALL' ? `Tất cả (${tmState.dates.length} ngày)` : (tmState.selectedDate || todayVnStr());
+    const nowTime = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 14.5px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`📅 Ngày: ${dateText}`, diagX + 14, 34);
+    ctx.fillStyle = '#E0F2FE';
+    ctx.fillText(`🕒 Xuất lúc: ${nowTime}`, diagX + 14, 65);
+
+    // 2. Hàng 3 thẻ KPI lớn chuẩn Lũy kế (Xanh lá · Xanh dương · Vàng kem)
+    let y = HDR_H + 14;
+    const g1 = 12;
+    const w1 = (CW - g1 * 2) / 3;
+
+    const cards = [
+      {
+        x: PAD,
+        from: '#0B6B3A',
+        to: '#168A4E',
+        border: null,
+        lbl: 'SIÊU THỊ ĐẠT ĐỦ 3/3',
+        val: `${passAll}/${total}`,
+        sub: `Tỷ lệ hoàn thành: ${pctAll}%  ·  Chưa nhập: ${emptyCnt}`,
+        subClr: '#FFD43B',
+        white: true,
+      },
+      {
+        x: PAD + w1 + g1,
+        from: '#0D52A1',
+        to: '#1570D1',
+        border: null,
+        lbl: 'ROADSHOW (H≥N) · MXH (I≥O)',
+        val: `${passRS}  |  ${passMXH}`,
+        sub: `Roadshow: ${passRS}/${total}  ·  MXH: ${passMXH}/${total}`,
+        subClr: '#FFD43B',
+        white: true,
+      },
+      {
+        x: PAD + (w1 + g1) * 2,
+        from: '#FFF9E0',
+        to: '#FEF5CC',
+        border: '#E8C97A',
+        lbl: 'LIVESTREAM ĐẠT (J≥P)',
+        val: `${passLive}/${total}`,
+        sub: `Tỷ lệ Live đạt: ${total ? Math.round((passLive / total) * 100) : 0}%  ·  Tổng ${total} ST`,
+        subClr: '#0D52A1',
+        white: false,
+      },
+    ];
+
+    for (const c of cards) {
+      drawRoundRect(ctx, c.x, y, w1, KPI_H, 12);
+      const gr = ctx.createLinearGradient(c.x, y, c.x + w1, y + KPI_H);
+      gr.addColorStop(0, c.from);
+      gr.addColorStop(1, c.to);
+      ctx.fillStyle = gr;
+      ctx.fill();
+      if (c.border) {
+        ctx.strokeStyle = c.border;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      ctx.textAlign = 'center';
+      const cx = c.x + w1 / 2;
+      ctx.fillStyle = c.white ? 'rgba(255,255,255,0.92)' : '#1E293B';
+      ctx.font = '800 14.5px system-ui, -apple-system, sans-serif';
+      ctx.fillText(c.lbl, cx, y + 28);
+
+      ctx.fillStyle = c.white ? '#FFFFFF' : '#0F172A';
+      ctx.font = '900 38px system-ui, -apple-system, sans-serif';
+      ctx.fillText(c.val, cx, y + 78);
+
+      ctx.fillStyle = c.subClr;
+      ctx.font = '700 13.5px system-ui, -apple-system, sans-serif';
+      ctx.fillText(c.sub, cx, y + 106);
+    }
+
+    y += KPI_H + 16;
+
+    // 3. Bảng dữ liệu siêu thị chuẩn ĐMX
+    const tableH = TBL_HEAD_H + Math.max(1, total) * ROW_H;
+    ctx.save();
+    drawRoundRect(ctx, PAD, y, CW, tableH, 12);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.clip();
+
+    // Header bảng
+    ctx.fillStyle = '#0B4EA2';
+    ctx.fillRect(PAD, y, CW, TBL_HEAD_H);
+    ctx.fillStyle = '#FFD400';
+    ctx.fillRect(PAD, y + TBL_HEAD_H - 3, CW, 3);
+
+    const cols = [
+      { key: 'stt', label: 'STT', w: 48, align: 'center' },
+      { key: 'kenh', label: 'KÊNH', w: 68, align: 'center' },
+      { key: 'store', label: 'SIÊU THỊ', w: 344, align: 'left' },
+      { key: 'posm', label: 'POSM', w: 112, align: 'center' },
+      { key: 'rs', label: 'ROADSHOW (H/N)', w: 122, align: 'center' },
+      { key: 'mxh', label: 'MXH (I/O)', w: 112, align: 'center' },
+      { key: 'live', label: 'LIVE (J/P)', w: 112, align: 'center' },
+      { key: 'res', label: 'KẾT QUẢ', w: CW - (48 + 68 + 344 + 112 + 122 + 112 + 112), align: 'center' },
+    ];
+
+    let cx = PAD;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '800 13px system-ui, -apple-system, sans-serif';
+    for (const col of cols) {
+      ctx.textAlign = col.align === 'left' ? 'left' : 'center';
+      const tx = col.align === 'left' ? cx + 10 : cx + col.w / 2;
+      ctx.fillText(col.label, tx, y + 27);
+      cx += col.w;
+    }
+
+    const drawMetricPill = (px, py, pw, actual, target, status) => {
+      const pillW = Math.min(pw - 14, 92);
+      const pillH = 26;
+      const rx = px + (pw - pillW) / 2;
+      const ry = py + (ROW_H - pillH) / 2;
+      drawRoundRect(ctx, rx, ry, pillW, pillH, 13);
+      if (status === 'pass') {
+        ctx.fillStyle = '#DCFCE7';
+        ctx.fill();
+        ctx.strokeStyle = '#86EFAC';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#15803D';
+      } else if (status === 'fail') {
+        ctx.fillStyle = '#FEE2E2';
+        ctx.fill();
+        ctx.strokeStyle = '#FCA5A5';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#DC2626';
+      } else {
+        ctx.fillStyle = '#F1F5F9';
+        ctx.fill();
+        ctx.strokeStyle = '#CBD5E1';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#64748B';
+      }
+      ctx.textAlign = 'center';
+      ctx.font = '800 13.5px system-ui, -apple-system, sans-serif';
+      const sym = status === 'pass' ? ' ✓' : status === 'fail' ? ' ✕' : '';
+      ctx.fillText(`${fmtNum(actual)}/${fmtNum(target)}${sym}`, px + pw / 2, py + ROW_H / 2 + 5);
+    };
+
+    let ry = y + TBL_HEAD_H;
+    if (!filtered.length) {
+      ctx.fillStyle = '#64748B';
+      ctx.textAlign = 'center';
+      ctx.font = '600 15px system-ui, -apple-system, sans-serif';
+      ctx.fillText('Không có dữ liệu siêu thị.', PAD + CW / 2, ry + 29);
+    } else {
+      filtered.forEach((r, idx) => {
+        if (r.overall === 'pass') ctx.fillStyle = '#F0FDF4';
+        else ctx.fillStyle = idx % 2 === 1 ? '#F8FAFC' : '#FFFFFF';
+        ctx.fillRect(PAD, ry, CW, ROW_H);
+
+        ctx.strokeStyle = '#E2E8F0';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(PAD, ry + ROW_H);
+        ctx.lineTo(PAD + CW, ry + ROW_H);
+        ctx.stroke();
+
+        let x = PAD;
+        // STT
+        ctx.fillStyle = '#475569';
+        ctx.textAlign = 'center';
+        ctx.font = '700 13.5px system-ui, -apple-system, sans-serif';
+        ctx.fillText(String(idx + 1), x + cols[0].w / 2, ry + ROW_H / 2 + 5);
+        x += cols[0].w;
+
+        // Kênh
+        drawRoundRect(ctx, x + 10, ry + 11, cols[1].w - 20, 24, 12);
+        ctx.fillStyle = '#E0ECFF';
+        ctx.fill();
+        ctx.fillStyle = '#1D4ED8';
+        ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
+        ctx.fillText(r.kenh || '—', x + cols[1].w / 2, ry + ROW_H / 2 + 4.5);
+        x += cols[1].w;
+
+        // Siêu thị
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#0F172A';
+        ctx.font = '700 14px system-ui, -apple-system, sans-serif';
+        const storeTxt = truncateCanvasText(ctx, `${r.ten_st} (${r.ma_st})`, cols[2].w - 16);
+        ctx.fillText(storeTxt, x + 10, ry + ROW_H / 2 + 5);
+        x += cols[2].w;
+
+        // POSM (Standee / Phướn)
+        const posmOk = /hoàn tất/i.test(r.standee) && /hoàn tất/i.test(r.phuon);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = posmOk ? '#15803D' : '#64748B';
+        ctx.font = '700 12.5px system-ui, -apple-system, sans-serif';
+        ctx.fillText(posmOk ? '✓ Hoàn tất' : (r.standee || '—'), x + cols[3].w / 2, ry + ROW_H / 2 + 4.5);
+        x += cols[3].w;
+
+        // Roadshow / MXH / Live
+        drawMetricPill(x, ry, cols[4].w, r.roadshow, r.target_roadshow, r.roadshow_status);
+        x += cols[4].w;
+        drawMetricPill(x, ry, cols[5].w, r.mxh, r.target_mxh, r.mxh_status);
+        x += cols[5].w;
+        drawMetricPill(x, ry, cols[6].w, r.livestream, r.target_livestream, r.livestream_status);
+        x += cols[6].w;
+
+        // Kết quả
+        const resW = cols[7].w - 16;
+        drawRoundRect(ctx, x + 8, ry + 10, resW, 26, 13);
+        if (r.overall === 'pass') {
+          ctx.fillStyle = '#15803D';
+          ctx.fill();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
+          ctx.fillText('✓ ĐẠT 3/3', x + cols[7].w / 2, ry + ROW_H / 2 + 4.5);
+        } else if (r.overall === 'fail') {
+          ctx.fillStyle = '#DC2626';
+          ctx.fill();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
+          ctx.fillText('✕ CHƯA ĐẠT', x + cols[7].w / 2, ry + ROW_H / 2 + 4.5);
+        } else {
+          ctx.fillStyle = '#E2E8F0';
+          ctx.fill();
+          ctx.fillStyle = '#475569';
+          ctx.font = '700 12px system-ui, -apple-system, sans-serif';
+          ctx.fillText('CHƯA NHẬP', x + cols[7].w / 2, ry + ROW_H / 2 + 4.5);
+        }
+
+        ry += ROW_H;
+      });
+    }
+    ctx.restore();
+
+    // 4. Footer Ribbon ĐMX
+    const fy = y + tableH + 14;
+    drawRoundRect(ctx, PAD, fy, CW, FOOT_H, 10);
+    ctx.fillStyle = '#0B4EA2';
+    ctx.fill();
+    ctx.fillStyle = '#FFD400';
+    ctx.textAlign = 'center';
+    ctx.font = '800 14px system-ui, -apple-system, sans-serif';
+    ctx.fillText(
+      `ĐIỆN MÁY XANH  ·  TRUYỀN THÔNG TẾT — ${String(tmState.sheetName || 'Quảng Ngãi').toUpperCase()}  ·  NGÀY ${dateText}`,
+      W / 2,
+      fy + 26
+    );
+
+    return new Promise((resolve) => canvas.toBlob(resolve, 'image/png', 0.96));
+  }
+
+  async function exportTetMediaPng() {
+    const btn = el('tm-btn-export');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Đang xuất...';
+    }
+    try {
+      const blob = await renderTetMediaCanvasBlob();
+      if (!blob) throw new Error('Không tạo được ảnh PNG.');
+      const safeProv = String(tmState.sheetName || 'QuangNgai')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-zA-Z0-9]+/g, '_');
+      const safeDate = String(tmState.selectedDate || 'ALL').replace(/[^0-9A-Za-z]+/g, '-');
+      const filename = `TruyenThongTet_${safeProv}_${safeDate}.png`;
+      const objUrl = URL.createObjectURL(blob);
+
+      let modal = el('tm-export-modal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'tm-export-modal';
+        modal.className = 'modal hidden';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.innerHTML = `
+          <div class="modal-backdrop" id="tm-exp-backdrop"></div>
+          <div class="modal-dialog modal-lg">
+            <div class="modal-head">
+              <h3>📸 Ảnh báo cáo Truyền thông Tết</h3>
+              <button type="button" class="icon-btn" id="tm-exp-close" aria-label="Đóng">&times;</button>
+            </div>
+            <div class="modal-body" style="max-height:72vh;overflow:auto;text-align:center;background:var(--surface-2)">
+              <img id="tm-exp-preview" src="" alt="Ảnh báo cáo" style="max-width:100%;height:auto;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,0.22)" />
+            </div>
+            <div class="modal-foot" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+              <button type="button" class="btn btn-ghost btn-sm" id="tm-exp-cancel">Đóng</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="tm-exp-share">📤 Chia sẻ / Lưu ảnh</button>
+              <a class="btn btn-primary btn-sm" id="tm-exp-download" download="">⬇️ Tải PNG</a>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(modal);
+        const closeExp = () => {
+          modal.classList.add('hidden');
+          const img = el('tm-exp-preview');
+          if (img && img.dataset.objUrl) {
+            URL.revokeObjectURL(img.dataset.objUrl);
+            img.dataset.objUrl = '';
+          }
+        };
+        el('tm-exp-backdrop')?.addEventListener('click', closeExp);
+        el('tm-exp-close')?.addEventListener('click', closeExp);
+        el('tm-exp-cancel')?.addEventListener('click', closeExp);
+      }
+
+      const prevImg = el('tm-exp-preview');
+      if (prevImg.dataset.objUrl) URL.revokeObjectURL(prevImg.dataset.objUrl);
+      prevImg.src = objUrl;
+      prevImg.dataset.objUrl = objUrl;
+
+      const dlBtn = el('tm-exp-download');
+      dlBtn.href = objUrl;
+      dlBtn.download = filename;
+
+      const shareBtn = el('tm-exp-share');
+      const canShareFile = typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File === 'function';
+      shareBtn.classList.toggle('hidden', !canShareFile);
+      shareBtn.onclick = async () => {
+        try {
+          const file = new File([blob], filename, { type: 'image/png' });
+          if (navigator.canShare && !navigator.canShare({ files: [file] })) {
+            dlBtn.click();
+            return;
+          }
+          await navigator.share({ files: [file], title: `Báo cáo Truyền thông Tết — ${tmState.sheetName}` });
+        } catch (err) {
+          if (err?.name !== 'AbortError') dlBtn.click();
+        }
+      };
+
+      modal.classList.remove('hidden');
+    } catch (err) {
+      if (typeof window.showToast === 'function') {
+        window.showToast(err?.message || 'Không xuất được ảnh báo cáo.');
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '📸 Xuất ảnh';
+      }
     }
   }
 
