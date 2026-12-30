@@ -16097,6 +16097,395 @@ html[data-theme='dark'] .tk-perm-mini-btn {
   color: #7dd3fc;
 }
 
+/* ============================================================================
+   ĐỒNG BỘ HỆ THIẾT KẾ HIỆN ĐẠI (CHUẨN GIAO VIỆC) CHO 7 TAB NGHIỆP VỤ:
+   Báo giá · Hợp đồng mua bán · Kiểm tra hàng trưng bày · Lịch làm việc ·
+   Đăng ký & Lịch PG · Check-in tờ rơi · Truyền thông Tết
+   ============================================================================ */
+
+/* 1. Khung thẻ chính (Surface Cards) */
+#view-quotation .quo-card,
+#view-contract .ctr-card,
+#view-contract .admin-card,
+#view-display-check .dc-card,
+#view-display-check .admin-card,
+#view-staff-schedule .admin-card,
+#view-pg-schedule .admin-card,
+#view-checkin .admin-card,
+#view-tet-media .tm-shell-head,
+#view-tet-media .tm-table-card,
+#view-tet-media .admin-card {
+  background: var(--surface, #ffffff);
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.05);
+}
+
+#view-staff-schedule .ops-subpanel,
+#view-pg-schedule .ops-subpanel,
+#view-checkin .ops-subpanel,
+#view-display-check .dc-panel {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+}
+
+/* 2. Thẻ mục con (Item Cards) */
+#view-tet-media .tm-m-card,
+#view-pg-schedule .pg-day-card,
+#view-checkin .ci-history-item,
+#view-display-check .dc-item-card,
+#view-display-check .dc-hist-item {
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.045);
+}
+
+#view-tet-media .tm-m-card.is-pass { border-left: 4px solid #16a34a; }
+#view-tet-media .tm-m-card.is-fail { border-left: 4px solid #dc2626; }
+#view-tet-media .tm-m-card.is-empty { border-left: 4px solid #cbd5e1; }
+
+/* 3. Thanh Tab phân đoạn (Segmented Tabs) */
+#view-checkin #ci-subtabs {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+#view-pg-schedule #pg-subtabs,
+#view-display-check .dc-tabs,
+#view-contract .ctr-tabs {
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 4px;
+  gap: 3px;
+}
+
+#view-pg-schedule #pg-subtabs .ord-subtab,
+#view-display-check .dc-tab,
+#view-contract .ctr-tab {
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  color: #475569;
+  font-weight: 800;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+#view-pg-schedule #pg-subtabs .ord-subtab.active,
+#view-display-check .dc-tab.active,
+#view-contract .ctr-tab.active {
+  background: #2563eb;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28);
+}
+
+/* Segmented mini & group (Lịch làm việc, PG, Check-in) */
+#view-staff-schedule .ops-seg-mini,
+#view-pg-schedule .ops-seg-group,
+#view-checkin .ops-seg-group,
+#view-checkin .ops-seg-mini {
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 3px;
+  gap: 3px;
+}
+
+#view-staff-schedule .ops-seg-btn,
+#view-pg-schedule .ops-seg-btn,
+#view-checkin .ops-seg-btn {
+  border-radius: 9px;
+  font-weight: 800;
+  color: #475569;
+}
+
+#view-staff-schedule .ops-seg-btn.active,
+#view-pg-schedule .ops-seg-btn.active,
+#view-checkin .ops-seg-btn.active {
+  background: #2563eb;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.26);
+}
+
+/* Chips lọc ngày / tuyến */
+#view-staff-schedule .ops-chip,
+#view-pg-schedule .ops-chip,
+#view-checkin .ops-chip {
+  border-radius: 10px;
+  border: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+  color: #334155;
+  font-weight: 800;
+}
+
+#view-staff-schedule .ops-chip.active,
+#view-pg-schedule .ops-chip.active,
+#view-checkin .ops-chip.active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.24);
+}
+
+/* 4. Ô nhập liệu & Select đồng bộ */
+#view-quotation input[type='text'],
+#view-quotation input[type='number'],
+#view-quotation input[type='tel'],
+#view-quotation input[type='date'],
+#view-quotation input[type='search'],
+#view-quotation select,
+#view-quotation textarea,
+#view-contract input[type='text'],
+#view-contract input[type='number'],
+#view-contract input[type='tel'],
+#view-contract input[type='date'],
+#view-contract input[type='search'],
+#view-contract select,
+#view-contract textarea,
+#view-display-check input[type='text'],
+#view-display-check input[type='number'],
+#view-display-check input[type='search'],
+#view-display-check select,
+#view-display-check textarea,
+#view-staff-schedule input[type='text'],
+#view-staff-schedule input[type='date'],
+#view-staff-schedule input[type='search'],
+#view-staff-schedule select,
+#view-staff-schedule textarea,
+#view-pg-schedule input[type='text'],
+#view-pg-schedule input[type='search'],
+#view-pg-schedule select,
+#view-pg-schedule textarea,
+#view-checkin input[type='text'],
+#view-checkin input[type='search'],
+#view-checkin select,
+#view-checkin textarea,
+#view-tet-media select,
+#view-tet-media input[type='search'] {
+  border-radius: 11px !important;
+  border: 1.5px solid #e2e8f0 !important;
+  background: #f8fafc !important;
+  color: #0f172a;
+}
+
+#view-quotation input:focus,
+#view-quotation select:focus,
+#view-quotation textarea:focus,
+#view-contract input:focus,
+#view-contract select:focus,
+#view-contract textarea:focus,
+#view-display-check input:focus,
+#view-display-check select:focus,
+#view-staff-schedule input:focus,
+#view-staff-schedule select:focus,
+#view-pg-schedule input:focus,
+#view-pg-schedule select:focus,
+#view-checkin input:focus,
+#view-checkin select:focus,
+#view-tet-media select:focus,
+#view-tet-media input:focus {
+  border-color: #2563eb !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14) !important;
+}
+
+/* 5. Nút bấm đồng bộ (#2563eb / soft / ghost / rose danger) */
+#view-quotation .btn-primary,
+#view-contract .btn-primary,
+#view-display-check .btn-primary,
+#view-staff-schedule .btn-primary,
+#view-pg-schedule .btn-primary,
+#view-checkin .btn-primary,
+#view-tet-media .btn-primary,
+#view-tet-media .tm-pill-export,
+#view-tet-media .tm-m-proof-btn {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+  border-radius: 11px;
+  font-weight: 800;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.24);
+}
+
+#view-tet-media .tm-pill-perm {
+  background: #eff6ff;
+  border: 1.5px solid #bfdbfe;
+  color: #1d4ed8;
+  border-radius: 11px;
+  font-weight: 800;
+}
+
+#view-quotation .btn-ghost,
+#view-contract .btn-ghost,
+#view-display-check .btn-ghost,
+#view-staff-schedule .btn-ghost,
+#view-pg-schedule .btn-ghost,
+#view-checkin .btn-ghost,
+#view-tet-media .btn-ghost,
+#view-tet-media .tm-pill-refresh,
+#view-tet-media .tm-m-paid-btn {
+  border-radius: 11px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  font-weight: 700;
+}
+
+#view-quotation .btn-danger-outline,
+#view-contract .btn-danger-outline,
+#view-display-check .btn-danger-outline,
+#view-staff-schedule .btn-danger-outline,
+#view-pg-schedule .btn-danger-outline,
+#view-checkin .btn-danger-outline,
+#view-tet-media .btn-danger-outline {
+  border-radius: 11px;
+  background: #fef2f2;
+  border: 1.5px solid #fecaca;
+  color: #dc2626;
+  font-weight: 800;
+}
+
+/* 6. Modal phân quyền Truyền thông Tết đồng bộ */
+#tm-perms-modal .modal-dialog {
+  border-radius: 18px !important;
+  overflow: hidden;
+}
+#tm-perms-modal .modal-head {
+  background: linear-gradient(135deg, #1d4ed8, #2563eb) !important;
+  border-bottom: 0 !important;
+}
+#tm-perms-modal .tm-perm-staff-head {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#tm-perms-modal .tm-perm-staff-item {
+  border-radius: 12px;
+  border: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+/* 7. Tiêu đề trang Báo giá / Hợp đồng / Kiểm tra trưng bày */
+#view-quotation .quo-page-title,
+#view-contract .ctr-page-title,
+#view-display-check .dc-page-title {
+  color: #0f172a;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+}
+
+/* 8. Dark Mode đồng bộ cho cả 7 tab */
+html[data-theme='dark'] #view-quotation .quo-card,
+html[data-theme='dark'] #view-contract .ctr-card,
+html[data-theme='dark'] #view-contract .admin-card,
+html[data-theme='dark'] #view-display-check .dc-card,
+html[data-theme='dark'] #view-display-check .admin-card,
+html[data-theme='dark'] #view-staff-schedule .admin-card,
+html[data-theme='dark'] #view-pg-schedule .admin-card,
+html[data-theme='dark'] #view-checkin .admin-card,
+html[data-theme='dark'] #view-tet-media .tm-shell-head,
+html[data-theme='dark'] #view-tet-media .tm-table-card,
+html[data-theme='dark'] #view-tet-media .admin-card,
+html[data-theme='dark'] #view-tet-media .tm-m-card,
+html[data-theme='dark'] #view-pg-schedule .pg-day-card,
+html[data-theme='dark'] #view-checkin .ci-history-item {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+html[data-theme='dark'] #view-staff-schedule .ops-subpanel,
+html[data-theme='dark'] #view-pg-schedule .ops-subpanel,
+html[data-theme='dark'] #view-checkin .ops-subpanel,
+html[data-theme='dark'] #view-display-check .dc-panel,
+html[data-theme='dark'] #view-pg-schedule #pg-subtabs,
+html[data-theme='dark'] #view-display-check .dc-tabs,
+html[data-theme='dark'] #view-contract .ctr-tabs,
+html[data-theme='dark'] #view-staff-schedule .ops-seg-mini,
+html[data-theme='dark'] #view-pg-schedule .ops-seg-group,
+html[data-theme='dark'] #view-checkin .ops-seg-group,
+html[data-theme='dark'] #view-checkin .ops-seg-mini,
+html[data-theme='dark'] #view-staff-schedule .ops-chip,
+html[data-theme='dark'] #view-pg-schedule .ops-chip,
+html[data-theme='dark'] #view-checkin .ops-chip,
+html[data-theme='dark'] #tm-perms-modal .tm-perm-staff-item {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+html[data-theme='dark'] #view-quotation input,
+html[data-theme='dark'] #view-quotation select,
+html[data-theme='dark'] #view-quotation textarea,
+html[data-theme='dark'] #view-contract input,
+html[data-theme='dark'] #view-contract select,
+html[data-theme='dark'] #view-contract textarea,
+html[data-theme='dark'] #view-display-check input,
+html[data-theme='dark'] #view-display-check select,
+html[data-theme='dark'] #view-display-check textarea,
+html[data-theme='dark'] #view-staff-schedule input,
+html[data-theme='dark'] #view-staff-schedule select,
+html[data-theme='dark'] #view-staff-schedule textarea,
+html[data-theme='dark'] #view-pg-schedule input,
+html[data-theme='dark'] #view-pg-schedule select,
+html[data-theme='dark'] #view-pg-schedule textarea,
+html[data-theme='dark'] #view-checkin input,
+html[data-theme='dark'] #view-checkin select,
+html[data-theme='dark'] #view-checkin textarea,
+html[data-theme='dark'] #view-tet-media select,
+html[data-theme='dark'] #view-tet-media input {
+  background: var(--surface-2) !important;
+  border-color: var(--border) !important;
+  color: var(--text);
+}
+
+html[data-theme='dark'] #view-quotation .btn-ghost,
+html[data-theme='dark'] #view-contract .btn-ghost,
+html[data-theme='dark'] #view-display-check .btn-ghost,
+html[data-theme='dark'] #view-staff-schedule .btn-ghost,
+html[data-theme='dark'] #view-pg-schedule .btn-ghost,
+html[data-theme='dark'] #view-checkin .btn-ghost,
+html[data-theme='dark'] #view-tet-media .btn-ghost,
+html[data-theme='dark'] #view-tet-media .tm-pill-refresh,
+html[data-theme='dark'] #view-tet-media .tm-m-paid-btn {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+html[data-theme='dark'] #view-pg-schedule #pg-subtabs .ord-subtab.active,
+html[data-theme='dark'] #view-display-check .dc-tab.active,
+html[data-theme='dark'] #view-contract .ctr-tab.active,
+html[data-theme='dark'] #view-staff-schedule .ops-seg-btn.active,
+html[data-theme='dark'] #view-pg-schedule .ops-seg-btn.active,
+html[data-theme='dark'] #view-checkin .ops-seg-btn.active,
+html[data-theme='dark'] #view-staff-schedule .ops-chip.active,
+html[data-theme='dark'] #view-pg-schedule .ops-chip.active,
+html[data-theme='dark'] #view-checkin .ops-chip.active,
+html[data-theme='dark'] #view-quotation .btn-primary,
+html[data-theme='dark'] #view-contract .btn-primary,
+html[data-theme='dark'] #view-display-check .btn-primary,
+html[data-theme='dark'] #view-staff-schedule .btn-primary,
+html[data-theme='dark'] #view-pg-schedule .btn-primary,
+html[data-theme='dark'] #view-checkin .btn-primary,
+html[data-theme='dark'] #view-tet-media .btn-primary,
+html[data-theme='dark'] #view-tet-media .tm-pill-export,
+html[data-theme='dark'] #view-tet-media .tm-m-proof-btn {
+  background: #0284c7;
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+html[data-theme='dark'] #view-tet-media .tm-pill-perm {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+}
+
+html[data-theme='dark'] #view-quotation .quo-page-title,
+html[data-theme='dark'] #view-contract .ctr-page-title,
+html[data-theme='dark'] #view-display-check .dc-page-title {
+  color: var(--title-color);
+}
+
+
 
 
 
