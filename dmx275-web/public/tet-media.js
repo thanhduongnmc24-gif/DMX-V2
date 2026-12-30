@@ -548,15 +548,31 @@
           <div class="tm-drive-sec-title">📁 Thư mục con (${folders.length})</div>
           <div class="tm-drive-folders">
             ${folders
-              .map(
-                (f) => `
-                <button type="button" class="tm-drive-folder-card" data-fid="${esc(f.id)}" data-fname="${esc(f.name)}">
-                  <span class="tm-df-ico">📁</span>
-                  <span class="tm-df-name">${esc(f.name)}</span>
-                  <span class="tm-df-arrow">›</span>
-                </button>
-              `
-              )
+              .map((f) => {
+                const imgCnt = typeof f.image_count === 'number' ? f.image_count : null;
+                const subCnt = typeof f.subfolder_count === 'number' ? f.subfolder_count : 0;
+                const fileCnt = typeof f.file_count === 'number' ? f.file_count : 0;
+                let badgeHtml = '';
+                if (imgCnt !== null) {
+                  if (imgCnt > 0) {
+                    badgeHtml = `<span class="tm-df-badge is-has">🖼️ ${imgCnt} ảnh</span>`;
+                  } else if (subCnt > 0) {
+                    badgeHtml = `<span class="tm-df-badge is-sub">📂 ${subCnt} mục</span>`;
+                  } else if (fileCnt > 0) {
+                    badgeHtml = `<span class="tm-df-badge is-sub">📄 ${fileCnt} tệp</span>`;
+                  } else {
+                    badgeHtml = '<span class="tm-df-badge is-zero">0 ảnh</span>';
+                  }
+                }
+                return `
+                  <button type="button" class="tm-drive-folder-card ${imgCnt === 0 && subCnt === 0 && fileCnt === 0 ? 'is-empty' : ''}" data-fid="${esc(f.id)}" data-fname="${esc(f.name)}">
+                    <span class="tm-df-ico">📁</span>
+                    <span class="tm-df-name">${esc(f.name)}</span>
+                    ${badgeHtml}
+                    <span class="tm-df-arrow">›</span>
+                  </button>
+                `;
+              })
               .join('')}
           </div>
         `);

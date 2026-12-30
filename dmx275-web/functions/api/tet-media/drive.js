@@ -101,6 +101,43 @@ export async function onRequestGet(context) {
 
     const html = await resp.text();
     const { folders, files } = parseEmbeddedDriveFolder(html);
+
+    // Đếm song song số ảnh & thư mục con bên trong từng thư mục con (tối đa 16 mục để nhanh & tránh quá tải)
+    if (folders.length > 0 && folders.length <= 16) {
+      await Promise.all(
+        folders.map(async (sub) => {
+          try {
+            const c = new AbortController();
+            const t = setTimeout(() => c.abort(), 6000);
+            const r = await fetch(`https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(sub.id)}#list`, {
+              redirect: 'manual',
+              headers: {
+                'User-Agent': 'Mozilla/5.0 (compatible; DMX275-Hub/1.0)',
+                Accept: 'text/html',
+              },
+              signal: c.signal,
+            });
+            clearTimeout(t);
+            if (!r.ok) {
+              sub.image_count = null;
+              sub.subfolder_count = null;
+              sub.file_count = null;
+              return;
+            }
+            const subHtml = await r.text();
+            const parsed = parseEmbeddedDriveFolder(subHtml);
+            sub.image_count = parsed.files.filter((f) => f.is_image).length;
+            sub.subfolder_count = parsed.folders.length;
+            sub.file_count = parsed.files.length;
+          } catch {
+            sub.image_count = null;
+            sub.subfolder_count = null;
+            sub.file_count = null;
+          }
+        })
+      );
+    }
+
     return jsonResponse({
       ok: true,
       folder_id: folderId,
