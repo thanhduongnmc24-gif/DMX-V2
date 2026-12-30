@@ -491,15 +491,15 @@
     modal.setAttribute('aria-modal', 'true');
     modal.innerHTML = `
       <div class="modal-backdrop" id="tk-ed-backdrop"></div>
-      <div class="modal-dialog modal-sm">
-        <div class="modal-head">
-          <h3 id="tk-ed-title">➕ Giao việc mới</h3>
-          <button type="button" class="icon-btn" id="tk-ed-close" aria-label="Đóng">&times;</button>
+      <div class="modal-dialog modal-sm tk-modal-dialog">
+        <div class="modal-head tk-modal-head">
+          <h3 id="tk-ed-title">Giao việc mới</h3>
+          <button type="button" class="icon-btn tk-modal-close" id="tk-ed-close" aria-label="Đóng">&times;</button>
         </div>
-        <div class="modal-body" id="tk-ed-body"></div>
-        <div class="modal-foot">
-          <button type="button" class="btn btn-ghost btn-sm" id="tk-ed-cancel">Hủy</button>
-          <button type="button" class="btn btn-primary btn-sm" id="tk-ed-save">💾 Lưu công việc</button>
+        <div class="modal-body tk-modal-body" id="tk-ed-body"></div>
+        <div class="modal-foot tk-modal-foot">
+          <button type="button" class="tk-act-btn" id="tk-ed-cancel">Hủy</button>
+          <button type="button" class="tk-btn-primary" id="tk-ed-save">Lưu công việc</button>
         </div>
       </div>
     `;
@@ -515,7 +515,7 @@
   function openTaskEditorModal(task) {
     const modal = ensureTaskModal();
     tkState.editingTaskId = task ? task.id : null;
-    el('tk-ed-title').textContent = task ? '✏️ Sửa công việc' : '➕ Giao việc mới';
+    el('tk-ed-title').textContent = task ? 'Sửa công việc' : 'Giao việc mới';
 
     const today = todayIsoVn();
     const curStart = task?.start_date || task?.period_key || today;
@@ -528,12 +528,14 @@
       ? tkState.staff
           .map(
             (s) => `
-            <label class="tm-perm-staff-item">
+            <label class="tk-staff-pick-item${selectedSet.has(s.username) ? ' is-checked' : ''}">
               <input type="checkbox" class="tk-asg-chk" value="${esc(s.username)}" ${selectedSet.has(s.username) ? 'checked' : ''} />
-              <div>
+              <span class="tk-asg-avatar">${esc(avatarInitial(s.display_name))}</span>
+              <span class="tk-staff-pick-info">
                 <strong>${esc(s.display_name)}</strong>
-                <span class="muted">@${esc(s.username)}</span>
-              </div>
+                <span>@${esc(s.username)}</span>
+              </span>
+              <span class="tk-staff-pick-chk">${TK_ICO.check}</span>
             </label>
           `
           )
@@ -541,67 +543,105 @@
       : '<div class="muted">Chưa có tài khoản nhân viên trong cụm.</div>';
 
     el('tk-ed-body').innerHTML = `
-      <div class="field">
+      <div class="tk-m-field">
         <label for="tk-f-title">Nội dung công việc *</label>
-        <input id="tk-f-title" type="text" value="${esc(task?.title || '')}" placeholder="VD: Kiểm tra trưng bày khu Tivi, dán tem giá mới..." />
+        <input id="tk-f-title" class="tk-m-inp" type="text" value="${esc(task?.title || '')}" placeholder="VD: Kiểm tra trưng bày khu Tivi, dán tem giá mới..." />
       </div>
-      <div class="field">
+      <div class="tk-m-field">
         <label for="tk-f-note">Ghi chú chi tiết</label>
-        <textarea id="tk-f-note" rows="3" placeholder="Yêu cầu cụ thể, lưu ý...">${esc(task?.note || '')}</textarea>
+        <textarea id="tk-f-note" class="tk-m-textarea" rows="3" placeholder="Mỗi dòng sẽ hiển thị thành 1 gạch đầu dòng...">${esc(task?.note || '')}</textarea>
       </div>
-      <div class="field">
-        <label for="tk-f-scope">Thời gian thực hiện</label>
-        <select id="tk-f-scope">
-          <option value="day" ${curScope === 'day' ? 'selected' : ''}>📅 1 ngày</option>
-          <option value="range" ${curScope === 'range' ? 'selected' : ''}>📆 Nhiều ngày (từ ngày ... đến ngày ...)</option>
-        </select>
+      <div class="tk-m-field">
+        <label>Thời gian thực hiện</label>
+        <div class="tk-modal-seg" id="tk-f-scope-seg" data-scope="${curScope}">
+          <button type="button" class="tk-modal-seg-btn${curScope === 'day' ? ' active' : ''}" data-val="day">1 ngày</button>
+          <button type="button" class="tk-modal-seg-btn${curScope === 'range' ? ' active' : ''}" data-val="range">Nhiều ngày</button>
+        </div>
       </div>
-      <div class="field-row" id="tk-f-dates-row">
-        <div class="field flex-1">
+      <div class="tk-m-dates-grid${curScope === 'range' ? ' is-range' : ''}" id="tk-f-dates-row">
+        <div class="tk-m-field">
           <label for="tk-f-start" id="tk-f-start-lbl">${curScope === 'range' ? 'Từ ngày' : 'Ngày thực hiện'}</label>
-          <input id="tk-f-start" type="date" value="${esc(curStart)}" />
+          <label class="tk-m-date-box">
+            ${TK_ICO.calendar}
+            <span id="tk-f-start-txt">${esc(formatDateDisplay(curStart))}</span>
+            <input id="tk-f-start" type="date" value="${esc(curStart)}" />
+          </label>
         </div>
-        <div class="field flex-1${curScope === 'range' ? '' : ' hidden'}" id="tk-f-end-wrap">
+        <div class="tk-m-field${curScope === 'range' ? '' : ' hidden'}" id="tk-f-end-wrap">
           <label for="tk-f-end">Đến ngày</label>
-          <input id="tk-f-end" type="date" value="${esc(curEnd)}" min="${esc(curStart)}" />
+          <label class="tk-m-date-box">
+            ${TK_ICO.calendar}
+            <span id="tk-f-end-txt">${esc(formatDateDisplay(curEnd))}</span>
+            <input id="tk-f-end" type="date" value="${esc(curEnd)}" min="${esc(curStart)}" />
+          </label>
         </div>
       </div>
-      <div class="field">
-        <label for="tk-f-priority">Độ ưu tiên</label>
-        <select id="tk-f-priority">
-          <option value="normal" ${curPri === 'normal' ? 'selected' : ''}>✓ Bình thường</option>
-          <option value="high" ${curPri === 'high' ? 'selected' : ''}>⚡ Cao</option>
-          <option value="urgent" ${curPri === 'urgent' ? 'selected' : ''}>🔥 Khẩn cấp</option>
-        </select>
+      <div class="tk-m-field">
+        <label>Độ ưu tiên</label>
+        <div class="tk-pri-seg" id="tk-f-pri-seg" data-pri="${curPri}">
+          <button type="button" class="tk-pri-seg-btn${curPri === 'normal' ? ' active' : ''}" data-val="normal">✓ Bình thường</button>
+          <button type="button" class="tk-pri-seg-btn is-high${curPri === 'high' ? ' active' : ''}" data-val="high">⚡ Cao</button>
+          <button type="button" class="tk-pri-seg-btn is-urgent${curPri === 'urgent' ? ' active' : ''}" data-val="urgent">🔥 Khẩn cấp</button>
+        </div>
       </div>
-      <div class="field">
+      <div class="tk-m-field">
         <label>Chỉ định nhân viên thực hiện *</label>
-        <div class="tm-perm-staff-list" style="max-height:26vh">${staffHtml}</div>
+        <div class="tk-staff-pick-list">${staffHtml}</div>
       </div>
     `;
 
-    const scopeSel = el('tk-f-scope');
+    const scopeSeg = el('tk-f-scope-seg');
+    const priSeg = el('tk-f-pri-seg');
+    const datesRow = el('tk-f-dates-row');
     const startInp = el('tk-f-start');
     const endInp = el('tk-f-end');
+    const startTxt = el('tk-f-start-txt');
+    const endTxt = el('tk-f-end-txt');
     const endWrap = el('tk-f-end-wrap');
     const startLbl = el('tk-f-start-lbl');
 
-    scopeSel?.addEventListener('change', (e) => {
-      const isRange = e.target.value === 'range';
-      endWrap?.classList.toggle('hidden', !isRange);
-      if (startLbl) startLbl.textContent = isRange ? 'Từ ngày' : 'Ngày thực hiện';
-      if (isRange && endInp && startInp && (!endInp.value || endInp.value < startInp.value)) {
-        endInp.value = startInp.value;
-      }
+    scopeSeg?.querySelectorAll('.tk-modal-seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.val === 'range' ? 'range' : 'day';
+        scopeSeg.dataset.scope = next;
+        scopeSeg.querySelectorAll('.tk-modal-seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        const isRange = next === 'range';
+        datesRow?.classList.toggle('is-range', isRange);
+        endWrap?.classList.toggle('hidden', !isRange);
+        if (startLbl) startLbl.textContent = isRange ? 'Từ ngày' : 'Ngày thực hiện';
+        if (isRange && endInp && startInp && (!endInp.value || endInp.value < startInp.value)) {
+          endInp.value = startInp.value;
+          if (endTxt) endTxt.textContent = formatDateDisplay(endInp.value);
+        }
+      });
+    });
+
+    priSeg?.querySelectorAll('.tk-pri-seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        priSeg.dataset.pri = btn.dataset.val || 'normal';
+        priSeg.querySelectorAll('.tk-pri-seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      });
     });
 
     startInp?.addEventListener('change', () => {
+      if (startTxt && startInp.value) startTxt.textContent = formatDateDisplay(startInp.value);
       if (endInp && startInp.value) {
         endInp.min = startInp.value;
         if (!endInp.value || endInp.value < startInp.value) {
           endInp.value = startInp.value;
+          if (endTxt) endTxt.textContent = formatDateDisplay(endInp.value);
         }
       }
+    });
+
+    endInp?.addEventListener('change', () => {
+      if (endTxt && endInp.value) endTxt.textContent = formatDateDisplay(endInp.value);
+    });
+
+    el('tk-ed-body')?.querySelectorAll('.tk-staff-pick-item input[type="checkbox"]').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        chk.closest('.tk-staff-pick-item')?.classList.toggle('is-checked', chk.checked);
+      });
     });
 
     modal.classList.remove('hidden');
@@ -610,10 +650,10 @@
   async function submitTaskEditor() {
     const title = String(el('tk-f-title')?.value || '').trim();
     const note = String(el('tk-f-note')?.value || '').trim();
-    const scope = el('tk-f-scope')?.value === 'range' ? 'range' : 'day';
+    const scope = el('tk-f-scope-seg')?.dataset.scope === 'range' ? 'range' : 'day';
     const start_date = String(el('tk-f-start')?.value || todayIsoVn()).trim();
     const end_date = scope === 'range' ? String(el('tk-f-end')?.value || start_date).trim() : start_date;
-    const priority = el('tk-f-priority')?.value || 'normal';
+    const priority = el('tk-f-pri-seg')?.dataset.pri || 'normal';
     const assignees = Array.from(document.querySelectorAll('.tk-asg-chk:checked')).map((c) => c.value);
 
     if (!title) {
