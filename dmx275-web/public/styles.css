@@ -16516,6 +16516,107 @@ html[data-theme='dark'] #view-display-check .dc-page-title {
   color: var(--title-color);
 }
 
+/* 9. Cố định bảng Quản lý danh sách PG (không trượt ngang trên mobile/PWA) */
+#pg-panel-manage .table-wrap {
+  overflow-x: hidden;
+  overflow-y: visible;
+  max-height: none;
+  touch-action: pan-y;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding-bottom: 0;
+}
+
+#pg-panel-manage .data-table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+#pg-panel-manage .data-table th,
+#pg-panel-manage .data-table td {
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  padding: 10px 8px;
+  vertical-align: middle;
+}
+
+#pg-panel-manage .data-table th:nth-child(1),
+#pg-panel-manage .data-table td:nth-child(1) {
+  width: 34px;
+  text-align: center;
+  padding-left: 6px;
+  padding-right: 4px;
+  white-space: nowrap;
+}
+
+#pg-panel-manage .data-table th:nth-child(3),
+#pg-panel-manage .data-table td:nth-child(3) {
+  width: 28%;
+  font-size: 0.82rem;
+}
+
+#pg-panel-manage .data-table th:nth-child(4),
+#pg-panel-manage .data-table td:nth-child(4) {
+  width: 74px;
+  text-align: right;
+  padding-left: 4px;
+  padding-right: 8px;
+  white-space: nowrap;
+}
+
+#pg-panel-manage .data-table td:nth-child(4) .btn {
+  padding: 5px 10px;
+  font-size: 0.78rem;
+  min-height: 30px;
+  line-height: 1.1;
+}
+
+html[data-theme='dark'] #pg-panel-manage .table-wrap {
+  border-color: var(--border);
+}
+
+@media (max-width: 560px) {
+  #pg-panel-manage .data-table {
+    font-size: 0.82rem;
+  }
+
+  #pg-panel-manage .data-table th,
+  #pg-panel-manage .data-table td {
+    padding: 9px 5px;
+  }
+
+  #pg-panel-manage .data-table th {
+    font-size: 0.75rem;
+  }
+
+  #pg-panel-manage .data-table th:nth-child(1),
+  #pg-panel-manage .data-table td:nth-child(1) {
+    width: 28px;
+    padding-left: 4px;
+    padding-right: 2px;
+  }
+
+  #pg-panel-manage .data-table th:nth-child(3),
+  #pg-panel-manage .data-table td:nth-child(3) {
+    width: 27%;
+    font-size: 0.78rem;
+  }
+
+  #pg-panel-manage .data-table th:nth-child(4),
+  #pg-panel-manage .data-table td:nth-child(4) {
+    width: 68px;
+    padding-left: 2px;
+    padding-right: 6px;
+  }
+
+  #pg-panel-manage .data-table td:nth-child(4) .btn {
+    padding: 4px 8px;
+    font-size: 0.75rem;
+    min-height: 28px;
+  }
+}
+
 
 
 
