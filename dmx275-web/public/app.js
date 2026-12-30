@@ -145,7 +145,13 @@ async function loadAppSettings() {
     }
     state.canTetMedia = Boolean(data.can_tet_media);
     $('nav-tet-media')?.classList.toggle('hidden', !state.canTetMedia);
+    state.canTasks = Boolean(data.can_tasks);
+    state.canManageTasks = Boolean(data.can_manage_tasks);
+    syncTasksNavUI();
     if (window.location.hash === '#tet-media' && state.canTetMedia) {
+      handleRoute();
+    }
+    if (window.location.hash === '#tasks' && state.canTasks) {
       handleRoute();
     }
   } catch {
@@ -229,20 +235,54 @@ function applyDefaultDrawerGroup(user = state.user) {
   });
 }
 
+function syncTasksNavUI() {
+  const isAdmin = state.user?.role === 'admin';
+  const isGuest = state.user?.role === 'guest' || state.user?.role === 'pg_manager';
+  const showStaffNav = Boolean(!isAdmin && !isGuest && state.canTasks);
+  const tasksBtn = $('nav-tasks');
+  if (tasksBtn) {
+    tasksBtn.classList.toggle('hidden', !showStaffNav);
+  }
+  const adminTabs = $('admin-subtabs');
+  if (adminTabs) {
+    adminTabs.classList.toggle('hidden', !(isAdmin && state.canTasks));
+  }
+  syncDrawerHubMyCardPlacement(state.user?.role === 'user');
+}
+
+function setAdminSubTab(tabName) {
+  const isTasks = tabName === 'tasks' && Boolean(state.canTasks);
+  document.querySelectorAll('#admin-subtabs [data-admintab]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.admintab === (isTasks ? 'tasks' : 'system'));
+  });
+  $('admin-panel-system')?.classList.toggle('hidden', isTasks);
+  $('admin-panel-tasks')?.classList.toggle('hidden', !isTasks);
+  if (isTasks && window.initTasksView) {
+    window.initTasksView('tasks-admin-root');
+  }
+}
+
 function syncDrawerHubMyCardPlacement(isStaffUser) {
   const myCardBtn = $('nav-hub-my-card');
+  const tasksBtn = $('nav-tasks');
   const navHome = $('nav-home');
   const hubGroupItems = document.querySelector('.drawer-group[data-group="dmxhub"] .drawer-group-items');
   if (!myCardBtn || !navHome || !hubGroupItems) return;
 
   if (isStaffUser) {
-    // Nhân viên chỉ có 1 mục Hub là "Thành tích Cá nhân" -> đưa ra ngoài ngay dưới Trang chủ và ẩn mục nhóm ĐMX Hub Điều hành
+    // Nhân viên: đưa "Giao việc" (nếu được cấp quyền) và "Thành tích Cá nhân" ra thẳng bên ngoài, Giao việc nằm ngay trên Thành tích Cá nhân
     myCardBtn.classList.remove('drawer-subitem');
-    if (myCardBtn.parentElement !== navHome.parentElement || myCardBtn.previousElementSibling !== navHome) {
+    if (myCardBtn.parentElement !== navHome.parentElement) {
       navHome.insertAdjacentElement('afterend', myCardBtn);
     }
+    if (tasksBtn) {
+      tasksBtn.classList.remove('drawer-subitem');
+      if (tasksBtn.parentElement !== navHome.parentElement || tasksBtn.nextElementSibling !== myCardBtn) {
+        myCardBtn.insertAdjacentElement('beforebegin', tasksBtn);
+      }
+    }
   } else {
-    // Admin / Quản trị viên / PG -> giữ lại bên trong nhóm ĐMX Hub Điều hành (đúng vị trí trước LINE Bot)
+    // Admin / Quản trị viên / PG -> Thành tích Cá nhân giữ trong nhóm ĐMX Hub; Manager được cấp quyền Giao việc thì hiện thẳng ở ngoài ngay trên nhóm Hub
     myCardBtn.classList.add('drawer-subitem');
     const automationBtn = $('nav-hub-automation');
     if (myCardBtn.parentElement !== hubGroupItems) {
@@ -250,6 +290,12 @@ function syncDrawerHubMyCardPlacement(isStaffUser) {
         hubGroupItems.insertBefore(myCardBtn, automationBtn);
       } else {
         hubGroupItems.appendChild(myCardBtn);
+      }
+    }
+    if (tasksBtn) {
+      tasksBtn.classList.remove('drawer-subitem');
+      if (tasksBtn.parentElement !== navHome.parentElement || tasksBtn.previousElementSibling !== navHome) {
+        navHome.insertAdjacentElement('afterend', tasksBtn);
       }
     }
   }
@@ -586,6 +632,7 @@ function showView(viewId) {
     'view-checkin',
     'view-area-map',
     'view-tet-media',
+    'view-tasks',
   ]) {
     const node = $(id);
     if (node) node.classList.toggle('hidden', id !== viewId);
@@ -707,6 +754,19 @@ async function handleRoute() {
     showView('view-tet-media');
     setActiveNav('tet-media');
     if (window.initTetMediaView) window.initTetMediaView();
+    return;
+  }
+
+  if (hash === '#tasks' && !isGuest && state.canTasks) {
+    if (state.user.role === 'admin') {
+      showView('view-admin');
+      setActiveNav('admin');
+      setAdminSubTab('tasks');
+      return;
+    }
+    showView('view-tasks');
+    setActiveNav('tasks');
+    if (window.initTasksView) window.initTasksView('tasks-staff-root');
     return;
   }
 
@@ -1157,6 +1217,7 @@ function renderAppDmxUsersCards(list) {
   const perms = [
     { key: 'cho_dung_bot', label: 'LINE Bot' },
     { key: 'cho_dung_web', label: 'Web 275' },
+    { key: 'cho_giao_viec', label: 'Giao việc' },
     { key: 'cho_xem_thi_dua_tinh', label: 'Thi đua Tỉnh' },
     { key: 'cho_xem_don_hang_xa', label: 'Đơn xa' },
     { key: 'cho_chot_tuyen_to_roi', label: 'Chốt tuyến' },
@@ -2222,6 +2283,15 @@ $('nav-display-check')?.addEventListener('click', () => {
 $('nav-tet-media')?.addEventListener('click', () => {
   closeDrawer();
   window.location.hash = '#tet-media';
+});
+$('nav-tasks')?.addEventListener('click', () => {
+  closeDrawer();
+  window.location.hash = '#tasks';
+});
+document.querySelectorAll('#admin-subtabs [data-admintab]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setAdminSubTab(btn.dataset.admintab || 'system');
+  });
 });
 $('nav-staff-schedule')?.addEventListener('click', () => {
   closeDrawer();

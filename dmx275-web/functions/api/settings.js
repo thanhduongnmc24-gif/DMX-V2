@@ -1,6 +1,7 @@
 import { jsonResponse, requireAdmin, requireAuth } from '../_lib/auth.js';
 import { getUserTenantId } from '../_lib/tenant.js';
 import { resolveTetMediaAccess } from '../_lib/tet-media.js';
+import { resolveTasksAccess } from '../_lib/tasks.js';
 
 const DEFAULT_MARQUEE = 'Chào mừng đến với Cổng Thông Tin Nội Bộ DMX275';
 
@@ -42,12 +43,21 @@ export async function onRequestGet(context) {
   const map = {};
   for (const r of results || []) map[r.key] = r.value;
 
-  const tetMedia = await resolveTetMediaAccess(env, auth.user).catch(() => ({
-    canAccess: false,
-    canManageStaff: false,
-    canToggleTenant: false,
-    tenantEnabled: false,
-  }));
+  const [tetMedia, tasksAccess] = await Promise.all([
+    resolveTetMediaAccess(env, auth.user).catch(() => ({
+      canAccess: false,
+      canManageStaff: false,
+      canToggleTenant: false,
+      tenantEnabled: false,
+    })),
+    resolveTasksAccess(env, auth.user).catch(() => ({
+      canAccess: false,
+      canManageTasks: false,
+      canManagePermissions: false,
+      canToggleTenant: false,
+      tenantEnabled: false,
+    })),
+  ]);
 
   return jsonResponse({
     tenant_id: tenantId,
@@ -57,6 +67,10 @@ export async function onRequestGet(context) {
     can_manage_tet_media: Boolean(tetMedia.canManageStaff),
     can_toggle_tet_media: Boolean(tetMedia.canToggleTenant),
     tet_media_enabled: Boolean(tetMedia.tenantEnabled),
+    can_tasks: Boolean(tasksAccess.canAccess),
+    can_manage_tasks: Boolean(tasksAccess.canManageTasks),
+    can_manage_tasks_perms: Boolean(tasksAccess.canManagePermissions),
+    tasks_enabled: Boolean(tasksAccess.tenantEnabled),
   });
 }
 

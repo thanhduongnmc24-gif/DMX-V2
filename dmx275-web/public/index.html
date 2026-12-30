@@ -262,6 +262,11 @@
               <span>Nhân viên &amp; Sức khỏe</span>
             </button>
 
+            <button class="drawer-item drawer-subitem hidden" data-nav="tasks" id="nav-tasks">
+              <svg class="drawer-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              <span>Giao việc</span>
+            </button>
+
             <button class="drawer-item drawer-subitem hidden" data-nav="hub-my-card" id="nav-hub-my-card">
               <svg class="drawer-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
               <span>Thành tích Cá nhân</span>
@@ -409,6 +414,11 @@
       <!-- View: Truyền thông Tết (Roadshow / MXH / Livestream + Folder Minh chứng Drive) -->
       <section id="view-tet-media" class="view-section hidden">
         <div id="tet-media-root"></div>
+      </section>
+
+      <!-- View: Giao việc (cho Nhân viên - nằm thẳng ở ngoài trên Thành tích Cá nhân) -->
+      <section id="view-tasks" class="view-section hidden">
+        <div id="tasks-staff-root"></div>
       </section>
 
       <!-- View: Danh sách bài viết -->
@@ -1990,6 +2000,16 @@
       </section>
 
       <section id="view-admin" class="view-section hidden">
+        <div id="admin-subtabs" class="coupon-tabs hidden" style="margin-bottom:12px">
+          <button type="button" class="coupon-tab active" data-admintab="system">⚙️ Quản trị hệ thống</button>
+          <button type="button" class="coupon-tab" data-admintab="tasks">📋 Giao việc (Ngày/Tuần)</button>
+        </div>
+
+        <div id="admin-panel-tasks" class="hidden">
+          <div id="tasks-admin-root"></div>
+        </div>
+
+        <div id="admin-panel-system">
         <div class="admin-card" id="admin-d1-merge-card">
           <div class="admin-card-head">
             <div>
@@ -2132,6 +2152,7 @@
           <div id="app-users-tbody" class="acct-grid">
             <div class="muted" style="padding:12px">Đang tải danh sách tài khoản App...</div>
           </div>
+        </div>
         </div>
       </section>
 
@@ -3310,6 +3331,7 @@
   <script src="/contract.js"></script>
   <script src="/display-check.js"></script>
   <script src="/tet-media.js"></script>
+  <script src="/tasks.js"></script>
   <script src="/login-fx.js"></script>
 </body>
 </html>

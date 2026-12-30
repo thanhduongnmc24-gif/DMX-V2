@@ -234,6 +234,22 @@ function isUserWebAllowed(userRow) {
   return Number(userRow.cho_dung_web) === 1;
 }
 
+function isUserGiaoViecAllowed(userRow) {
+  if (!userRow || Number(userRow.is_active ?? 1) !== 1) return false;
+  const username = String(userRow.username || "").trim().toLowerCase();
+  if (username === DMX_ROOT_ADMIN) return true;
+  return Number(userRow.cho_giao_viec || 0) === 1;
+}
+
+const giaoViecColReadyDbs = new WeakSet();
+async function ensureUserGiaoViecColumn(db) {
+  if (!db || giaoViecColReadyDbs.has(db)) return;
+  try {
+    await db.prepare("ALTER TABLE dmx_users ADD COLUMN cho_giao_viec INTEGER NOT NULL DEFAULT 0").run();
+  } catch {}
+  giaoViecColReadyDbs.add(db);
+}
+
 function normalizeWebTenantId(username) {
   const s = String(username || "")
     .trim()
@@ -9672,9 +9688,10 @@ async function handleDmxApi(request, env, url, ctx = null) {
       const db = getDb(env);
 
       if (method === "GET" && path === "/api/dmx/admin/users") {
+        await ensureUserGiaoViecColumn(db);
         const [{ results }, thongKeDuLieu] = await Promise.all([
           db
-            .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, created_at, last_sign_in_at FROM dmx_users WHERE is_active = 1 AND lower(username) <> ?")
+            .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, COALESCE(cho_giao_viec, 0) AS cho_giao_viec, is_active, created_at, last_sign_in_at FROM dmx_users WHERE is_active = 1 AND lower(username) <> ?")
             .bind(DMX_ROOT_ADMIN)
             .all(),
           layThongKePhatSinhDuLieuTheoUser(db),
@@ -9695,6 +9712,7 @@ async function handleDmxApi(request, env, url, ctx = null) {
               choXemDonHangXa: isUserDonHangXaAllowed(u),
               choChotTuyenToRoi: isUserChotTuyenAllowed(u),
               choDungWeb: isUserWebAllowed(u),
+              choGiaoViec: isUserGiaoViecAllowed(u),
               ngayTao: formatIsoDateVN(u.created_at),
               dangNhapCuoi: formatIsoDateVN(u.last_sign_in_at),
               duLieuGanNhat: formatIsoDateVN(lastDataIso),
@@ -9918,6 +9936,11 @@ async function handleDmxApi(request, env, url, ctx = null) {
             isActive: finalWebAllowed,
             syncPassword: passwordChanged,
           });
+        }
+        if (typeof body?.cho_giao_viec === "boolean") {
+          await ensureUserGiaoViecColumn(db);
+          const quyenGV = isTargetRoot ? 1 : body.cho_giao_viec ? 1 : 0;
+          await db.prepare("UPDATE dmx_users SET cho_giao_viec = ? WHERE id = ?").bind(quyenGV, targetId).run();
         }
         if (typeof body?.cho_chot_tuyen_to_roi === "boolean") {
           if (body.cho_chot_tuyen_to_roi) {
@@ -13403,9 +13426,10 @@ async function handleWebHubBridgeApi(request, env, url) {
         const isoNow = new Date().toISOString();
 
         if (sub === "list") {
+          await ensureUserGiaoViecColumn(db);
           const [{ results }, thongKeDuLieu] = await Promise.all([
             db
-              .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, is_active, created_at, last_sign_in_at FROM dmx_users WHERE is_active = 1 AND lower(username) <> ?")
+              .prepare("SELECT id, username, email, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, COALESCE(cho_giao_viec, 0) AS cho_giao_viec, is_active, created_at, last_sign_in_at FROM dmx_users WHERE is_active = 1 AND lower(username) <> ?")
               .bind(DMX_ROOT_ADMIN)
               .all(),
             layThongKePhatSinhDuLieuTheoUser(db),
@@ -13424,6 +13448,7 @@ async function handleWebHubBridgeApi(request, env, url) {
                 cho_xem_don_hang_xa: isUserDonHangXaAllowed(u),
                 cho_chot_tuyen_to_roi: isUserChotTuyenAllowed(u),
                 cho_dung_web: isUserWebAllowed(u),
+                cho_giao_viec: isUserGiaoViecAllowed(u),
                 created_at: formatIsoDateVN(u.created_at),
                 last_sign_in_at: formatIsoDateVN(u.last_sign_in_at),
                 so_ngay_du_lieu: Number(tkDl?.dayCount || 0),
@@ -13504,10 +13529,11 @@ async function handleWebHubBridgeApi(request, env, url) {
         }
 
         if (sub === "update_permissions") {
+          await ensureUserGiaoViecColumn(db);
           const targetId = String(body?.user_id || "").trim();
           if (!targetId) return jsonResponse({ loi: "Thiếu user_id." }, 400);
           const target = await db
-            .prepare("SELECT id, username, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web FROM dmx_users WHERE id = ? LIMIT 1")
+            .prepare("SELECT id, username, password_hash, salt, la_admin, cho_dung_bot, cho_xem_thi_dua_tinh, cho_xem_don_hang_xa, cho_chot_tuyen_to_roi, cho_dung_web, COALESCE(cho_giao_viec, 0) AS cho_giao_viec FROM dmx_users WHERE id = ? LIMIT 1")
             .bind(targetId)
             .first();
           if (!target?.id || isRootSuperAdmin(target.username)) {
@@ -13520,15 +13546,16 @@ async function handleWebHubBridgeApi(request, env, url) {
           const nextDHX = typeof body?.cho_xem_don_hang_xa === "boolean" ? (body.cho_xem_don_hang_xa ? 1 : 0) : Number(target.cho_xem_don_hang_xa || 0);
           const nextTTR = typeof body?.cho_chot_tuyen_to_roi === "boolean" ? (body.cho_chot_tuyen_to_roi ? 1 : 0) : Number(target.cho_chot_tuyen_to_roi || 0);
           const nextWeb = typeof body?.cho_dung_web === "boolean" ? (body.cho_dung_web ? 1 : 0) : Number(target.cho_dung_web || 0);
+          const nextGV = typeof body?.cho_giao_viec === "boolean" ? (body.cho_giao_viec ? 1 : 0) : Number(target.cho_giao_viec || 0);
 
           await db.batch([
             db
               .prepare(
                 `UPDATE dmx_users
-                 SET la_admin = ?, cho_dung_bot = ?, cho_xem_thi_dua_tinh = ?, cho_xem_don_hang_xa = ?, cho_chot_tuyen_to_roi = ?, cho_dung_web = ?
+                 SET la_admin = ?, cho_dung_bot = ?, cho_xem_thi_dua_tinh = ?, cho_xem_don_hang_xa = ?, cho_chot_tuyen_to_roi = ?, cho_dung_web = ?, cho_giao_viec = ?
                  WHERE id = ?`
               )
-              .bind(nextAdmin, nextBot, nextTDT, nextDHX, nextTTR, nextWeb, targetId),
+              .bind(nextAdmin, nextBot, nextTDT, nextDHX, nextTTR, nextWeb, nextGV, targetId),
             prepareBumpSyncMetaStmt(db, { data: true, isoNow }),
           ]);
 
@@ -13552,6 +13579,7 @@ async function handleWebHubBridgeApi(request, env, url) {
               cho_xem_don_hang_xa: nextDHX === 1,
               cho_chot_tuyen_to_roi: nextTTR === 1,
               cho_dung_web: nextWeb === 1,
+              cho_giao_viec: nextGV === 1,
             },
           });
         }

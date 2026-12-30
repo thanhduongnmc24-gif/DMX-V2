@@ -1561,6 +1561,16 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
                 })
             }
 
+            if tk.duocGiaoViec {
+                cacMuc.append(MucChonDMX(tieuDe: "🚫 Tắt quyền Giao việc (Ngày/Tuần)") { [weak self] in
+                    self?.thucHienDoiQuyenGiaoViec(cho: tk, choGiaoViec: false)
+                })
+            } else {
+                cacMuc.append(MucChonDMX(tieuDe: "📋 Cấp quyền dùng tab Giao việc (Ngày/Tuần)") { [weak self] in
+                    self?.thucHienDoiQuyenGiaoViec(cho: tk, choGiaoViec: true)
+                })
+            }
+
             if tk.duocDungBotLine {
                 cacMuc.append(MucChonDMX(tieuDe: "🚫 Tắt quyền dùng Bot LINE (OA & VPS)") { [weak self] in
                     self?.thucHienDoiQuyenBotLine(cho: tk, choDungBot: false)
@@ -1726,6 +1736,26 @@ final class ManHinhQuanLyTaiKhoan: UIViewController, UITableViewDataSource, UITa
                 )
             case .failure(let loi):
                 self.hienThongBao(tieuDe: "Không cập nhật được quyền Đơn hàng theo Xã", noiDung: loi.localizedDescription)
+            }
+        }
+    }
+
+    private func thucHienDoiQuyenGiaoViec(cho tk: ThongTinTaiKhoanDMX, choGiaoViec: Bool) {
+        vongQuay.startAnimating()
+        DichVuDongBo.dungChung.adminDatQuyenGiaoViec(taiKhoan: tk, choGiaoViec: choGiaoViec) { [weak self] kq in
+            guard let self else { return }
+            self.vongQuay.stopAnimating()
+            switch kq {
+            case .success:
+                self.hienThongBao(
+                    tieuDe: choGiaoViec ? "📋 Đã bật quyền Giao việc" : "🔒 Đã tắt quyền Giao việc",
+                    noiDung: choGiaoViec
+                        ? "Tài khoản \"\(tk.tenDangNhap)\" đã được cấp quyền dùng tab Giao việc trên Web 275 và tự phân quyền cho nhân viên trong siêu thị."
+                        : "Đã tắt quyền dùng tab Giao việc của tài khoản \"\(tk.tenDangNhap)\"."
+                )
+                self.taiDanhSach()
+            case .failure(let loi):
+                self.hienThongBao(tieuDe: "Không đổi được quyền Giao việc", noiDung: loi.localizedDescription)
             }
         }
     }

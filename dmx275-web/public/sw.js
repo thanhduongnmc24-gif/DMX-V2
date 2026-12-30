@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v148-tet-media-counts';
+const CACHE_NAME = 'dmx275-pwa-v149-tasks-tool';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -27,6 +27,7 @@ const APP_SHELL = [
   '/contract.js',
   '/display-check.js',
   '/tet-media.js',
+  '/tasks.js',
   '/login-fx.js',
   '/assets/logo-dmx.png',
   '/assets/logo-tgdd.jpg',

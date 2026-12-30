@@ -13,6 +13,7 @@ struct PhienDangNhapDMX: Codable {
     var choXemDonHangXa: Bool?
     var choChotTuyenToRoi: Bool?
     var choDungWeb: Bool?
+    var choGiaoViec: Bool?
 
     enum CodingKeys: String, CodingKey {
         case accessToken = "access_token"
@@ -26,6 +27,7 @@ struct PhienDangNhapDMX: Codable {
         case choXemDonHangXa = "cho_xem_don_hang_xa"
         case choChotTuyenToRoi = "cho_chot_tuyen_to_roi"
         case choDungWeb = "cho_dung_web"
+        case choGiaoViec = "cho_giao_viec"
     }
 }
 
@@ -39,6 +41,7 @@ struct ThongTinTaiKhoanDMX: Codable, Hashable, Identifiable {
     var choXemDonHangXa: Bool?
     var choChotTuyenToRoi: Bool?
     var choDungWeb: Bool?
+    var choGiaoViec: Bool?
     var ngayTao: String
     var dangNhapCuoi: String
     var duLieuGanNhat: String?
@@ -102,6 +105,10 @@ struct ThongTinTaiKhoanDMX: Codable, Hashable, Identifiable {
     var duocDungWeb: Bool {
         laAdminGoc || (choDungWeb == true)
     }
+
+    var duocGiaoViec: Bool {
+        laAdminGoc || (choGiaoViec == true)
+    }
 }
 
 private struct LoiMayChu: Codable { var loi: String? }
@@ -127,6 +134,7 @@ private struct ThongTinMeDMX: Decodable {
     var choXemDonHangXa: Bool?
     var choChotTuyenToRoi: Bool?
     var choDungWeb: Bool?
+    var choGiaoViec: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -138,6 +146,7 @@ private struct ThongTinMeDMX: Decodable {
         case choXemDonHangXa = "cho_xem_don_hang_xa"
         case choChotTuyenToRoi = "cho_chot_tuyen_to_roi"
         case choDungWeb = "cho_dung_web"
+        case choGiaoViec = "cho_giao_viec"
     }
 }
 
@@ -154,6 +163,7 @@ private struct PhanHoiDoiMatKhauDMX: Decodable {
     var choXemDonHangXa: Bool?
     var choChotTuyenToRoi: Bool?
     var choDungWeb: Bool?
+    var choGiaoViec: Bool?
 
     enum CodingKeys: String, CodingKey {
         case ok
@@ -168,6 +178,7 @@ private struct PhanHoiDoiMatKhauDMX: Decodable {
         case choXemDonHangXa = "cho_xem_don_hang_xa"
         case choChotTuyenToRoi = "cho_chot_tuyen_to_roi"
         case choDungWeb = "cho_dung_web"
+        case choGiaoViec = "cho_giao_viec"
     }
 }
 
@@ -923,6 +934,25 @@ final class DichVuDongBo {
                 }
                 hoanTat(kq)
             }
+        }
+    }
+
+    func adminDatQuyenGiaoViec(
+        taiKhoan: ThongTinTaiKhoanDMX,
+        choGiaoViec: Bool,
+        hoanTat: @escaping (Result<Void, Error>) -> Void
+    ) {
+        if taiKhoan.laAdminGoc && !choGiaoViec {
+            hoanTat(.failure(NSError.dmx("Tài khoản \"\(Self.taiKhoanAdminGoc)\" là Admin gốc, không thể tắt quyền Giao việc.")))
+            return
+        }
+        let quyenMoi = taiKhoan.laAdminGoc ? true : choGiaoViec
+        let payload: [String: Any] = [
+            "user_id": taiKhoan.id,
+            "cho_giao_viec": quyenMoi
+        ]
+        guiWorkerDMXKhongCanDuLieu(path: "/api/dmx/admin/users", method: "PATCH", bodyDict: payload) { kq in
+            DispatchQueue.main.async { hoanTat(kq) }
         }
     }
 

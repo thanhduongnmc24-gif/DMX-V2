@@ -38,9 +38,12 @@ async function mirrorAppUserPermissionsLocal(env, u) {
   if (!u?.id && !u?.username) return;
   try {
     await ensureUnifiedHubSchema(env);
+    try {
+      await env.DB.prepare('ALTER TABLE dmx_users ADD COLUMN cho_giao_viec INTEGER NOT NULL DEFAULT 0').run();
+    } catch {}
     await env.DB.prepare(
       `UPDATE dmx_users
-       SET la_admin = ?, cho_dung_bot = ?, cho_xem_thi_dua_tinh = ?, cho_xem_don_hang_xa = ?, cho_chot_tuyen_to_roi = ?, cho_dung_web = ?
+       SET la_admin = ?, cho_dung_bot = ?, cho_xem_thi_dua_tinh = ?, cho_xem_don_hang_xa = ?, cho_chot_tuyen_to_roi = ?, cho_dung_web = ?, cho_giao_viec = ?
        WHERE id = ? OR lower(username) = ?`
     )
       .bind(
@@ -50,10 +53,30 @@ async function mirrorAppUserPermissionsLocal(env, u) {
         u.cho_xem_don_hang_xa ? 1 : 0,
         u.cho_chot_tuyen_to_roi ? 1 : 0,
         u.cho_dung_web ? 1 : 0,
+        u.cho_giao_viec ? 1 : 0,
         String(u.id || ''),
         String(u.username || '').toLowerCase()
       )
       .run();
+    if (typeof u.cho_giao_viec === 'boolean' && u.username) {
+      const tid = String(u.username).trim().toLowerCase();
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS app_settings (
+          tenant_id TEXT NOT NULL DEFAULT 'dung',
+          key TEXT NOT NULL,
+          value TEXT NOT NULL DEFAULT '',
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (tenant_id, key)
+        )`
+      ).run();
+      await env.DB.prepare(
+        `INSERT INTO app_settings (tenant_id, key, value, updated_at)
+         VALUES (?, 'tasks_enabled', ?, ?)
+         ON CONFLICT(tenant_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+      )
+        .bind(tid, u.cho_giao_viec ? '1' : '0', Date.now())
+        .run();
+    }
   } catch {}
 }
 
