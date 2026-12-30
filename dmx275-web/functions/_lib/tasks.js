@@ -25,6 +25,8 @@ export async function ensureTasksSchema(env) {
           note TEXT NOT NULL DEFAULT '',
           scope TEXT NOT NULL DEFAULT 'day',
           period_key TEXT NOT NULL,
+          start_date TEXT NOT NULL DEFAULT '',
+          end_date TEXT NOT NULL DEFAULT '',
           priority TEXT NOT NULL DEFAULT 'normal',
           created_by TEXT NOT NULL,
           created_by_name TEXT NOT NULL DEFAULT '',
@@ -53,6 +55,12 @@ export async function ensureTasksSchema(env) {
          ON task_assignments (tenant_id, assignee_username)`
       ),
     ]);
+    try {
+      await env.DB.prepare("ALTER TABLE task_items ADD COLUMN start_date TEXT NOT NULL DEFAULT ''").run();
+    } catch {}
+    try {
+      await env.DB.prepare("ALTER TABLE task_items ADD COLUMN end_date TEXT NOT NULL DEFAULT ''").run();
+    } catch {}
     tasksSchemaReady = true;
   }
 }
@@ -169,7 +177,59 @@ export async function resolveTasksAccess(env, user) {
 }
 
 export function normalizeScope(raw) {
-  return String(raw || '').trim().toLowerCase() === 'week' ? 'week' : 'day';
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'range' || s === 'multi') return 'range';
+  if (s === 'week') return 'week';
+  return 'day';
+}
+
+export function normalizeIsoDate(raw, fallback = '') {
+  const s = String(raw || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  return fallback || todayIsoDateVn();
+}
+
+export function shiftIsoDate(iso, deltaDays) {
+  const parts = String(iso || '').split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return todayIsoDateVn();
+  const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + deltaDays));
+  return d.toISOString().slice(0, 10);
+}
+
+export function isoWeekToDateRange(wk) {
+  const m = /^(\d{4})-W(\d{2})$/.exec(String(wk || '').trim());
+  if (!m) {
+    const today = todayIsoDateVn();
+    return { start_date: today, end_date: today };
+  }
+  const year = Number(m[1]);
+  const week = Number(m[2]);
+  const jan4 = new Date(Date.UTC(year, 0, 4));
+  const day = jan4.getUTCDay() || 7;
+  const mon = new Date(Date.UTC(year, 0, 4 - day + 1 + (week - 1) * 7));
+  const sun = new Date(mon.getTime() + 6 * 86400000);
+  return {
+    start_date: mon.toISOString().slice(0, 10),
+    end_date: sun.toISOString().slice(0, 10),
+  };
+}
+
+export function resolveTaskDateRange(row) {
+  const rawStart = String(row?.start_date || '').trim();
+  const rawEnd = String(row?.end_date || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(rawStart)) {
+    const end = /^\d{4}-\d{2}-\d{2}$/.test(rawEnd) && rawEnd >= rawStart ? rawEnd : rawStart;
+    return { start_date: rawStart, end_date: end };
+  }
+  const pk = String(row?.period_key || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(pk)) {
+    return { start_date: pk, end_date: pk };
+  }
+  if (/^\d{4}-W\d{2}$/.test(pk)) {
+    return isoWeekToDateRange(pk);
+  }
+  const today = todayIsoDateVn();
+  return { start_date: today, end_date: today };
 }
 
 export function normalizePeriodKey(scope, raw) {

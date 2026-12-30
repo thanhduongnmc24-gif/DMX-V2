@@ -15186,6 +15186,26 @@ html[data-theme='dark'] .tm-drive-folder-card:hover { background: rgba(56, 189, 
   flex: 1;
 }
 
+.tk-head-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 11px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  color: #334155;
+  font-size: 0.8rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.tk-head-badge svg {
+  color: #2563eb;
+  flex-shrink: 0;
+}
+
 .tk-pri-box {
   width: 34px;
   height: 34px;
@@ -15199,8 +15219,13 @@ html[data-theme='dark'] .tm-drive-folder-card:hover { background: rgba(56, 189, 
 
 .tk-pri-box.is-high { background: #fffbeb; }
 .tk-pri-box.is-urgent { background: #fef2f2; }
-.tk-pri-box.is-done { background: #dcfce7; }
-.tk-pri-box.is-norm { background: #eff6ff; }
+.tk-pri-box.is-done { background: #dcfce7; color: #16a34a; }
+.tk-pri-box.is-norm { background: #eff6ff; color: #2563eb; }
+
+.tk-pri-emoji {
+  font-size: 1.05rem;
+  line-height: 1;
+}
 
 .tk-row-text {
   display: flex;

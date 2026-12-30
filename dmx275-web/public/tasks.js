@@ -127,13 +127,18 @@
     return '<span class="tk-st is-todo">⏳ Chưa làm</span>';
   }
 
-  function formatDayWithWeekday(iso) {
-    const p = String(iso || '').split('-').map(Number);
-    if (p.length !== 3) return iso;
-    const d = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
-    const dow = d.getUTCDay();
-    const dowMap = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
-    return `${dowMap[dow]}, ${String(p[2]).padStart(2, '0')}/${String(p[1]).padStart(2, '0')}/${p[0]}`;
+  function formatShortDate(iso) {
+    const p = String(iso || '').split('-');
+    if (p.length !== 3) return String(iso || '');
+    return `${p[2]}/${p[1]}`;
+  }
+
+  function formatTaskDateBadge(t) {
+    const s = String(t?.start_date || t?.period_key || '').trim();
+    const e = String(t?.end_date || s).trim();
+    if (!s) return '';
+    if (e && e > s) return `${formatShortDate(s)} → ${formatShortDate(e)}`;
+    return formatShortDate(s);
   }
 
   function avatarInitial(name) {
@@ -156,19 +161,14 @@
   const TK_ICO = {
     lock: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
     refresh: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>',
-    calendar: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+    calendar: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
     search: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
     chevDown: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>',
     chevUp: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>',
-    chevLeft: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>',
-    chevRight: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
     comment: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
     edit: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
     trash: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
-    flame: '<svg width="16" height="16" viewBox="0 0 24 24" fill="#f59e0b"><path d="M12 2.5C9.2 6.8 6.5 9.8 6.5 14a5.5 5.5 0 0 0 11 0c0-4.2-2.7-7.2-5.5-11.5z"/></svg>',
-    urgent: '<svg width="16" height="16" viewBox="0 0 24 24" fill="#ef4444"><path d="M12 2.5C9.2 6.8 6.5 9.8 6.5 14a5.5 5.5 0 0 0 11 0c0-4.2-2.7-7.2-5.5-11.5z"/></svg>',
-    check: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
-    dot: '<svg width="14" height="14" viewBox="0 0 24 24" fill="#2563eb"><circle cx="12" cy="12" r="5"/></svg>',
+    check: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
   };
 
   function renderTasks() {
@@ -179,8 +179,6 @@
     const sum = tkState.summary || { total: 0, done: 0, in_progress: 0, todo: 0, avg_progress: 0 };
     const canManage = Boolean(tkState.access?.can_manage_tasks);
     const canPerms = Boolean(tkState.access?.can_manage_permissions || tkState.access?.can_toggle_tenant);
-    const periodLabel = tkState.scope === 'week' ? formatWeekRange(tkState.weekKey) : `Ngày ${formatDateDisplay(tkState.dayKey)}`;
-    const periodChipText = tkState.scope === 'week' ? formatWeekRange(tkState.weekKey) : formatDayWithWeekday(tkState.dayKey);
 
     const staffFilterOpts = [
       `<option value="ALL" ${tkState.assigneeFilter === 'ALL' ? 'selected' : ''}>Tất cả NV</option>`,
@@ -197,13 +195,13 @@
               leadIconHtml = TK_ICO.check;
               leadCls = 'is-done';
             } else if (t.priority === 'urgent') {
-              leadIconHtml = TK_ICO.urgent;
+              leadIconHtml = '<span class="tk-pri-emoji">🔥</span>';
               leadCls = 'is-urgent';
             } else if (t.priority === 'high') {
-              leadIconHtml = TK_ICO.flame;
+              leadIconHtml = '<span class="tk-pri-emoji">⚡</span>';
               leadCls = 'is-high';
             } else {
-              leadIconHtml = TK_ICO.dot;
+              leadIconHtml = TK_ICO.check;
               leadCls = 'is-norm';
             }
 
@@ -212,6 +210,8 @@
               : t.assignees.length > 1
               ? `${t.assignees[0].display_name} +${t.assignees.length - 1}`
               : '';
+            const dateBadge = formatTaskDateBadge(t);
+            const subMeta = [firstAsg, dateBadge].filter(Boolean).join(' · ');
             const pctCls = t.avg_progress >= 100 ? 'is-done' : t.avg_progress > 0 ? 'is-prog' : 'is-todo';
 
             const assigneesHtml = isOpen
@@ -268,7 +268,7 @@
                     <span class="tk-pri-box ${leadCls}">${leadIconHtml}</span>
                     <span class="tk-row-text">
                       <span class="tk-row-title">${esc(t.title)}</span>
-                      ${firstAsg ? `<span class="tk-row-asg">${esc(firstAsg)}</span>` : ''}
+                      ${subMeta ? `<span class="tk-row-asg">${esc(subMeta)}</span>` : ''}
                     </span>
                   </span>
                   <span class="tk-row-right">
@@ -301,37 +301,17 @@
             `;
           })
           .join('')
-      : `<div class="empty-state">Chưa có công việc nào trong <strong>${esc(periodLabel)}</strong>.${canManage ? ' Bấm "+ Giao" để tạo mới.' : ''}</div>`;
+      : `<div class="empty-state">Chưa có công việc nào trong 30 ngày gần nhất.${canManage ? ' Bấm "+ Giao" để tạo mới.' : ''}</div>`;
 
     root.innerHTML = `
       <div class="tk-shell-head">
         <div class="tk-top-row">
-          <div class="tk-seg-group">
-            <button type="button" class="tk-seg-btn ${tkState.scope === 'day' ? 'active' : ''}" data-scope="day">Ngày</button>
-            <button type="button" class="tk-seg-btn ${tkState.scope === 'week' ? 'active' : ''}" data-scope="week">Tuần</button>
-          </div>
+          <div class="tk-head-badge">${TK_ICO.calendar}<span>30 ngày gần nhất</span></div>
           <div class="tk-top-actions">
             ${canManage ? '<button type="button" class="tk-btn-primary" id="tk-btn-new">+ Giao</button>' : ''}
             ${canPerms ? `<button type="button" class="tk-btn-soft" id="tk-btn-perms">${TK_ICO.lock} Quyền</button>` : ''}
             <button type="button" class="tk-btn-icon" id="tk-btn-refresh" ${tkState.loading ? 'disabled' : ''} title="Làm mới">${TK_ICO.refresh}</button>
           </div>
-        </div>
-
-        <div class="tk-period-row">
-          <div class="tk-period-box">
-            <button type="button" class="tk-nav-arrow" id="tk-prev-period" aria-label="Trước">${TK_ICO.chevLeft}</button>
-            <label class="tk-period-display">
-              ${TK_ICO.calendar}
-              <span>${esc(periodChipText)}</span>
-              ${
-                tkState.scope === 'week'
-                  ? `<input type="week" id="tk-period-inp" value="${esc(tkState.weekKey)}" aria-label="Chọn tuần" />`
-                  : `<input type="date" id="tk-period-inp" value="${esc(tkState.dayKey)}" aria-label="Chọn ngày" />`
-              }
-            </label>
-            <button type="button" class="tk-nav-arrow" id="tk-next-period" aria-label="Sau">${TK_ICO.chevRight}</button>
-          </div>
-          <button type="button" class="tk-today-pill" id="tk-today-btn">${tkState.scope === 'week' ? 'Tuần này' : 'Nay'}</button>
         </div>
 
         <div class="tk-mini-sum">
@@ -368,39 +348,6 @@
     `;
 
     // Bind events
-    root.querySelectorAll('.tk-seg-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextScope = btn.dataset.scope === 'week' ? 'week' : 'day';
-        if (nextScope !== tkState.scope) {
-          tkState.scope = nextScope;
-          loadTasks();
-        }
-      });
-    });
-
-    el('tk-prev-period')?.addEventListener('click', () => {
-      if (tkState.scope === 'week') tkState.weekKey = shiftWeekKey(tkState.weekKey, -1);
-      else tkState.dayKey = shiftDateIso(tkState.dayKey, -1);
-      loadTasks();
-    });
-    el('tk-next-period')?.addEventListener('click', () => {
-      if (tkState.scope === 'week') tkState.weekKey = shiftWeekKey(tkState.weekKey, 1);
-      else tkState.dayKey = shiftDateIso(tkState.dayKey, 1);
-      loadTasks();
-    });
-    el('tk-today-btn')?.addEventListener('click', () => {
-      if (tkState.scope === 'week') tkState.weekKey = currentWeekKeyVn();
-      else tkState.dayKey = todayIsoVn();
-      loadTasks();
-    });
-    el('tk-period-inp')?.addEventListener('change', (e) => {
-      const val = e.target.value;
-      if (!val) return;
-      if (tkState.scope === 'week') tkState.weekKey = val;
-      else tkState.dayKey = val;
-      loadTasks();
-    });
-
     el('tk-status-filter')?.addEventListener('change', (e) => {
       tkState.statusFilter = e.target.value;
       renderTasks();
@@ -517,8 +464,7 @@
     if (!root) return;
     tkState.loading = true;
     try {
-      const period = activePeriodKey();
-      const data = await window.apiFetch(`/api/tasks?scope=${encodeURIComponent(tkState.scope)}&period=${encodeURIComponent(period)}`);
+      const data = await window.apiFetch('/api/tasks');
       tkState.tasks = Array.isArray(data.tasks) ? data.tasks : [];
       tkState.staff = Array.isArray(data.staff) ? data.staff : [];
       tkState.summary = data.summary || { total: 0, done: 0, in_progress: 0, todo: 0, avg_progress: 0 };
@@ -571,8 +517,10 @@
     tkState.editingTaskId = task ? task.id : null;
     el('tk-ed-title').textContent = task ? '✏️ Sửa công việc' : '➕ Giao việc mới';
 
-    const curScope = task ? task.scope : tkState.scope;
-    const curPeriod = task ? task.period_key : activePeriodKey();
+    const today = todayIsoVn();
+    const curStart = task?.start_date || task?.period_key || today;
+    const curEnd = task?.end_date || curStart;
+    const curScope = curEnd > curStart || task?.scope === 'range' ? 'range' : 'day';
     const curPri = task ? task.priority : 'normal';
     const selectedSet = new Set((task?.assignees || []).map((a) => a.username));
 
@@ -601,23 +549,27 @@
         <label for="tk-f-note">Ghi chú chi tiết</label>
         <textarea id="tk-f-note" rows="3" placeholder="Yêu cầu cụ thể, lưu ý...">${esc(task?.note || '')}</textarea>
       </div>
-      <div class="field-row">
+      <div class="field">
+        <label for="tk-f-scope">Thời gian thực hiện</label>
+        <select id="tk-f-scope">
+          <option value="day" ${curScope === 'day' ? 'selected' : ''}>📅 1 ngày</option>
+          <option value="range" ${curScope === 'range' ? 'selected' : ''}>📆 Nhiều ngày (từ ngày ... đến ngày ...)</option>
+        </select>
+      </div>
+      <div class="field-row" id="tk-f-dates-row">
         <div class="field flex-1">
-          <label for="tk-f-scope">Loại kiểm soát</label>
-          <select id="tk-f-scope">
-            <option value="day" ${curScope === 'day' ? 'selected' : ''}>📅 Theo Ngày</option>
-            <option value="week" ${curScope === 'week' ? 'selected' : ''}>📆 Theo Tuần</option>
-          </select>
+          <label for="tk-f-start" id="tk-f-start-lbl">${curScope === 'range' ? 'Từ ngày' : 'Ngày thực hiện'}</label>
+          <input id="tk-f-start" type="date" value="${esc(curStart)}" />
         </div>
-        <div class="field flex-1">
-          <label for="tk-f-period">Thời gian</label>
-          <input id="tk-f-period" type="${curScope === 'week' ? 'week' : 'date'}" value="${esc(curPeriod)}" />
+        <div class="field flex-1${curScope === 'range' ? '' : ' hidden'}" id="tk-f-end-wrap">
+          <label for="tk-f-end">Đến ngày</label>
+          <input id="tk-f-end" type="date" value="${esc(curEnd)}" min="${esc(curStart)}" />
         </div>
       </div>
       <div class="field">
         <label for="tk-f-priority">Độ ưu tiên</label>
         <select id="tk-f-priority">
-          <option value="normal" ${curPri === 'normal' ? 'selected' : ''}>Bình thường</option>
+          <option value="normal" ${curPri === 'normal' ? 'selected' : ''}>✓ Bình thường</option>
           <option value="high" ${curPri === 'high' ? 'selected' : ''}>⚡ Cao</option>
           <option value="urgent" ${curPri === 'urgent' ? 'selected' : ''}>🔥 Khẩn cấp</option>
         </select>
@@ -628,15 +580,27 @@
       </div>
     `;
 
-    el('tk-f-scope')?.addEventListener('change', (e) => {
-      const pInp = el('tk-f-period');
-      if (!pInp) return;
-      if (e.target.value === 'week') {
-        pInp.type = 'week';
-        pInp.value = tkState.weekKey;
-      } else {
-        pInp.type = 'date';
-        pInp.value = tkState.dayKey;
+    const scopeSel = el('tk-f-scope');
+    const startInp = el('tk-f-start');
+    const endInp = el('tk-f-end');
+    const endWrap = el('tk-f-end-wrap');
+    const startLbl = el('tk-f-start-lbl');
+
+    scopeSel?.addEventListener('change', (e) => {
+      const isRange = e.target.value === 'range';
+      endWrap?.classList.toggle('hidden', !isRange);
+      if (startLbl) startLbl.textContent = isRange ? 'Từ ngày' : 'Ngày thực hiện';
+      if (isRange && endInp && startInp && (!endInp.value || endInp.value < startInp.value)) {
+        endInp.value = startInp.value;
+      }
+    });
+
+    startInp?.addEventListener('change', () => {
+      if (endInp && startInp.value) {
+        endInp.min = startInp.value;
+        if (!endInp.value || endInp.value < startInp.value) {
+          endInp.value = startInp.value;
+        }
       }
     });
 
@@ -646,13 +610,18 @@
   async function submitTaskEditor() {
     const title = String(el('tk-f-title')?.value || '').trim();
     const note = String(el('tk-f-note')?.value || '').trim();
-    const scope = el('tk-f-scope')?.value === 'week' ? 'week' : 'day';
-    const period_key = String(el('tk-f-period')?.value || '').trim();
+    const scope = el('tk-f-scope')?.value === 'range' ? 'range' : 'day';
+    const start_date = String(el('tk-f-start')?.value || todayIsoVn()).trim();
+    const end_date = scope === 'range' ? String(el('tk-f-end')?.value || start_date).trim() : start_date;
     const priority = el('tk-f-priority')?.value || 'normal';
     const assignees = Array.from(document.querySelectorAll('.tk-asg-chk:checked')).map((c) => c.value);
 
     if (!title) {
       if (typeof window.showToast === 'function') window.showToast('Vui lòng nhập nội dung công việc.');
+      return;
+    }
+    if (scope === 'range' && end_date < start_date) {
+      if (typeof window.showToast === 'function') window.showToast('Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.');
       return;
     }
     if (!assignees.length) {
@@ -663,21 +632,19 @@
     const btn = el('tk-ed-save');
     if (btn) btn.disabled = true;
     try {
+      const payload = { title, note, scope, start_date, end_date, period_key: start_date, priority, assignees };
       if (tkState.editingTaskId) {
         await window.apiFetch(`/api/tasks/${encodeURIComponent(tkState.editingTaskId)}`, {
           method: 'PATCH',
-          body: JSON.stringify({ title, note, scope, period_key, priority, assignees }),
+          body: JSON.stringify(payload),
         });
       } else {
         await window.apiFetch('/api/tasks', {
           method: 'POST',
-          body: JSON.stringify({ title, note, scope, period_key, priority, assignees }),
+          body: JSON.stringify(payload),
         });
       }
       el('tk-edit-modal')?.classList.add('hidden');
-      tkState.scope = scope;
-      if (scope === 'week') tkState.weekKey = period_key || tkState.weekKey;
-      else tkState.dayKey = period_key || tkState.dayKey;
       if (typeof window.showToast === 'function') {
         window.showToast(tkState.editingTaskId ? 'Đã cập nhật công việc.' : 'Đã giao việc thành công.');
       }

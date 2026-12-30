@@ -1,5 +1,14 @@
 import { jsonResponse, requireAuth, SUPER_ADMIN_USERNAME } from '../../_lib/auth.js';
-import { ensureTasksSchema, normalizePeriodKey, normalizeScope, notifyTaskUsers, resolveTasksAccess } from '../../_lib/tasks.js';
+import {
+  ensureTasksSchema,
+  normalizeIsoDate,
+  normalizeScope,
+  notifyTaskUsers,
+  resolveTaskDateRange,
+  resolveTasksAccess,
+  shiftIsoDate,
+  todayIsoDateVn,
+} from '../../_lib/tasks.js';
 import { getUserTenantId } from '../../_lib/tenant.js';
 
 export async function onRequestGet(context) {
@@ -14,30 +23,28 @@ export async function onRequestGet(context) {
 
   await ensureTasksSchema(env);
   const tenantId = getUserTenantId(auth.user).toLowerCase();
-  const url = new URL(request.url);
-  const scope = normalizeScope(url.searchParams.get('scope'));
-  const periodKey = normalizePeriodKey(scope, url.searchParams.get('period'));
   const uname = String(auth.user.username || '').trim().toLowerCase();
+  const todayIso = todayIsoDateVn();
+  const windowStartIso = shiftIsoDate(todayIso, -29); // 30 ngày gần nhất (có thể gối đầu qua tháng)
 
   const [{ results: itemRows }, { results: assignRows }, { results: staffRows }] = await Promise.all([
     env.DB.prepare(
-      `SELECT id, tenant_id, title, note, scope, period_key, priority, created_by, created_by_name, created_at, updated_at
+      `SELECT id, tenant_id, title, note, scope, period_key, start_date, end_date, priority, created_by, created_by_name, created_at, updated_at
        FROM task_items
-       WHERE LOWER(tenant_id) = ? AND scope = ? AND period_key = ?
-       ORDER BY
-         CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END ASC,
-         created_at DESC`
+       WHERE LOWER(tenant_id) = ?
+       ORDER BY created_at DESC
+       LIMIT 300`
     )
-      .bind(tenantId, scope, periodKey)
+      .bind(tenantId)
       .all(),
     env.DB.prepare(
       `SELECT a.task_id, a.assignee_username, a.assignee_name, a.progress, a.progress_note, a.updated_at
        FROM task_assignments a
        INNER JOIN task_items t ON t.id = a.task_id
-       WHERE LOWER(t.tenant_id) = ? AND t.scope = ? AND t.period_key = ?
+       WHERE LOWER(t.tenant_id) = ?
        ORDER BY a.assignee_name ASC`
     )
-      .bind(tenantId, scope, periodKey)
+      .bind(tenantId)
       .all(),
     env.DB.prepare(
       `SELECT id, username, display_name, role
@@ -65,33 +72,55 @@ export async function onRequestGet(context) {
     byTask.set(a.task_id, list);
   }
 
-  let tasks = (itemRows || []).map((t) => {
-    const assignees = byTask.get(t.id) || [];
-    const avgProgress = assignees.length
-      ? Math.round(assignees.reduce((sum, a) => sum + a.progress, 0) / assignees.length)
-      : 0;
-    const status = avgProgress >= 100 ? 'done' : avgProgress > 0 ? 'in_progress' : 'todo';
-    return {
-      id: t.id,
-      title: t.title,
-      note: t.note || '',
-      scope: t.scope,
-      period_key: t.period_key,
-      priority: t.priority || 'normal',
-      created_by: t.created_by,
-      created_by_name: t.created_by_name || t.created_by,
-      created_at: Number(t.created_at || 0),
-      updated_at: Number(t.updated_at || 0),
-      assignees,
-      avg_progress: avgProgress,
-      status,
-    };
-  });
+  const priRank = { urgent: 0, high: 1, normal: 2 };
+
+  let tasks = (itemRows || [])
+    .map((t) => {
+      const range = resolveTaskDateRange(t);
+      const assignees = byTask.get(t.id) || [];
+      const avgProgress = assignees.length
+        ? Math.round(assignees.reduce((sum, a) => sum + a.progress, 0) / assignees.length)
+        : 0;
+      const status = avgProgress >= 100 ? 'done' : avgProgress > 0 ? 'in_progress' : 'todo';
+      const effectiveScope = range.end_date > range.start_date ? 'range' : 'day';
+      return {
+        id: t.id,
+        title: t.title,
+        note: t.note || '',
+        scope: effectiveScope,
+        period_key: range.start_date,
+        start_date: range.start_date,
+        end_date: range.end_date,
+        priority: t.priority || 'normal',
+        created_by: t.created_by,
+        created_by_name: t.created_by_name || t.created_by,
+        created_at: Number(t.created_at || 0),
+        updated_at: Number(t.updated_at || 0),
+        assignees,
+        avg_progress: avgProgress,
+        status,
+      };
+    })
+    .filter((t) => t.end_date >= windowStartIso);
 
   // Nhân viên thường chỉ thấy các công việc được giao cho chính mình
   if (!access.canManageTasks) {
     tasks = tasks.filter((t) => t.assignees.some((a) => a.username === uname));
   }
+
+  // Công việc chưa xong lên trên (theo mức ưu tiên -> mới nhất), công việc xong rồi đưa xuống dưới
+  tasks.sort((a, b) => {
+    const aDone = a.status === 'done' ? 1 : 0;
+    const bDone = b.status === 'done' ? 1 : 0;
+    if (aDone !== bDone) return aDone - bDone;
+    if (aDone === 0) {
+      const pa = priRank[a.priority] ?? 2;
+      const pb = priRank[b.priority] ?? 2;
+      if (pa !== pb) return pa - pb;
+      return b.created_at - a.created_at;
+    }
+    return (b.updated_at || b.created_at) - (a.updated_at || a.created_at);
+  });
 
   const total = tasks.length;
   const doneCount = tasks.filter((t) => t.status === 'done').length;
@@ -102,8 +131,9 @@ export async function onRequestGet(context) {
   return jsonResponse({
     ok: true,
     tenant_id: tenantId,
-    scope,
-    period_key: periodKey,
+    window_days: 30,
+    window_start: windowStartIso,
+    today: todayIso,
     summary: {
       total,
       done: doneCount,
@@ -144,8 +174,15 @@ export async function onRequestPost(context) {
 
   const title = String(body.title || '').trim().slice(0, 200);
   const note = String(body.note || '').trim().slice(0, 2000);
-  const scope = normalizeScope(body.scope);
-  const periodKey = normalizePeriodKey(scope, body.period_key);
+  const rawScope = normalizeScope(body.scope);
+  const todayIso = todayIsoDateVn();
+  const startDate = normalizeIsoDate(body.start_date || body.period_key, todayIso);
+  let endDate = rawScope === 'range' ? normalizeIsoDate(body.end_date, startDate) : startDate;
+  if (endDate < startDate) {
+    return jsonResponse({ error: 'Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.' }, 400);
+  }
+  const scope = endDate > startDate ? 'range' : 'day';
+  const periodKey = startDate;
   const rawPri = String(body.priority || 'normal').trim().toLowerCase();
   const priority = rawPri === 'urgent' || rawPri === 'high' ? rawPri : 'normal';
   const rawAssignees = Array.isArray(body.assignees) ? body.assignees : [];
@@ -187,8 +224,8 @@ export async function onRequestPost(context) {
   const now = Date.now();
   const stmts = [
     env.DB.prepare(
-      `INSERT INTO task_items (id, tenant_id, title, note, scope, period_key, priority, created_by, created_by_name, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO task_items (id, tenant_id, title, note, scope, period_key, start_date, end_date, priority, created_by, created_by_name, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(
       id,
       tenantId,
@@ -196,6 +233,8 @@ export async function onRequestPost(context) {
       note,
       scope,
       periodKey,
+      startDate,
+      endDate,
       priority,
       String(auth.user.username || '').toLowerCase(),
       String(auth.user.display_name || auth.user.username || ''),
@@ -221,10 +260,14 @@ export async function onRequestPost(context) {
   const notifyTargets = assignees.map((a) => a.username).filter((u) => u && u !== creatorUname);
   if (notifyTargets.length) {
     const priPrefix = priority === 'urgent' ? '🔥 [KHẨN] ' : priority === 'high' ? '⚡ ' : '📋 ';
-    const scopeLabel = scope === 'week' ? `Tuần ${periodKey}` : `Ngày ${periodKey}`;
+    const fmtD = (iso) => {
+      const p = iso.split('-');
+      return p.length === 3 ? `${p[2]}/${p[1]}` : iso;
+    };
+    const dateLabel = endDate > startDate ? `${fmtD(startDate)} → ${fmtD(endDate)}` : `Ngày ${fmtD(startDate)}`;
     const pushPromise = notifyTaskUsers(env, tenantId, notifyTargets, {
       title: `${priPrefix}Bạn có việc mới được giao`,
-      body: `${title} (${scopeLabel}) — Giao bởi ${creatorName}`,
+      body: `${title} (${dateLabel}) — Giao bởi ${creatorName}`,
       url: '/#tasks',
       tag: `task-new-${id}`,
     });

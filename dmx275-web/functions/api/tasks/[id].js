@@ -1,5 +1,11 @@
 import { jsonResponse, requireAuth } from '../../_lib/auth.js';
-import { ensureTasksSchema, normalizePeriodKey, normalizeScope, resolveTasksAccess } from '../../_lib/tasks.js';
+import {
+  ensureTasksSchema,
+  normalizeIsoDate,
+  normalizeScope,
+  resolveTaskDateRange,
+  resolveTasksAccess,
+} from '../../_lib/tasks.js';
 import { getUserTenantId } from '../../_lib/tenant.js';
 
 export async function onRequestPatch(context) {
@@ -18,7 +24,7 @@ export async function onRequestPatch(context) {
   await ensureTasksSchema(env);
   const tenantId = getUserTenantId(auth.user).toLowerCase();
   const existing = await env.DB.prepare(
-    'SELECT id, scope, period_key, title, note, priority FROM task_items WHERE id = ? AND LOWER(tenant_id) = ? LIMIT 1'
+    'SELECT id, scope, period_key, start_date, end_date, title, note, priority FROM task_items WHERE id = ? AND LOWER(tenant_id) = ? LIMIT 1'
   )
     .bind(taskId, tenantId)
     .first();
@@ -32,10 +38,17 @@ export async function onRequestPatch(context) {
     return jsonResponse({ error: 'Dữ liệu không hợp lệ.' }, 400);
   }
 
+  const prevRange = resolveTaskDateRange(existing);
   const nextTitle = typeof body.title === 'string' ? body.title.trim().slice(0, 200) : existing.title;
   const nextNote = typeof body.note === 'string' ? body.note.trim().slice(0, 2000) : existing.note;
-  const nextScope = body.scope ? normalizeScope(body.scope) : existing.scope;
-  const nextPeriod = body.period_key ? normalizePeriodKey(nextScope, body.period_key) : existing.period_key;
+  const rawScope = body.scope ? normalizeScope(body.scope) : existing.scope;
+  const nextStart = normalizeIsoDate(body.start_date || body.period_key, prevRange.start_date);
+  const nextEnd = rawScope === 'range' ? normalizeIsoDate(body.end_date, prevRange.end_date || nextStart) : nextStart;
+  if (nextEnd < nextStart) {
+    return jsonResponse({ error: 'Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.' }, 400);
+  }
+  const nextScope = nextEnd > nextStart ? 'range' : 'day';
+  const nextPeriod = nextStart;
   const rawPri = typeof body.priority === 'string' ? body.priority.trim().toLowerCase() : existing.priority;
   const nextPriority = rawPri === 'urgent' || rawPri === 'high' ? rawPri : 'normal';
   if (!nextTitle) return jsonResponse({ error: 'Tiêu đề công việc không được để trống.' }, 400);
@@ -44,9 +57,9 @@ export async function onRequestPatch(context) {
   const stmts = [
     env.DB.prepare(
       `UPDATE task_items
-       SET title = ?, note = ?, scope = ?, period_key = ?, priority = ?, updated_at = ?
+       SET title = ?, note = ?, scope = ?, period_key = ?, start_date = ?, end_date = ?, priority = ?, updated_at = ?
        WHERE id = ? AND LOWER(tenant_id) = ?`
-    ).bind(nextTitle, nextNote, nextScope, nextPeriod, nextPriority, now, taskId, tenantId),
+    ).bind(nextTitle, nextNote, nextScope, nextPeriod, nextStart, nextEnd, nextPriority, now, taskId, tenantId),
   ];
 
   if (Array.isArray(body.assignees)) {
