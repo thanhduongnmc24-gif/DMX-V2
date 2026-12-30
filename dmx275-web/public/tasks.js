@@ -127,6 +127,50 @@
     return '<span class="tk-st is-todo">⏳ Chưa làm</span>';
   }
 
+  function formatDayWithWeekday(iso) {
+    const p = String(iso || '').split('-').map(Number);
+    if (p.length !== 3) return iso;
+    const d = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+    const dow = d.getUTCDay();
+    const dowMap = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+    return `${dowMap[dow]}, ${String(p[2]).padStart(2, '0')}/${String(p[1]).padStart(2, '0')}/${p[0]}`;
+  }
+
+  function avatarInitial(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return '?';
+    const parts = clean.split(/\s+/).filter(Boolean);
+    const last = parts[parts.length - 1] || clean;
+    return last.charAt(0).toUpperCase();
+  }
+
+  function formatTaskNoteHtml(note) {
+    const lines = String(note || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim().replace(/^[-•*▪]\s*/, ''))
+      .filter(Boolean);
+    if (!lines.length) return '';
+    return `<ul class="tk-note-list">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
+  }
+
+  const TK_ICO = {
+    lock: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+    refresh: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>',
+    calendar: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+    search: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+    chevDown: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>',
+    chevUp: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>',
+    chevLeft: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>',
+    chevRight: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
+    comment: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    edit: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+    trash: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
+    flame: '<svg width="16" height="16" viewBox="0 0 24 24" fill="#f59e0b"><path d="M12 2.5C9.2 6.8 6.5 9.8 6.5 14a5.5 5.5 0 0 0 11 0c0-4.2-2.7-7.2-5.5-11.5z"/></svg>',
+    urgent: '<svg width="16" height="16" viewBox="0 0 24 24" fill="#ef4444"><path d="M12 2.5C9.2 6.8 6.5 9.8 6.5 14a5.5 5.5 0 0 0 11 0c0-4.2-2.7-7.2-5.5-11.5z"/></svg>',
+    check: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+    dot: '<svg width="14" height="14" viewBox="0 0 24 24" fill="#2563eb"><circle cx="12" cy="12" r="5"/></svg>',
+  };
+
   function renderTasks() {
     const root = el(tkState.rootId);
     if (!root) return;
@@ -136,6 +180,7 @@
     const canManage = Boolean(tkState.access?.can_manage_tasks);
     const canPerms = Boolean(tkState.access?.can_manage_permissions || tkState.access?.can_toggle_tenant);
     const periodLabel = tkState.scope === 'week' ? formatWeekRange(tkState.weekKey) : `Ngày ${formatDateDisplay(tkState.dayKey)}`;
+    const periodChipText = tkState.scope === 'week' ? formatWeekRange(tkState.weekKey) : formatDayWithWeekday(tkState.dayKey);
 
     const staffFilterOpts = [
       `<option value="ALL" ${tkState.assigneeFilter === 'ALL' ? 'selected' : ''}>Tất cả NV</option>`,
@@ -146,7 +191,22 @@
       ? filtered
           .map((t) => {
             const isOpen = tkState.expandedIds.has(t.id);
-            const priIcon = t.priority === 'urgent' ? '🔥' : t.priority === 'high' ? '⚡' : '';
+            let leadIconHtml = '';
+            let leadCls = 'is-norm';
+            if (t.status === 'done') {
+              leadIconHtml = TK_ICO.check;
+              leadCls = 'is-done';
+            } else if (t.priority === 'urgent') {
+              leadIconHtml = TK_ICO.urgent;
+              leadCls = 'is-urgent';
+            } else if (t.priority === 'high') {
+              leadIconHtml = TK_ICO.flame;
+              leadCls = 'is-high';
+            } else {
+              leadIconHtml = TK_ICO.dot;
+              leadCls = 'is-norm';
+            }
+
             const firstAsg = t.assignees.length === 1
               ? t.assignees[0].display_name
               : t.assignees.length > 1
@@ -166,13 +226,14 @@
                       <div class="tk-assignee-box" data-task-id="${esc(t.id)}" data-assignee="${esc(a.username)}">
                         <div class="tk-asg-head">
                           <div class="tk-asg-name">
+                            <span class="tk-asg-avatar ${fillCls}">${esc(avatarInitial(a.display_name))}</span>
                             <strong>${esc(a.display_name)}</strong>
                             ${updTime ? `<span class="tk-asg-time">· ${esc(updTime)}</span>` : ''}
                           </div>
                           <span class="tk-asg-pct ${fillCls}">${a.progress}%</span>
                         </div>
                         <div class="tk-bar-track"><div class="tk-bar-fill ${fillCls}" style="width:${a.progress}%"></div></div>
-                        ${a.progress_note ? `<div class="tk-asg-note">💬 ${esc(a.progress_note)}</div>` : ''}
+                        ${a.progress_note ? `<div class="tk-asg-note">${TK_ICO.comment}<span>${esc(a.progress_note)}</span></div>` : ''}
                         ${
                           canEditThis
                             ? `
@@ -185,10 +246,10 @@
                                     )
                                     .join('')}
                                 </div>
-                                <div class="tk-upd-inputs">
-                                  <input type="range" min="0" max="100" step="5" value="${a.progress}" class="tk-range-inp" aria-label="Tiến độ phần trăm" />
+                                <input type="range" min="0" max="100" step="5" value="${a.progress}" class="tk-range-inp" style="--tk-val:${a.progress}%" aria-label="Tiến độ phần trăm" />
+                                <div class="tk-upd-save-row">
                                   <input type="text" class="tk-note-inp" value="${esc(a.progress_note)}" placeholder="Ghi chú tiến độ..." />
-                                  <button type="button" class="btn btn-primary btn-sm tk-btn-save-prog">Lưu</button>
+                                  <button type="button" class="tk-btn-save-prog">Lưu</button>
                                 </div>
                               </div>
                             `
@@ -204,28 +265,30 @@
               <div class="tk-card tk-card-${esc(t.status)} ${isOpen ? 'is-open' : ''}">
                 <button type="button" class="tk-row-toggle" data-toggle-tid="${esc(t.id)}" aria-expanded="${isOpen ? 'true' : 'false'}">
                   <span class="tk-row-left">
-                    ${priIcon ? `<span class="tk-row-pri">${priIcon}</span>` : ''}
-                    <span class="tk-row-title">${esc(t.title)}</span>
-                    ${firstAsg ? `<span class="tk-row-asg">· ${esc(firstAsg)}</span>` : ''}
+                    <span class="tk-pri-box ${leadCls}">${leadIconHtml}</span>
+                    <span class="tk-row-text">
+                      <span class="tk-row-title">${esc(t.title)}</span>
+                      ${firstAsg ? `<span class="tk-row-asg">${esc(firstAsg)}</span>` : ''}
+                    </span>
                   </span>
                   <span class="tk-row-right">
-                    <span class="tk-row-pct ${pctCls}">${t.avg_progress}%${t.avg_progress >= 100 ? ' ✓' : ''}</span>
-                    <span class="tk-row-chev">${isOpen ? '▴' : '▾'}</span>
+                    <span class="tk-row-pct ${pctCls}">${t.avg_progress}%</span>
+                    <span class="tk-row-chev">${isOpen ? TK_ICO.chevUp : TK_ICO.chevDown}</span>
                   </span>
                 </button>
                 ${
                   isOpen
                     ? `
                       <div class="tk-card-body">
-                        ${t.note ? `<div class="tk-card-note">${esc(t.note)}</div>` : ''}
+                        ${t.note ? `<div class="tk-card-note">${formatTaskNoteHtml(t.note)}</div>` : ''}
                         <div class="tk-assignees-list">${assigneesHtml}</div>
                         <div class="tk-card-foot">
                           <span>Giao bởi <strong>${esc(t.created_by_name)}</strong></span>
                           ${
                             canManage
                               ? `<div class="tk-card-acts">
-                                  <button type="button" class="btn btn-ghost btn-sm tk-btn-edit" data-tid="${esc(t.id)}">✏️ Sửa</button>
-                                  <button type="button" class="btn btn-danger-outline btn-sm tk-btn-del" data-tid="${esc(t.id)}">🗑️ Xóa</button>
+                                  <button type="button" class="tk-act-btn tk-btn-edit" data-tid="${esc(t.id)}">${TK_ICO.edit} Sửa</button>
+                                  <button type="button" class="tk-act-btn is-del tk-btn-del" data-tid="${esc(t.id)}">${TK_ICO.trash} Xóa</button>
                                 </div>`
                               : ''
                           }
@@ -248,28 +311,41 @@
             <button type="button" class="tk-seg-btn ${tkState.scope === 'week' ? 'active' : ''}" data-scope="week">Tuần</button>
           </div>
           <div class="tk-top-actions">
-            ${canManage ? '<button type="button" class="tm-pill-btn tm-pill-export tk-c-btn" id="tk-btn-new">+ Giao</button>' : ''}
-            ${canPerms ? '<button type="button" class="tm-pill-btn tm-pill-perm tk-c-btn" id="tk-btn-perms">🔐 Quyền</button>' : ''}
-            <button type="button" class="tm-pill-btn tm-pill-refresh tk-c-ref" id="tk-btn-refresh" ${tkState.loading ? 'disabled' : ''} title="Làm mới">${tkState.loading ? '⏳' : '🔄'}</button>
+            ${canManage ? '<button type="button" class="tk-btn-primary" id="tk-btn-new">+ Giao</button>' : ''}
+            ${canPerms ? `<button type="button" class="tk-btn-soft" id="tk-btn-perms">${TK_ICO.lock} Quyền</button>` : ''}
+            <button type="button" class="tk-btn-icon" id="tk-btn-refresh" ${tkState.loading ? 'disabled' : ''} title="Làm mới">${TK_ICO.refresh}</button>
           </div>
         </div>
 
         <div class="tk-period-row">
-          <button type="button" class="btn btn-ghost btn-sm tk-nav-arrow" id="tk-prev-period" aria-label="Trước">‹</button>
-          ${
-            tkState.scope === 'week'
-              ? `<input type="week" id="tk-period-inp" value="${esc(tkState.weekKey)}" aria-label="Chọn tuần" />`
-              : `<input type="date" id="tk-period-inp" value="${esc(tkState.dayKey)}" aria-label="Chọn ngày" />`
-          }
-          <button type="button" class="btn btn-ghost btn-sm tk-nav-arrow" id="tk-next-period" aria-label="Sau">›</button>
-          <button type="button" class="btn btn-ghost btn-sm tk-today-pill" id="tk-today-btn">${tkState.scope === 'week' ? 'Tuần này' : 'Nay'}</button>
+          <div class="tk-period-box">
+            <button type="button" class="tk-nav-arrow" id="tk-prev-period" aria-label="Trước">${TK_ICO.chevLeft}</button>
+            <label class="tk-period-display">
+              ${TK_ICO.calendar}
+              <span>${esc(periodChipText)}</span>
+              ${
+                tkState.scope === 'week'
+                  ? `<input type="week" id="tk-period-inp" value="${esc(tkState.weekKey)}" aria-label="Chọn tuần" />`
+                  : `<input type="date" id="tk-period-inp" value="${esc(tkState.dayKey)}" aria-label="Chọn ngày" />`
+              }
+            </label>
+            <button type="button" class="tk-nav-arrow" id="tk-next-period" aria-label="Sau">${TK_ICO.chevRight}</button>
+          </div>
+          <button type="button" class="tk-today-pill" id="tk-today-btn">${tkState.scope === 'week' ? 'Tuần này' : 'Nay'}</button>
         </div>
 
         <div class="tk-mini-sum">
-          <span class="tk-ms-pct">${sum.avg_progress}%</span>
-          <span class="tk-ms-item is-done">Xong <b>${sum.done}/${sum.total}</b></span>
-          <span class="tk-ms-item is-prog">Đang <b>${sum.in_progress}</b></span>
-          <span class="tk-ms-item is-todo">Chưa <b>${sum.todo}</b></span>
+          <div class="tk-mini-sum-top">
+            <span class="tk-ms-pct">${sum.avg_progress}%</span>
+            <div class="tk-ms-stats">
+              <span class="tk-ms-item is-done">Xong <b>${sum.done}/${sum.total}</b></span>
+              <span class="tk-ms-dot">·</span>
+              <span class="tk-ms-item is-prog">Đang <b>${sum.in_progress}</b></span>
+              <span class="tk-ms-dot">·</span>
+              <span class="tk-ms-item is-todo">Chưa <b>${sum.todo}</b></span>
+            </div>
+          </div>
+          <div class="tk-ms-bar"><div class="tk-ms-bar-fill" style="width:${Math.min(100, Math.max(0, sum.avg_progress))}%"></div></div>
         </div>
 
         <div class="tk-filter-bar ${canManage ? 'has-staff' : ''}">
@@ -281,7 +357,10 @@
             <option value="done" ${tkState.statusFilter === 'done' ? 'selected' : ''}>Đã xong (${sum.done})</option>
           </select>
           ${canManage ? `<select id="tk-staff-filter" aria-label="Lọc nhân viên">${staffFilterOpts}</select>` : ''}
-          <input id="tk-search-inp" type="search" value="${esc(tkState.search)}" placeholder="🔍 Tìm việc..." />
+          <div class="tk-search-wrap">
+            ${TK_ICO.search}
+            <input id="tk-search-inp" type="search" value="${esc(tkState.search)}" placeholder="Tìm việc..." />
+          </div>
         </div>
       </div>
 
@@ -386,7 +465,10 @@
 
       const syncPreview = (val) => {
         const p = Math.max(0, Math.min(100, Number(val) || 0));
-        if (range) range.value = String(p);
+        if (range) {
+          range.value = String(p);
+          range.style.setProperty('--tk-val', `${p}%`);
+        }
         if (pctLabel) pctLabel.textContent = `${p}%`;
         if (fillBar) fillBar.style.width = `${p}%`;
         box.querySelectorAll('.tk-qpct').forEach((qb) => {
