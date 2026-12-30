@@ -555,34 +555,37 @@
         </div>
 
         <div id="coupon-panel-claim">
-          <div class="coupon-cat-grid" id="coupon-cat-tabs">
-            <button type="button" class="coupon-cat-btn active" data-cat="Tivi / Loa">
-              <span>Tivi / Loa</span>
-              <strong data-cat-count="Tivi / Loa">0</strong>
-            </button>
-            <button type="button" class="coupon-cat-btn" data-cat="Tủ lạnh">
-              <span>Tủ lạnh</span>
-              <strong data-cat-count="Tủ lạnh">0</strong>
-            </button>
-            <button type="button" class="coupon-cat-btn" data-cat="Máy giặt / Máy sấy">
-              <span>Máy giặt / Máy sấy</span>
-              <strong data-cat-count="Máy giặt / Máy sấy">0</strong>
-            </button>
-            <button type="button" class="coupon-cat-btn" data-cat="Gia dụng">
-              <span>Gia dụng</span>
-              <strong data-cat-count="Gia dụng">0</strong>
-            </button>
-          </div>
+          <div class="coupon-shell-head">
+            <div class="coupon-cat-grid" id="coupon-cat-tabs">
+              <button type="button" class="coupon-cat-btn active" data-cat="Tivi / Loa">
+                <span>Tivi / Loa</span>
+                <strong data-cat-count="Tivi / Loa">0</strong>
+              </button>
+              <button type="button" class="coupon-cat-btn" data-cat="Tủ lạnh">
+                <span>Tủ lạnh</span>
+                <strong data-cat-count="Tủ lạnh">0</strong>
+              </button>
+              <button type="button" class="coupon-cat-btn" data-cat="Máy giặt / Máy sấy">
+                <span>Máy giặt / Máy sấy</span>
+                <strong data-cat-count="Máy giặt / Máy sấy">0</strong>
+              </button>
+              <button type="button" class="coupon-cat-btn" data-cat="Gia dụng">
+                <span>Gia dụng</span>
+                <strong data-cat-count="Gia dụng">0</strong>
+              </button>
+            </div>
 
-          <div class="coupon-date-bar">
-            <label for="coupon-date-select">Ngày áp dụng:</label>
-            <select id="coupon-date-select">
-              <option value="ALL">Tất cả ngày</option>
-            </select>
-          </div>
+            <div class="coupon-date-bar">
+              <label for="coupon-date-select">Ngày áp dụng</label>
+              <select id="coupon-date-select">
+                <option value="ALL">Tất cả ngày</option>
+              </select>
+            </div>
 
-          <div class="field" style="margin-bottom:12px">
-            <input id="coupon-model-search" type="search" placeholder="Gõ tên model để lọc nhanh (vd: 55QNED, Samsung, 65...)..." />
+            <div class="tk-search-wrap coupon-search-wrap">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input id="coupon-model-search" type="search" placeholder="Tìm model (vd: 55QNED, Samsung, 65...)..." />
+            </div>
           </div>
 
           <div id="coupon-models-list" class="coupon-models-list"></div>

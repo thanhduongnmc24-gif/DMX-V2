@@ -707,15 +707,15 @@
     modal.setAttribute('aria-modal', 'true');
     modal.innerHTML = `
       <div class="modal-backdrop" id="tk-pm-backdrop"></div>
-      <div class="modal-dialog modal-sm">
-        <div class="modal-head">
-          <h3>🔐 Phân quyền mục Giao việc</h3>
-          <button type="button" class="icon-btn" id="tk-pm-close" aria-label="Đóng">&times;</button>
+      <div class="modal-dialog modal-sm tk-modal-dialog">
+        <div class="modal-head tk-modal-head">
+          <h3>Phân quyền mục Giao việc</h3>
+          <button type="button" class="icon-btn tk-modal-close" id="tk-pm-close" aria-label="Đóng">&times;</button>
         </div>
-        <div class="modal-body" id="tk-pm-body"></div>
-        <div class="modal-foot">
-          <button type="button" class="btn btn-ghost btn-sm" id="tk-pm-cancel">Đóng</button>
-          <button type="button" class="btn btn-primary btn-sm" id="tk-pm-save">💾 Lưu phân quyền</button>
+        <div class="modal-body tk-modal-body" id="tk-pm-body"></div>
+        <div class="modal-foot tk-modal-foot">
+          <button type="button" class="tk-act-btn" id="tk-pm-cancel">Đóng</button>
+          <button type="button" class="tk-btn-primary" id="tk-pm-save">Lưu phân quyền</button>
         </div>
       </div>
     `;
@@ -741,20 +741,22 @@
 
       const tenantsHtml = data.can_toggle_tenant
         ? `
-          <div class="tm-perm-sec">
-            <div class="tm-perm-staff-head">
-              <strong>🏢 1. Cấp quyền cho các Cụm / Siêu thị (${tenants.filter((t) => t.enabled).length}/${tenants.length})</strong>
+          <div class="tk-perm-sec">
+            <div class="tk-perm-sec-head">
+              <strong>1. Cấp quyền Cụm / Siêu thị (${tenants.filter((t) => t.enabled).length}/${tenants.length})</strong>
             </div>
-            <div class="tm-perm-staff-list" style="max-height:26vh;margin-bottom:12px">
+            <div class="tk-staff-pick-list tk-perm-list">
               ${tenants
                 .map(
                   (t) => `
-                  <label class="tm-perm-staff-item">
+                  <label class="tk-staff-pick-item${t.enabled ? ' is-checked' : ''}">
                     <input type="checkbox" class="tk-perm-tenant-chk" value="${esc(t.tenant_id)}" ${t.enabled ? 'checked' : ''} />
-                    <div>
-                      <strong>Cụm: ${esc(t.tenant_id)} ${t.tenant_id === data.tenant_id ? '(đang xem)' : ''}</strong>
-                      <span class="muted">Admin: ${esc(t.admin_name)} · ${t.user_count} TK</span>
-                    </div>
+                    <span class="tk-asg-avatar is-tenant">${esc(avatarInitial(t.tenant_id))}</span>
+                    <span class="tk-staff-pick-info">
+                      <strong>Cụm: ${esc(t.tenant_id)}${t.tenant_id === data.tenant_id ? ' (đang xem)' : ''}</strong>
+                      <span>Admin: ${esc(t.admin_name)} · ${t.user_count} TK</span>
+                    </span>
+                    <span class="tk-staff-pick-chk">${TK_ICO.check}</span>
                   </label>
                 `
                 )
@@ -765,27 +767,29 @@
         : '';
 
       const staffHtml = `
-        <div class="tm-perm-sec">
-          <div class="tm-perm-staff-head">
-            <strong>👥 ${data.can_toggle_tenant ? '2. ' : ''}Nhân viên được dùng tab Giao việc (${staff.filter((s) => s.allowed).length}/${staff.length})</strong>
+        <div class="tk-perm-sec">
+          <div class="tk-perm-sec-head">
+            <strong>${data.can_toggle_tenant ? '2. ' : ''}Nhân viên được dùng (${staff.filter((s) => s.allowed).length}/${staff.length})</strong>
             ${
               staff.length
-                ? '<div style="display:flex;gap:6px"><button type="button" class="btn btn-ghost btn-sm" id="tk-pm-all">Chọn hết</button><button type="button" class="btn btn-ghost btn-sm" id="tk-pm-none">Bỏ hết</button></div>'
+                ? '<div class="tk-perm-head-acts"><button type="button" class="tk-perm-mini-btn" id="tk-pm-all">Chọn hết</button><button type="button" class="tk-perm-mini-btn" id="tk-pm-none">Bỏ hết</button></div>'
                 : ''
             }
           </div>
           ${
             staff.length
-              ? `<div class="tm-perm-staff-list">
+              ? `<div class="tk-staff-pick-list tk-perm-list">
                   ${staff
                     .map(
                       (s) => `
-                      <label class="tm-perm-staff-item">
+                      <label class="tk-staff-pick-item${s.allowed ? ' is-checked' : ''}">
                         <input type="checkbox" class="tk-perm-staff-chk" value="${esc(s.username)}" ${s.allowed ? 'checked' : ''} />
-                        <div>
+                        <span class="tk-asg-avatar">${esc(avatarInitial(s.display_name))}</span>
+                        <span class="tk-staff-pick-info">
                           <strong>${esc(s.display_name)}</strong>
-                          <span class="muted">@${esc(s.username)} · ${esc(s.role)}</span>
-                        </div>
+                          <span>@${esc(s.username)} · ${esc(s.role)}</span>
+                        </span>
+                        <span class="tk-staff-pick-chk">${TK_ICO.check}</span>
                       </label>
                     `
                     )
@@ -797,11 +801,24 @@
       `;
 
       body.innerHTML = `${tenantsHtml}${staffHtml}`;
+
+      body.querySelectorAll('.tk-staff-pick-item input[type="checkbox"]').forEach((chk) => {
+        chk.addEventListener('change', () => {
+          chk.closest('.tk-staff-pick-item')?.classList.toggle('is-checked', chk.checked);
+        });
+      });
+
       el('tk-pm-all')?.addEventListener('click', () => {
-        body.querySelectorAll('.tk-perm-staff-chk').forEach((c) => { c.checked = true; });
+        body.querySelectorAll('.tk-perm-staff-chk').forEach((c) => {
+          c.checked = true;
+          c.closest('.tk-staff-pick-item')?.classList.add('is-checked');
+        });
       });
       el('tk-pm-none')?.addEventListener('click', () => {
-        body.querySelectorAll('.tk-perm-staff-chk').forEach((c) => { c.checked = false; });
+        body.querySelectorAll('.tk-perm-staff-chk').forEach((c) => {
+          c.checked = false;
+          c.closest('.tk-staff-pick-item')?.classList.remove('is-checked');
+        });
       });
     } catch (err) {
       body.innerHTML = `<div class="alert alert-error">${esc(err?.message || 'Không tải được phân quyền.')}</div>`;
