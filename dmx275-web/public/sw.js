@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v144-tet-media-provinces';
+const CACHE_NAME = 'dmx275-pwa-v145-tet-media-ui';
 const APP_SHELL = [
   '/',
   '/index.html',

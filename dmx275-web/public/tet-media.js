@@ -150,48 +150,64 @@
           .map((r, idx) => {
             const standeeOk = /hoàn tất/i.test(r.standee);
             const phuonOk = /hoàn tất/i.test(r.phuon);
+            const statusText = [
+              r.standee ? `Standee ${standeeOk ? '✓' : r.standee}` : '',
+              r.phuon ? `Phướn ${phuonOk ? '✓' : r.phuon}` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ');
+
             const folderBtnHtml = r.folder_id
-              ? `<button type="button" class="btn btn-primary btn-sm tm-folder-btn tm-m-folder-btn" data-folder-id="${esc(r.folder_id)}" data-folder-name="${esc(r.ten_st || r.folder_label)}">📁 Xem ảnh</button>`
+              ? `<button type="button" class="tm-m-proof-btn tm-folder-btn" data-folder-id="${esc(r.folder_id)}" data-folder-name="${esc(r.ten_st || r.folder_label)}">📁 Xem ảnh</button>`
               : r.folder_url
-              ? `<a class="btn btn-ghost btn-sm tm-m-folder-btn" href="${esc(r.folder_url)}" target="_blank" rel="noopener noreferrer">📁 Drive</a>`
+              ? `<a class="tm-m-proof-btn" href="${esc(r.folder_url)}" target="_blank" rel="noopener noreferrer">📁 Drive</a>`
               : '';
             const paidBtnHtml = r.folder_paid_id
-              ? `<button type="button" class="btn btn-ghost btn-sm tm-folder-btn tm-m-folder-btn" data-folder-id="${esc(r.folder_paid_id)}" data-folder-name="${esc((r.ten_st || '') + ' — MXH có phí')}">💰</button>`
+              ? `<button type="button" class="tm-m-paid-btn tm-folder-btn" data-folder-id="${esc(r.folder_paid_id)}" data-folder-name="${esc((r.ten_st || '') + ' — MXH có phí')}">💰 Có phí</button>`
               : '';
+
+            const renderMobVal = (actual, target, st) => {
+              const cls = st === 'pass' ? 'is-ok' : st === 'fail' ? 'is-bad' : 'is-empty';
+              const mark = st === 'pass' ? '✓' : st === 'fail' ? '✕' : '';
+              return `<div class="tm-m-mval ${cls}"><strong>${esc(fmtNum(actual))}</strong><span>/${esc(fmtNum(target))}</span>${mark ? `<em>${mark}</em>` : ''}</div>`;
+            };
 
             return `
               <div class="tm-m-card tm-row-${esc(r.overall)}">
                 <div class="tm-m-head">
                   <div class="tm-m-title-wrap">
-                    <span class="tm-m-idx">#${idx + 1}</span>
-                    <span class="tm-kenh-pill">${esc(r.kenh || '—')}</span>
-                    <strong class="tm-m-name">${esc(r.ten_st)}</strong>
-                    <span class="tm-store-code">(${esc(r.ma_st)})</span>
+                    <div class="tm-m-top-meta">
+                      <span class="tm-m-idx">#${idx + 1}</span>
+                      <span class="tm-kenh-pill">${esc(r.kenh || '—')}</span>
+                      <span class="tm-store-code">Mã ${esc(r.ma_st)}</span>
+                      ${tmState.selectedDate === 'ALL' ? `<span class="tm-store-code">· ${esc(r.ngay)}</span>` : ''}
+                    </div>
+                    <div class="tm-m-name">${esc(r.ten_st)}</div>
                   </div>
                   ${renderOverallBadge(r.overall)}
                 </div>
+
                 <div class="tm-m-metrics">
                   <div class="tm-m-metric">
-                    <span class="tm-m-mlbl">🛵 Roadshow</span>
-                    ${renderMetricCell(r.roadshow, r.target_roadshow, r.roadshow_status)}
+                    <span class="tm-m-mlbl">Roadshow</span>
+                    ${renderMobVal(r.roadshow, r.target_roadshow, r.roadshow_status)}
                   </div>
                   <div class="tm-m-metric">
-                    <span class="tm-m-mlbl">📱 MXH</span>
-                    ${renderMetricCell(r.mxh, r.target_mxh, r.mxh_status)}
+                    <span class="tm-m-mlbl">MXH</span>
+                    ${renderMobVal(r.mxh, r.target_mxh, r.mxh_status)}
                   </div>
                   <div class="tm-m-metric">
-                    <span class="tm-m-mlbl">🎥 Live</span>
-                    ${renderMetricCell(r.livestream, r.target_livestream, r.livestream_status)}
+                    <span class="tm-m-mlbl">Livestream</span>
+                    ${renderMobVal(r.livestream, r.target_livestream, r.livestream_status)}
                   </div>
                 </div>
+
                 <div class="tm-m-foot">
-                  <div class="tm-store-tags">
-                    ${tmState.selectedDate === 'ALL' ? `<span class="tm-mini-tag">📅 ${esc(r.ngay)}</span>` : ''}
-                    ${r.standee ? `<span class="tm-mini-tag ${standeeOk ? 'is-ok' : ''}">Standee: ${esc(r.standee)}</span>` : ''}
-                    ${r.phuon ? `<span class="tm-mini-tag ${phuonOk ? 'is-ok' : ''}">Phướn: ${esc(r.phuon)}</span>` : ''}
-                    ${r.ghi_chu ? `<span class="tm-mini-tag is-note">📝 ${esc(r.ghi_chu)}</span>` : ''}
+                  <div class="tm-m-foot-meta">
+                    ${statusText ? `<span class="tm-m-posm ${standeeOk && phuonOk ? 'is-ok' : ''}">${esc(statusText)}</span>` : ''}
+                    ${r.ghi_chu ? `<span class="tm-m-note">📝 ${esc(r.ghi_chu)}</span>` : ''}
                   </div>
-                  <div class="tm-m-actions">${folderBtnHtml}${paidBtnHtml}</div>
+                  <div class="tm-m-actions">${paidBtnHtml}${folderBtnHtml}</div>
                 </div>
               </div>
             `;
@@ -250,46 +266,32 @@
           .join('')
       : `<tr><td colspan="8"><div class="empty-state">Không có siêu thị nào khớp bộ lọc.</div></td></tr>`;
 
+    const pctAll = total ? Math.round((passAll / total) * 100) : 0;
+
     root.innerHTML = `
-      <div class="admin-card tm-header-card">
+      <div class="tm-shell-head">
         <div class="tm-top-row">
           <div class="tm-top-left">
-            <h3 class="tm-title">🎊 Truyền thông Tết</h3>
             <select id="tm-province-select" class="tm-province-select" aria-label="Chọn tỉnh">${provinceOptions}</select>
           </div>
           <div class="tm-top-actions">
-            ${canManage ? '<button type="button" class="btn btn-ghost btn-sm tm-act-btn" id="tm-btn-perms" title="Phân quyền nhân viên">👥 <span>Phân quyền</span></button>' : ''}
-            ${tmState.sheetUrl ? `<a class="btn btn-ghost btn-sm tm-act-btn" href="${esc(tmState.sheetUrl)}" target="_blank" rel="noopener noreferrer" title="Mở Google Sheet">📊 <span>Sheet</span></a>` : ''}
-            <button type="button" class="btn btn-primary btn-sm tm-act-btn" id="tm-btn-refresh" ${tmState.loading ? 'disabled' : ''} title="Làm mới dữ liệu">${tmState.loading ? '⏳' : '🔄'} <span>Làm mới</span></button>
+            ${canManage ? '<button type="button" class="tm-pill-btn tm-pill-perm" id="tm-btn-perms">🔐 Cấp quyền</button>' : ''}
+            <button type="button" class="tm-pill-btn tm-pill-refresh" id="tm-btn-refresh" ${tmState.loading ? 'disabled' : ''} title="Làm mới">${tmState.loading ? '⏳' : '🔄'}</button>
           </div>
         </div>
-        <p class="muted tm-subtitle">So sánh <strong>Roadshow / MXH / Livestream</strong> (H/I/J) với chỉ tiêu (N/O/P) · Bấm cột K để kiểm chứng thư mục &amp; ảnh.${updatedStr ? ` · ${esc(updatedStr)}` : ''}</p>
 
-        <div class="tm-kpi-grid">
-          <div class="tm-kpi-card">
-            <span>Tổng ST</span>
-            <strong>${total}</strong>
-            <small>${emptyCnt} chưa nhập</small>
+        <div class="tm-summary-strip">
+          <div class="tm-sum-main">
+            <div class="tm-sum-pct">${pctAll}%</div>
+            <div class="tm-sum-meta">
+              <strong>${passAll}/${total} ST đạt 3/3</strong>
+              <span>${emptyCnt} chưa nhập${updatedStr ? ` · ${esc(updatedStr)}` : ''}</span>
+            </div>
           </div>
-          <div class="tm-kpi-card is-ok">
-            <span>Đạt 3/3</span>
-            <strong>${passAll}/${total}</strong>
-            <small>${total ? Math.round((passAll / total) * 100) : 0}%</small>
-          </div>
-          <div class="tm-kpi-card">
-            <span>🛵 RS</span>
-            <strong>${passRS}/${total}</strong>
-            <small>H≥N</small>
-          </div>
-          <div class="tm-kpi-card">
-            <span>📱 MXH</span>
-            <strong>${passMXH}/${total}</strong>
-            <small>I≥O</small>
-          </div>
-          <div class="tm-kpi-card">
-            <span>🎥 Live</span>
-            <strong>${passLive}/${total}</strong>
-            <small>J≥P</small>
+          <div class="tm-sum-pills">
+            <div class="tm-sp"><span>Roadshow</span><strong>${passRS}/${total}</strong></div>
+            <div class="tm-sp"><span>MXH</span><strong>${passMXH}/${total}</strong></div>
+            <div class="tm-sp"><span>Live</span><strong>${passLive}/${total}</strong></div>
           </div>
         </div>
 
@@ -303,6 +305,11 @@
             <option value="empty" ${tmState.selectedStatus === 'empty' ? 'selected' : ''}>⏳ Chưa nhập</option>
           </select>
           <input id="tm-search" type="search" value="${esc(tmState.search)}" placeholder="🔍 Tìm tên siêu thị, mã ST..." />
+        </div>
+
+        <div class="tm-sub-bar">
+          <span>Hiển thị <strong>${total}</strong> siêu thị · <strong>${esc(tmState.sheetName)}</strong></span>
+          ${tmState.sheetUrl ? `<a class="tm-sheet-anchor" href="${esc(tmState.sheetUrl)}" target="_blank" rel="noopener noreferrer">Mở Google Sheet ↗</a>` : ''}
         </div>
       </div>
 
@@ -707,48 +714,74 @@
       const data = await window.apiFetch('/api/tet-media/permissions');
       tmState.permData = data;
       const staff = Array.isArray(data.staff) ? data.staff : [];
-      const toggleHtml = data.can_toggle_tenant
+      const tenants = Array.isArray(data.tenants) ? data.tenants : [];
+
+      const tenantsHtml = data.can_toggle_tenant
         ? `
-          <div class="tm-perm-tenant-box">
-            <label class="tm-perm-toggle-row">
-              <div>
-                <strong>Bật tab cho siêu thị / cụm "${esc(data.tenant_id)}"</strong>
-                <div class="muted" style="font-size:0.78rem">Khi bật, Admin cụm này sẽ thấy tab Truyền thông Tết và được chọn nhân viên sử dụng.</div>
-              </div>
-              <input type="checkbox" id="tm-perm-tenant-enabled" ${data.tenant_enabled ? 'checked' : ''} />
-            </label>
+          <div class="tm-perm-sec">
+            <div class="tm-perm-staff-head">
+              <strong>🏢 1. Cấp quyền cho các Siêu thị / Cụm (${tenants.filter((t) => t.enabled).length}/${tenants.length})</strong>
+            </div>
+            <p class="muted" style="margin:0 0 8px;font-size:0.76rem">Tick chọn cụm siêu thị để Admin cụm đó thấy tab Truyền thông Tết và tự cấp quyền cho nhân viên của mình.</p>
+            <div class="tm-perm-staff-list" style="max-height:28vh;margin-bottom:12px">
+              ${
+                tenants.length
+                  ? tenants
+                      .map(
+                        (t) => `
+                        <label class="tm-perm-staff-item">
+                          <input type="checkbox" class="tm-perm-tenant-chk" value="${esc(t.tenant_id)}" ${t.enabled ? 'checked' : ''} />
+                          <div>
+                            <strong>Cụm: ${esc(t.tenant_id)} ${t.tenant_id === data.tenant_id ? '(đang xem)' : ''}</strong>
+                            <span class="muted">Admin: ${esc(t.admin_name)} · ${t.user_count} tài khoản</span>
+                          </div>
+                        </label>
+                      `
+                      )
+                      .join('')
+                  : '<div class="muted" style="font-size:0.8rem">Chưa có cụm tài khoản nào khác.</div>'
+              }
+            </div>
           </div>
         `
         : '';
 
-      const staffListHtml = staff.length
-        ? `
+      const staffListHtml = `
+        <div class="tm-perm-sec">
           <div class="tm-perm-staff-head">
-            <strong>Chọn nhân viên được xem tab (${staff.filter((s) => s.allowed).length}/${staff.length})</strong>
-            <div style="display:flex;gap:6px">
-              <button type="button" class="btn btn-ghost btn-sm" id="tm-perm-all">Chọn hết</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="tm-perm-none">Bỏ hết</button>
-            </div>
+            <strong>👥 ${data.can_toggle_tenant ? '2. ' : ''}Nhân viên trong cụm "${esc(data.tenant_id)}" (${staff.filter((s) => s.allowed).length}/${staff.length})</strong>
+            ${
+              staff.length
+                ? `<div style="display:flex;gap:6px">
+                    <button type="button" class="btn btn-ghost btn-sm" id="tm-perm-all">Chọn hết</button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="tm-perm-none">Bỏ hết</button>
+                  </div>`
+                : ''
+            }
           </div>
-          <div class="tm-perm-staff-list">
-            ${staff
-              .map(
-                (s) => `
-                <label class="tm-perm-staff-item">
-                  <input type="checkbox" class="tm-perm-staff-chk" value="${esc(s.username)}" ${s.allowed ? 'checked' : ''} />
-                  <div>
-                    <strong>${esc(s.display_name)}</strong>
-                    <span class="muted">@${esc(s.username)} · ${esc(s.role)}</span>
-                  </div>
-                </label>
-              `
-              )
-              .join('')}
-          </div>
-        `
-        : '<div class="empty-state" style="padding:14px">Chưa có tài khoản nhân viên thường nào trong cụm này.</div>';
+          ${
+            staff.length
+              ? `<div class="tm-perm-staff-list">
+                  ${staff
+                    .map(
+                      (s) => `
+                      <label class="tm-perm-staff-item">
+                        <input type="checkbox" class="tm-perm-staff-chk" value="${esc(s.username)}" ${s.allowed ? 'checked' : ''} />
+                        <div>
+                          <strong>${esc(s.display_name)}</strong>
+                          <span class="muted">@${esc(s.username)} · ${esc(s.role)}</span>
+                        </div>
+                      </label>
+                    `
+                    )
+                    .join('')}
+                </div>`
+              : '<div class="empty-state" style="padding:12px">Chưa có tài khoản nhân viên thường nào trong cụm này.</div>'
+          }
+        </div>
+      `;
 
-      body.innerHTML = `${toggleHtml}${staffListHtml}`;
+      body.innerHTML = `${tenantsHtml}${staffListHtml}`;
 
       el('tm-perm-all')?.addEventListener('click', () => {
         body.querySelectorAll('.tm-perm-staff-chk').forEach((c) => { c.checked = true; });
@@ -766,9 +799,11 @@
     if (btn) btn.disabled = true;
     try {
       const payload = {};
-      const tenantChk = el('tm-perm-tenant-enabled');
-      if (tenantChk) {
-        payload.tenant_enabled = Boolean(tenantChk.checked);
+      const tenantChecks = Array.from(document.querySelectorAll('.tm-perm-tenant-chk'));
+      if (tenantChecks.length) {
+        const flags = {};
+        tenantChecks.forEach((c) => { flags[c.value] = Boolean(c.checked); });
+        payload.tenant_flags = flags;
       }
       const checkedUsers = Array.from(document.querySelectorAll('.tm-perm-staff-chk:checked')).map((c) => c.value);
       payload.allowed_users = checkedUsers;
