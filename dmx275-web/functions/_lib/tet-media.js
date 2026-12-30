@@ -1,0 +1,158 @@
+import { isSuperAdminUser } from './auth.js';
+import { getUserTenantId } from './tenant.js';
+
+export const DEFAULT_TET_MEDIA_SHEET_ID = '1vIgckHGji_C6EZl2VSEg1pfE75Qk9UgabW9VyIfMBkc';
+export const DEFAULT_TET_MEDIA_GID = '2026123006';
+
+export async function ensureTetMediaSettingsTable(env) {
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS app_settings (
+      tenant_id TEXT NOT NULL DEFAULT 'dung',
+      key TEXT NOT NULL,
+      value TEXT NOT NULL DEFAULT '',
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (tenant_id, key)
+    )`
+  ).run();
+}
+
+export async function getTetMediaConfig(env, tenantId) {
+  await ensureTetMediaSettingsTable(env);
+  const { results } = await env.DB.prepare(
+    "SELECT key, value FROM app_settings WHERE tenant_id = ? AND key IN ('tet_media_enabled', 'tet_media_allowed_users', 'tet_media_sheet_id', 'tet_media_gid')"
+  )
+    .bind(tenantId)
+    .all();
+
+  const map = {};
+  for (const r of results || []) map[r.key] = String(r.value || '');
+
+  let allowedUsers = [];
+  if (map.tet_media_allowed_users) {
+    try {
+      const parsed = JSON.parse(map.tet_media_allowed_users);
+      if (Array.isArray(parsed)) {
+        allowedUsers = parsed.map((x) => String(x || '').trim().toLowerCase()).filter(Boolean);
+      }
+    } catch {}
+  }
+
+  return {
+    enabled: map.tet_media_enabled === '1',
+    allowedUsers: Array.from(new Set(allowedUsers)),
+    sheetId: map.tet_media_sheet_id || DEFAULT_TET_MEDIA_SHEET_ID,
+    gid: map.tet_media_gid || DEFAULT_TET_MEDIA_GID,
+  };
+}
+
+/**
+ * Kiểm tra quyền truy cập & quản trị tab Truyền thông Tết (2 tầng):
+ * - Tầng 1: Super Admin (duongnt) luôn có quyền và có quyền bật/tắt tính năng cho từng cụm (tenant).
+ *           Admin cụm chỉ có quyền khi cụm của mình được bật (tet_media_enabled = '1').
+ * - Tầng 2: Nhân viên / Manager trong cụm chỉ có quyền khi cụm được bật VÀ username nằm trong tet_media_allowed_users.
+ * - Guest / PG Manager luôn bị chặn.
+ */
+export async function resolveTetMediaAccess(env, user) {
+  if (!user) {
+    return { canAccess: false, canManageStaff: false, canToggleTenant: false, tenantEnabled: false };
+  }
+  const role = String(user.role || '').toLowerCase();
+  const acctType = String(user.account_type || '').toLowerCase();
+  if (role === 'guest' || role === 'pg_manager' || acctType === 'guest' || acctType === 'pg_manager') {
+    return { canAccess: false, canManageStaff: false, canToggleTenant: false, tenantEnabled: false };
+  }
+
+  const isSuper = isSuperAdminUser(user);
+  const tenantId = getUserTenantId(user);
+  const cfg = await getTetMediaConfig(env, tenantId);
+
+  if (isSuper) {
+    return {
+      canAccess: true,
+      canManageStaff: true,
+      canToggleTenant: true,
+      tenantEnabled: cfg.enabled,
+      config: cfg,
+    };
+  }
+
+  if (!cfg.enabled) {
+    return {
+      canAccess: false,
+      canManageStaff: false,
+      canToggleTenant: false,
+      tenantEnabled: false,
+      config: cfg,
+    };
+  }
+
+  if (role === 'admin') {
+    return {
+      canAccess: true,
+      canManageStaff: true,
+      canToggleTenant: false,
+      tenantEnabled: true,
+      config: cfg,
+    };
+  }
+
+  const uname = String(user.username || '').trim().toLowerCase();
+  const allowed = Boolean(uname && cfg.allowedUsers.includes(uname));
+  return {
+    canAccess: allowed,
+    canManageStaff: false,
+    canToggleTenant: false,
+    tenantEnabled: true,
+    config: cfg,
+  };
+}
+
+export function isValidDriveId(id) {
+  return /^[a-zA-Z0-9_-]{10,80}$/.test(String(id || ''));
+}
+
+export function decodeHtmlEntities(str) {
+  return String(str || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x27;/gi, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&#(\d+);/g, (_, n) => {
+      const code = Number(n);
+      return Number.isFinite(code) ? String.fromCharCode(code) : '';
+    });
+}
+
+export function stripHtmlTags(html) {
+  return decodeHtmlEntities(
+    String(html || '')
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(/<[^>]+>/g, '')
+  )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function extractDriveFolderFromCell(cellHtml) {
+  const m = String(cellHtml || '').match(/https?:\/\/drive\.google\.com\/drive\/folders\/([a-zA-Z0-9_-]{10,80})/);
+  if (!m) return { url: '', id: '' };
+  return { url: m[0], id: m[1] };
+}
+
+export function parseNumericCell(rawText) {
+  const cleaned = String(rawText || '').trim().replace(/\s+/g, '');
+  if (!cleaned) return null;
+  const normalized = cleaned.replace(/,/g, '.');
+  if (!/^-?\d+(?:\.\d+)?$/.test(normalized)) return null;
+  const num = Number(normalized);
+  return Number.isFinite(num) ? num : null;
+}
+
+export function evalMetric(actual, target) {
+  if (actual === null) return 'empty';
+  if (target === null || target <= 0) return actual > 0 ? 'pass' : 'fail';
+  return actual >= target ? 'pass' : 'fail';
+}

@@ -143,6 +143,11 @@ async function loadAppSettings() {
       state.showExpiredCoupons = data.show_expired_coupons;
       syncExpiredCouponUI();
     }
+    state.canTetMedia = Boolean(data.can_tet_media);
+    $('nav-tet-media')?.classList.toggle('hidden', !state.canTetMedia);
+    if (window.location.hash === '#tet-media' && state.canTetMedia) {
+      handleRoute();
+    }
   } catch {
     // Giữ giá trị mặc định/cache nếu chưa kịp kết nối
   }
@@ -580,6 +585,7 @@ function showView(viewId) {
     'view-pg-schedule',
     'view-checkin',
     'view-area-map',
+    'view-tet-media',
   ]) {
     const node = $(id);
     if (node) node.classList.toggle('hidden', id !== viewId);
@@ -694,6 +700,13 @@ async function handleRoute() {
     showView('view-display-check');
     setActiveNav('display-check');
     if (window.DMX275DisplayCheck) await window.DMX275DisplayCheck.openView();
+    return;
+  }
+
+  if (hash === '#tet-media' && !isGuest && state.canTetMedia) {
+    showView('view-tet-media');
+    setActiveNav('tet-media');
+    if (window.initTetMediaView) window.initTetMediaView();
     return;
   }
 
@@ -2205,6 +2218,10 @@ $('nav-contract')?.addEventListener('click', () => {
 $('nav-display-check')?.addEventListener('click', () => {
   closeDrawer();
   window.location.hash = '#display-check';
+});
+$('nav-tet-media')?.addEventListener('click', () => {
+  closeDrawer();
+  window.location.hash = '#tet-media';
 });
 $('nav-staff-schedule')?.addEventListener('click', () => {
   closeDrawer();

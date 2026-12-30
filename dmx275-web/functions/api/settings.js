@@ -1,5 +1,6 @@
 import { jsonResponse, requireAdmin, requireAuth } from '../_lib/auth.js';
 import { getUserTenantId } from '../_lib/tenant.js';
+import { resolveTetMediaAccess } from '../_lib/tet-media.js';
 
 const DEFAULT_MARQUEE = 'Chào mừng đến với Cổng Thông Tin Nội Bộ DMX275';
 
@@ -41,10 +42,21 @@ export async function onRequestGet(context) {
   const map = {};
   for (const r of results || []) map[r.key] = r.value;
 
+  const tetMedia = await resolveTetMediaAccess(env, auth.user).catch(() => ({
+    canAccess: false,
+    canManageStaff: false,
+    canToggleTenant: false,
+    tenantEnabled: false,
+  }));
+
   return jsonResponse({
     tenant_id: tenantId,
     marquee_text: typeof map.marquee_text === 'string' ? map.marquee_text : DEFAULT_MARQUEE,
     show_expired_coupons: map.show_expired_coupons === '1',
+    can_tet_media: Boolean(tetMedia.canAccess),
+    can_manage_tet_media: Boolean(tetMedia.canManageStaff),
+    can_toggle_tet_media: Boolean(tetMedia.canToggleTenant),
+    tet_media_enabled: Boolean(tetMedia.tenantEnabled),
   });
 }
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v142-dark-oled';
+const CACHE_NAME = 'dmx275-pwa-v143-tet-media';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -26,6 +26,7 @@ const APP_SHELL = [
   '/contract-data.js',
   '/contract.js',
   '/display-check.js',
+  '/tet-media.js',
   '/login-fx.js',
   '/assets/logo-dmx.png',
   '/assets/logo-tgdd.jpg',
