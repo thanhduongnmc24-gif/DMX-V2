@@ -236,30 +236,13 @@ function applyDefaultDrawerGroup(user = state.user) {
 }
 
 function syncTasksNavUI() {
-  const isAdmin = state.user?.role === 'admin';
   const isGuest = state.user?.role === 'guest' || state.user?.role === 'pg_manager';
-  const showStaffNav = Boolean(!isAdmin && !isGuest && state.canTasks);
+  const showTasksNav = Boolean(!isGuest && state.canTasks);
   const tasksBtn = $('nav-tasks');
   if (tasksBtn) {
-    tasksBtn.classList.toggle('hidden', !showStaffNav);
-  }
-  const adminTabs = $('admin-subtabs');
-  if (adminTabs) {
-    adminTabs.classList.toggle('hidden', !(isAdmin && state.canTasks));
+    tasksBtn.classList.toggle('hidden', !showTasksNav);
   }
   syncDrawerHubMyCardPlacement(state.user?.role === 'user');
-}
-
-function setAdminSubTab(tabName) {
-  const isTasks = tabName === 'tasks' && Boolean(state.canTasks);
-  document.querySelectorAll('#admin-subtabs [data-admintab]').forEach((b) => {
-    b.classList.toggle('active', b.dataset.admintab === (isTasks ? 'tasks' : 'system'));
-  });
-  $('admin-panel-system')?.classList.toggle('hidden', isTasks);
-  $('admin-panel-tasks')?.classList.toggle('hidden', !isTasks);
-  if (isTasks && window.initTasksView) {
-    window.initTasksView('tasks-admin-root');
-  }
 }
 
 function syncDrawerHubMyCardPlacement(isStaffUser) {
@@ -282,7 +265,7 @@ function syncDrawerHubMyCardPlacement(isStaffUser) {
       }
     }
   } else {
-    // Admin / Quản trị viên / PG -> Thành tích Cá nhân giữ trong nhóm ĐMX Hub; Manager được cấp quyền Giao việc thì hiện thẳng ở ngoài ngay trên nhóm Hub
+    // Admin / Quản trị viên -> đưa cả "Giao việc" và "Thành tích Cá nhân" vào chung trong nhóm ĐMX Hub Điều hành
     myCardBtn.classList.add('drawer-subitem');
     const automationBtn = $('nav-hub-automation');
     if (myCardBtn.parentElement !== hubGroupItems) {
@@ -293,16 +276,15 @@ function syncDrawerHubMyCardPlacement(isStaffUser) {
       }
     }
     if (tasksBtn) {
-      tasksBtn.classList.remove('drawer-subitem');
-      if (tasksBtn.parentElement !== navHome.parentElement || tasksBtn.previousElementSibling !== navHome) {
-        navHome.insertAdjacentElement('afterend', tasksBtn);
+      tasksBtn.classList.add('drawer-subitem');
+      if (tasksBtn.parentElement !== hubGroupItems || tasksBtn.nextElementSibling !== myCardBtn) {
+        hubGroupItems.insertBefore(tasksBtn, myCardBtn);
       }
     }
   }
 }
 
 function openDrawer() {
-  applyDefaultDrawerGroup(state.user);
   $('side-drawer').classList.add('open');
   $('side-drawer').setAttribute('aria-hidden', 'false');
   if (!isDesktopSidebarPinned()) {
@@ -758,12 +740,6 @@ async function handleRoute() {
   }
 
   if (hash === '#tasks' && !isGuest && state.canTasks) {
-    if (state.user.role === 'admin') {
-      showView('view-admin');
-      setActiveNav('admin');
-      setAdminSubTab('tasks');
-      return;
-    }
     showView('view-tasks');
     setActiveNav('tasks');
     if (window.initTasksView) window.initTasksView('tasks-staff-root');
@@ -2287,11 +2263,6 @@ $('nav-tet-media')?.addEventListener('click', () => {
 $('nav-tasks')?.addEventListener('click', () => {
   closeDrawer();
   window.location.hash = '#tasks';
-});
-document.querySelectorAll('#admin-subtabs [data-admintab]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    setAdminSubTab(btn.dataset.admintab || 'system');
-  });
 });
 $('nav-staff-schedule')?.addEventListener('click', () => {
   closeDrawer();

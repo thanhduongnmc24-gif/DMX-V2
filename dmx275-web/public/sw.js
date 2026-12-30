@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dmx275-pwa-v149-tasks-tool';
+const CACHE_NAME = 'dmx275-pwa-v150-tasks-compact';
 const APP_SHELL = [
   '/',
   '/index.html',

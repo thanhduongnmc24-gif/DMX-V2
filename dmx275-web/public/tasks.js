@@ -90,6 +90,7 @@
     access: { can_manage_tasks: false, can_manage_permissions: false, can_toggle_tenant: false, tenant_enabled: false },
     currentUsername: '',
     editingTaskId: null,
+    expandedIds: new Set(),
   };
 
   function activePeriodKey() {
@@ -144,93 +145,112 @@
     const cardsHtml = filtered.length
       ? filtered
           .map((t) => {
-            const assigneesHtml = t.assignees
-              .map((a) => {
-                const canEditThis = canManage || a.username === tkState.currentUsername;
-                const fillCls = a.progress >= 100 ? 'is-done' : a.progress > 0 ? 'is-prog' : 'is-todo';
-                const updTime = a.updated_at
-                  ? new Date(a.updated_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
-                  : '';
-                return `
-                  <div class="tk-assignee-box" data-task-id="${esc(t.id)}" data-assignee="${esc(a.username)}">
-                    <div class="tk-asg-head">
-                      <div class="tk-asg-name">
-                        <strong>${esc(a.display_name)}</strong>
-                        ${updTime ? `<span class="tk-asg-time">· ${esc(updTime)}</span>` : ''}
-                      </div>
-                      <span class="tk-asg-pct ${fillCls}">${a.progress}%</span>
-                    </div>
-                    <div class="tk-bar-track"><div class="tk-bar-fill ${fillCls}" style="width:${a.progress}%"></div></div>
-                    ${a.progress_note ? `<div class="tk-asg-note">💬 ${esc(a.progress_note)}</div>` : ''}
-                    ${
-                      canEditThis
-                        ? `
-                          <div class="tk-upd-row">
-                            <div class="tk-quick-pcts">
-                              ${[0, 25, 50, 75, 100]
-                                .map(
-                                  (v) =>
-                                    `<button type="button" class="tk-qpct ${a.progress === v ? 'active' : ''}" data-qpct="${v}">${v}%</button>`
-                                )
-                                .join('')}
-                            </div>
-                            <div class="tk-upd-inputs">
-                              <input type="range" min="0" max="100" step="5" value="${a.progress}" class="tk-range-inp" aria-label="Tiến độ phần trăm" />
-                              <input type="text" class="tk-note-inp" value="${esc(a.progress_note)}" placeholder="Ghi chú tiến độ (tùy chọn)..." />
-                              <button type="button" class="btn btn-primary btn-sm tk-btn-save-prog">Lưu</button>
-                            </div>
+            const isOpen = tkState.expandedIds.has(t.id);
+            const priIcon = t.priority === 'urgent' ? '🔥' : t.priority === 'high' ? '⚡' : '';
+            const firstAsg = t.assignees.length === 1
+              ? t.assignees[0].display_name
+              : t.assignees.length > 1
+              ? `${t.assignees[0].display_name} +${t.assignees.length - 1}`
+              : '';
+            const pctCls = t.avg_progress >= 100 ? 'is-done' : t.avg_progress > 0 ? 'is-prog' : 'is-todo';
+
+            const assigneesHtml = isOpen
+              ? t.assignees
+                  .map((a) => {
+                    const canEditThis = canManage || a.username === tkState.currentUsername;
+                    const fillCls = a.progress >= 100 ? 'is-done' : a.progress > 0 ? 'is-prog' : 'is-todo';
+                    const updTime = a.updated_at
+                      ? new Date(a.updated_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+                      : '';
+                    return `
+                      <div class="tk-assignee-box" data-task-id="${esc(t.id)}" data-assignee="${esc(a.username)}">
+                        <div class="tk-asg-head">
+                          <div class="tk-asg-name">
+                            <strong>${esc(a.display_name)}</strong>
+                            ${updTime ? `<span class="tk-asg-time">· ${esc(updTime)}</span>` : ''}
                           </div>
-                        `
-                        : ''
-                    }
-                  </div>
-                `;
-              })
-              .join('');
+                          <span class="tk-asg-pct ${fillCls}">${a.progress}%</span>
+                        </div>
+                        <div class="tk-bar-track"><div class="tk-bar-fill ${fillCls}" style="width:${a.progress}%"></div></div>
+                        ${a.progress_note ? `<div class="tk-asg-note">💬 ${esc(a.progress_note)}</div>` : ''}
+                        ${
+                          canEditThis
+                            ? `
+                              <div class="tk-upd-row">
+                                <div class="tk-quick-pcts">
+                                  ${[0, 25, 50, 75, 100]
+                                    .map(
+                                      (v) =>
+                                        `<button type="button" class="tk-qpct ${a.progress === v ? 'active' : ''}" data-qpct="${v}">${v}%</button>`
+                                    )
+                                    .join('')}
+                                </div>
+                                <div class="tk-upd-inputs">
+                                  <input type="range" min="0" max="100" step="5" value="${a.progress}" class="tk-range-inp" aria-label="Tiến độ phần trăm" />
+                                  <input type="text" class="tk-note-inp" value="${esc(a.progress_note)}" placeholder="Ghi chú tiến độ..." />
+                                  <button type="button" class="btn btn-primary btn-sm tk-btn-save-prog">Lưu</button>
+                                </div>
+                              </div>
+                            `
+                            : ''
+                        }
+                      </div>
+                    `;
+                  })
+                  .join('')
+              : '';
 
             return `
-              <div class="tk-card tk-card-${esc(t.status)}">
-                <div class="tk-card-head">
-                  <div class="tk-card-title-wrap">
-                    <div class="tk-card-badges">
-                      ${priorityBadge(t.priority)}
-                      ${statusBadge(t.status, t.avg_progress)}
-                      <span class="tk-scope-tag">${t.scope === 'week' ? '📆 Tuần' : '📅 Ngày'}</span>
-                    </div>
-                    <h4 class="tk-card-title">${esc(t.title)}</h4>
-                  </div>
-                  ${
-                    canManage
-                      ? `<div class="tk-card-acts">
-                          <button type="button" class="btn btn-ghost btn-sm tk-btn-edit" data-tid="${esc(t.id)}" title="Sửa">✏️</button>
-                          <button type="button" class="btn btn-danger-outline btn-sm tk-btn-del" data-tid="${esc(t.id)}" title="Xóa">🗑️</button>
-                        </div>`
-                      : ''
-                  }
-                </div>
-                ${t.note ? `<div class="tk-card-note">${esc(t.note)}</div>` : ''}
-                <div class="tk-assignees-list">${assigneesHtml}</div>
-                <div class="tk-card-foot">
-                  <span>Giao bởi <strong>${esc(t.created_by_name)}</strong></span>
-                  <span>Tổng tiến độ: <strong>${t.avg_progress}%</strong></span>
-                </div>
+              <div class="tk-card tk-card-${esc(t.status)} ${isOpen ? 'is-open' : ''}">
+                <button type="button" class="tk-row-toggle" data-toggle-tid="${esc(t.id)}" aria-expanded="${isOpen ? 'true' : 'false'}">
+                  <span class="tk-row-left">
+                    ${priIcon ? `<span class="tk-row-pri">${priIcon}</span>` : ''}
+                    <span class="tk-row-title">${esc(t.title)}</span>
+                    ${firstAsg ? `<span class="tk-row-asg">· ${esc(firstAsg)}</span>` : ''}
+                  </span>
+                  <span class="tk-row-right">
+                    <span class="tk-row-pct ${pctCls}">${t.avg_progress}%${t.avg_progress >= 100 ? ' ✓' : ''}</span>
+                    <span class="tk-row-chev">${isOpen ? '▴' : '▾'}</span>
+                  </span>
+                </button>
+                ${
+                  isOpen
+                    ? `
+                      <div class="tk-card-body">
+                        ${t.note ? `<div class="tk-card-note">${esc(t.note)}</div>` : ''}
+                        <div class="tk-assignees-list">${assigneesHtml}</div>
+                        <div class="tk-card-foot">
+                          <span>Giao bởi <strong>${esc(t.created_by_name)}</strong></span>
+                          ${
+                            canManage
+                              ? `<div class="tk-card-acts">
+                                  <button type="button" class="btn btn-ghost btn-sm tk-btn-edit" data-tid="${esc(t.id)}">✏️ Sửa</button>
+                                  <button type="button" class="btn btn-danger-outline btn-sm tk-btn-del" data-tid="${esc(t.id)}">🗑️ Xóa</button>
+                                </div>`
+                              : ''
+                          }
+                        </div>
+                      </div>
+                    `
+                    : ''
+                }
               </div>
             `;
           })
           .join('')
-      : `<div class="empty-state">Chưa có công việc nào trong <strong>${esc(periodLabel)}</strong>.${canManage ? ' Bấm "➕ Giao việc" để tạo mới.' : ''}</div>`;
+      : `<div class="empty-state">Chưa có công việc nào trong <strong>${esc(periodLabel)}</strong>.${canManage ? ' Bấm "+ Giao" để tạo mới.' : ''}</div>`;
 
     root.innerHTML = `
       <div class="tk-shell-head">
         <div class="tk-top-row">
           <div class="tk-seg-group">
-            <button type="button" class="tk-seg-btn ${tkState.scope === 'day' ? 'active' : ''}" data-scope="day">📅 Theo Ngày</button>
-            <button type="button" class="tk-seg-btn ${tkState.scope === 'week' ? 'active' : ''}" data-scope="week">📆 Theo Tuần</button>
+            <button type="button" class="tk-seg-btn ${tkState.scope === 'day' ? 'active' : ''}" data-scope="day">Ngày</button>
+            <button type="button" class="tk-seg-btn ${tkState.scope === 'week' ? 'active' : ''}" data-scope="week">Tuần</button>
           </div>
           <div class="tk-top-actions">
-            ${canManage ? '<button type="button" class="tm-pill-btn tm-pill-export" id="tk-btn-new">➕ Giao việc</button>' : ''}
-            ${canPerms ? '<button type="button" class="tm-pill-btn tm-pill-perm" id="tk-btn-perms">🔐 Cấp quyền</button>' : ''}
-            <button type="button" class="tm-pill-btn tm-pill-refresh" id="tk-btn-refresh" ${tkState.loading ? 'disabled' : ''} title="Làm mới">${tkState.loading ? '⏳' : '🔄'}</button>
+            ${canManage ? '<button type="button" class="tm-pill-btn tm-pill-export tk-c-btn" id="tk-btn-new">+ Giao</button>' : ''}
+            ${canPerms ? '<button type="button" class="tm-pill-btn tm-pill-perm tk-c-btn" id="tk-btn-perms">🔐 Quyền</button>' : ''}
+            <button type="button" class="tm-pill-btn tm-pill-refresh tk-c-ref" id="tk-btn-refresh" ${tkState.loading ? 'disabled' : ''} title="Làm mới">${tkState.loading ? '⏳' : '🔄'}</button>
           </div>
         </div>
 
@@ -242,34 +262,26 @@
               : `<input type="date" id="tk-period-inp" value="${esc(tkState.dayKey)}" aria-label="Chọn ngày" />`
           }
           <button type="button" class="btn btn-ghost btn-sm tk-nav-arrow" id="tk-next-period" aria-label="Sau">›</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="tk-today-btn">${tkState.scope === 'week' ? 'Tuần này' : 'Hôm nay'}</button>
+          <button type="button" class="btn btn-ghost btn-sm tk-today-pill" id="tk-today-btn">${tkState.scope === 'week' ? 'Tuần này' : 'Nay'}</button>
         </div>
 
-        <div class="tm-summary-strip">
-          <div class="tm-sum-main">
-            <div class="tm-sum-pct">${sum.avg_progress}%</div>
-            <div class="tm-sum-meta">
-              <strong>${sum.done}/${sum.total} việc đã xong</strong>
-              <span>${esc(periodLabel)}</span>
-            </div>
-          </div>
-          <div class="tm-sum-pills">
-            <div class="tm-sp"><span>Đã xong</span><strong style="color:var(--success)">${sum.done}</strong></div>
-            <div class="tm-sp"><span>Đang làm</span><strong style="color:var(--primary)">${sum.in_progress}</strong></div>
-            <div class="tm-sp"><span>Chưa làm</span><strong style="color:var(--danger)">${sum.todo}</strong></div>
-          </div>
+        <div class="tk-mini-sum">
+          <span class="tk-ms-pct">${sum.avg_progress}%</span>
+          <span class="tk-ms-item is-done">Xong <b>${sum.done}/${sum.total}</b></span>
+          <span class="tk-ms-item is-prog">Đang <b>${sum.in_progress}</b></span>
+          <span class="tk-ms-item is-todo">Chưa <b>${sum.todo}</b></span>
         </div>
 
         <div class="tk-filter-bar ${canManage ? 'has-staff' : ''}">
           <select id="tk-status-filter" aria-label="Lọc trạng thái">
             <option value="ALL" ${tkState.statusFilter === 'ALL' ? 'selected' : ''}>Tất cả (${sum.total})</option>
-            <option value="unfinished" ${tkState.statusFilter === 'unfinished' ? 'selected' : ''}>⚠️ Chưa xong (${sum.in_progress + sum.todo})</option>
-            <option value="in_progress" ${tkState.statusFilter === 'in_progress' ? 'selected' : ''}>🔄 Đang làm (${sum.in_progress})</option>
-            <option value="todo" ${tkState.statusFilter === 'todo' ? 'selected' : ''}>⏳ Chưa làm (${sum.todo})</option>
-            <option value="done" ${tkState.statusFilter === 'done' ? 'selected' : ''}>✅ Đã xong (${sum.done})</option>
+            <option value="unfinished" ${tkState.statusFilter === 'unfinished' ? 'selected' : ''}>Chưa xong (${sum.in_progress + sum.todo})</option>
+            <option value="in_progress" ${tkState.statusFilter === 'in_progress' ? 'selected' : ''}>Đang làm (${sum.in_progress})</option>
+            <option value="todo" ${tkState.statusFilter === 'todo' ? 'selected' : ''}>Chưa làm (${sum.todo})</option>
+            <option value="done" ${tkState.statusFilter === 'done' ? 'selected' : ''}>Đã xong (${sum.done})</option>
           </select>
           ${canManage ? `<select id="tk-staff-filter" aria-label="Lọc nhân viên">${staffFilterOpts}</select>` : ''}
-          <input id="tk-search-inp" type="search" value="${esc(tkState.search)}" placeholder="🔍 Tìm công việc, ghi chú..." />
+          <input id="tk-search-inp" type="search" value="${esc(tkState.search)}" placeholder="🔍 Tìm việc..." />
         </div>
       </div>
 
@@ -331,6 +343,17 @@
     el('tk-btn-refresh')?.addEventListener('click', () => loadTasks());
     el('tk-btn-new')?.addEventListener('click', () => openTaskEditorModal(null));
     el('tk-btn-perms')?.addEventListener('click', openTasksPermsModal);
+
+    // Toggle 1-line collapsed task row -> expand/collapse
+    root.querySelectorAll('.tk-row-toggle').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tid = btn.dataset.toggleTid;
+        if (!tid) return;
+        if (tkState.expandedIds.has(tid)) tkState.expandedIds.delete(tid);
+        else tkState.expandedIds.add(tid);
+        renderTasks();
+      });
+    });
 
     // Edit & Delete task
     root.querySelectorAll('.tk-btn-edit').forEach((btn) => {

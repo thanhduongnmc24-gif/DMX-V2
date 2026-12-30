@@ -1,5 +1,5 @@
 import { jsonResponse, requireAuth } from '../../_lib/auth.js';
-import { ensureTasksSchema, resolveTasksAccess } from '../../_lib/tasks.js';
+import { ensureTasksSchema, notifyTaskUsers, resolveTasksAccess } from '../../_lib/tasks.js';
 import { getUserTenantId } from '../../_lib/tenant.js';
 
 export async function onRequestPost(context) {
@@ -27,9 +27,11 @@ export async function onRequestPost(context) {
     : currentUname;
 
   const row = await env.DB.prepare(
-    `SELECT task_id, assignee_username
-     FROM task_assignments
-     WHERE task_id = ? AND LOWER(tenant_id) = ? AND LOWER(assignee_username) = ?
+    `SELECT a.task_id, a.assignee_username, a.assignee_name, a.progress AS prev_progress,
+            t.title AS task_title, t.created_by AS task_creator
+     FROM task_assignments a
+     INNER JOIN task_items t ON t.id = a.task_id
+     WHERE a.task_id = ? AND LOWER(a.tenant_id) = ? AND LOWER(a.assignee_username) = ?
      LIMIT 1`
   )
     .bind(taskId, tenantId, targetAssignee)
@@ -48,6 +50,21 @@ export async function onRequestPost(context) {
     ).bind(progress, progressNote, now, taskId, tenantId, targetAssignee),
     env.DB.prepare('UPDATE task_items SET updated_at = ? WHERE id = ? AND LOWER(tenant_id) = ?').bind(now, taskId, tenantId),
   ]);
+
+  // Khi nhân viên xác nhận hoàn thành 100% -> gửi thông báo ngay về máy người giao việc
+  const prevProgress = Number(row.prev_progress || 0);
+  const creatorUname = String(row.task_creator || '').trim().toLowerCase();
+  if (progress >= 100 && prevProgress < 100 && creatorUname && creatorUname !== currentUname) {
+    const actorName = String(row.assignee_name || auth.user.display_name || targetAssignee);
+    const pushPromise = notifyTaskUsers(env, tenantId, [creatorUname], {
+      title: '✅ Công việc đã hoàn thành 100%',
+      body: `${actorName} đã hoàn thành: "${row.task_title || ''}"${progressNote ? ` — ${progressNote}` : ''}`,
+      url: '/#tasks',
+      tag: `task-done-${taskId}-${targetAssignee}`,
+    });
+    if (typeof context.waitUntil === 'function') context.waitUntil(pushPromise);
+    else await pushPromise;
+  }
 
   return jsonResponse({
     ok: true,

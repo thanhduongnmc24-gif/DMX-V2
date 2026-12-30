@@ -1,5 +1,5 @@
 import { jsonResponse, requireAuth, SUPER_ADMIN_USERNAME } from '../../_lib/auth.js';
-import { ensureTasksSchema, normalizePeriodKey, normalizeScope, resolveTasksAccess } from '../../_lib/tasks.js';
+import { ensureTasksSchema, normalizePeriodKey, normalizeScope, notifyTaskUsers, resolveTasksAccess } from '../../_lib/tasks.js';
 import { getUserTenantId } from '../../_lib/tenant.js';
 
 export async function onRequestGet(context) {
@@ -214,5 +214,23 @@ export async function onRequestPost(context) {
   }
 
   await env.DB.batch(stmts);
+
+  // Gửi thông báo Web Push ngay về máy các nhân viên được chỉ định
+  const creatorUname = String(auth.user.username || '').trim().toLowerCase();
+  const creatorName = String(auth.user.display_name || auth.user.username || 'Quản lý');
+  const notifyTargets = assignees.map((a) => a.username).filter((u) => u && u !== creatorUname);
+  if (notifyTargets.length) {
+    const priPrefix = priority === 'urgent' ? '🔥 [KHẨN] ' : priority === 'high' ? '⚡ ' : '📋 ';
+    const scopeLabel = scope === 'week' ? `Tuần ${periodKey}` : `Ngày ${periodKey}`;
+    const pushPromise = notifyTaskUsers(env, tenantId, notifyTargets, {
+      title: `${priPrefix}Bạn có việc mới được giao`,
+      body: `${title} (${scopeLabel}) — Giao bởi ${creatorName}`,
+      url: '/#tasks',
+      tag: `task-new-${id}`,
+    });
+    if (typeof context.waitUntil === 'function') context.waitUntil(pushPromise);
+    else await pushPromise;
+  }
+
   return jsonResponse({ ok: true, id }, 201);
 }

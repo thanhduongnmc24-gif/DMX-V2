@@ -1,5 +1,6 @@
 import { isSuperAdminUser } from './auth.js';
 import { getUserTenantId } from './tenant.js';
+import { ensurePushTable, sendPushToSubscription } from './webpush.js';
 
 let tasksSchemaReady = false;
 
@@ -196,4 +197,53 @@ export function currentIsoWeekKey() {
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
   const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
   return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+/**
+ * Gửi thông báo Web Push trực tiếp tới danh sách username trong cụm (hoặc duongnt nếu là người giao).
+ * Chạy an toàn trong waitUntil(), tự dọn subscription hết hạn (404/410).
+ */
+export async function notifyTaskUsers(env, tenantId, targetUsernames, { title, body, url = '/#tasks', tag = 'dmx275-task' }) {
+  try {
+    if (!env?.DB || !env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return;
+    const targets = Array.from(
+      new Set(
+        (targetUsernames || [])
+          .map((u) => String(u || '').trim().toLowerCase())
+          .filter(Boolean)
+      )
+    );
+    if (!targets.length) return;
+
+    await ensurePushTable(env);
+    const tid = String(tenantId || 'dung').trim().toLowerCase();
+    const placeholders = targets.map(() => '?').join(', ');
+    const { results: subs } = await env.DB.prepare(
+      `SELECT DISTINCT ps.endpoint, ps.p256dh, ps.auth
+       FROM push_subscriptions ps
+       INNER JOIN users u ON u.id = ps.user_id
+       WHERE u.is_active = 1
+         AND LOWER(u.username) IN (${placeholders})
+         AND (LOWER(u.tenant_id) = ? OR LOWER(u.username) = 'duongnt')`
+    )
+      .bind(...targets, tid)
+      .all();
+
+    if (!subs || !subs.length) return;
+    const payload = {
+      title: String(title || 'Thông báo Giao việc DMX275').slice(0, 120),
+      body: String(body || '').slice(0, 260),
+      url,
+      tag,
+    };
+
+    await Promise.allSettled(
+      subs.map(async (sub) => {
+        const res = await sendPushToSubscription(env, sub, payload);
+        if (res && (res.status === 404 || res.status === 410)) {
+          await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(sub.endpoint).run().catch(() => {});
+        }
+      })
+    );
+  } catch {}
 }

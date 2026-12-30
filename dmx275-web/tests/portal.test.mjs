@@ -2797,11 +2797,11 @@ test('Side Drawer: expands role-specific default group on open and flattens Thà
   assert.equal(byId.get('nav-hub-my-card').parentElement, hubGroup.itemsWrap);
   assert.equal(byId.get('nav-hub-my-card').classList.contains('drawer-subitem'), true);
 
-  // If Admin manually switched accordion to sales, pressing openDrawer() re-expands dmxhub
+  // Pressing openDrawer() preserves user's accordion state (no forced auto-expand)
   hubGroup.grp.classList.add('collapsed');
-  salesGroup.grp.classList.remove('collapsed');
+  salesGroup.grp.classList.add('collapsed');
   ctx.openDrawer();
-  assert.equal(hubGroup.grp.classList.contains('collapsed'), false);
+  assert.equal(hubGroup.grp.classList.contains('collapsed'), true);
   assert.equal(salesGroup.grp.classList.contains('collapsed'), true);
 
   // 2) Staff ('user') -> Thành tích Cá nhân promoted right after Trang chủ, dmxhub hidden, sales expanded
@@ -2820,11 +2820,11 @@ test('Side Drawer: expands role-specific default group on open and flattens Thà
   assert.equal(salesGroup.toggle.getAttribute('aria-expanded'), 'true');
   assert.equal(opsGroup.grp.classList.contains('collapsed'), true);
 
-  // Re-opening menu for Staff expands sales
+  // Re-opening menu for Staff preserves collapsed state (no forced auto-expand)
   salesGroup.grp.classList.add('collapsed');
-  opsGroup.grp.classList.remove('collapsed');
+  opsGroup.grp.classList.add('collapsed');
   ctx.openDrawer();
-  assert.equal(salesGroup.grp.classList.contains('collapsed'), false);
+  assert.equal(salesGroup.grp.classList.contains('collapsed'), true);
   assert.equal(opsGroup.grp.classList.contains('collapsed'), true);
 
   // 3) PG ('guest' & 'pg_manager') -> ops expanded, dmxhub & sales hidden, my-card restored into dmxhub
