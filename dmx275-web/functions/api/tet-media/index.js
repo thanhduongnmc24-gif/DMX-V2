@@ -1,10 +1,13 @@
 import { jsonResponse, requireAuth } from '../../_lib/auth.js';
 import {
+  DEFAULT_TET_MEDIA_SHEET_ID,
   evalMetric,
   extractDriveFolderFromCell,
   parseNumericCell,
   resolveTetMediaAccess,
+  resolveTetMediaProvince,
   stripHtmlTags,
+  TET_MEDIA_PROVINCES,
 } from '../../_lib/tet-media.js';
 
 function parseHtmlSheetRows(html) {
@@ -103,8 +106,11 @@ export async function onRequestGet(context) {
     return jsonResponse({ error: 'Bạn chưa được cấp quyền xem tab Truyền thông Tết.' }, 403);
   }
 
-  const sheetId = access.config?.sheetId || '1vIgckHGji_C6EZl2VSEg1pfE75Qk9UgabW9VyIfMBkc';
-  const gid = access.config?.gid || '2026123006';
+  const reqUrl = new URL(request.url);
+  const reqGid = reqUrl.searchParams.get('gid');
+  const province = resolveTetMediaProvince(reqGid || access.config?.gid);
+  const sheetId = access.config?.sheetId || DEFAULT_TET_MEDIA_SHEET_ID;
+  const gid = province.gid;
   const htmlUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/htmlview/sheet?headers=true&gid=${encodeURIComponent(gid)}`;
 
   try {
@@ -135,7 +141,9 @@ export async function onRequestGet(context) {
 
     return jsonResponse({
       ok: true,
-      sheet_name: 'Quảng Ngãi',
+      sheet_name: province.name,
+      selected_gid: province.gid,
+      provinces: TET_MEDIA_PROVINCES,
       sheet_url: `https://docs.google.com/spreadsheets/d/${sheetId}/edit?gid=${gid}#gid=${gid}`,
       dates: dateSet,
       channels: Array.from(kenhSet),

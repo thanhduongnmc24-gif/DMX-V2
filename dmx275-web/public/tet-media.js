@@ -1,9 +1,22 @@
 (function () {
   'use strict';
 
+  const DEFAULT_PROVINCES = [
+    { gid: '2026123006', name: 'Quảng Ngãi' },
+    { gid: '2026123001', name: 'Bình Định' },
+    { gid: '2026123002', name: 'Đà Nẵng' },
+    { gid: '2026123003', name: 'Gia Lai' },
+    { gid: '2026123004', name: 'Kon Tum' },
+    { gid: '2026123005', name: 'Quảng Nam' },
+    { gid: '2026123007', name: 'Thành phố Huế' },
+  ];
+
   const tmState = {
     loaded: false,
     loading: false,
+    selectedGid: '2026123006',
+    provinces: DEFAULT_PROVINCES,
+    provinceCache: {},
     sheetName: 'Quảng Ngãi',
     sheetUrl: '',
     dates: [],
@@ -118,15 +131,73 @@
       ? new Date(tmState.fetchedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       : '';
 
+    const provinceOptions = (tmState.provinces || DEFAULT_PROVINCES)
+      .map((p) => `<option value="${esc(p.gid)}" ${tmState.selectedGid === p.gid ? 'selected' : ''}>📍 ${esc(p.name)}</option>`)
+      .join('');
+
     const dateOptions = [
-      ...tmState.dates.map((d) => `<option value="${esc(d)}" ${tmState.selectedDate === d ? 'selected' : ''}>Ngày ${esc(d)}</option>`),
-      `<option value="ALL" ${tmState.selectedDate === 'ALL' ? 'selected' : ''}>Tất cả ngày (${tmState.dates.length})</option>`,
+      ...tmState.dates.map((d) => `<option value="${esc(d)}" ${tmState.selectedDate === d ? 'selected' : ''}>${esc(d)}</option>`),
+      `<option value="ALL" ${tmState.selectedDate === 'ALL' ? 'selected' : ''}>Tất cả (${tmState.dates.length})</option>`,
     ].join('');
 
     const channelOptions = [
       `<option value="ALL" ${tmState.selectedChannel === 'ALL' ? 'selected' : ''}>Tất cả kênh</option>`,
-      ...tmState.channels.map((c) => `<option value="${esc(c)}" ${tmState.selectedChannel === c ? 'selected' : ''}>Kênh ${esc(c)}</option>`),
+      ...tmState.channels.map((c) => `<option value="${esc(c)}" ${tmState.selectedChannel === c ? 'selected' : ''}>${esc(c)}</option>`),
     ].join('');
+
+    const mobileCardsHtml = filtered.length
+      ? filtered
+          .map((r, idx) => {
+            const standeeOk = /hoàn tất/i.test(r.standee);
+            const phuonOk = /hoàn tất/i.test(r.phuon);
+            const folderBtnHtml = r.folder_id
+              ? `<button type="button" class="btn btn-primary btn-sm tm-folder-btn tm-m-folder-btn" data-folder-id="${esc(r.folder_id)}" data-folder-name="${esc(r.ten_st || r.folder_label)}">📁 Xem ảnh</button>`
+              : r.folder_url
+              ? `<a class="btn btn-ghost btn-sm tm-m-folder-btn" href="${esc(r.folder_url)}" target="_blank" rel="noopener noreferrer">📁 Drive</a>`
+              : '';
+            const paidBtnHtml = r.folder_paid_id
+              ? `<button type="button" class="btn btn-ghost btn-sm tm-folder-btn tm-m-folder-btn" data-folder-id="${esc(r.folder_paid_id)}" data-folder-name="${esc((r.ten_st || '') + ' — MXH có phí')}">💰</button>`
+              : '';
+
+            return `
+              <div class="tm-m-card tm-row-${esc(r.overall)}">
+                <div class="tm-m-head">
+                  <div class="tm-m-title-wrap">
+                    <span class="tm-m-idx">#${idx + 1}</span>
+                    <span class="tm-kenh-pill">${esc(r.kenh || '—')}</span>
+                    <strong class="tm-m-name">${esc(r.ten_st)}</strong>
+                    <span class="tm-store-code">(${esc(r.ma_st)})</span>
+                  </div>
+                  ${renderOverallBadge(r.overall)}
+                </div>
+                <div class="tm-m-metrics">
+                  <div class="tm-m-metric">
+                    <span class="tm-m-mlbl">🛵 Roadshow</span>
+                    ${renderMetricCell(r.roadshow, r.target_roadshow, r.roadshow_status)}
+                  </div>
+                  <div class="tm-m-metric">
+                    <span class="tm-m-mlbl">📱 MXH</span>
+                    ${renderMetricCell(r.mxh, r.target_mxh, r.mxh_status)}
+                  </div>
+                  <div class="tm-m-metric">
+                    <span class="tm-m-mlbl">🎥 Live</span>
+                    ${renderMetricCell(r.livestream, r.target_livestream, r.livestream_status)}
+                  </div>
+                </div>
+                <div class="tm-m-foot">
+                  <div class="tm-store-tags">
+                    ${tmState.selectedDate === 'ALL' ? `<span class="tm-mini-tag">📅 ${esc(r.ngay)}</span>` : ''}
+                    ${r.standee ? `<span class="tm-mini-tag ${standeeOk ? 'is-ok' : ''}">Standee: ${esc(r.standee)}</span>` : ''}
+                    ${r.phuon ? `<span class="tm-mini-tag ${phuonOk ? 'is-ok' : ''}">Phướn: ${esc(r.phuon)}</span>` : ''}
+                    ${r.ghi_chu ? `<span class="tm-mini-tag is-note">📝 ${esc(r.ghi_chu)}</span>` : ''}
+                  </div>
+                  <div class="tm-m-actions">${folderBtnHtml}${paidBtnHtml}</div>
+                </div>
+              </div>
+            `;
+          })
+          .join('')
+      : '<div class="empty-state">Không có siêu thị nào khớp bộ lọc.</div>';
 
     const tableRowsHtml = filtered.length
       ? filtered
@@ -181,43 +252,44 @@
 
     root.innerHTML = `
       <div class="admin-card tm-header-card">
-        <div class="admin-card-head">
-          <div>
-            <h3>🎊 Truyền thông Tết — ${esc(tmState.sheetName)}</h3>
-            <p class="muted">So sánh thực hiện <strong>Roadshow / MXH / Livestream</strong> (cột H/I/J) với chỉ tiêu (cột N/O/P) · Bấm cột K để kiểm chứng thư mục &amp; xem ảnh.${updatedStr ? ` · Cập nhật ${esc(updatedStr)}` : ''}</p>
+        <div class="tm-top-row">
+          <div class="tm-top-left">
+            <h3 class="tm-title">🎊 Truyền thông Tết</h3>
+            <select id="tm-province-select" class="tm-province-select" aria-label="Chọn tỉnh">${provinceOptions}</select>
           </div>
-          <div class="admin-head-btns">
-            ${canManage ? '<button type="button" class="btn btn-ghost btn-sm" id="tm-btn-perms">👥 Phân quyền NV</button>' : ''}
-            ${tmState.sheetUrl ? `<a class="btn btn-ghost btn-sm" href="${esc(tmState.sheetUrl)}" target="_blank" rel="noopener noreferrer">📊 Mở Sheet</a>` : ''}
-            <button type="button" class="btn btn-primary btn-sm" id="tm-btn-refresh" ${tmState.loading ? 'disabled' : ''}>${tmState.loading ? '⏳ Đang tải...' : '🔄 Làm mới'}</button>
+          <div class="tm-top-actions">
+            ${canManage ? '<button type="button" class="btn btn-ghost btn-sm tm-act-btn" id="tm-btn-perms" title="Phân quyền nhân viên">👥 <span>Phân quyền</span></button>' : ''}
+            ${tmState.sheetUrl ? `<a class="btn btn-ghost btn-sm tm-act-btn" href="${esc(tmState.sheetUrl)}" target="_blank" rel="noopener noreferrer" title="Mở Google Sheet">📊 <span>Sheet</span></a>` : ''}
+            <button type="button" class="btn btn-primary btn-sm tm-act-btn" id="tm-btn-refresh" ${tmState.loading ? 'disabled' : ''} title="Làm mới dữ liệu">${tmState.loading ? '⏳' : '🔄'} <span>Làm mới</span></button>
           </div>
         </div>
+        <p class="muted tm-subtitle">So sánh <strong>Roadshow / MXH / Livestream</strong> (H/I/J) với chỉ tiêu (N/O/P) · Bấm cột K để kiểm chứng thư mục &amp; ảnh.${updatedStr ? ` · ${esc(updatedStr)}` : ''}</p>
 
         <div class="tm-kpi-grid">
           <div class="tm-kpi-card">
-            <span>Tổng siêu thị</span>
+            <span>Tổng ST</span>
             <strong>${total}</strong>
             <small>${emptyCnt} chưa nhập</small>
           </div>
           <div class="tm-kpi-card is-ok">
-            <span>Đạt đủ 3/3</span>
-            <strong>${passAll} / ${total}</strong>
-            <small>${total ? Math.round((passAll / total) * 100) : 0}% hoàn thành</small>
+            <span>Đạt 3/3</span>
+            <strong>${passAll}/${total}</strong>
+            <small>${total ? Math.round((passAll / total) * 100) : 0}%</small>
           </div>
           <div class="tm-kpi-card">
-            <span>🛵 Roadshow (H≥N)</span>
-            <strong>${passRS} / ${total}</strong>
-            <small>Đạt chỉ tiêu ngày</small>
+            <span>🛵 RS</span>
+            <strong>${passRS}/${total}</strong>
+            <small>H≥N</small>
           </div>
           <div class="tm-kpi-card">
-            <span>📱 MXH (I≥O)</span>
-            <strong>${passMXH} / ${total}</strong>
-            <small>Đạt chỉ tiêu ngày</small>
+            <span>📱 MXH</span>
+            <strong>${passMXH}/${total}</strong>
+            <small>I≥O</small>
           </div>
           <div class="tm-kpi-card">
-            <span>🎥 Livestream (J≥P)</span>
-            <strong>${passLive} / ${total}</strong>
-            <small>Đạt chỉ tiêu ngày</small>
+            <span>🎥 Live</span>
+            <strong>${passLive}/${total}</strong>
+            <small>J≥P</small>
           </div>
         </div>
 
@@ -225,16 +297,18 @@
           <select id="tm-date-select" aria-label="Chọn ngày">${dateOptions}</select>
           <select id="tm-channel-select" aria-label="Lọc kênh">${channelOptions}</select>
           <select id="tm-status-select" aria-label="Lọc trạng thái">
-            <option value="ALL" ${tmState.selectedStatus === 'ALL' ? 'selected' : ''}>Tất cả kết quả</option>
-            <option value="pass" ${tmState.selectedStatus === 'pass' ? 'selected' : ''}>✅ Đạt đủ 3/3</option>
-            <option value="fail" ${tmState.selectedStatus === 'fail' ? 'selected' : ''}>⚠️ Chưa đạt</option>
+            <option value="ALL" ${tmState.selectedStatus === 'ALL' ? 'selected' : ''}>Tất cả KQ</option>
+            <option value="pass" ${tmState.selectedStatus === 'pass' ? 'selected' : ''}>✅ Đạt 3/3</option>
+            <option value="fail" ${tmState.selectedStatus === 'fail' ? 'selected' : ''}>⚠️ Thiếu</option>
             <option value="empty" ${tmState.selectedStatus === 'empty' ? 'selected' : ''}>⏳ Chưa nhập</option>
           </select>
           <input id="tm-search" type="search" value="${esc(tmState.search)}" placeholder="🔍 Tìm tên siêu thị, mã ST..." />
         </div>
       </div>
 
-      <div class="admin-card tm-table-card">
+      <div class="tm-mobile-list">${mobileCardsHtml}</div>
+
+      <div class="admin-card tm-table-card tm-desktop-table">
         <div class="table-wrap">
           <table class="data-table tm-table">
             <thead>
@@ -255,6 +329,14 @@
       </div>
     `;
 
+    el('tm-province-select')?.addEventListener('change', (e) => {
+      const nextGid = e.target.value;
+      if (nextGid && nextGid !== tmState.selectedGid) {
+        tmState.selectedGid = nextGid;
+        tmState.selectedChannel = 'ALL';
+        loadTetMediaData(false, nextGid);
+      }
+    });
     el('tm-date-select')?.addEventListener('change', (e) => {
       tmState.selectedDate = e.target.value;
       renderTetMedia();
@@ -276,7 +358,7 @@
         inp.setSelectionRange(inp.value.length, inp.value.length);
       }
     });
-    el('tm-btn-refresh')?.addEventListener('click', () => loadTetMediaData(true));
+    el('tm-btn-refresh')?.addEventListener('click', () => loadTetMediaData(true, tmState.selectedGid));
     el('tm-btn-perms')?.addEventListener('click', openTetMediaPermsModal);
 
     root.querySelectorAll('.tm-folder-btn').forEach((btn) => {
@@ -288,11 +370,36 @@
     });
   }
 
-  async function loadTetMediaData(force = false) {
+  function applyProvincePayload(data) {
+    tmState.selectedGid = data.selected_gid || tmState.selectedGid || '2026123006';
+    if (Array.isArray(data.provinces) && data.provinces.length) {
+      tmState.provinces = data.provinces;
+    }
+    tmState.sheetName = data.sheet_name || 'Quảng Ngãi';
+    tmState.sheetUrl = data.sheet_url || '';
+    tmState.dates = Array.isArray(data.dates) ? data.dates : [];
+    tmState.channels = Array.isArray(data.channels) ? data.channels : [];
+    tmState.rows = Array.isArray(data.rows) ? data.rows : [];
+    tmState.access = data.access || tmState.access;
+    tmState.fetchedAt = data.fetched_at || Date.now();
+    tmState.loaded = true;
+
+    if (!tmState.selectedDate || (tmState.selectedDate !== 'ALL' && !tmState.dates.includes(tmState.selectedDate))) {
+      const today = todayVnStr();
+      tmState.selectedDate = tmState.dates.includes(today) ? today : (tmState.dates[0] || 'ALL');
+    }
+  }
+
+  async function loadTetMediaData(force = false, gidOverride = '') {
     const root = el('tet-media-root');
     if (!root) return;
     if (tmState.loading) return;
-    if (tmState.loaded && !force) {
+
+    const targetGid = gidOverride || tmState.selectedGid || '2026123006';
+    tmState.selectedGid = targetGid;
+
+    if (!force && tmState.provinceCache[targetGid]) {
+      applyProvincePayload(tmState.provinceCache[targetGid]);
       renderTetMedia();
       return;
     }
@@ -305,20 +412,9 @@
     }
 
     try {
-      const data = await window.apiFetch('/api/tet-media');
-      tmState.sheetName = data.sheet_name || 'Quảng Ngãi';
-      tmState.sheetUrl = data.sheet_url || '';
-      tmState.dates = Array.isArray(data.dates) ? data.dates : [];
-      tmState.channels = Array.isArray(data.channels) ? data.channels : [];
-      tmState.rows = Array.isArray(data.rows) ? data.rows : [];
-      tmState.access = data.access || tmState.access;
-      tmState.fetchedAt = data.fetched_at || Date.now();
-      tmState.loaded = true;
-
-      if (!tmState.selectedDate || (tmState.selectedDate !== 'ALL' && !tmState.dates.includes(tmState.selectedDate))) {
-        const today = todayVnStr();
-        tmState.selectedDate = tmState.dates.includes(today) ? today : (tmState.dates[0] || 'ALL');
-      }
+      const data = await window.apiFetch(`/api/tet-media?gid=${encodeURIComponent(targetGid)}`);
+      tmState.provinceCache[targetGid] = data;
+      applyProvincePayload(data);
     } catch (err) {
       root.innerHTML = `
         <div class="admin-card">
@@ -328,7 +424,7 @@
           </div>
         </div>
       `;
-      el('tm-btn-retry')?.addEventListener('click', () => loadTetMediaData(true));
+      el('tm-btn-retry')?.addEventListener('click', () => loadTetMediaData(true, targetGid));
       tmState.loading = false;
       return;
     } finally {
@@ -701,6 +797,7 @@
 
   window.resetTetMediaCache = function () {
     tmState.loaded = false;
+    tmState.provinceCache = {};
     tmState.selectedDate = '';
   };
 })();

@@ -4,6 +4,21 @@ import { getUserTenantId } from './tenant.js';
 export const DEFAULT_TET_MEDIA_SHEET_ID = '1vIgckHGji_C6EZl2VSEg1pfE75Qk9UgabW9VyIfMBkc';
 export const DEFAULT_TET_MEDIA_GID = '2026123006';
 
+export const TET_MEDIA_PROVINCES = [
+  { gid: '2026123006', name: 'Quảng Ngãi' },
+  { gid: '2026123001', name: 'Bình Định' },
+  { gid: '2026123002', name: 'Đà Nẵng' },
+  { gid: '2026123003', name: 'Gia Lai' },
+  { gid: '2026123004', name: 'Kon Tum' },
+  { gid: '2026123005', name: 'Quảng Nam' },
+  { gid: '2026123007', name: 'Thành phố Huế' },
+];
+
+export function resolveTetMediaProvince(rawGid) {
+  const clean = String(rawGid || '').trim();
+  return TET_MEDIA_PROVINCES.find((p) => p.gid === clean) || TET_MEDIA_PROVINCES[0];
+}
+
 export async function ensureTetMediaSettingsTable(env) {
   await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS app_settings (
