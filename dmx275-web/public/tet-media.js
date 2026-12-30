@@ -870,11 +870,11 @@
     }
     const pctAll = total ? Math.round((passAll / total) * 100) : 0;
 
-    const W = 1080;
+    const W = 1120;
     const PAD = 22;
     const CW = W - PAD * 2;
     const HDR_H = 92;
-    const KPI_H = 122;
+    const KPI_H = 116;
     const TBL_HEAD_H = 46;
     const ROW_H = 46;
     const FOOT_H = 42;
@@ -929,10 +929,13 @@
     ctx.fillStyle = '#E0F2FE';
     ctx.fillText(`🕒 Xuất lúc: ${nowTime}`, diagX + 14, 65);
 
-    // 2. Hàng 3 thẻ KPI lớn chuẩn Lũy kế (Xanh lá · Xanh dương · Vàng kem)
+    // 2. Hàng 4 thẻ KPI lớn chuẩn Lũy kế (Đạt 3/3 · Roadshow · MXH · Livestream)
     let y = HDR_H + 14;
-    const g1 = 12;
-    const w1 = (CW - g1 * 2) / 3;
+    const g1 = 10;
+    const w1 = (CW - g1 * 3) / 4;
+    const pctRS = total ? Math.round((passRS / total) * 100) : 0;
+    const pctMXH = total ? Math.round((passMXH / total) * 100) : 0;
+    const pctLive = total ? Math.round((passLive / total) * 100) : 0;
 
     const cards = [
       {
@@ -940,31 +943,42 @@
         from: '#0B6B3A',
         to: '#168A4E',
         border: null,
-        lbl: 'SIÊU THỊ ĐẠT ĐỦ 3/3',
+        lbl: 'SIÊU THỊ ĐẠT 3/3',
         val: `${passAll}/${total}`,
-        sub: `Tỷ lệ hoàn thành: ${pctAll}%  ·  Chưa nhập: ${emptyCnt}`,
+        sub: `Đạt ${pctAll}%  ·  Chưa nhập: ${emptyCnt}`,
         subClr: '#FFD43B',
         white: true,
       },
       {
-        x: PAD + w1 + g1,
+        x: PAD + (w1 + g1),
         from: '#0D52A1',
         to: '#1570D1',
         border: null,
-        lbl: 'ROADSHOW (H≥N) · MXH (I≥O)',
-        val: `${passRS}  |  ${passMXH}`,
-        sub: `Roadshow: ${passRS}/${total}  ·  MXH: ${passMXH}/${total}`,
+        lbl: 'ROADSHOW (H≥N)',
+        val: `${passRS}/${total}`,
+        sub: `Tỷ lệ đạt: ${pctRS}%`,
         subClr: '#FFD43B',
         white: true,
       },
       {
         x: PAD + (w1 + g1) * 2,
+        from: '#0369A1',
+        to: '#0284C7',
+        border: null,
+        lbl: 'MẠNG XÃ HỘI (I≥O)',
+        val: `${passMXH}/${total}`,
+        sub: `Tỷ lệ đạt: ${pctMXH}%`,
+        subClr: '#FFD43B',
+        white: true,
+      },
+      {
+        x: PAD + (w1 + g1) * 3,
         from: '#FFF9E0',
         to: '#FEF5CC',
         border: '#E8C97A',
-        lbl: 'LIVESTREAM ĐẠT (J≥P)',
+        lbl: 'LIVESTREAM (J≥P)',
         val: `${passLive}/${total}`,
-        sub: `Tỷ lệ Live đạt: ${total ? Math.round((passLive / total) * 100) : 0}%  ·  Tổng ${total} ST`,
+        sub: `Tỷ lệ đạt: ${pctLive}%`,
         subClr: '#0D52A1',
         white: false,
       },
@@ -985,21 +999,21 @@
       ctx.textAlign = 'center';
       const cx = c.x + w1 / 2;
       ctx.fillStyle = c.white ? 'rgba(255,255,255,0.92)' : '#1E293B';
-      ctx.font = '800 14.5px system-ui, -apple-system, sans-serif';
-      ctx.fillText(c.lbl, cx, y + 28);
+      ctx.font = '800 13.5px system-ui, -apple-system, sans-serif';
+      ctx.fillText(c.lbl, cx, y + 27);
 
       ctx.fillStyle = c.white ? '#FFFFFF' : '#0F172A';
-      ctx.font = '900 38px system-ui, -apple-system, sans-serif';
-      ctx.fillText(c.val, cx, y + 78);
+      ctx.font = '900 35px system-ui, -apple-system, sans-serif';
+      ctx.fillText(c.val, cx, y + 74);
 
       ctx.fillStyle = c.subClr;
-      ctx.font = '700 13.5px system-ui, -apple-system, sans-serif';
-      ctx.fillText(c.sub, cx, y + 106);
+      ctx.font = '700 13px system-ui, -apple-system, sans-serif';
+      ctx.fillText(c.sub, cx, y + 101);
     }
 
     y += KPI_H + 16;
 
-    // 3. Bảng dữ liệu siêu thị chuẩn ĐMX
+    // 3. Bảng dữ liệu siêu thị chuẩn ĐMX (tách riêng 2 cột Standee & Phướn)
     const tableH = TBL_HEAD_H + Math.max(1, total) * ROW_H;
     ctx.save();
     drawRoundRect(ctx, PAD, y, CW, tableH, 12);
@@ -1017,14 +1031,15 @@
     ctx.fillRect(PAD, y + TBL_HEAD_H - 3, CW, 3);
 
     const cols = [
-      { key: 'stt', label: 'STT', w: 48, align: 'center' },
-      { key: 'kenh', label: 'KÊNH', w: 68, align: 'center' },
-      { key: 'store', label: 'SIÊU THỊ', w: 344, align: 'left' },
-      { key: 'posm', label: 'POSM', w: 112, align: 'center' },
-      { key: 'rs', label: 'ROADSHOW (H/N)', w: 122, align: 'center' },
-      { key: 'mxh', label: 'MXH (I/O)', w: 112, align: 'center' },
-      { key: 'live', label: 'LIVE (J/P)', w: 112, align: 'center' },
-      { key: 'res', label: 'KẾT QUẢ', w: CW - (48 + 68 + 344 + 112 + 122 + 112 + 112), align: 'center' },
+      { key: 'stt', label: 'STT', w: 44, align: 'center' },
+      { key: 'kenh', label: 'KÊNH', w: 64, align: 'center' },
+      { key: 'store', label: 'SIÊU THỊ', w: 312, align: 'left' },
+      { key: 'standee', label: 'STANDEE', w: 92, align: 'center' },
+      { key: 'phuon', label: 'PHƯỚN', w: 92, align: 'center' },
+      { key: 'rs', label: 'ROADSHOW (H/N)', w: 118, align: 'center' },
+      { key: 'mxh', label: 'MXH (I/O)', w: 106, align: 'center' },
+      { key: 'live', label: 'LIVE (J/P)', w: 106, align: 'center' },
+      { key: 'res', label: 'KẾT QUẢ', w: CW - (44 + 64 + 312 + 92 + 92 + 118 + 106 + 106), align: 'center' },
     ];
 
     let cx = PAD;
@@ -1115,43 +1130,50 @@
         ctx.fillText(storeTxt, x + 10, ry + ROW_H / 2 + 5);
         x += cols[2].w;
 
-        // POSM (Standee / Phướn)
-        const posmOk = /hoàn tất/i.test(r.standee) && /hoàn tất/i.test(r.phuon);
-        ctx.textAlign = 'center';
-        ctx.fillStyle = posmOk ? '#15803D' : '#64748B';
-        ctx.font = '700 12.5px system-ui, -apple-system, sans-serif';
-        ctx.fillText(posmOk ? '✓ Hoàn tất' : (r.standee || '—'), x + cols[3].w / 2, ry + ROW_H / 2 + 4.5);
+        // Standee & Phướn (tách riêng 2 cột)
+        const drawStatusText = (px, pw, rawVal) => {
+          const val = String(rawVal || '').trim();
+          const ok = /hoàn tất/i.test(val);
+          ctx.textAlign = 'center';
+          ctx.fillStyle = ok ? '#15803D' : val ? '#B45309' : '#94A3B8';
+          ctx.font = '700 12.5px system-ui, -apple-system, sans-serif';
+          ctx.fillText(ok ? '✓ Hoàn tất' : (truncateCanvasText(ctx, val || '—', pw - 10)), px + pw / 2, ry + ROW_H / 2 + 4.5);
+        };
+        drawStatusText(x, cols[3].w, r.standee);
         x += cols[3].w;
+        drawStatusText(x, cols[4].w, r.phuon);
+        x += cols[4].w;
 
         // Roadshow / MXH / Live
-        drawMetricPill(x, ry, cols[4].w, r.roadshow, r.target_roadshow, r.roadshow_status);
-        x += cols[4].w;
-        drawMetricPill(x, ry, cols[5].w, r.mxh, r.target_mxh, r.mxh_status);
+        drawMetricPill(x, ry, cols[5].w, r.roadshow, r.target_roadshow, r.roadshow_status);
         x += cols[5].w;
-        drawMetricPill(x, ry, cols[6].w, r.livestream, r.target_livestream, r.livestream_status);
+        drawMetricPill(x, ry, cols[6].w, r.mxh, r.target_mxh, r.mxh_status);
         x += cols[6].w;
+        drawMetricPill(x, ry, cols[7].w, r.livestream, r.target_livestream, r.livestream_status);
+        x += cols[7].w;
 
         // Kết quả
-        const resW = cols[7].w - 16;
+        const resCol = cols[8];
+        const resW = resCol.w - 16;
         drawRoundRect(ctx, x + 8, ry + 10, resW, 26, 13);
         if (r.overall === 'pass') {
           ctx.fillStyle = '#15803D';
           ctx.fill();
           ctx.fillStyle = '#FFFFFF';
           ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
-          ctx.fillText('✓ ĐẠT 3/3', x + cols[7].w / 2, ry + ROW_H / 2 + 4.5);
+          ctx.fillText('✓ ĐẠT 3/3', x + resCol.w / 2, ry + ROW_H / 2 + 4.5);
         } else if (r.overall === 'fail') {
           ctx.fillStyle = '#DC2626';
           ctx.fill();
           ctx.fillStyle = '#FFFFFF';
           ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
-          ctx.fillText('✕ CHƯA ĐẠT', x + cols[7].w / 2, ry + ROW_H / 2 + 4.5);
+          ctx.fillText('✕ CHƯA ĐẠT', x + resCol.w / 2, ry + ROW_H / 2 + 4.5);
         } else {
           ctx.fillStyle = '#E2E8F0';
           ctx.fill();
           ctx.fillStyle = '#475569';
           ctx.font = '700 12px system-ui, -apple-system, sans-serif';
-          ctx.fillText('CHƯA NHẬP', x + cols[7].w / 2, ry + ROW_H / 2 + 4.5);
+          ctx.fillText('CHƯA NHẬP', x + resCol.w / 2, ry + ROW_H / 2 + 4.5);
         }
 
         ry += ROW_H;
