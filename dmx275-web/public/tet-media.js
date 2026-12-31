@@ -117,6 +117,7 @@
     let passMXH = 0;
     let passLive = 0;
     let emptyCnt = 0;
+    let totalToRoi = 0;
 
     for (const r of filtered) {
       if (r.overall === 'pass') passAll++;
@@ -124,7 +125,14 @@
       if (r.roadshow_status === 'pass') passRS++;
       if (r.mxh_status === 'pass') passMXH++;
       if (r.livestream_status === 'pass') passLive++;
+      if (typeof r.to_roi === 'number' && Number.isFinite(r.to_roi) && r.to_roi > 0) totalToRoi += r.to_roi;
     }
+
+    const fmtToRoi = (v) => {
+      if (v === null || v === undefined || v === '') return '—';
+      const n = Number(v);
+      return Number.isFinite(n) ? n.toLocaleString('vi-VN') : String(v);
+    };
 
     const canManage = Boolean(tmState.access?.can_manage_staff || tmState.access?.can_toggle_tenant);
     const updatedStr = tmState.fetchedAt
@@ -172,6 +180,8 @@
               return `<div class="tm-m-mval ${cls}"><strong>${esc(fmtNum(actual))}</strong><span>/${esc(fmtNum(target))}</span>${mark ? `<em>${mark}</em>` : ''}</div>`;
             };
 
+            const toRoiCls = r.to_roi === null || r.to_roi === undefined ? 'is-empty' : r.to_roi > 0 ? 'is-ok' : '';
+
             return `
               <div class="tm-m-card tm-row-${esc(r.overall)}">
                 <div class="tm-m-head">
@@ -200,11 +210,15 @@
                     <span class="tm-m-mlbl">Livestream</span>
                     ${renderMobVal(r.livestream, r.target_livestream, r.livestream_status)}
                   </div>
+                  <div class="tm-m-metric">
+                    <span class="tm-m-mlbl">Tờ rơi</span>
+                    <div class="tm-m-mval ${toRoiCls}"><strong>${esc(fmtToRoi(r.to_roi))}</strong></div>
+                  </div>
                 </div>
 
                 <div class="tm-m-foot">
                   <div class="tm-m-foot-meta">
-                    ${statusText ? `<span class="tm-m-posm ${standeeOk && phuonOk ? 'is-ok' : ''}">${esc(statusText)}</span>` : ''}
+                    ${statusText ? `<span class="tm-m-posm ${(!r.standee || standeeOk) && (!r.phuon || phuonOk) ? 'is-ok' : ''}">${esc(statusText)}</span>` : ''}
                     ${r.ghi_chu ? `<span class="tm-m-note">📝 ${esc(r.ghi_chu)}</span>` : ''}
                   </div>
                   <div class="tm-m-actions">${paidBtnHtml}${folderBtnHtml}</div>
@@ -246,6 +260,8 @@
               );
             }
 
+            const toRoiPillCls = r.to_roi === null || r.to_roi === undefined ? 'tm-pill-empty' : r.to_roi > 0 ? 'tm-pill-ok' : 'tm-pill-empty';
+
             return `
               <tr class="tm-row tm-row-${esc(r.overall)}">
                 <td class="tm-c-stt">${idx + 1}</td>
@@ -258,13 +274,14 @@
                 <td class="tm-c-num">${renderMetricCell(r.roadshow, r.target_roadshow, r.roadshow_status)}</td>
                 <td class="tm-c-num">${renderMetricCell(r.mxh, r.target_mxh, r.mxh_status)}</td>
                 <td class="tm-c-num">${renderMetricCell(r.livestream, r.target_livestream, r.livestream_status)}</td>
+                <td class="tm-c-num"><div class="tm-metric-cell"><span class="tm-pill ${toRoiPillCls}"><strong>${esc(fmtToRoi(r.to_roi))}</strong></span></div></td>
                 <td class="tm-c-res">${renderOverallBadge(r.overall)}</td>
                 <td class="tm-c-folder"><div class="tm-folder-actions">${folderBtns.join('')}</div></td>
               </tr>
             `;
           })
           .join('')
-      : `<tr><td colspan="8"><div class="empty-state">Không có siêu thị nào khớp bộ lọc.</div></td></tr>`;
+      : `<tr><td colspan="9"><div class="empty-state">Không có siêu thị nào khớp bộ lọc.</div></td></tr>`;
 
     const pctAll = total ? Math.round((passAll / total) * 100) : 0;
 
@@ -293,6 +310,7 @@
             <div class="tm-sp"><span>Roadshow</span><strong>${passRS}/${total}</strong></div>
             <div class="tm-sp"><span>MXH</span><strong>${passMXH}/${total}</strong></div>
             <div class="tm-sp"><span>Live</span><strong>${passLive}/${total}</strong></div>
+            <div class="tm-sp"><span>Tờ rơi</span><strong>${totalToRoi.toLocaleString('vi-VN')}</strong></div>
           </div>
         </div>
 
@@ -324,11 +342,12 @@
                 <th style="width:40px;text-align:center">#</th>
                 <th style="width:66px;text-align:center">Kênh</th>
                 <th>Siêu thị</th>
-                <th style="width:110px;text-align:center">Roadshow<br><small>(H / N)</small></th>
-                <th style="width:110px;text-align:center">MXH<br><small>(I / O)</small></th>
-                <th style="width:110px;text-align:center">Livestream<br><small>(J / P)</small></th>
-                <th style="width:118px;text-align:center">Kết quả</th>
-                <th style="width:160px;text-align:center">Folder minh chứng (K)</th>
+                <th style="width:106px;text-align:center">Roadshow</th>
+                <th style="width:106px;text-align:center">MXH</th>
+                <th style="width:106px;text-align:center">Livestream</th>
+                <th style="width:86px;text-align:center">Tờ rơi</th>
+                <th style="width:116px;text-align:center">Kết quả</th>
+                <th style="width:154px;text-align:center">Folder minh chứng</th>
               </tr>
             </thead>
             <tbody>${tableRowsHtml}</tbody>
@@ -1046,17 +1065,31 @@
     ctx.fillStyle = '#FFD400';
     ctx.fillRect(PAD, y + TBL_HEAD_H - 3, CW, 3);
 
-    const cols = [
-      { key: 'stt', label: 'STT', w: 44, align: 'center' },
-      { key: 'kenh', label: 'KÊNH', w: 64, align: 'center' },
-      { key: 'store', label: 'SIÊU THỊ', w: 312, align: 'left' },
-      { key: 'standee', label: 'STANDEE', w: 92, align: 'center' },
-      { key: 'phuon', label: 'PHƯỚN', w: 92, align: 'center' },
-      { key: 'rs', label: 'ROADSHOW', w: 118, align: 'center' },
-      { key: 'mxh', label: 'MXH', w: 106, align: 'center' },
-      { key: 'live', label: 'LIVESTREAM', w: 106, align: 'center' },
-      { key: 'res', label: 'KẾT QUẢ', w: CW - (44 + 64 + 312 + 92 + 92 + 118 + 106 + 106), align: 'center' },
-    ];
+    const hasStandeeCol = filtered.some((r) => String(r.standee || '').trim().length > 0);
+    const cols = hasStandeeCol
+      ? [
+          { key: 'stt', label: 'STT', w: 42, align: 'center' },
+          { key: 'kenh', label: 'KÊNH', w: 60, align: 'center' },
+          { key: 'store', label: 'SIÊU THỊ', w: 274, align: 'left' },
+          { key: 'standee', label: 'STANDEE', w: 84, align: 'center' },
+          { key: 'phuon', label: 'PHƯỚN', w: 84, align: 'center' },
+          { key: 'rs', label: 'ROADSHOW', w: 108, align: 'center' },
+          { key: 'mxh', label: 'MXH', w: 96, align: 'center' },
+          { key: 'live', label: 'LIVESTREAM', w: 96, align: 'center' },
+          { key: 'toroi', label: 'TỜ RƠI', w: 82, align: 'center' },
+          { key: 'res', label: 'KẾT QUẢ', w: CW - (42 + 60 + 274 + 84 + 84 + 108 + 96 + 96 + 82), align: 'center' },
+        ]
+      : [
+          { key: 'stt', label: 'STT', w: 44, align: 'center' },
+          { key: 'kenh', label: 'KÊNH', w: 62, align: 'center' },
+          { key: 'store', label: 'SIÊU THỊ', w: 320, align: 'left' },
+          { key: 'phuon', label: 'PHƯỚN', w: 90, align: 'center' },
+          { key: 'rs', label: 'ROADSHOW', w: 112, align: 'center' },
+          { key: 'mxh', label: 'MXH', w: 102, align: 'center' },
+          { key: 'live', label: 'LIVESTREAM', w: 102, align: 'center' },
+          { key: 'toroi', label: 'TỜ RƠI', w: 86, align: 'center' },
+          { key: 'res', label: 'KẾT QUẢ', w: CW - (44 + 62 + 320 + 90 + 112 + 102 + 102 + 86), align: 'center' },
+        ];
 
     let cx = PAD;
     ctx.fillStyle = '#FFFFFF';
@@ -1069,7 +1102,7 @@
     }
 
     const drawMetricPill = (px, py, pw, actual, target, status) => {
-      const pillW = Math.min(pw - 14, 92);
+      const pillW = Math.min(pw - 12, 92);
       const pillH = 26;
       const rx = px + (pw - pillW) / 2;
       const ry = py + (ROW_H - pillH) / 2;
@@ -1097,9 +1130,38 @@
         ctx.fillStyle = '#64748B';
       }
       ctx.textAlign = 'center';
-      ctx.font = '800 13.5px system-ui, -apple-system, sans-serif';
+      ctx.font = '800 13px system-ui, -apple-system, sans-serif';
       const sym = status === 'pass' ? ' ✓' : status === 'fail' ? ' ✕' : '';
       ctx.fillText(`${fmtNum(actual)}/${fmtNum(target)}${sym}`, px + pw / 2, py + ROW_H / 2 + 5);
+    };
+
+    const drawToRoiPill = (px, py, pw, val) => {
+      const hasVal = val !== null && val !== undefined && val !== '';
+      const num = hasVal ? Number(val) : null;
+      const txt = hasVal && Number.isFinite(num) ? num.toLocaleString('vi-VN') : '—';
+      const pillW = Math.min(pw - 12, 70);
+      const pillH = 26;
+      const rx = px + (pw - pillW) / 2;
+      const ry = py + (ROW_H - pillH) / 2;
+      drawRoundRect(ctx, rx, ry, pillW, pillH, 13);
+      if (hasVal && num > 0) {
+        ctx.fillStyle = '#DBEAFE';
+        ctx.fill();
+        ctx.strokeStyle = '#93C5FD';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#1D4ED8';
+      } else {
+        ctx.fillStyle = '#F1F5F9';
+        ctx.fill();
+        ctx.strokeStyle = '#CBD5E1';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#64748B';
+      }
+      ctx.textAlign = 'center';
+      ctx.font = '800 13px system-ui, -apple-system, sans-serif';
+      ctx.fillText(txt, px + pw / 2, py + ROW_H / 2 + 5);
     };
 
     let ry = y + TBL_HEAD_H;
@@ -1122,31 +1184,6 @@
         ctx.stroke();
 
         let x = PAD;
-        // STT
-        ctx.fillStyle = '#475569';
-        ctx.textAlign = 'center';
-        ctx.font = '700 13.5px system-ui, -apple-system, sans-serif';
-        ctx.fillText(String(idx + 1), x + cols[0].w / 2, ry + ROW_H / 2 + 5);
-        x += cols[0].w;
-
-        // Kênh
-        drawRoundRect(ctx, x + 10, ry + 11, cols[1].w - 20, 24, 12);
-        ctx.fillStyle = '#E0ECFF';
-        ctx.fill();
-        ctx.fillStyle = '#1D4ED8';
-        ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
-        ctx.fillText(r.kenh || '—', x + cols[1].w / 2, ry + ROW_H / 2 + 4.5);
-        x += cols[1].w;
-
-        // Siêu thị
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#0F172A';
-        ctx.font = '700 14px system-ui, -apple-system, sans-serif';
-        const storeTxt = truncateCanvasText(ctx, `${r.ten_st} (${r.ma_st})`, cols[2].w - 16);
-        ctx.fillText(storeTxt, x + 10, ry + ROW_H / 2 + 5);
-        x += cols[2].w;
-
-        // Standee & Phướn (tách riêng 2 cột)
         const drawStatusText = (px, pw, rawVal) => {
           const val = String(rawVal || '').trim();
           const ok = /hoàn tất/i.test(val);
@@ -1155,41 +1192,64 @@
           ctx.font = '700 12.5px system-ui, -apple-system, sans-serif';
           ctx.fillText(ok ? '✓ Hoàn tất' : (truncateCanvasText(ctx, val || '—', pw - 10)), px + pw / 2, ry + ROW_H / 2 + 4.5);
         };
-        drawStatusText(x, cols[3].w, r.standee);
-        x += cols[3].w;
-        drawStatusText(x, cols[4].w, r.phuon);
-        x += cols[4].w;
 
-        // Roadshow / MXH / Live
-        drawMetricPill(x, ry, cols[5].w, r.roadshow, r.target_roadshow, r.roadshow_status);
-        x += cols[5].w;
-        drawMetricPill(x, ry, cols[6].w, r.mxh, r.target_mxh, r.mxh_status);
-        x += cols[6].w;
-        drawMetricPill(x, ry, cols[7].w, r.livestream, r.target_livestream, r.livestream_status);
-        x += cols[7].w;
-
-        // Kết quả
-        const resCol = cols[8];
-        const resW = resCol.w - 16;
-        drawRoundRect(ctx, x + 8, ry + 10, resW, 26, 13);
-        if (r.overall === 'pass') {
-          ctx.fillStyle = '#15803D';
-          ctx.fill();
-          ctx.fillStyle = '#FFFFFF';
-          ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
-          ctx.fillText('✓ ĐẠT 3/3', x + resCol.w / 2, ry + ROW_H / 2 + 4.5);
-        } else if (r.overall === 'fail') {
-          ctx.fillStyle = '#DC2626';
-          ctx.fill();
-          ctx.fillStyle = '#FFFFFF';
-          ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
-          ctx.fillText('✕ CHƯA ĐẠT', x + resCol.w / 2, ry + ROW_H / 2 + 4.5);
-        } else {
-          ctx.fillStyle = '#E2E8F0';
-          ctx.fill();
-          ctx.fillStyle = '#475569';
-          ctx.font = '700 12px system-ui, -apple-system, sans-serif';
-          ctx.fillText('CHƯA NHẬP', x + resCol.w / 2, ry + ROW_H / 2 + 4.5);
+        for (const col of cols) {
+          if (col.key === 'stt') {
+            ctx.fillStyle = '#475569';
+            ctx.textAlign = 'center';
+            ctx.font = '700 13.5px system-ui, -apple-system, sans-serif';
+            ctx.fillText(String(idx + 1), x + col.w / 2, ry + ROW_H / 2 + 5);
+          } else if (col.key === 'kenh') {
+            drawRoundRect(ctx, x + 8, ry + 11, col.w - 16, 24, 12);
+            ctx.fillStyle = '#E0ECFF';
+            ctx.fill();
+            ctx.fillStyle = '#1D4ED8';
+            ctx.textAlign = 'center';
+            ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
+            ctx.fillText(r.kenh || '—', x + col.w / 2, ry + ROW_H / 2 + 4.5);
+          } else if (col.key === 'store') {
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#0F172A';
+            ctx.font = '700 14px system-ui, -apple-system, sans-serif';
+            const storeTxt = truncateCanvasText(ctx, `${r.ten_st} (${r.ma_st})`, col.w - 16);
+            ctx.fillText(storeTxt, x + 10, ry + ROW_H / 2 + 5);
+          } else if (col.key === 'standee') {
+            drawStatusText(x, col.w, r.standee);
+          } else if (col.key === 'phuon') {
+            drawStatusText(x, col.w, r.phuon);
+          } else if (col.key === 'rs') {
+            drawMetricPill(x, ry, col.w, r.roadshow, r.target_roadshow, r.roadshow_status);
+          } else if (col.key === 'mxh') {
+            drawMetricPill(x, ry, col.w, r.mxh, r.target_mxh, r.mxh_status);
+          } else if (col.key === 'live') {
+            drawMetricPill(x, ry, col.w, r.livestream, r.target_livestream, r.livestream_status);
+          } else if (col.key === 'toroi') {
+            drawToRoiPill(x, ry, col.w, r.to_roi);
+          } else if (col.key === 'res') {
+            const resW = col.w - 16;
+            drawRoundRect(ctx, x + 8, ry + 10, resW, 26, 13);
+            ctx.textAlign = 'center';
+            if (r.overall === 'pass') {
+              ctx.fillStyle = '#15803D';
+              ctx.fill();
+              ctx.fillStyle = '#FFFFFF';
+              ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
+              ctx.fillText('✓ ĐẠT 3/3', x + col.w / 2, ry + ROW_H / 2 + 4.5);
+            } else if (r.overall === 'fail') {
+              ctx.fillStyle = '#DC2626';
+              ctx.fill();
+              ctx.fillStyle = '#FFFFFF';
+              ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
+              ctx.fillText('✕ CHƯA ĐẠT', x + col.w / 2, ry + ROW_H / 2 + 4.5);
+            } else {
+              ctx.fillStyle = '#E2E8F0';
+              ctx.fill();
+              ctx.fillStyle = '#475569';
+              ctx.font = '700 12px system-ui, -apple-system, sans-serif';
+              ctx.fillText('CHƯA NHẬP', x + col.w / 2, ry + ROW_H / 2 + 4.5);
+            }
+          }
+          x += col.w;
         }
 
         ry += ROW_H;

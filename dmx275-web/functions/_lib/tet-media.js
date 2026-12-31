@@ -147,6 +147,7 @@ export function stripHtmlTags(html) {
       .replace(/<br\s*\/?>/gi, ' ')
       .replace(/<[^>]+>/g, '')
   )
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -163,16 +164,32 @@ export function extractDriveFolderFromCell(cellHtml) {
 }
 
 export function parseNumericCell(rawText) {
-  const cleaned = String(rawText || '').trim().replace(/\s+/g, '');
+  let cleaned = String(rawText || '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .trim();
   if (!cleaned) return null;
-  const normalized = cleaned.replace(/,/g, '.');
-  if (!/^-?\d+(?:\.\d+)?$/.test(normalized)) return null;
-  const num = Number(normalized);
+
+  // Bóc số đầu chuỗi nếu người dùng gõ kèm đơn vị (vd: "4 lần", "500 tờ", "5 bài")
+  const match = cleaned.match(/^-?\d+(?:[.,]\d+)*/);
+  if (!match) return null;
+  let token = match[0];
+
+  // Xử lý dấu phân cách hàng nghìn (vd: 1.000, 1,500, 12.000) vs dấu thập phân (vd: 4,5)
+  if (/^-?\d{1,3}(?:\.\d{3})+$/.test(token)) {
+    token = token.replace(/\./g, '');
+  } else if (/^-?\d{1,3}(?:,\d{3})+$/.test(token)) {
+    token = token.replace(/,/g, '');
+  } else {
+    token = token.replace(/,/g, '.');
+  }
+
+  const num = Number(token);
   return Number.isFinite(num) ? num : null;
 }
 
 export function evalMetric(actual, target) {
   if (actual === null) return 'empty';
-  if (target === null || target <= 0) return actual > 0 ? 'pass' : 'fail';
+  if (target !== null && target === 0) return actual >= 0 ? 'pass' : 'fail';
+  if (target === null || target < 0) return actual > 0 ? 'pass' : 'fail';
   return actual >= target ? 'pass' : 'fail';
 }
