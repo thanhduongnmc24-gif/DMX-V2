@@ -213,7 +213,7 @@
     const role = user.role;
     const isGuest = role === 'guest' || role === 'pg_manager';
     const isStaffOnly = role === 'user';
-    const curHash = window.location.hash || (isGuest ? '#pg-schedule' : '#hub-overview');
+    const curHash = window.location.hash || (isGuest ? '#pg-schedule' : '#hub-competition');
 
     let items = [];
     if (isGuest) {
@@ -243,7 +243,7 @@
     bar.classList.remove('hidden');
     bar.innerHTML = items
       .map((it) => {
-        const active = curHash === it.key || (it.key === '#hub-overview' && curHash === '#dmx-hub');
+        const active = curHash === it.key || (it.key === '#hub-competition' && curHash === '#dmx-hub');
         return `
           <button type="button" class="pwa-tab-btn${active ? ' active' : ''}" data-pwa-nav="${esc(it.key)}">
             <span class="pwa-tab-icon">${it.icon}</span>
@@ -1326,50 +1326,91 @@
     const ptDatThucTe = tongMon > 0 ? Math.round((soDatThucTe / tongMon) * 100) : 0;
     const ptDatDuKien = tongMon > 0 ? Math.round((soDatDuKien / tongMon) * 100) : 0;
     const tyLeThiDua = tongMon > 0 ? Math.round((td.soMonDat / tongMon) * 100) : 0;
+
     const tgVal = ov.tangGiamCungKy || 0;
-    const tgStr = `${tgVal > 0 ? '+' : ''}${C.fmtPct(tgVal)}`;
-    const tgCls = tgVal > 0 ? 'is-up' : tgVal < 0 ? 'is-down' : '';
-    const targetSub = `TARGET: ${C.fmtNum(ov.targetQD)}`;
+    const tgArrow = tgVal > 0 ? '↑ ' : tgVal < 0 ? '↓ ' : '';
+    const tgStr = `${tgArrow}${tgVal > 0 ? '+' : ''}${C.fmtPct(tgVal)}`;
+    const tgCls = tgVal > 0 ? 'is-up' : tgVal < 0 ? 'is-down' : 'is-flat';
+
+    const pctDT = ov.targetQD > 0 ? Math.min(100, Math.max(0, (ov.dtQD / ov.targetQD) * 100)) : 0;
+    const pctDK = Math.min(100, Math.max(0, pctMain || 0));
+    const pctTD = Math.min(100, Math.max(0, hubState.realtime ? tyLeThiDua : ptDatThucTe));
+    const tdCountText = hubState.realtime ? `${td.soMonDat}/${tongMon}` : `${soDatThucTe}/${tongMon}`;
+
+    const ringRadius = 42;
+    const ringCirc = 2 * Math.PI * ringRadius;
+    const dashOffset = (pct) => (ringCirc * (1 - Math.min(100, Math.max(0, pct)) / 100)).toFixed(2);
 
     return `
-      <div class="app-kpi-wrap">
-        <div class="app-kpi-row1">
-          <div class="app-kpi-box app-kpi-green">
-            <div class="app-kpi-t">🎯 DT QUY ĐỔI</div>
-            <div class="app-kpi-v">${C.fmtNum(ov.dtQD, 0)}</div>
-            <div class="app-kpi-s">${targetSub}</div>
-          </div>
-          <div class="app-kpi-box app-kpi-blue">
-            <div class="app-kpi-t">📈 ${hubState.realtime ? '% HT TARGET NGÀY' : '% HT QĐ DỰ KIẾN'}</div>
-            <div class="app-kpi-v">${C.fmtPct(pctMain)}</div>
-            <div class="app-kpi-s">${hubState.realtime ? `TARGET: ${C.fmtNum(ov.targetQD)}` : `DTQĐ DK: ${C.fmtNum(ov.duKienQD, 0)}`}</div>
-          </div>
-          <div class="app-kpi-box app-kpi-sage">
-            <div class="app-kpi-t">🏆 THI ĐUA</div>
-            <div class="app-kpi-v">${hubState.realtime ? `${td.soMonDat}/${tongMon} - ${tyLeThiDua}%` : `${soDatThucTe}/${tongMon} - ${ptDatThucTe}%`}</div>
-            <div class="app-kpi-s">${hubState.realtime ? `TB: ${C.fmtPct(td.tbPhanTram)}` : `DỰ KIẾN: ${soDatDuKien}/${tongMon} - ${ptDatDuKien}%`}</div>
+      <div class="app-kpi-wrap app-kpi-v3">
+        <div class="app-kpi-rings-card">
+          <div class="app-kpi-rings-title">HIỆU SUẤT TỔNG HỢP &amp; THI ĐUA</div>
+          <div class="app-kpi-rings-grid">
+            <div class="app-kpi-ring-item">
+              <div class="app-kpi-ring-wrap">
+                <svg class="app-kpi-ring-svg" viewBox="0 0 100 100" aria-hidden="true">
+                  <circle class="app-kpi-ring-track is-indigo" cx="50" cy="50" r="${ringRadius}" />
+                  <circle class="app-kpi-ring-prog is-indigo" cx="50" cy="50" r="${ringRadius}" stroke-dasharray="${ringCirc.toFixed(2)}" stroke-dashoffset="${dashOffset(pctDT)}" />
+                </svg>
+                <div class="app-kpi-ring-center">
+                  <span class="app-kpi-ring-lbl">DT Quy đổi</span>
+                  <strong class="app-kpi-ring-val is-indigo">${C.fmtNum(ov.dtQD, 0)}</strong>
+                  <span class="app-kpi-ring-sub">/ ${C.fmtNum(ov.targetQD)}</span>
+                </div>
+              </div>
+              <div class="app-kpi-ring-foot">Target: ${C.fmtNum(ov.targetQD)}</div>
+            </div>
+
+            <div class="app-kpi-ring-item">
+              <div class="app-kpi-ring-wrap">
+                <svg class="app-kpi-ring-svg" viewBox="0 0 100 100" aria-hidden="true">
+                  <circle class="app-kpi-ring-track is-blue" cx="50" cy="50" r="${ringRadius}" />
+                  <circle class="app-kpi-ring-prog is-blue" cx="50" cy="50" r="${ringRadius}" stroke-dasharray="${ringCirc.toFixed(2)}" stroke-dashoffset="${dashOffset(pctDK)}" />
+                </svg>
+                <div class="app-kpi-ring-center">
+                  <span class="app-kpi-ring-lbl">${hubState.realtime ? 'HT Ngày' : 'HT Dự kiến'}</span>
+                  <strong class="app-kpi-ring-val is-blue">${C.fmtPct(pctMain)}</strong>
+                </div>
+              </div>
+              <div class="app-kpi-ring-foot">${hubState.realtime ? `Target: ${C.fmtNum(ov.targetQD)}` : `DTQĐ DK: ${C.fmtNum(ov.duKienQD, 0)}`}</div>
+            </div>
+
+            <div class="app-kpi-ring-item">
+              <div class="app-kpi-ring-wrap">
+                <svg class="app-kpi-ring-svg" viewBox="0 0 100 100" aria-hidden="true">
+                  <circle class="app-kpi-ring-track is-amber" cx="50" cy="50" r="${ringRadius}" />
+                  <circle class="app-kpi-ring-prog is-amber" cx="50" cy="50" r="${ringRadius}" stroke-dasharray="${ringCirc.toFixed(2)}" stroke-dashoffset="${dashOffset(pctTD)}" />
+                </svg>
+                <div class="app-kpi-ring-center">
+                  <span class="app-kpi-ring-lbl">Thi đua (${tdCountText})</span>
+                  <strong class="app-kpi-ring-val is-amber">${pctTD}%</strong>
+                </div>
+              </div>
+              <div class="app-kpi-ring-foot">${hubState.realtime ? `TB: ${C.fmtPct(td.tbPhanTram)}` : `Dự kiến: ${soDatDuKien}/${tongMon} - ${ptDatDuKien}%`}</div>
+            </div>
           </div>
         </div>
-        <div class="app-kpi-row2">
-          <div class="app-kpi-mini app-kpi-mini-amber">
-            <div class="app-kpi-mt">💳 % TRẢ GÓP</div>
-            <div class="app-kpi-mv">${C.fmtPct(ov.phanTramTraGop)}</div>
-            <div class="app-kpi-ms">DT: ${C.fmtNum(ov.doanhThuTraGop)}</div>
+
+        <div class="app-kpi-strip-card">
+          <div class="app-kpi-strip-col">
+            <div class="app-kpi-strip-lbl">Trả góp</div>
+            <div class="app-kpi-strip-val">${C.fmtPct(ov.phanTramTraGop)}</div>
+            <div class="app-kpi-strip-sub">DT: ${C.fmtNum(ov.doanhThuTraGop)}</div>
           </div>
-          <div class="app-kpi-mini app-kpi-mini-sky">
-            <div class="app-kpi-mt">👥 LƯỢT KHÁCH</div>
-            <div class="app-kpi-mv">${C.fmtNum(ov.luotKhach, 0)}</div>
-            <div class="app-kpi-ms">BILL: ${C.fmtNum(ov.soBill, 0)} | ${C.fmtPct(ov.phanTramPVTC)}</div>
+          <div class="app-kpi-strip-col">
+            <div class="app-kpi-strip-lbl">Lượt KH</div>
+            <div class="app-kpi-strip-val">${C.fmtNum(ov.luotKhach, 0)}</div>
+            <div class="app-kpi-strip-sub">Bill: ${C.fmtNum(ov.soBill, 0)}</div>
           </div>
-          <div class="app-kpi-mini app-kpi-mini-gold">
-            <div class="app-kpi-mt">🔄 % QUY ĐỔI</div>
-            <div class="app-kpi-mv">${C.fmtPct(ov.phanTramQuyDoi, 2)}</div>
-            <div class="app-kpi-ms">MỤC TIÊU: 50%</div>
+          <div class="app-kpi-strip-col">
+            <div class="app-kpi-strip-lbl">Quy đổi</div>
+            <div class="app-kpi-strip-val">${C.fmtPct(ov.phanTramQuyDoi, 2)}</div>
+            <div class="app-kpi-strip-sub">Mục tiêu: 50%</div>
           </div>
-          <div class="app-kpi-mini app-kpi-mini-indigo">
-            <div class="app-kpi-mt">📈 TĂNG/GIẢM</div>
-            <div class="app-kpi-mv ${tgCls}">${tgStr}</div>
-            <div class="app-kpi-ms">TB3T: ${C.fmtNum(ov.tb3Thang, 0)}</div>
+          <div class="app-kpi-strip-col">
+            <div class="app-kpi-strip-lbl">Tăng/Giảm</div>
+            <div class="app-kpi-strip-val"><span class="app-kpi-trend-pill ${tgCls}">${tgStr}</span></div>
+            <div class="app-kpi-strip-sub">TB3T: ${C.fmtNum(ov.tb3Thang, 0)}</div>
           </div>
         </div>
       </div>

@@ -206,19 +206,13 @@ function isDesktopSidebarPinned() {
 
 function syncDrawerAriaState() {
   const drawer = $('side-drawer');
-  const backdrop = $('drawer-backdrop');
   if (!drawer) return;
-  const pinned = isDesktopSidebarPinned();
-  drawer.classList.toggle('drawer-glass-mode', !pinned);
-  backdrop?.classList.toggle('drawer-glass-mode', !pinned);
-  if (pinned) {
+  if (isDesktopSidebarPinned()) {
     drawer.setAttribute('aria-hidden', 'false');
-    backdrop?.classList.add('hidden');
-    document.body?.classList?.remove('glass-menu-open');
+    $('drawer-backdrop')?.classList.add('hidden');
   } else {
     const isOpen = drawer.classList.contains('open');
     drawer.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
-    document.body?.classList?.toggle('glass-menu-open', isOpen);
   }
 }
 
@@ -291,23 +285,16 @@ function syncDrawerHubMyCardPlacement(isStaffUser) {
 }
 
 function openDrawer() {
-  const drawer = $('side-drawer');
-  const backdrop = $('drawer-backdrop');
-  const pinned = isDesktopSidebarPinned();
-  drawer?.classList.toggle('drawer-glass-mode', !pinned);
-  backdrop?.classList.toggle('drawer-glass-mode', !pinned);
-  drawer?.classList.add('open');
-  drawer?.setAttribute('aria-hidden', 'false');
-  if (!pinned) {
-    backdrop?.classList.remove('hidden');
-    document.body?.classList?.add('glass-menu-open');
+  $('side-drawer').classList.add('open');
+  $('side-drawer').setAttribute('aria-hidden', 'false');
+  if (!isDesktopSidebarPinned()) {
+    $('drawer-backdrop').classList.remove('hidden');
   }
 }
 
 function closeDrawer() {
-  $('side-drawer')?.classList.remove('open');
-  $('drawer-backdrop')?.classList.add('hidden');
-  document.body?.classList?.remove('glass-menu-open');
+  $('side-drawer').classList.remove('open');
+  $('drawer-backdrop').classList.add('hidden');
   syncDrawerAriaState();
 }
 
@@ -645,7 +632,7 @@ async function handleRoute() {
   const defaultHash = isGuest
     ? '#pg-schedule'
     : state.user.role === 'admin' || state.user.role === 'manager'
-    ? '#hub-overview'
+    ? '#hub-competition'
     : '#home';
   const hash = window.location.hash || defaultHash;
   if (window.DMXHubUI) window.DMXHubUI.renderPwaBottomNav();
@@ -674,7 +661,7 @@ async function handleRoute() {
   }
 
   if ((hash === '#dmx-hub' || hash.startsWith('#hub-')) && !isGuest) {
-    const subKey = hash === '#dmx-hub' ? 'overview' : hash.slice('#hub-'.length);
+    const subKey = hash === '#dmx-hub' ? 'competition' : hash.slice('#hub-'.length);
     showView('view-dmx-hub');
     const navKey = state.user.role === 'user' ? 'hub-my-card' : `hub-${subKey}`;
     setActiveNav(navKey);
@@ -1815,12 +1802,6 @@ async function saveCurrentLightboxImage() {
 /* ==================== EVENT LISTENERS ==================== */
 $('btn-open-drawer').addEventListener('click', openDrawer);
 $('drawer-backdrop').addEventListener('click', closeDrawer);
-$('btn-close-drawer')?.addEventListener('click', closeDrawer);
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && $('side-drawer')?.classList.contains('open') && !isDesktopSidebarPinned()) {
-    closeDrawer();
-  }
-});
 
 $('nav-home').addEventListener('click', () => {
   closeDrawer();
