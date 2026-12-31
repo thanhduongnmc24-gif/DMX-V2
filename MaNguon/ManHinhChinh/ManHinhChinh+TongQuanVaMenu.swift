@@ -179,6 +179,7 @@ extension ManHinhChinh {
         segCheDoTienDoTongQuan.heightAnchor.constraint(equalToConstant: 34).isActive = true
 
         cumDoanhThuTongQuan.translatesAutoresizingMaskIntoConstraints = false
+        cumDoanhThuTongQuan.heightAnchor.constraint(equalToConstant: 196).isActive = true
 
         let khungBangNoiBatTQ = UIView()
         khungBangNoiBatTQ.backgroundColor = BangMauBCTD.nenThe

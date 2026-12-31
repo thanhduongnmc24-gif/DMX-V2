@@ -256,6 +256,204 @@ final class TheDoanhThuView: UIControl {
     }
 }
 
+// MARK: - Vòng tròn tiến độ KPI & Dải 4 chỉ số ngang (Bố cục mới cho iOS)
+
+private final class VongTronChiSoView: UIView {
+    private let khungVong = UIView()
+    private let lopNen = CAShapeLayer()
+    private let lopTienDo = CAShapeLayer()
+    private let nhanTren = UILabel()
+    private let nhanChinh = UILabel()
+    private let nhanPhuTrong = UILabel()
+    private let nhanChan = UILabel()
+    private var tyLeHienTai: CGFloat = 0
+
+    init(mauNenVong: UIColor, mauTienDo: UIColor, mauChuChinh: UIColor) {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+
+        khungVong.translatesAutoresizingMaskIntoConstraints = false
+        khungVong.isUserInteractionEnabled = false
+        addSubview(khungVong)
+
+        lopNen.fillColor = UIColor.clear.cgColor
+        lopNen.strokeColor = mauNenVong.cgColor
+        lopNen.lineWidth = 7.5
+        khungVong.layer.addSublayer(lopNen)
+
+        lopTienDo.fillColor = UIColor.clear.cgColor
+        lopTienDo.strokeColor = mauTienDo.cgColor
+        lopTienDo.lineWidth = 7.5
+        lopTienDo.lineCap = .round
+        lopTienDo.strokeEnd = 0
+        khungVong.layer.addSublayer(lopTienDo)
+
+        nhanTren.font = .systemFont(ofSize: 9.5, weight: .semibold)
+        nhanTren.textColor = BangMauBCTD.chuPhu
+        nhanTren.textAlignment = .center
+        nhanTren.adjustsFontSizeToFitWidth = true
+        nhanTren.minimumScaleFactor = 0.72
+
+        nhanChinh.font = .monospacedDigitSystemFont(ofSize: 15.0, weight: .heavy)
+        nhanChinh.textColor = mauChuChinh
+        nhanChinh.textAlignment = .center
+        nhanChinh.adjustsFontSizeToFitWidth = true
+        nhanChinh.minimumScaleFactor = 0.62
+
+        nhanPhuTrong.font = .monospacedDigitSystemFont(ofSize: 9.2, weight: .semibold)
+        nhanPhuTrong.textColor = BangMauBCTD.chuPhu
+        nhanPhuTrong.textAlignment = .center
+        nhanPhuTrong.adjustsFontSizeToFitWidth = true
+        nhanPhuTrong.minimumScaleFactor = 0.70
+        nhanPhuTrong.isHidden = true
+
+        let nganGiua = UIStackView(arrangedSubviews: [nhanTren, nhanChinh, nhanPhuTrong])
+        nganGiua.axis = .vertical
+        nganGiua.alignment = .fill
+        nganGiua.spacing = 1
+        nganGiua.translatesAutoresizingMaskIntoConstraints = false
+        khungVong.addSubview(nganGiua)
+
+        nhanChan.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
+        nhanChan.textColor = BangMauBCTD.chuPhu
+        nhanChan.textAlignment = .center
+        nhanChan.adjustsFontSizeToFitWidth = true
+        nhanChan.minimumScaleFactor = 0.70
+        nhanChan.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(nhanChan)
+
+        NSLayoutConstraint.activate([
+            khungVong.topAnchor.constraint(equalTo: topAnchor),
+            khungVong.centerXAnchor.constraint(equalTo: centerXAnchor),
+            khungVong.widthAnchor.constraint(equalToConstant: 88),
+            khungVong.heightAnchor.constraint(equalToConstant: 88),
+
+            nganGiua.centerYAnchor.constraint(equalTo: khungVong.centerYAnchor),
+            nganGiua.leadingAnchor.constraint(equalTo: khungVong.leadingAnchor, constant: 10),
+            nganGiua.trailingAnchor.constraint(equalTo: khungVong.trailingAnchor, constant: -10),
+
+            nhanChan.topAnchor.constraint(equalTo: khungVong.bottomAnchor, constant: 5),
+            nhanChan.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            nhanChan.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+            nhanChan.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Khong ho tro coder")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let r = min(khungVong.bounds.width, khungVong.bounds.height) / 2.0 - 4.0
+        guard r > 4 else { return }
+        let tam = CGPoint(x: khungVong.bounds.midX, y: khungVong.bounds.midY)
+        let path = UIBezierPath(
+            arcCenter: tam,
+            radius: r,
+            startAngle: -.pi / 2.0,
+            endAngle: 1.5 * .pi,
+            clockwise: true
+        )
+        lopNen.path = path.cgPath
+        lopTienDo.path = path.cgPath
+        lopTienDo.strokeEnd = tyLeHienTai
+    }
+
+    func capNhat(tieuDe: String, chinh: String, phuTrong: String? = nil, chan: String, phanTram: Double) {
+        nhanTren.text = tieuDe
+        nhanChinh.text = chinh
+        if let phuTrong, !phuTrong.isEmpty {
+            nhanPhuTrong.text = phuTrong
+            nhanPhuTrong.isHidden = false
+        } else {
+            nhanPhuTrong.text = nil
+            nhanPhuTrong.isHidden = true
+        }
+        nhanChan.text = chan
+        tyLeHienTai = CGFloat(min(1.0, max(0.0, phanTram / 100.0)))
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        lopTienDo.strokeEnd = tyLeHienTai
+        CATransaction.commit()
+        setNeedsLayout()
+    }
+}
+
+private final class CotChiSoNgangView: UIView {
+    private let nhanTieuDe = UILabel()
+    private let khungPill = UIView()
+    private let nhanGiaTri = UILabel()
+    private let nhanPhu = UILabel()
+
+    init(tieuDe: String) {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+
+        nhanTieuDe.text = tieuDe
+        nhanTieuDe.font = .systemFont(ofSize: 10.5, weight: .semibold)
+        nhanTieuDe.textColor = BangMauBCTD.chuPhu
+        nhanTieuDe.textAlignment = .center
+        nhanTieuDe.adjustsFontSizeToFitWidth = true
+        nhanTieuDe.minimumScaleFactor = 0.72
+
+        khungPill.layer.cornerRadius = 9
+        khungPill.backgroundColor = .clear
+        khungPill.translatesAutoresizingMaskIntoConstraints = false
+
+        nhanGiaTri.font = .monospacedDigitSystemFont(ofSize: 14.5, weight: .heavy)
+        nhanGiaTri.textColor = BangMauBCTD.chuChinh
+        nhanGiaTri.textAlignment = .center
+        nhanGiaTri.adjustsFontSizeToFitWidth = true
+        nhanGiaTri.minimumScaleFactor = 0.65
+        nhanGiaTri.translatesAutoresizingMaskIntoConstraints = false
+        khungPill.addSubview(nhanGiaTri)
+
+        NSLayoutConstraint.activate([
+            nhanGiaTri.topAnchor.constraint(equalTo: khungPill.topAnchor, constant: 2),
+            nhanGiaTri.bottomAnchor.constraint(equalTo: khungPill.bottomAnchor, constant: -2),
+            nhanGiaTri.leadingAnchor.constraint(equalTo: khungPill.leadingAnchor, constant: 6),
+            nhanGiaTri.trailingAnchor.constraint(equalTo: khungPill.trailingAnchor, constant: -6)
+        ])
+
+        nhanPhu.font = .monospacedDigitSystemFont(ofSize: 10.0, weight: .semibold)
+        nhanPhu.textColor = BangMauBCTD.chuPhu
+        nhanPhu.textAlignment = .center
+        nhanPhu.adjustsFontSizeToFitWidth = true
+        nhanPhu.minimumScaleFactor = 0.70
+
+        let ngan = UIStackView(arrangedSubviews: [nhanTieuDe, khungPill, nhanPhu])
+        ngan.axis = .vertical
+        ngan.alignment = .center
+        ngan.spacing = 3
+        ngan.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(ngan)
+
+        NSLayoutConstraint.activate([
+            ngan.centerYAnchor.constraint(equalTo: centerYAnchor),
+            ngan.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            ngan.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2)
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("Khong ho tro coder")
+    }
+
+    func capNhat(giaTri: String, phu: String, mauPill: UIColor? = nil, mauChu: UIColor? = nil) {
+        nhanGiaTri.text = giaTri
+        nhanPhu.text = phu
+        if let mauPill {
+            khungPill.backgroundColor = mauPill
+            nhanGiaTri.font = .monospacedDigitSystemFont(ofSize: 12.0, weight: .heavy)
+        } else {
+            khungPill.backgroundColor = .clear
+            nhanGiaTri.font = .monospacedDigitSystemFont(ofSize: 14.5, weight: .heavy)
+        }
+        nhanGiaTri.textColor = mauChu ?? BangMauBCTD.chuChinh
+    }
+}
+
 final class CumChiSoChinhView: UIControl {
     var khiDoiCheDoDoanhThu: ((LoaiCheDoDoanhThu) -> Void)?
     var khiBamBieuDo: (() -> Void)?
@@ -268,43 +466,26 @@ final class CumChiSoChinhView: UIControl {
     private let nutBieuDo = UIButton(type: .custom)
     private var luoiThe: UIStackView!
 
-    private let theDTQD = TheDoanhThuView(
-        tieuDe: "🎯 DT QUY ĐỔI",
-        mauBatDau: BangMauBCTD.xanhDatVach,
-        mauKetThuc: UIColor(red: 0.02, green: 0.43, blue: 0.28, alpha: 1.0),
-        nenNoiBat: true
+    private let vongDTQD = VongTronChiSoView(
+        mauNenVong: UIColor(red: 0.90, green: 0.92, blue: 0.96, alpha: 1.0),
+        mauTienDo: UIColor(red: 0.26, green: 0.36, blue: 0.66, alpha: 1.0),
+        mauChuChinh: UIColor(red: 0.12, green: 0.23, blue: 0.54, alpha: 1.0)
     )
-    private let theHTQDDuKien = TheDoanhThuView(
-        tieuDe: "📈 % HT QĐ DỰ KIẾN",
-        mauBatDau: BangMauBCTD.indigoChuDao,
-        mauKetThuc: BangMauBCTD.indigoDam,
-        nenNoiBat: true
+    private let vongHTDuKien = VongTronChiSoView(
+        mauNenVong: UIColor(red: 0.86, green: 0.92, blue: 1.0, alpha: 1.0),
+        mauTienDo: UIColor(red: 0.23, green: 0.43, blue: 0.96, alpha: 1.0),
+        mauChuChinh: UIColor(red: 0.11, green: 0.31, blue: 0.85, alpha: 1.0)
     )
-    private let theThiDuaHT = TheDoanhThuView(
-        tieuDe: "🏆 THI ĐUA HOÀN THÀNH",
-        mauBatDau: BangMauBCTD.xanhDatVach,
-        mauKetThuc: BangMauBCTD.xanhDatChu
+    private let vongThiDua = VongTronChiSoView(
+        mauNenVong: UIColor(red: 1.0, green: 0.94, blue: 0.82, alpha: 1.0),
+        mauTienDo: UIColor(red: 0.90, green: 0.66, blue: 0.23, alpha: 1.0),
+        mauChuChinh: UIColor(red: 0.72, green: 0.51, blue: 0.09, alpha: 1.0)
     )
-    private let theTraGop = TheDoanhThuView(
-        tieuDe: "💳 % TRẢ GÓP",
-        mauBatDau: BangMauBCTD.vangKhaVach,
-        mauKetThuc: BangMauBCTD.vangKhaChu
-    )
-    private let theLuotKhach = TheDoanhThuView(
-        tieuDe: "👥 LƯỢT KHÁCH",
-        mauBatDau: BangMauBCTD.xanhBienChuDao,
-        mauKetThuc: BangMauBCTD.chuChinh
-    )
-    private let thePhanTramQD = TheDoanhThuView(
-        tieuDe: "🔄 % QUY ĐỔI",
-        mauBatDau: BangMauBCTD.vangChuDao,
-        mauKetThuc: BangMauBCTD.vangKhaChu
-    )
-    private let theTangGiam = TheDoanhThuView(
-        tieuDe: "📈 TĂNG/GIẢM CÙNG KỲ",
-        mauBatDau: BangMauBCTD.indigoChuDao,
-        mauKetThuc: BangMauBCTD.chuChinh
-    )
+
+    private let cotTraGop = CotChiSoNgangView(tieuDe: "Trả góp")
+    private let cotLuotKhach = CotChiSoNgangView(tieuDe: "Lượt KH")
+    private let cotQuyDoi = CotChiSoNgangView(tieuDe: "Quy đổi")
+    private let cotTangGiam = CotChiSoNgangView(tieuDe: "Tăng/Giảm")
 
     private let coLon: Bool
     private let anHangNutCheDo: Bool
@@ -332,8 +513,15 @@ final class CumChiSoChinhView: UIControl {
         nut.layer.borderWidth = 1
     }
 
+    private func taoVachDoc() -> UIView {
+        let v = UIView()
+        v.backgroundColor = BangMauBCTD.vienThe
+        v.translatesAutoresizingMaskIntoConstraints = false
+        v.widthAnchor.constraint(equalToConstant: 1).isActive = true
+        return v
+    }
+
     private func taoGiaoDien() {
-        // Yêu cầu 1: Bỏ chữ "Doanh thu" ra khỏi 2 nút trên đầu, chỉ còn "Lũy kế" và "Realtime"
         nutLuyKe.tag = LoaiCheDoDoanhThu.luyKe.rawValue
         cauHinhNutCheDo(nutLuyKe, tieuDe: "📊 Lũy kế")
         nutLuyKe.addTarget(self, action: #selector(bamChonCheDo(_:)), for: .touchUpInside)
@@ -352,26 +540,69 @@ final class CumChiSoChinhView: UIControl {
         hangBaNut.spacing = 6
         hangBaNut.distribution = .fillEqually
 
-        let tatCaThe = [theDTQD, theHTQDDuKien, theThiDuaHT, theTraGop, theLuotKhach, thePhanTramQD, theTangGiam]
-        tatCaThe.forEach { $0.isUserInteractionEnabled = false }
+        // Thẻ 1: 3 vòng tròn tiến độ (bỏ dòng tiêu đề trên cùng theo yêu cầu)
+        let khungVongTron = UIView()
+        khungVongTron.backgroundColor = BangMauBCTD.nenThe
+        khungVongTron.layer.cornerRadius = 16
+        khungVongTron.layer.borderWidth = 1
+        khungVongTron.layer.borderColor = BangMauBCTD.vienThe.cgColor
+        khungVongTron.isUserInteractionEnabled = false
 
-        let khoangCach: CGFloat = coLon ? 10 : 5
-        let hang1 = UIStackView(arrangedSubviews: [theDTQD, theHTQDDuKien, theThiDuaHT])
-        hang1.axis = .horizontal
-        hang1.spacing = khoangCach
-        hang1.distribution = .fillEqually
-        hang1.isUserInteractionEnabled = false
+        let hangVong = UIStackView(arrangedSubviews: [vongDTQD, vongHTDuKien, vongThiDua])
+        hangVong.axis = .horizontal
+        hangVong.spacing = 6
+        hangVong.distribution = .fillEqually
+        hangVong.alignment = .fill
+        hangVong.isUserInteractionEnabled = false
+        hangVong.translatesAutoresizingMaskIntoConstraints = false
+        khungVongTron.addSubview(hangVong)
 
-        let hang2 = UIStackView(arrangedSubviews: [theTraGop, theLuotKhach, thePhanTramQD, theTangGiam])
-        hang2.axis = .horizontal
-        hang2.spacing = khoangCach
-        hang2.distribution = .fillEqually
-        hang2.isUserInteractionEnabled = false
+        NSLayoutConstraint.activate([
+            hangVong.topAnchor.constraint(equalTo: khungVongTron.topAnchor, constant: 10),
+            hangVong.leadingAnchor.constraint(equalTo: khungVongTron.leadingAnchor, constant: 8),
+            hangVong.trailingAnchor.constraint(equalTo: khungVongTron.trailingAnchor, constant: -8),
+            hangVong.bottomAnchor.constraint(equalTo: khungVongTron.bottomAnchor, constant: -9),
+            khungVongTron.heightAnchor.constraint(equalToConstant: 128)
+        ])
 
-        luoiThe = UIStackView(arrangedSubviews: [hang1, hang2])
+        // Thẻ 2: Dải 4 cột chỉ số ngang có vạch ngăn mảnh
+        let khungDaiChiSo = UIView()
+        khungDaiChiSo.backgroundColor = BangMauBCTD.nenThe
+        khungDaiChiSo.layer.cornerRadius = 14
+        khungDaiChiSo.layer.borderWidth = 1
+        khungDaiChiSo.layer.borderColor = BangMauBCTD.vienThe.cgColor
+        khungDaiChiSo.isUserInteractionEnabled = false
+
+        let v1 = taoVachDoc()
+        let v2 = taoVachDoc()
+        let v3 = taoVachDoc()
+        let hangBonCot = UIStackView(arrangedSubviews: [cotTraGop, v1, cotLuotKhach, v2, cotQuyDoi, v3, cotTangGiam])
+        hangBonCot.axis = .horizontal
+        hangBonCot.spacing = 0
+        hangBonCot.alignment = .center
+        hangBonCot.distribution = .fill
+        hangBonCot.isUserInteractionEnabled = false
+        hangBonCot.translatesAutoresizingMaskIntoConstraints = false
+        khungDaiChiSo.addSubview(hangBonCot)
+
+        NSLayoutConstraint.activate([
+            cotLuotKhach.widthAnchor.constraint(equalTo: cotTraGop.widthAnchor),
+            cotQuyDoi.widthAnchor.constraint(equalTo: cotTraGop.widthAnchor),
+            cotTangGiam.widthAnchor.constraint(equalTo: cotTraGop.widthAnchor),
+            v1.heightAnchor.constraint(equalToConstant: 36),
+            v2.heightAnchor.constraint(equalToConstant: 36),
+            v3.heightAnchor.constraint(equalToConstant: 36),
+            hangBonCot.topAnchor.constraint(equalTo: khungDaiChiSo.topAnchor, constant: 6),
+            hangBonCot.leadingAnchor.constraint(equalTo: khungDaiChiSo.leadingAnchor, constant: 4),
+            hangBonCot.trailingAnchor.constraint(equalTo: khungDaiChiSo.trailingAnchor, constant: -4),
+            hangBonCot.bottomAnchor.constraint(equalTo: khungDaiChiSo.bottomAnchor, constant: -6),
+            khungDaiChiSo.heightAnchor.constraint(equalToConstant: 60)
+        ])
+
+        luoiThe = UIStackView(arrangedSubviews: [khungVongTron, khungDaiChiSo])
         luoiThe.axis = .vertical
-        luoiThe.spacing = khoangCach
-        luoiThe.distribution = .fillEqually
+        luoiThe.spacing = 8
+        luoiThe.distribution = .fill
         luoiThe.isUserInteractionEnabled = true
 
         let tapLuoiThe = UITapGestureRecognizer(target: self, action: #selector(bamVaoLuoiThe))
@@ -459,75 +690,86 @@ final class CumChiSoChinhView: UIControl {
         self.dangXemBieuDo = dangXemBieuDo
         capNhatMauNutCheDo()
 
+        // 1. Vòng DT Quy đổi
         if !dt.coDuLieu {
-            theDTQD.capNhatNoiDung(chinh: coLon ? "0,00" : "Chạm quét", phu: "TARGET: --", coLon: coLon)
+            vongDTQD.capNhat(
+                tieuDe: "DT Quy đổi",
+                chinh: coLon ? "0" : "Chạm quét",
+                phuTrong: nil,
+                chan: "Target: --",
+                phanTram: 0
+            )
         } else {
-            let phuQD: String
-            if dt.phanTramHTQuyDoi > 0 && dt.targetQuyDoi > 0 {
-                phuQD = "TARGET: \(dt.targetQuyDoi.chuoiSoGonVN) (\(dt.phanTramHTQuyDoi.chuoiPhanTram))"
-            } else {
-                phuQD = "TARGET: \(dt.targetQuyDoi.chuoiSoGonVN)"
-            }
-            theDTQD.capNhatNoiDung(
+            let ptDT = dt.targetQuyDoi > 0 ? (dt.doanhThuQuyDoi / dt.targetQuyDoi) * 100.0 : dt.phanTramHTQuyDoi
+            vongDTQD.capNhat(
+                tieuDe: "DT Quy đổi",
                 chinh: dt.doanhThuQuyDoi.chuoiSoGonVN,
-                phu: phuQD,
-                coLon: coLon
+                phuTrong: "/ \(dt.targetQuyDoi.chuoiSoGonVN)",
+                chan: "Target: \(dt.targetQuyDoi.chuoiSoGonVN)",
+                phanTram: ptDT
             )
         }
 
-        theTraGop.capNhatNoiDung(
-            chinh: dt.phanTramTraGop.chuoiPhanTram,
-            phu: "DT: \(dt.doanhThuTraGop.chuoiSoGonVN)",
-            coLon: coLon
-        )
-
-        theLuotKhach.capNhatNoiDung(
-            chinh: dt.luotKhach.chuoiSoNguyenVN,
-            phu: "BILL: \(dt.soBill.chuoiSoNguyenVN) | PVTC: \(dt.phanTramPVTC.chuoiPhanTram)",
-            coLon: coLon
-        )
-
+        // 2. Vòng HT Dự kiến / HT Ngày
         let ptGoc = dt.phanTramHTQuyDoiHienThi(cheDo: cheDo)
         let dkGoc = dt.duKienQuyDoi > 0 ? dt.duKienQuyDoi : dt.duKienThuc
-        theHTQDDuKien.capNhatTieuDe(
-            cheDo == .realtime ? "📈 % HT TARGET NGÀY" : "📈 % HT QĐ DỰ KIẾN"
-        )
-        theHTQDDuKien.capNhatNoiDung(
+        vongHTDuKien.capNhat(
+            tieuDe: cheDo == .realtime ? "HT Ngày" : "HT Dự kiến",
             chinh: ptGoc.chuoiPhanTram,
-            phu: cheDo == .realtime
-                ? "DT QĐ / TARGET: \(dt.doanhThuQuyDoi.chuoiSoGonVN) / \(dt.targetQuyDoi.chuoiSoGonVN)"
-                : "DTQĐ DK: \(dkGoc.chuoiSoGonVN)",
-            coLon: coLon
+            phuTrong: nil,
+            chan: cheDo == .realtime ? "Target: \(dt.targetQuyDoi.chuoiSoGonVN)" : "DTQĐ DK: \(dkGoc.chuoiSoGonVN)",
+            phanTram: ptGoc
         )
 
-        thePhanTramQD.capNhatNoiDung(
-            chinh: dt.phanTramQuyDoi.chuoiPhanTramVN,
-            phu: "MỤC TIÊU: 50%",
-            coLon: coLon
-        )
-
+        // 3. Vòng Thi đua
         let tyLeTD = tongSoNganh > 0 ? Int(round(Double(soNganhDat) / Double(tongSoNganh) * 100.0)) : 0
+        let chanTD: String
         if let soDK = soNganhDatDuKien, cheDo == .luyKe {
             let tyLeDK = tongSoNganh > 0 ? Int(round(Double(soDK) / Double(tongSoNganh) * 100.0)) : 0
-            theThiDuaHT.capNhatNoiDung(
-                chinh: "\(soNganhDat)/\(tongSoNganh) - \(tyLeTD)%",
-                phu: "DỰ KIẾN: \(soDK)/\(tongSoNganh) - \(tyLeDK)%",
-                coLon: coLon
-            )
+            chanTD = "Dự kiến: \(soDK)/\(tongSoNganh) - \(tyLeDK)%"
         } else {
-            theThiDuaHT.capNhatNoiDung(
-                chinh: "\(soNganhDat)/\(tongSoNganh)",
-                phu: "TỶ LỆ: \(tyLeTD)%",
-                coLon: coLon
-            )
+            chanTD = "Tỷ lệ: \(tyLeTD)%"
         }
+        vongThiDua.capNhat(
+            tieuDe: "Thi đua (\(soNganhDat)/\(tongSoNganh))",
+            chinh: "\(tyLeTD)%",
+            phuTrong: nil,
+            chan: chanTD,
+            phanTram: Double(tyLeTD)
+        )
 
-        let dauTG = dt.tangGiamCungKy > 0 ? "+" : ""
+        // 4. Dải 4 cột ngang phía dưới
+        cotTraGop.capNhat(
+            giaTri: dt.phanTramTraGop.chuoiPhanTram,
+            phu: "DT: \(dt.doanhThuTraGop.chuoiSoGonVN)"
+        )
+        cotLuotKhach.capNhat(
+            giaTri: dt.luotKhach.chuoiSoNguyenVN,
+            phu: "Bill: \(dt.soBill.chuoiSoNguyenVN)"
+        )
+        cotQuyDoi.capNhat(
+            giaTri: dt.phanTramQuyDoi.chuoiPhanTramVN,
+            phu: "Mục tiêu: 50%"
+        )
+
+        let tg = dt.tangGiamCungKy
+        let muiTen = tg > 0 ? "↑ +" : (tg < 0 ? "↓ " : "")
         let phuTG = dt.tb3Thang > 0 ? "TB3T: \(dt.tb3Thang.chuoiSoGonVN)" : "TB3T: 0"
-        theTangGiam.capNhatNoiDung(
-            chinh: "\(dauTG)\(dt.tangGiamCungKy.chuoiPhanTram)",
+        let mauPillTG: UIColor = tg < 0
+            ? UIColor(red: 0.99, green: 0.89, blue: 0.89, alpha: 1.0)
+            : (tg > 0
+                ? UIColor(red: 0.86, green: 0.99, blue: 0.91, alpha: 1.0)
+                : UIColor(red: 0.95, green: 0.96, blue: 0.98, alpha: 1.0))
+        let mauChuTG: UIColor = tg < 0
+            ? UIColor(red: 0.86, green: 0.15, blue: 0.15, alpha: 1.0)
+            : (tg > 0
+                ? UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1.0)
+                : BangMauBCTD.chuPhu)
+        cotTangGiam.capNhat(
+            giaTri: "\(muiTen)\(tg.chuoiPhanTram)",
             phu: phuTG,
-            coLon: coLon
+            mauPill: mauPillTG,
+            mauChu: mauChuTG
         )
 
         setNeedsLayout()

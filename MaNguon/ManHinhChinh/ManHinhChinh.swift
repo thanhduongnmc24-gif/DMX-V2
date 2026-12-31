@@ -872,12 +872,11 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             nganNutTabXemSo.addArrangedSubview(nut)
         }
 
-        // Khung cụm Doanh thu sáng sủa + thanh tiêu đề xanh tươi
-        khungCumDoanhThu.backgroundColor = BangMauBCTD.nenThe
-        khungCumDoanhThu.layer.cornerRadius = 12
-        khungCumDoanhThu.layer.borderWidth = 1
-        khungCumDoanhThu.layer.borderColor = BangMauBCTD.vienThe.cgColor
-        khungCumDoanhThu.clipsToBounds = true
+        // Khung cụm Doanh thu trong suốt để 2 thẻ bo tròn nổi gọn gàng
+        khungCumDoanhThu.backgroundColor = .clear
+        khungCumDoanhThu.layer.cornerRadius = 0
+        khungCumDoanhThu.layer.borderWidth = 0
+        khungCumDoanhThu.clipsToBounds = false
 
         thanhTieuDeDoanhThu.backgroundColor = BangMauBCTD.xanhChuDao
         thanhTieuDeDoanhThu.isHidden = true
@@ -1234,11 +1233,11 @@ final class ManHinhChinh: UIViewController, PHPickerViewControllerDelegate, UIDo
             nhanPhuCumDoanhThu.centerYAnchor.constraint(equalTo: thanhTieuDeDoanhThu.centerYAnchor),
             nhanPhuCumDoanhThu.trailingAnchor.constraint(equalTo: thanhTieuDeDoanhThu.trailingAnchor, constant: -10),
 
-            cumChiSoChinh.topAnchor.constraint(equalTo: thanhTieuDeDoanhThu.bottomAnchor, constant: 7),
-            cumChiSoChinh.leadingAnchor.constraint(equalTo: khungCumDoanhThu.leadingAnchor, constant: 7),
-            cumChiSoChinh.trailingAnchor.constraint(equalTo: khungCumDoanhThu.trailingAnchor, constant: -7),
-            cumChiSoChinh.bottomAnchor.constraint(equalTo: khungCumDoanhThu.bottomAnchor, constant: -7),
-            cumChiSoChinh.heightAnchor.constraint(equalToConstant: 108),
+            cumChiSoChinh.topAnchor.constraint(equalTo: thanhTieuDeDoanhThu.bottomAnchor, constant: 2),
+            cumChiSoChinh.leadingAnchor.constraint(equalTo: khungCumDoanhThu.leadingAnchor, constant: 2),
+            cumChiSoChinh.trailingAnchor.constraint(equalTo: khungCumDoanhThu.trailingAnchor, constant: -2),
+            cumChiSoChinh.bottomAnchor.constraint(equalTo: khungCumDoanhThu.bottomAnchor, constant: -2),
+            cumChiSoChinh.heightAnchor.constraint(equalToConstant: 196),
 
             rgTopDuoiTheoVach,
             khungCumDuoi.leadingAnchor.constraint(equalTo: khungXemSo.leadingAnchor, constant: 8),
