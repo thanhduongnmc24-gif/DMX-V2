@@ -214,11 +214,11 @@ function syncDrawerAriaState() {
   if (pinned) {
     drawer.setAttribute('aria-hidden', 'false');
     backdrop?.classList.add('hidden');
-    document.body.classList.remove('glass-menu-open');
+    document.body?.classList?.remove('glass-menu-open');
   } else {
     const isOpen = drawer.classList.contains('open');
     drawer.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
-    document.body.classList.toggle('glass-menu-open', isOpen);
+    document.body?.classList?.toggle('glass-menu-open', isOpen);
   }
 }
 
@@ -300,14 +300,14 @@ function openDrawer() {
   drawer?.setAttribute('aria-hidden', 'false');
   if (!pinned) {
     backdrop?.classList.remove('hidden');
-    document.body.classList.add('glass-menu-open');
+    document.body?.classList?.add('glass-menu-open');
   }
 }
 
 function closeDrawer() {
   $('side-drawer')?.classList.remove('open');
   $('drawer-backdrop')?.classList.add('hidden');
-  document.body.classList.remove('glass-menu-open');
+  document.body?.classList?.remove('glass-menu-open');
   syncDrawerAriaState();
 }
 
