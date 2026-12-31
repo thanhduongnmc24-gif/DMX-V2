@@ -16617,6 +16617,344 @@ html[data-theme='dark'] #pg-panel-manage .table-wrap {
   }
 }
 
+/* ==================== 10. iOS 26 LIQUID GLASS MENU LAUNCHER (PWA / MOBILE) ==================== */
+.drawer-glass-close {
+  display: none;
+}
+
+body.glass-menu-open {
+  overflow: hidden;
+}
+
+/* Nền kính mờ toàn màn hình phía sau (giống folder iOS mở ra) */
+.drawer-backdrop.drawer-glass-mode {
+  background: rgba(15, 23, 42, 0.28);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  transition: opacity 0.22s ease;
+}
+
+html[data-theme='dark'] .drawer-backdrop.drawer-glass-mode {
+  background: rgba(2, 6, 23, 0.44);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+}
+
+/* Khung kính mờ trong suốt nổi giữa màn hình chuẩn iOS Liquid Glass */
+.side-drawer.drawer-glass-mode {
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  width: min(91vw, 374px);
+  max-height: min(82dvh, 700px);
+  border-radius: 34px;
+  background: linear-gradient(
+    152deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.10) 48%,
+    rgba(255, 255, 255, 0.18) 100%
+  );
+  backdrop-filter: blur(32px) saturate(210%) brightness(1.06);
+  -webkit-backdrop-filter: blur(32px) saturate(210%) brightness(1.06);
+  border: 1.25px solid rgba(255, 255, 255, 0.56);
+  box-shadow:
+    0 24px 64px rgba(15, 23, 42, 0.34),
+    0 4px 16px rgba(15, 23, 42, 0.16),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.72),
+    inset 0 -1px 1.5px rgba(255, 255, 255, 0.28);
+  transform: translate3d(-50%, -50%, 0) scale(0.86);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease,
+    visibility 0.22s ease;
+}
+
+html[data-theme='dark'] .side-drawer.drawer-glass-mode {
+  background: linear-gradient(
+    152deg,
+    rgba(30, 41, 59, 0.42) 0%,
+    rgba(15, 23, 42, 0.24) 50%,
+    rgba(30, 41, 59, 0.34) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow:
+    0 28px 68px rgba(0, 0, 0, 0.58),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.36),
+    inset 0 -1px 1.5px rgba(255, 255, 255, 0.14);
+}
+
+.side-drawer.drawer-glass-mode.open {
+  transform: translate3d(-50%, -50%, 0) scale(1);
+  opacity: 1;
+  pointer-events: auto;
+  visibility: visible;
+}
+
+/* Header trong suốt gọn gàng */
+.side-drawer.drawer-glass-mode .drawer-header {
+  background: rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: none;
+  padding: 14px 16px 12px;
+}
+
+.side-drawer.drawer-glass-mode .drawer-header::after {
+  display: none;
+}
+
+.side-drawer.drawer-glass-mode .drawer-brand {
+  color: #ffffff;
+  font-size: 0.94rem;
+  font-weight: 800;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+}
+
+.side-drawer.drawer-glass-mode .drawer-user-meta {
+  color: rgba(255, 255, 255, 0.88);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.42);
+}
+
+.side-drawer.drawer-glass-mode .drawer-glass-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  font-size: 0.86rem;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.side-drawer.drawer-glass-mode .drawer-glass-close:active {
+  transform: scale(0.9);
+  background: rgba(255, 255, 255, 0.32);
+}
+
+.side-drawer.drawer-glass-mode .drawer-tenant-box {
+  border-top-color: rgba(255, 255, 255, 0.22);
+}
+
+.side-drawer.drawer-glass-mode .drawer-tenant-select {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(255, 255, 255, 0.55);
+  border-radius: 10px;
+}
+
+/* Lưới 3 cột icon ứng dụng kiểu iOS */
+.side-drawer.drawer-glass-mode .drawer-nav {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px 8px;
+  align-content: start;
+  padding: 18px 14px 20px;
+  scrollbar-width: none;
+}
+
+.side-drawer.drawer-glass-mode .drawer-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.side-drawer.drawer-glass-mode .drawer-group:not(.hidden),
+.side-drawer.drawer-glass-mode .drawer-group:not(.hidden) > .drawer-group-items {
+  display: contents !important;
+}
+
+.side-drawer.drawer-glass-mode .drawer-group-toggle {
+  display: none !important;
+}
+
+.side-drawer.drawer-glass-mode .drawer-nav .drawer-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  width: 100%;
+  padding: 2px 2px 4px;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 16px;
+  text-align: center;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.side-drawer.drawer-glass-mode .drawer-nav .drawer-item::before {
+  display: none !important;
+}
+
+.side-drawer.drawer-glass-mode .drawer-nav .drawer-item:active {
+  transform: scale(0.9);
+}
+
+.side-drawer.drawer-glass-mode .drawer-nav .drawer-item .drawer-icon {
+  width: 58px;
+  height: 58px;
+  padding: 14px;
+  box-sizing: border-box;
+  border-radius: 17px;
+  color: #ffffff !important;
+  stroke: #ffffff !important;
+  stroke-width: 2;
+  background: linear-gradient(155deg, #60a5fa, #2563eb);
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  box-shadow:
+    0 8px 18px rgba(0, 0, 0, 0.24),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.48);
+  flex-shrink: 0;
+  transition: box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.side-drawer.drawer-glass-mode .drawer-nav .drawer-item > span:not(.nav-badge) {
+  color: #ffffff !important;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.24;
+  letter-spacing: -0.01em;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.72), 0 0 10px rgba(0, 0, 0, 0.32);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  max-width: 100%;
+  word-break: break-word;
+}
+
+/* Trạng thái đang chọn: viền sáng quanh icon + chấm trắng dưới tên giống iOS */
+.side-drawer.drawer-glass-mode .drawer-nav .drawer-item.active .drawer-icon {
+  border-color: rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 0 0 2.5px rgba(255, 255, 255, 0.92),
+    0 10px 22px rgba(0, 0, 0, 0.3),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.6);
+}
+
+.side-drawer.drawer-glass-mode .drawer-nav .drawer-item.active::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  margin-top: -2px;
+}
+
+/* Badge số đỏ góc trên phải icon kiểu iOS */
+.side-drawer.drawer-glass-mode .drawer-nav .nav-badge {
+  position: absolute;
+  top: -3px;
+  right: calc(50% - 34px);
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 2px 6px rgba(239, 68, 68, 0.55);
+}
+
+/* Bảng màu gradient rực rỡ riêng từng app icon kiểu iOS */
+.side-drawer.drawer-glass-mode #nav-home .drawer-icon { background: linear-gradient(155deg, #fb923c, #ea580c); }
+.side-drawer.drawer-glass-mode #nav-hub-overview .drawer-icon { background: linear-gradient(155deg, #38bdf8, #0284c7); }
+.side-drawer.drawer-glass-mode #nav-hub-ocr .drawer-icon { background: linear-gradient(155deg, #22d3ee, #0891b2); }
+.side-drawer.drawer-glass-mode #nav-hub-competition .drawer-icon { background: linear-gradient(155deg, #fbbf24, #d97706); }
+.side-drawer.drawer-glass-mode #nav-hub-staff .drawer-icon { background: linear-gradient(155deg, #6366f1, #4338ca); }
+.side-drawer.drawer-glass-mode #nav-tasks .drawer-icon { background: linear-gradient(155deg, #34d399, #059669); }
+.side-drawer.drawer-glass-mode #nav-hub-my-card .drawer-icon { background: linear-gradient(155deg, #fb7185, #e11d48); }
+.side-drawer.drawer-glass-mode #nav-hub-automation .drawer-icon { background: linear-gradient(155deg, #a78bfa, #7c3aed); }
+.side-drawer.drawer-glass-mode #nav-coupons .drawer-icon { background: linear-gradient(155deg, #f97316, #dc2626); }
+.side-drawer.drawer-glass-mode #nav-orders .drawer-icon { background: linear-gradient(155deg, #60a5fa, #2563eb); }
+.side-drawer.drawer-glass-mode #nav-sticker .drawer-icon { background: linear-gradient(155deg, #fcd34d, #ea580c); }
+.side-drawer.drawer-glass-mode #nav-quotation .drawer-icon { background: linear-gradient(155deg, #2dd4bf, #0d9488); }
+.side-drawer.drawer-glass-mode #nav-contract .drawer-icon { background: linear-gradient(155deg, #3b82f6, #1d4ed8); }
+.side-drawer.drawer-glass-mode #nav-display-check .drawer-icon { background: linear-gradient(155deg, #e879f9, #c026d3); }
+.side-drawer.drawer-glass-mode #nav-staff-schedule .drawer-icon { background: linear-gradient(155deg, #f87171, #dc2626); }
+.side-drawer.drawer-glass-mode #nav-pg-schedule .drawer-icon { background: linear-gradient(155deg, #fbbf24, #ea580c); }
+.side-drawer.drawer-glass-mode #nav-checkin .drawer-icon { background: linear-gradient(155deg, #4ade80, #16a34a); }
+.side-drawer.drawer-glass-mode #nav-area-map .drawer-icon { background: linear-gradient(155deg, #38bdf8, #0369a1); }
+.side-drawer.drawer-glass-mode #nav-tet-media .drawer-icon { background: linear-gradient(155deg, #f43f5e, #b91c1c); }
+.side-drawer.drawer-glass-mode #nav-new-post .drawer-icon { background: linear-gradient(155deg, #818cf8, #4f46e5); }
+.side-drawer.drawer-glass-mode #nav-broadcast-push .drawer-icon { background: linear-gradient(155deg, #fb923c, #e11d48); }
+
+/* Dock chân menu kính mờ cho Cài đặt / Quản trị / Góp ý / Đăng xuất */
+.side-drawer.drawer-glass-mode .drawer-footer {
+  background: rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgba(255, 255, 255, 0.22);
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.side-drawer.drawer-glass-mode .drawer-footer-action-row {
+  display: contents;
+}
+
+.side-drawer.drawer-glass-mode .drawer-brand-foot {
+  display: none;
+}
+
+.side-drawer.drawer-glass-mode .drawer-footer .drawer-item {
+  flex: 1 1 calc(50% - 6px);
+  width: auto;
+  min-width: 0;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.16) !important;
+  border: 1px solid rgba(255, 255, 255, 0.34) !important;
+  color: #ffffff !important;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.side-drawer.drawer-glass-mode .drawer-footer .drawer-item .drawer-icon {
+  width: 17px;
+  height: 17px;
+  color: #ffffff !important;
+  stroke: #ffffff !important;
+}
+
+.side-drawer.drawer-glass-mode .drawer-footer .drawer-item.active {
+  background: rgba(255, 255, 255, 0.32) !important;
+  border-color: rgba(255, 255, 255, 0.85) !important;
+}
+
+.side-drawer.drawer-glass-mode .drawer-footer .drawer-item-danger {
+  background: rgba(239, 68, 68, 0.28) !important;
+  border-color: rgba(252, 165, 165, 0.5) !important;
+}
+
+.side-drawer.drawer-glass-mode .drawer-footer .drawer-item:active {
+  transform: scale(0.95);
+}
+
+
 
 
 

@@ -206,13 +206,19 @@ function isDesktopSidebarPinned() {
 
 function syncDrawerAriaState() {
   const drawer = $('side-drawer');
+  const backdrop = $('drawer-backdrop');
   if (!drawer) return;
-  if (isDesktopSidebarPinned()) {
+  const pinned = isDesktopSidebarPinned();
+  drawer.classList.toggle('drawer-glass-mode', !pinned);
+  backdrop?.classList.toggle('drawer-glass-mode', !pinned);
+  if (pinned) {
     drawer.setAttribute('aria-hidden', 'false');
-    $('drawer-backdrop')?.classList.add('hidden');
+    backdrop?.classList.add('hidden');
+    document.body.classList.remove('glass-menu-open');
   } else {
     const isOpen = drawer.classList.contains('open');
     drawer.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
+    document.body.classList.toggle('glass-menu-open', isOpen);
   }
 }
 
@@ -285,16 +291,23 @@ function syncDrawerHubMyCardPlacement(isStaffUser) {
 }
 
 function openDrawer() {
-  $('side-drawer').classList.add('open');
-  $('side-drawer').setAttribute('aria-hidden', 'false');
-  if (!isDesktopSidebarPinned()) {
-    $('drawer-backdrop').classList.remove('hidden');
+  const drawer = $('side-drawer');
+  const backdrop = $('drawer-backdrop');
+  const pinned = isDesktopSidebarPinned();
+  drawer?.classList.toggle('drawer-glass-mode', !pinned);
+  backdrop?.classList.toggle('drawer-glass-mode', !pinned);
+  drawer?.classList.add('open');
+  drawer?.setAttribute('aria-hidden', 'false');
+  if (!pinned) {
+    backdrop?.classList.remove('hidden');
+    document.body.classList.add('glass-menu-open');
   }
 }
 
 function closeDrawer() {
-  $('side-drawer').classList.remove('open');
-  $('drawer-backdrop').classList.add('hidden');
+  $('side-drawer')?.classList.remove('open');
+  $('drawer-backdrop')?.classList.add('hidden');
+  document.body.classList.remove('glass-menu-open');
   syncDrawerAriaState();
 }
 
@@ -1802,6 +1815,12 @@ async function saveCurrentLightboxImage() {
 /* ==================== EVENT LISTENERS ==================== */
 $('btn-open-drawer').addEventListener('click', openDrawer);
 $('drawer-backdrop').addEventListener('click', closeDrawer);
+$('btn-close-drawer')?.addEventListener('click', closeDrawer);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && $('side-drawer')?.classList.contains('open') && !isDesktopSidebarPinned()) {
+    closeDrawer();
+  }
+});
 
 $('nav-home').addEventListener('click', () => {
   closeDrawer();
