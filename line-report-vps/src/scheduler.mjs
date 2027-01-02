@@ -563,6 +563,11 @@ async function syncUpdatedStoresToR2(preloadedRows = null) {
 
   let hadErrors = false;
   for (const item of candidates) {
+    // Nếu vừa có dữ liệu/cài đặt mới hơn (data_ver tăng), nhường ưu tiên ngay để siêu thị mới nhất nhảy lên đầu hàng đợi
+    if (pendingR2Candidates !== null) {
+      console.log(`VPS_RENDER_PREEMPTED=new_data_arrived remaining=${candidates.length}`);
+      break;
+    }
     const { userId, sieuThiId, storeKey, quickStamp } = item;
     try {
       const dataset = await loadStoreDataset(userId, sieuThiId);
@@ -577,6 +582,10 @@ async function syncUpdatedStoresToR2(preloadedRows = null) {
       const skTypes = listEmployeeHealthTypes(dataset);
       const total = coreTypes.length + skTypes.length;
       const coreRes = await renderAndUploadBatch(coreTypes, { userId, sieuThiId, storeKey, dataset });
+      if (pendingR2Candidates !== null && skTypes.length > 0) {
+        console.log(`VPS_RENDER_PREEMPTED_MID_STORE=${storeKey}`);
+        break;
+      }
       const skRes = await renderAndUploadBatch(skTypes, { userId, sieuThiId, storeKey, dataset });
       const uploaded = coreRes.uploaded + skRes.uploaded;
       const failed = coreRes.failed + skRes.failed;
