@@ -6079,11 +6079,20 @@
       btn.addEventListener('click', () => applyShellMode(btn.dataset.shellChoice));
     });
 
+    const VALID_EXPORT_LAYOUTS = new Set(['doc', 'luoi_2x2', 'cot_tien_do']);
+    const EXPORT_LAYOUT_LABELS = {
+      doc: 'Kiểu 1: Ảnh dọc',
+      luoi_2x2: 'Kiểu 2: Lưới 2×2',
+      cot_tien_do: 'Kiểu 3: Cột tiến độ',
+    };
     const syncExportLayoutBtns = () => {
-      const val =
-        hubState.caiDat?.kieuBoCucXuatAnh === 'doc' || hubState.caiDat?.kieuBoCucXuatAnh === 'luoi_2x2'
-          ? hubState.caiDat.kieuBoCucXuatAnh
-          : localStorage.getItem('dmx275_export_layout') || 'luoi_2x2';
+      const fromCloud = hubState.caiDat?.kieuBoCucXuatAnh;
+      const fromLocal = localStorage.getItem('dmx275_export_layout') || '';
+      const val = VALID_EXPORT_LAYOUTS.has(fromCloud)
+        ? fromCloud
+        : VALID_EXPORT_LAYOUTS.has(fromLocal)
+          ? fromLocal
+          : 'luoi_2x2';
       document.querySelectorAll('[data-export-layout]').forEach((b) => {
         const isAct = b.dataset.exportLayout === val;
         b.classList.toggle('btn-primary', isAct);
@@ -6095,19 +6104,21 @@
 
     document.querySelectorAll('[data-export-layout]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const choice = btn.dataset.exportLayout === 'doc' ? 'doc' : 'luoi_2x2';
+        const raw = btn.dataset.exportLayout;
+        const choice = VALID_EXPORT_LAYOUTS.has(raw) ? raw : 'luoi_2x2';
         try {
           localStorage.setItem('dmx275_export_layout', choice);
         } catch {}
         hubState.caiDat = { ...(hubState.caiDat || {}), kieuBoCucXuatAnh: choice };
         syncExportLayoutBtns();
+        const lbl = EXPORT_LAYOUT_LABELS[choice] || choice;
         if (window.state?.user?.role === 'admin' || window.state?.user?.role === 'manager') {
           await saveDaySections(null, {
             caiDatPatch: { kieuBoCucXuatAnh: choice },
-            successMsg: choice === 'doc' ? 'Đã chọn Kiểu 1: Ảnh dọc (đồng bộ App & VPS)!' : 'Đã chọn Kiểu 2: Lưới 2×2 (đồng bộ App & VPS)!',
+            successMsg: `Đã chọn ${lbl}!`,
           });
         } else {
-          window.showToast?.(choice === 'doc' ? 'Đã chọn Kiểu 1: Ảnh dọc' : 'Đã chọn Kiểu 2: Lưới 2×2');
+          window.showToast?.(`Đã chọn ${lbl}`);
         }
       });
     });
