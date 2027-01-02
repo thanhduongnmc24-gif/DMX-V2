@@ -1988,8 +1988,9 @@
     return cachedDmxLogoImgPromise;
   }
 
-  function drawDmxDashboardTopCanvas(ctx, { W, PAD, bodyW = null, storeName, ngayVN, capNhatLuc, ov, rows, empRows, isRT, dungDK, isEvent, logoImg }) {
-    const CW = bodyW || (W - PAD * 2);
+  function drawDmxDashboardTopCanvas(ctx, { W, PAD, bodyW = null, frameH = null, storeName, ngayVN, capNhatLuc, ov, rows, empRows, isRT, dungDK, isEvent, logoImg }) {
+    const innerPad = frameH ? 12 : 0;
+    const CW = (bodyW || (W - PAD * 2)) - innerPad * 2;
     const soDatThucTe = rows.filter((r) => r.daDat).length;
     const tyLeThucTe = rows.length > 0 ? Math.round((soDatThucTe / rows.length) * 100) : 0;
     const soDatDuKien = rows.filter((r) => r.daDatDuBao).length;
@@ -2038,6 +2039,23 @@
     ctx.fillText(`🕒 Cập nhật: ${updatedTime}`, diagX + 14, 65);
 
     let y = hdrH + 14;
+    if (frameH) {
+      const boxW = bodyW || (W - PAD * 2);
+      ctx.save();
+      ctx.shadowColor = 'rgba(15, 23, 42, 0.11)';
+      ctx.shadowBlur = 14;
+      ctx.shadowOffsetY = 4;
+      roundRect(ctx, PAD, y, boxW, frameH, 14);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      ctx.restore();
+      roundRect(ctx, PAD, y, boxW, frameH, 14);
+      ctx.strokeStyle = '#94A3B8';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.save();
+      ctx.translate(innerPad, innerPad);
+    }
 
     // 2. Hàng 1: 3 thẻ lớn
     const g1 = 12;
@@ -2427,6 +2445,7 @@
       });
     }
     ctx.textAlign = 'left';
+    if (frameH) ctx.restore();
     return y + hlH + 14;
   }
 
@@ -2810,9 +2829,10 @@
       const metricOf = (r) => (dungDK ? Number(r.phanTramDuBao || 0) : Number(r.phanTramHT || 0));
       const canDichCount = rows.filter((r) => { const p = metricOf(r); return p >= 85 && p < 99.995; }).slice(0, 3).length;
       const nguyCoCount = rows.filter((r) => metricOf(r) < 50).slice(0, 3).length;
-      const topLeftEndY = measureDmxDashboardTopCanvas({ empCount: empRows.length, canDichCount, nguyCoCount });
-      const topRightEndY = HDR_H + 14 + (topRightCard ? topRightCard.totalH : 0) + 14;
-      const firstBandBottomY = Math.max(topLeftEndY, topRightEndY);
+      const topLeftBodyH = measureDmxDashboardTopCanvas({ empCount: empRows.length, canDichCount, nguyCoCount }) - (HDR_H + 14) + 12;
+      const topRightBodyH = topRightCard ? topRightCard.totalH : 0;
+      const topBandH = Math.max(topLeftBodyH, topRightBodyH);
+      const firstBandBottomY = HDR_H + 14 + topBandH + CARD_GAP;
       const bottomTablesH =
         bottomBands.reduce((s, b) => s + b.bandH, 0) + Math.max(0, bottomBands.length - 1) * CARD_GAP;
       const H = firstBandBottomY + (bottomBands.length > 0 ? bottomTablesH + 18 : 6);
@@ -2824,7 +2844,8 @@
       const ctx = canvas.getContext('2d');
       ctx.scale(scale, scale);
 
-      ctx.fillStyle = '#F8FAFC';
+      // Nền xanh xám mát để 4 ô của lưới 2x2 nổi bật rõ rệt
+      ctx.fillStyle = '#DFE7F2';
       ctx.fillRect(0, 0, W, H);
 
       const logoImg = await loadDmxLogoImage();
@@ -2834,11 +2855,12 @@
           (ev) => ngay && ev?.ngayBatDau && ev?.ngayKetThuc && ngay >= String(ev.ngayBatDau).slice(0, 10) && ngay <= String(ev.ngayKetThuc).slice(0, 10)
         );
 
-      // 1. Header Banner full width + Góc trên bên trái: Doanh thu, Quỹ giờ, Nhân viên, Kết quả thi đua
+      // 1. Header Banner full width + Góc trên bên trái đóng khung thẻ trắng đồng bộ chiều cao topBandH
       drawDmxDashboardTopCanvas(ctx, {
         W,
         PAD,
         bodyW: cardW,
+        frameH: topBandH,
         storeName: storeName || storeUpper,
         ngayVN,
         capNhatLuc,
@@ -2851,13 +2873,13 @@
         logoImg,
       });
 
-      // Helper vẽ 1 card bảng môn thi đua (giữ nguyên 100% màu sắc & cấu trúc 6/7 cột)
+      // Helper vẽ 1 card bảng môn thi đua (giữ nguyên màu sắc & cấu trúc 6/7 cột, tăng độ rõ hàng & lưới ô)
       const headTitles = isRT
         ? ['STT', 'Môn thi đua', 'Thực hiện / Target', 'Thừa thiếu', 'Hoàn thành', 'DK cuối ngày', 'Thừa thiếu lũy kế']
         : ['STT', 'Môn thi đua', 'Thực hiện / Target', 'Thừa thiếu', 'Hoàn thành', 'DK cuối tháng'];
 
-      const drawCompetitionCard = (card, cardX, cardY) => {
-        const cardH = card.totalH;
+      const drawCompetitionCard = (card, cardX, cardY, equalBoxH = null) => {
+        const cardH = Math.max(card.totalH, equalBoxH || 0);
         const colX = [];
         let cxPos = cardX;
         for (const cw of colW) {
@@ -2865,8 +2887,18 @@
           cxPos += cw;
         }
 
+        // Bóng đổ nhẹ giúp từng ô trong lưới 2x2 tách biệt rõ ràng
         ctx.save();
-        roundRect(ctx, cardX, cardY, cardW, cardH, 10);
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.11)';
+        ctx.shadowBlur = 14;
+        ctx.shadowOffsetY = 4;
+        roundRect(ctx, cardX, cardY, cardW, cardH, 14);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        roundRect(ctx, cardX, cardY, cardW, cardH, 14);
         ctx.fillStyle = '#FFFFFF';
         ctx.fill();
         ctx.clip();
@@ -2896,8 +2928,8 @@
           ry += groupH;
         }
 
-        // Header cột trung tính #E2E8F0 (không trùng màu nhóm hàng)
-        ctx.fillStyle = '#E2E8F0';
+        // Header cột trung tính #DCE6F2 rõ nét + vạch ngăn đậm hơn
+        ctx.fillStyle = '#DCE6F2';
         ctx.fillRect(cardX, ry, cardW, tblHeadH);
         ctx.fillStyle = '#0F172A';
         headTitles.forEach((txt, idx) => {
@@ -2911,20 +2943,20 @@
             fitTextCentered(ctx, txt, tx, ry + Math.round(tblHeadH * 0.64), colW[idx] - 8, headFontSize, '800', 11.5);
           }
           if (idx < headTitles.length - 1) {
-            ctx.strokeStyle = 'rgba(148,163,184,0.55)';
-            ctx.lineWidth = 1;
+            ctx.strokeStyle = 'rgba(100,116,139,0.55)';
+            ctx.lineWidth = 1.1;
             ctx.beginPath();
             ctx.moveTo(colX[idx] + colW[idx], ry + 4);
             ctx.lineTo(colX[idx] + colW[idx], ry + tblHeadH - 4);
             ctx.stroke();
           }
         });
-        ctx.fillStyle = '#94A3B8';
-        ctx.fillRect(cardX, ry + tblHeadH - 1.2, cardW, 1.2);
+        ctx.fillStyle = '#64748B';
+        ctx.fillRect(cardX, ry + tblHeadH - 1.8, cardW, 1.8);
         ctx.textAlign = 'left';
         ry += tblHeadH;
 
-        // Các dòng môn thi đua
+        // Các dòng môn thi đua (xen kẽ trắng / xanh nhạt #F1F5F9, dòng đạt có vạch xanh trái)
         if (!card.measuredRows.length) {
           ctx.fillStyle = '#64748B';
           ctx.font = '600 15px system-ui, -apple-system, sans-serif';
@@ -2935,8 +2967,13 @@
           card.measuredRows.forEach((entry, rIdx) => {
             const { stt, item: r, lines, h } = entry;
             const isAchieved = r.daDatDuBao || r.daDat;
-            ctx.fillStyle = isAchieved ? '#EDFBF2' : (rIdx % 2 === 0 ? '#FFFFFF' : '#F8FAFC');
+            ctx.fillStyle = isAchieved ? '#E4F8EC' : (rIdx % 2 === 0 ? '#FFFFFF' : '#F1F5F9');
             ctx.fillRect(cardX, ry, cardW, h);
+
+            if (isAchieved) {
+              ctx.fillStyle = '#16A34A';
+              ctx.fillRect(cardX, ry, 4, h);
+            }
 
             const midY = ry + h / 2 + 6;
 
@@ -2944,7 +2981,7 @@
             ctx.fillStyle = '#334155';
             ctx.font = `700 ${numFontSize}px system-ui, -apple-system, sans-serif`;
             ctx.textAlign = 'center';
-            ctx.fillText(String(stt), colX[0] + colW[0] / 2, midY);
+            ctx.fillText(String(stt), colX[0] + colW[0] / 2 + (isAchieved ? 1 : 0), midY);
             ctx.textAlign = 'left';
 
             // Cột 1: Tên môn thi đua
@@ -2989,16 +3026,25 @@
             ctx.fillStyle = htClr;
             fitTextCentered(ctx, fmtPct(r.phanTramHT), colX[4] + colW[4] / 2, midY, colW[4] - 8, pctFontSize, '800', 12.5);
 
-            // Cột 5: DK cuối ngày / DK cuối tháng
+            // Cột 5: DK cuối ngày / DK cuối tháng (có pill nền nhẹ dễ quét mắt)
             const dkOk = r.daDatDuBao;
-            const dkClr = r.phanTramDuBao >= 100 ? '#15803D' : r.phanTramDuBao >= 85 ? '#B45309' : '#DC2626';
+            const dkVal = r.phanTramDuBao;
+            const dkClr = dkVal >= 100 ? '#15803D' : dkVal >= 85 ? '#B45309' : '#DC2626';
+            const dkPillBg = dkVal >= 100 ? '#DCFCE7' : dkVal >= 85 ? '#FEF3C7' : null;
+            if (dkPillBg) {
+              const pw = colW[5] - 14;
+              const ph = 30;
+              roundRect(ctx, colX[5] + 7, ry + (h - ph) / 2, pw, ph, 15);
+              ctx.fillStyle = dkPillBg;
+              ctx.fill();
+            }
             ctx.fillStyle = dkClr;
             fitTextCentered(
               ctx,
-              `${Math.round(r.phanTramDuBao)}%${dkOk ? ' ✓' : ''}`,
+              `${Math.round(dkVal)}%${dkOk ? ' ✓' : ''}`,
               colX[5] + colW[5] / 2,
               midY,
-              colW[5] - 8,
+              colW[5] - 12,
               pctFontSize,
               '800',
               12.5
@@ -3052,8 +3098,9 @@
             }
 
             ctx.textAlign = 'left';
-            ctx.strokeStyle = '#CBD5E1';
-            ctx.lineWidth = 0.9;
+            // Đường kẻ cột & hàng sắc nét
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+            ctx.lineWidth = 1;
             for (let k = 0; k < colW.length - 1; k++) {
               const vx = colX[k] + colW[k];
               ctx.beginPath();
@@ -3061,9 +3108,11 @@
               ctx.lineTo(vx, ry + h);
               ctx.stroke();
             }
+            ctx.strokeStyle = '#CBD5E1';
+            ctx.lineWidth = 1.2;
             ctx.beginPath();
-            ctx.moveTo(cardX, ry + h - 0.5);
-            ctx.lineTo(cardX + cardW, ry + h - 0.5);
+            ctx.moveTo(cardX, ry + h - 0.6);
+            ctx.lineTo(cardX + cardW, ry + h - 0.6);
             ctx.stroke();
 
             ry += h;
@@ -3072,24 +3121,24 @@
 
         ctx.restore();
 
-        // Viền card bảng
-        roundRect(ctx, cardX, cardY, cardW, cardH, 10);
-        ctx.strokeStyle = '#CBD5E1';
-        ctx.lineWidth = 1.25;
+        // Viền khung card 2x2 sắc nét
+        roundRect(ctx, cardX, cardY, cardW, cardH, 14);
+        ctx.strokeStyle = '#94A3B8';
+        ctx.lineWidth = 1.8;
         ctx.stroke();
       };
 
-      // 2. Góc trên bên phải: Nhóm môn 1
+      // 2. Góc trên bên phải: Nhóm môn 1 (bằng đúng chiều cao topBandH với ô Trái)
       if (topRightCard) {
-        drawCompetitionCard(topRightCard, PAD + cardW + CARD_GAP, HDR_H + 14);
+        drawCompetitionCard(topRightCard, PAD + cardW + CARD_GAP, HDR_H + 14, topBandH);
       }
 
-      // 3. Hàng dưới đáy: 2 nhóm môn nằm ngang cạnh nhau (trái & phải)
+      // 3. Hàng dưới đáy: 2 nhóm môn nằm ngang cạnh nhau (bằng đúng chiều cao band.bandH)
       let bandY = firstBandBottomY;
       for (const band of bottomBands) {
         band.cards.forEach((card, ci) => {
           const cardX = PAD + ci * (cardW + CARD_GAP);
-          drawCompetitionCard(card, cardX, bandY);
+          drawCompetitionCard(card, cardX, bandY, band.bandH);
         });
         bandY += band.bandH + CARD_GAP;
       }
