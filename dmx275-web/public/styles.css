@@ -16618,11 +16618,47 @@ html[data-theme='dark'] #pg-panel-manage .table-wrap {
 }
 
 /* ==================== 10. KHỐI HIỆU SUẤT TỔNG HỢP & THI ĐUA (3 VÒNG TRÒN + 4 CỘT KPI) ==================== */
-.app-kpi-v3 {
+.app-kpi-wrap.app-kpi-v3,
+html[data-shell='pwa'] .app-kpi-wrap.app-kpi-v3 {
   display: flex;
   flex-direction: column;
   gap: 10px;
   margin-bottom: 12px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
+}
+
+/* Trên bản PC: 2 thẻ nằm cân đối full chiều ngang (trái 3 vòng tròn, phải 4 cột KPI) */
+html[data-shell='pc'] .hub-pc-kpi-banner .app-kpi-wrap.app-kpi-v3 {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+  margin-bottom: 12px;
+}
+
+html[data-shell='pc'] .hub-pc-kpi-banner .app-kpi-wrap.app-kpi-v3 .app-kpi-rings-card,
+html[data-shell='pc'] .hub-pc-kpi-banner .app-kpi-wrap.app-kpi-v3 .app-kpi-strip-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+html[data-shell='pc'] .hub-pc-kpi-banner .app-kpi-wrap.app-kpi-v3 .app-kpi-strip-card {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: center;
+  padding: 16px 8px;
+}
+
+@media (max-width: 1120px) {
+  html[data-shell='pc'] .hub-pc-kpi-banner .app-kpi-wrap.app-kpi-v3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .app-kpi-rings-card {
