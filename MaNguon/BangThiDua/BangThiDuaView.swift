@@ -60,8 +60,30 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
     private func chieuRongCotTienDo(choRong rong: CGFloat, choXuatAnh: Bool = false, cheDo: LoaiCheDoDoanhThu? = nil) -> [CGFloat] {
         let cd = cheDo ?? cheDoDoanhThu
         if choXuatAnh && rong >= 820 {
+            if rong < 1020 {
+                if cd == .realtime {
+                    // Lưới 2x2 Realtime (tổng khít đúng rong = 964, nới rộng cột cuối Thừa thiếu lũy kế)
+                    let w0: CGFloat = 40
+                    let w2: CGFloat = 148
+                    let w3: CGFloat = 110
+                    let w4: CGFloat = 108
+                    let w5: CGFloat = 126
+                    let w6: CGFloat = 196
+                    let w1 = max(140, rong - w0 - w2 - w3 - w4 - w5 - w6)
+                    return [w0, w1, w2, w3, w4, w5, w6]
+                } else {
+                    // Lưới 2x2 Lũy kế (tổng khít đúng rong = 964)
+                    let w0: CGFloat = 42
+                    let w2: CGFloat = 184
+                    let w3: CGFloat = 136
+                    let w4: CGFloat = 128
+                    let w5: CGFloat = 154
+                    let w1 = max(180, rong - w0 - w2 - w3 - w4 - w5)
+                    return [w0, w1, w2, w3, w4, w5]
+                }
+            }
             if cd == .realtime {
-                // Realtime: 7 cột (cột cuối là Thừa thiếu lũy kế)
+                // Realtime dọc: 7 cột (tổng = 1064)
                 let w0: CGFloat = 46
                 let w2: CGFloat = 168
                 let w3: CGFloat = 126
@@ -71,7 +93,7 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
                 let w1 = max(240, rong - w0 - w2 - w3 - w4 - w5 - w6)
                 return [w0, w1, w2, w3, w4, w5, w6]
             } else {
-                // Lũy kế: 6 cột (bỏ cột Cần bán)
+                // Lũy kế dọc: 6 cột (tổng = 1064)
                 let w0: CGFloat = 48
                 let w2: CGFloat = 206
                 let w3: CGFloat = 152

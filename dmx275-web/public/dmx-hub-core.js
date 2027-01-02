@@ -3067,7 +3067,7 @@
       const CARD_GAP = 16;
       const HDR_H = 92;
       // Mỗi nửa chiều ngang rộng 964px -> 2 cột + khe 16 + lề 36 = 1980px (scale 2x = 3960px, chuẩn sắc nét & an toàn iOS Safari)
-      const colW = isRT ? [42, 244, 156, 114, 112, 128, 168] : [44, 316, 186, 138, 130, 150];
+      const colW = isRT ? [40, 234, 152, 112, 112, 128, 186] : [44, 316, 186, 138, 130, 150];
       const cardW = colW.reduce((a, b) => a + b, 0); // 964
       const W = PAD * 2 + cardW * 2 + CARD_GAP; // 1980
 

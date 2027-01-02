@@ -2397,7 +2397,7 @@ function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }
     const headerH = 48;
     const groupH = 40;
     const colW = realtime
-      ? [40, 248, 152, 112, 108, 128, 176] // sum = 964
+      ? [40, 236, 152, 112, 108, 128, 188] // sum = 964
       : [42, 326, 188, 136, 128, 144]; // sum = 964
 
     const measureRow = (d) => {
