@@ -2811,33 +2811,35 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
                         lbDiff.minimumScaleFactor = 0.75
                         the.addSubview(lbDiff)
 
-                        // Hàng 4: Ghi rõ % Dự kiến | Lũy kế (Realtime, không gắn chữ tr)
+                        // Hàng 4: Ghi rõ % Dự kiến | Thừa thiếu lũy kế (Realtime, không gắn chữ tr)
                         let dkColor: UIColor = pctDK >= 99.995
                             ? UIColor(red: 0.082, green: 0.502, blue: 0.239, alpha: 1.0)
                             : pctDK >= 50
                                 ? UIColor(red: 0.706, green: 0.325, blue: 0.035, alpha: 1.0)
                                 : UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1.0)
-                        let lbDK = UILabel(frame: CGRect(x: innerPad, y: 68, width: laRT ? (cardW - innerPad * 2 - 126) : (cardW - innerPad * 2), height: 20))
+                        let lkWidth: CGFloat = 212
+                        let dkWidth: CGFloat = laRT ? (cardW - innerPad * 2 - lkWidth - 6) : (cardW - innerPad * 2)
+                        let lbDK = UILabel(frame: CGRect(x: innerPad, y: 68, width: dkWidth, height: 20))
                         lbDK.text = laRT
                             ? "Dự kiến: \(Int(round(pctDK)))%\(dong.daHoanThanhDuBao ? " ✓" : "")"
                             : "Dự kiến cuối tháng: \(Int(round(pctDK)))%\(dong.daHoanThanhDuBao ? " ✓" : "")"
-                        lbDK.font = .monospacedDigitSystemFont(ofSize: 13.2, weight: .heavy)
+                        lbDK.font = .monospacedDigitSystemFont(ofSize: laRT ? 12.4 : 13.2, weight: .heavy)
                         lbDK.textColor = dkColor
                         lbDK.adjustsFontSizeToFitWidth = true
-                        lbDK.minimumScaleFactor = 0.78
+                        lbDK.minimumScaleFactor = 0.72
                         the.addSubview(lbDK)
 
                         if laRT, let ttLK = thuaThieuLuyKeSauRealtime(cho: dong) {
                             let okLK = ttLK >= -0.005
-                            let lbLK = UILabel(frame: CGRect(x: cardW - innerPad - 124, y: 68, width: 124, height: 20))
-                            lbLK.text = okLK ? "Lũy kế: +\(max(0, ttLK).chuoiSoVN)" : "Lũy kế: -\(abs(ttLK).chuoiSoVN)"
-                            lbLK.font = .monospacedDigitSystemFont(ofSize: 12.8, weight: .heavy)
+                            let lbLK = UILabel(frame: CGRect(x: cardW - innerPad - lkWidth, y: 68, width: lkWidth, height: 20))
+                            lbLK.text = okLK ? "Thừa thiếu lũy kế: +\(max(0, ttLK).chuoiSoVN)" : "Thừa thiếu lũy kế: -\(abs(ttLK).chuoiSoVN)"
+                            lbLK.font = .monospacedDigitSystemFont(ofSize: 12.4, weight: .heavy)
                             lbLK.textAlignment = .right
                             lbLK.textColor = okLK
                                 ? UIColor(red: 0.082, green: 0.502, blue: 0.239, alpha: 1.0)
                                 : UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1.0)
                             lbLK.adjustsFontSizeToFitWidth = true
-                            lbLK.minimumScaleFactor = 0.72
+                            lbLK.minimumScaleFactor = 0.68
                             the.addSubview(lbLK)
                         }
 

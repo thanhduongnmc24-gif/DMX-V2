@@ -2495,18 +2495,30 @@ function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }
           const diffOk = d.chenhLech >= -0.005;
           body += `<text x="${rightX}" y="${row3Y}" text-anchor="end" font-size="14" font-weight="800" fill="${diffOk ? "#15803D" : "#DC2626"}">${esc(fmtSignedDiff(d.chenhLech))}</text>`;
 
-          // Hàng 4: Ghi rõ % Dự kiến | Lũy kế (Realtime, không gắn chữ tr)
+          // Hàng 4: Ghi rõ % Dự kiến | Thừa thiếu lũy kế (Realtime, không gắn chữ tr)
           const row4Y = cy + 81;
           const dkClr = pctDK >= 99.995 ? "#15803D" : pctDK >= 50 ? "#B45309" : "#DC2626";
           const dkLbl = realtime
             ? `Dự kiến: ${Math.round(pctDK)}%${d.daHoanThanhDuBao ? " ✓" : ""}`
             : `Dự kiến cuối tháng: ${Math.round(pctDK)}%${d.daHoanThanhDuBao ? " ✓" : ""}`;
-          body += `<text x="${titleLeft}" y="${row4Y}" font-size="13.5" font-weight="800" fill="${dkClr}">${esc(dkLbl)}</text>`;
-
+          let lkFullText = "";
+          let lkClr = "#15803D";
           if (realtime && d.lkThuaThieuSauRT !== null && d.lkThuaThieuSauRT !== undefined) {
             const vLK = num(d.lkThuaThieuSauRT);
             const lkStr = vLK >= -0.005 ? `+${fmtNum(Math.max(0, vLK))}` : `-${fmtNum(Math.abs(vLK))}`;
-            body += `<text x="${rightX}" y="${row4Y}" text-anchor="end" font-size="13" font-weight="800" fill="${vLK >= -0.005 ? "#15803D" : "#DC2626"}">${esc(`Lũy kế: ${lkStr}`)}</text>`;
+            lkClr = vLK >= -0.005 ? "#15803D" : "#DC2626";
+            lkFullText = `Thừa thiếu lũy kế: ${lkStr}`;
+          }
+          let r4Fs = realtime && lkFullText ? 12.5 : 13.5;
+          if (realtime && lkFullText) {
+            const innerW = rightX - titleLeft;
+            while (r4Fs > 10.5 && (dkLbl.length + lkFullText.length) * (r4Fs * 0.57) > innerW - 8) {
+              r4Fs -= 0.5;
+            }
+          }
+          body += `<text x="${titleLeft}" y="${row4Y}" font-size="${r4Fs}" font-weight="800" fill="${dkClr}">${esc(dkLbl)}</text>`;
+          if (lkFullText) {
+            body += `<text x="${rightX}" y="${row4Y}" text-anchor="end" font-size="${r4Fs}" font-weight="800" fill="${lkClr}">${esc(lkFullText)}</text>`;
           }
         });
       }
