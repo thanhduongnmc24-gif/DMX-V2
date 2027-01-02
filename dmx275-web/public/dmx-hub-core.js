@@ -2750,30 +2750,49 @@
         }
       }
 
-      // Bố cục 2x2 Bento:
-      // - Hàng trên: Trái = Doanh thu + Quỹ giờ + Nhân viên + Tổng kết môn | Phải = Nhóm môn 1
-      // - Hàng dưới (đáy): 2 nhóm môn nằm ngang cạnh nhau (Nhóm 2 bên trái | Nhóm 3 bên phải; nhóm 4+ tự xuống hàng 2 cột)
+      // Bố cục 2x2 Bento: luôn đảm bảo đủ 3 bảng (Góc trên phải = Bảng 1, Đáy trái = Bảng 2, Đáy phải = Bảng 3)
+      const splitEvenlyIntoCards = (list, count, sttStart, titleBase = '', palette = null) => {
+        const out = [];
+        let offset = 0;
+        for (let ci = 0; ci < count; ci++) {
+          const remaining = list.length - offset;
+          const cnt = remaining > 0 ? Math.ceil(remaining / (count - ci)) : 0;
+          out.push({
+            title: titleBase ? `${titleBase} (${ci + 1}/${count})` : '',
+            palette,
+            rows: list.slice(offset, offset + cnt),
+            sttStart: sttStart + offset,
+          });
+          offset += cnt;
+        }
+        return out;
+      };
+
       let tableCards = [];
       if (!rows.length) {
-        tableCards = [{ title: '', palette: null, rows: [], sttStart: 1 }];
+        tableCards = [
+          { title: '', palette: null, rows: [], sttStart: 1 },
+          { title: '', palette: null, rows: [], sttStart: 1 },
+          { title: '', palette: null, rows: [], sttStart: 1 },
+        ];
       } else if (compBuckets && compBuckets.length > 0) {
-        tableCards = compBuckets;
-      } else {
-        const splitCols = rows.length >= 12 ? 3 : 1;
-        let offset = 0;
-        for (let ci = 0; ci < splitCols; ci++) {
-          const remaining = rows.length - offset;
-          const cnt = Math.ceil(remaining / (splitCols - ci));
-          if (cnt > 0) {
-            tableCards.push({
-              title: '',
-              palette: null,
-              rows: rows.slice(offset, offset + cnt),
-              sttStart: offset + 1,
-            });
-            offset += cnt;
+        if (compBuckets.length === 1) {
+          const b = compBuckets[0];
+          tableCards = splitEvenlyIntoCards(b.rows, 3, b.sttStart, b.title, b.palette);
+        } else if (compBuckets.length === 2) {
+          // Tách nhóm nhiều môn hơn thành 2 phần để đủ 3 bảng cân đối trong lưới 2x2
+          const [b0, b1] = compBuckets;
+          if (b0.rows.length >= b1.rows.length) {
+            tableCards = [...splitEvenlyIntoCards(b0.rows, 2, b0.sttStart, b0.title, b0.palette), b1];
+          } else {
+            tableCards = [b0, ...splitEvenlyIntoCards(b1.rows, 2, b1.sttStart, b1.title, b1.palette)];
           }
+        } else {
+          tableCards = compBuckets;
         }
+      } else {
+        // Không chia nhóm: luôn tự động chia đều toàn bộ môn thành đúng 3 bảng
+        tableCards = splitEvenlyIntoCards(rows, 3, 1, '', null);
       }
 
       const PAD = 18;
