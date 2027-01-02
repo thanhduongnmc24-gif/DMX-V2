@@ -1204,7 +1204,7 @@ test("renderThiDuaReport follows caiDat.kieuHienThi (bangChiTiet / theGon / bang
   assert.match(rtNhom.svg, /Thừa thiếu/);
   assert.match(rtNhom.svg, /DK cuối ngày/);
   assert.match(rtNhom.svg, /Thừa thiếu lũy kế/);
-  assert.match(rtNhom.svg, />-25 tr</);
+  assert.match(rtNhom.svg, />-25</);
 
   // 3. Mode theGon (Thẻ tiến độ): Dự kiến card layout with THỪA/THIẾU & compact actual card layout
   const theDK = renderReportSvg("luyke_du_kien", makeDataset({ kieuHienThi: "theGon", soCotXuatAnh: 2 }));

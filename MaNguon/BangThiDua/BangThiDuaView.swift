@@ -1380,13 +1380,12 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
                 pill.backgroundColor = .clear
                 pill.adjustsFontSizeToFitWidth = true
                 pill.minimumScaleFactor = 0.72
-                let donVi = dong.loaiChiTieu == .soLuong ? "" : " tr"
                 if let ttLK = thuaThieuLuyKeSauRealtime(cho: dong) {
                     if ttLK >= -0.005 {
-                        pill.text = "+\(max(0, ttLK).chuoiSoVN)\(donVi)"
+                        pill.text = "+\(max(0, ttLK).chuoiSoVN)"
                         pill.textColor = UIColor(red: 0.082, green: 0.502, blue: 0.239, alpha: 1.0) // #15803D
                     } else {
-                        pill.text = "-\(abs(ttLK).chuoiSoVN)\(donVi)"
+                        pill.text = "-\(abs(ttLK).chuoiSoVN)"
                         pill.textColor = UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1.0) // #DC2626
                     }
                 } else {
@@ -2623,6 +2622,235 @@ final class BangThiDuaView: UIView, UICollectionViewDataSource, UICollectionView
         let tenDonViChan = thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? KhoDuLieu.dungChung.tenDonViHienThi()
             : thongTinDonVi.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // === KIỂU 3: THANH TIẾN ĐỘ NGANG (3 môn/hàng, đầu thanh là % thực hiện được, ghi rõ % Dự kiến) ===
+        if KhoDuLieu.dungChung.caiDat.kieuBoCucXuatAnh == "cot_tien_do" {
+            let chieuRongAnh: CGFloat = 1200
+            let le: CGFloat = 16
+            let rongND: CGFloat = chieuRongAnh - le * 2 // 1168
+            let groupHdrH: CGFloat = 42
+            let groupPad: CGFloat = 10
+            let groupGap: CGFloat = 10
+            let cardGap: CGFloat = 10
+            let cols = 3
+            let cardW: CGFloat = (rongND - groupPad * 2 - cardGap * CGFloat(cols - 1)) / CGFloat(cols) // 376
+            let cardH: CGFloat = 92
+            let laRT = (cheDoDoanhThu == .realtime)
+
+            let phanDau = taoPhanDauDashboardBaoCao(
+                rong: chieuRongAnh,
+                le: le,
+                ngay: ngay,
+                doanhThu: doanhThu,
+                danhSach: ds,
+                cheDoDoanhThu: cheDoDoanhThu,
+                xemDuKien: xemDuKien,
+                tenDonVi: tenDonViChan,
+                capNhatLuc: capNhatLuc
+            )
+
+            let groupsToDraw: [NhomHienThiThiDua] = cacNhom.isEmpty
+                ? [NhomHienThiThiDua(
+                    tieuDe: laRT ? "DANH SÁCH MÔN THI ĐUA – REALTIME" : "DANH SÁCH MÔN THI ĐUA – LŨY KẾ",
+                    maMau: .xanhDuong,
+                    danhSach: ds,
+                    sttBatDau: 1
+                )]
+                : cacNhom
+
+            let groupHeights: [CGFloat] = groupsToDraw.map { nhom in
+                if nhom.danhSach.isEmpty { return groupHdrH + 66 }
+                let rowCount = Int(ceil(Double(nhom.danhSach.count) / Double(cols)))
+                let bodyH = groupPad * 2 + CGFloat(rowCount) * cardH + CGFloat(max(0, rowCount - 1)) * cardGap
+                return groupHdrH + bodyH
+            }
+            let tongCaoNhom = groupHeights.reduce(0, +) + CGFloat(max(0, groupsToDraw.count - 1)) * groupGap
+            let chieuCaoAnh = phanDau.chieuCao + tongCaoNhom + 16
+
+            let khungBaoCao = UIView(frame: CGRect(x: 0, y: 0, width: chieuRongAnh, height: chieuCaoAnh))
+            khungBaoCao.backgroundColor = UIColor(red: 0.875, green: 0.906, blue: 0.949, alpha: 1.0) // #DFE7F2
+            khungBaoCao.overrideUserInterfaceStyle = .light
+            khungBaoCao.addSubview(phanDau.view)
+
+            var yCur = phanDau.chieuCao
+            for (gIdx, nhom) in groupsToDraw.enumerated() {
+                let boxH = groupHeights[gIdx]
+                let khungNhom = UIView(frame: CGRect(x: le, y: yCur, width: rongND, height: boxH))
+                khungNhom.backgroundColor = .white
+                khungNhom.layer.cornerRadius = 12
+                khungNhom.layer.borderWidth = 1.5
+                khungNhom.layer.borderColor = UIColor(red: 0.580, green: 0.639, blue: 0.722, alpha: 1.0).cgColor
+                khungNhom.clipsToBounds = true
+
+                let vHdr = taoHeaderNhomView(
+                    nhom: nhom,
+                    rong: rongND,
+                    chieuCao: groupHdrH,
+                    xemDuKien: dungDK,
+                    boGoc: 0,
+                    choXuatAnh: true
+                )
+                vHdr.frame = CGRect(x: 0, y: 0, width: rongND, height: groupHdrH)
+                khungNhom.addSubview(vHdr)
+
+                if nhom.danhSach.isEmpty {
+                    let lbTrong = UILabel(frame: CGRect(x: 0, y: groupHdrH, width: rongND, height: 66))
+                    lbTrong.text = "Chưa có môn thi đua nào trong nhóm này."
+                    lbTrong.font = .systemFont(ofSize: 14, weight: .semibold)
+                    lbTrong.textColor = UIColor(red: 0.392, green: 0.455, blue: 0.545, alpha: 1.0)
+                    lbTrong.textAlignment = .center
+                    khungNhom.addSubview(lbTrong)
+                } else {
+                    for (idx, dong) in nhom.danhSach.enumerated() {
+                        let colIdx = idx % cols
+                        let rowIdx = idx / cols
+                        let cx = groupPad + CGFloat(colIdx) * (cardW + cardGap)
+                        let cy = groupHdrH + groupPad + CGFloat(rowIdx) * (cardH + cardGap)
+                        let stt = nhom.sttBatDau + idx
+                        let pctHT = dong.phanTramHT
+                        let pctDK = dong.phanTramDuBao
+                        let isAchActual = dong.daDat || pctHT >= 99.995
+                        let isAchCard = dong.daHoanThanhDuBao || isAchActual
+                        let isMidActual = !isAchActual && pctHT >= 50
+                        let coSao = KhoDuLieu.dungChung.caiDat.coDanhDauSao(khoa: khoaTheoDoi(dong))
+
+                        let the = UIView(frame: CGRect(x: cx, y: cy, width: cardW, height: cardH))
+                        the.backgroundColor = isAchCard
+                            ? UIColor(red: 0.925, green: 0.992, blue: 0.953, alpha: 1.0) // #ECFDF3
+                            : .white
+                        the.layer.cornerRadius = 10
+                        the.layer.borderWidth = isAchCard ? 1.5 : 1.3
+                        the.layer.borderColor = (isAchCard
+                            ? UIColor(red: 0.525, green: 0.937, blue: 0.675, alpha: 1.0) // #86EFAC
+                            : UIColor(red: 0.796, green: 0.835, blue: 0.882, alpha: 1.0)).cgColor
+                        the.clipsToBounds = true
+
+                        let innerPad: CGFloat = 11
+                        // Hàng 1: STT + sao + tên môn | % Thực hiện được + dấu tích xanh
+                        let pctHTTxt = String(format: "%.1f%%", pctHT).replacingOccurrences(of: ".", with: ",")
+                        let lbPctHT = UILabel(frame: CGRect(x: cardW - innerPad - 92, y: 6, width: 92, height: 22))
+                        lbPctHT.text = isAchActual ? "✓ \(pctHTTxt)" : pctHTTxt
+                        lbPctHT.font = .monospacedDigitSystemFont(ofSize: 17.5, weight: .black)
+                        lbPctHT.textAlignment = .right
+                        lbPctHT.adjustsFontSizeToFitWidth = true
+                        lbPctHT.minimumScaleFactor = 0.78
+                        lbPctHT.textColor = isAchActual
+                            ? UIColor(red: 0.082, green: 0.502, blue: 0.239, alpha: 1.0)
+                            : isMidActual
+                                ? UIColor(red: 0.706, green: 0.325, blue: 0.035, alpha: 1.0)
+                                : UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1.0)
+                        the.addSubview(lbPctHT)
+
+                        let lbTen = UILabel(frame: CGRect(x: innerPad, y: 6, width: cardW - innerPad * 2 - 96, height: 22))
+                        if coSao {
+                            let attr = NSMutableAttributedString(
+                                string: "\(stt). ",
+                                attributes: [.font: UIFont.systemFont(ofSize: 15, weight: .heavy), .foregroundColor: UIColor(red: 0.059, green: 0.090, blue: 0.165, alpha: 1.0)]
+                            )
+                            attr.append(NSAttributedString(
+                                string: "★ ",
+                                attributes: [.font: UIFont.systemFont(ofSize: 15, weight: .heavy), .foregroundColor: UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1.0)]
+                            ))
+                            attr.append(NSAttributedString(
+                                string: dong.tenNganhHang,
+                                attributes: [.font: UIFont.systemFont(ofSize: 15, weight: .heavy), .foregroundColor: UIColor(red: 0.059, green: 0.090, blue: 0.165, alpha: 1.0)]
+                            ))
+                            lbTen.attributedText = attr
+                        } else {
+                            lbTen.text = "\(stt). \(dong.tenNganhHang)"
+                            lbTen.font = .systemFont(ofSize: 15, weight: .heavy)
+                            lbTen.textColor = UIColor(red: 0.059, green: 0.090, blue: 0.165, alpha: 1.0)
+                        }
+                        lbTen.lineBreakMode = .byTruncatingTail
+                        the.addSubview(lbTen)
+
+                        // Hàng 2: Thanh tiến độ ngang theo % thực hiện được
+                        let barW = cardW - innerPad * 2
+                        let barH: CGFloat = 12
+                        let track = UIView(frame: CGRect(x: innerPad, y: 31, width: barW, height: barH))
+                        track.backgroundColor = isAchActual
+                            ? UIColor(red: 0.820, green: 0.980, blue: 0.898, alpha: 1.0)
+                            : isMidActual
+                                ? UIColor(red: 0.996, green: 0.953, blue: 0.780, alpha: 1.0)
+                                : UIColor(red: 0.996, green: 0.886, blue: 0.886, alpha: 1.0)
+                        track.layer.cornerRadius = barH / 2.0
+                        track.clipsToBounds = true
+                        let fillPct = max(0.0, min(100.0, pctHT))
+                        if fillPct > 0.4 {
+                            let fw = max(10, barW * CGFloat(fillPct / 100.0))
+                            let fill = UIView(frame: CGRect(x: 0, y: 0, width: fw, height: barH))
+                            fill.backgroundColor = isAchActual
+                                ? UIColor(red: 0.086, green: 0.639, blue: 0.290, alpha: 1.0)
+                                : isMidActual
+                                    ? UIColor(red: 0.961, green: 0.620, blue: 0.043, alpha: 1.0)
+                                    : UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1.0)
+                            fill.layer.cornerRadius = barH / 2.0
+                            track.addSubview(fill)
+                        }
+                        the.addSubview(track)
+
+                        // Hàng 3: Thực hiện / Target | Thừa/thiếu
+                        let lbTH = UILabel(frame: CGRect(x: innerPad, y: 47, width: cardW - innerPad * 2 - 90, height: 20))
+                        lbTH.text = "Thực hiện: \(dong.thucHien.chuoiSoVN) / \(dong.target.chuoiSoVN)"
+                        lbTH.font = .monospacedDigitSystemFont(ofSize: 13.2, weight: .bold)
+                        lbTH.textColor = UIColor(red: 0.118, green: 0.161, blue: 0.231, alpha: 1.0)
+                        lbTH.adjustsFontSizeToFitWidth = true
+                        lbTH.minimumScaleFactor = 0.78
+                        the.addSubview(lbTH)
+
+                        let diff = dong.thucHien - dong.target
+                        let diffOk = diff >= -0.005
+                        let lbDiff = UILabel(frame: CGRect(x: cardW - innerPad - 88, y: 47, width: 88, height: 20))
+                        lbDiff.text = diffOk ? "+\(max(0, diff).chuoiSoVN)" : "-\(abs(diff).chuoiSoVN)"
+                        lbDiff.font = .monospacedDigitSystemFont(ofSize: 13.5, weight: .heavy)
+                        lbDiff.textAlignment = .right
+                        lbDiff.textColor = diffOk
+                            ? UIColor(red: 0.082, green: 0.502, blue: 0.239, alpha: 1.0)
+                            : UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1.0)
+                        lbDiff.adjustsFontSizeToFitWidth = true
+                        lbDiff.minimumScaleFactor = 0.75
+                        the.addSubview(lbDiff)
+
+                        // Hàng 4: Ghi rõ % Dự kiến | Lũy kế (Realtime, không gắn chữ tr)
+                        let dkColor: UIColor = pctDK >= 99.995
+                            ? UIColor(red: 0.082, green: 0.502, blue: 0.239, alpha: 1.0)
+                            : pctDK >= 50
+                                ? UIColor(red: 0.706, green: 0.325, blue: 0.035, alpha: 1.0)
+                                : UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1.0)
+                        let lbDK = UILabel(frame: CGRect(x: innerPad, y: 68, width: laRT ? (cardW - innerPad * 2 - 126) : (cardW - innerPad * 2), height: 20))
+                        lbDK.text = laRT
+                            ? "Dự kiến: \(Int(round(pctDK)))%\(dong.daHoanThanhDuBao ? " ✓" : "")"
+                            : "Dự kiến cuối tháng: \(Int(round(pctDK)))%\(dong.daHoanThanhDuBao ? " ✓" : "")"
+                        lbDK.font = .monospacedDigitSystemFont(ofSize: 13.2, weight: .heavy)
+                        lbDK.textColor = dkColor
+                        lbDK.adjustsFontSizeToFitWidth = true
+                        lbDK.minimumScaleFactor = 0.78
+                        the.addSubview(lbDK)
+
+                        if laRT, let ttLK = thuaThieuLuyKeSauRealtime(cho: dong) {
+                            let okLK = ttLK >= -0.005
+                            let lbLK = UILabel(frame: CGRect(x: cardW - innerPad - 124, y: 68, width: 124, height: 20))
+                            lbLK.text = okLK ? "Lũy kế: +\(max(0, ttLK).chuoiSoVN)" : "Lũy kế: -\(abs(ttLK).chuoiSoVN)"
+                            lbLK.font = .monospacedDigitSystemFont(ofSize: 12.8, weight: .heavy)
+                            lbLK.textAlignment = .right
+                            lbLK.textColor = okLK
+                                ? UIColor(red: 0.082, green: 0.502, blue: 0.239, alpha: 1.0)
+                                : UIColor(red: 0.863, green: 0.149, blue: 0.149, alpha: 1.0)
+                            lbLK.adjustsFontSizeToFitWidth = true
+                            lbLK.minimumScaleFactor = 0.72
+                            the.addSubview(lbLK)
+                        }
+
+                        khungNhom.addSubview(the)
+                    }
+                }
+
+                khungBaoCao.addSubview(khungNhom)
+                yCur += boxH + groupGap
+            }
+
+            return khungBaoCao.ketXuatAnhChuanSang(scale: 2.0)
+        }
 
         // === KIỂU 2: LƯỚI 2×2 (Trên-Trái: Doanh thu & NV | Trên-Phải: Bảng 1 | Dưới-Trái: Bảng 2 | Dưới-Phải: Bảng 3) ===
         if KhoDuLieu.dungChung.caiDat.kieuBoCucXuatAnh == "luoi_2x2" {

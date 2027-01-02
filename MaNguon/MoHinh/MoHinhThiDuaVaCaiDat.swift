@@ -787,7 +787,7 @@ struct CaiDatDMX: Codable {
         self.hienThiNangSuatNhanVien = hienThiNangSuatNhanVien
         self.kieuSapXepThiDua = kieuSapXepThiDua
         self.giaoDienHienThi = giaoDienHienThi
-        self.kieuBoCucXuatAnh = (kieuBoCucXuatAnh == "luoi_2x2") ? "luoi_2x2" : "doc"
+        self.kieuBoCucXuatAnh = (kieuBoCucXuatAnh == "luoi_2x2" || kieuBoCucXuatAnh == "cot_tien_do") ? kieuBoCucXuatAnh : "doc"
         self.danhSachEventNhanVien = danhSachEventNhanVien
         self.idEventNhanVienDangChon = idEventNhanVienDangChon
         self.danhSachDotThiDua = danhSachDotThiDua
@@ -883,7 +883,7 @@ struct CaiDatDMX: Codable {
             giaoDienHienThi = BangMauBCTD.giaoDienHienTai.rawValue
         }
         if let bc = try? c.decode(String.self, forKey: .kieuBoCucXuatAnh),
-           bc == "doc" || bc == "luoi_2x2" {
+           bc == "doc" || bc == "luoi_2x2" || bc == "cot_tien_do" {
             kieuBoCucXuatAnh = bc
         } else {
             kieuBoCucXuatAnh = "doc"

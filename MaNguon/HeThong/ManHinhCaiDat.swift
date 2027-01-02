@@ -15,7 +15,23 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
     private let nutTatBaoPhienBanMoi = UIButton(type: .system)
 
     private let congTacBaoSucKhoeTrongNhom = UISwitch()
-    private let chonKieuBoCucXuatAnh = UISegmentedControl(items: ["📄 Kiểu 1: Ảnh dọc", "🪟 Kiểu 2: Lưới 2×2"])
+    private let chonKieuBoCucXuatAnh = UISegmentedControl(items: ["📄 Ảnh dọc", "🪟 Lưới 2×2", "📊 Tiến độ"])
+
+    private static func chiSoKieuBoCuc(_ raw: String) -> Int {
+        switch raw {
+        case "luoi_2x2": return 1
+        case "cot_tien_do": return 2
+        default: return 0
+        }
+    }
+
+    private static func maKieuBoCuc(tu chiSo: Int) -> String {
+        switch chiSo {
+        case 1: return "luoi_2x2"
+        case 2: return "cot_tien_do"
+        default: return "doc"
+        }
+    }
 
     // Cấu hình 3 ô nhập Gemini Flash API Key (nhập 1 dùng 1, nhập 2 dùng 2, nhập 3 dùng 3)
     private let nhanTrangThaiGeminiKey = UILabel()
@@ -48,7 +64,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         capNhatHienThiSieuThi()
         danhSachCumTu = cd.danhSachCumTuLocBo
         congTacBaoSucKhoeTrongNhom.isOn = cd.choPhepBaoSucKhoeTrongNhom
-        chonKieuBoCucXuatAnh.selectedSegmentIndex = (cd.kieuBoCucXuatAnh == "luoi_2x2") ? 1 : 0
+        chonKieuBoCucXuatAnh.selectedSegmentIndex = Self.chiSoKieuBoCuc(cd.kieuBoCucXuatAnh)
         capNhatHienThiGeminiKey(tu: cd)
         napCauHinhKhoAnh()
         bangCumTu.reloadData()
@@ -81,7 +97,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         capNhatHienThiSieuThi()
         danhSachCumTu = cd.danhSachCumTuLocBo
         congTacBaoSucKhoeTrongNhom.isOn = cd.choPhepBaoSucKhoeTrongNhom
-        chonKieuBoCucXuatAnh.selectedSegmentIndex = (cd.kieuBoCucXuatAnh == "luoi_2x2") ? 1 : 0
+        chonKieuBoCucXuatAnh.selectedSegmentIndex = Self.chiSoKieuBoCuc(cd.kieuBoCucXuatAnh)
 
         taoGiaoDien()
         capNhatHienThiGeminiKey(tu: cd)
@@ -276,7 +292,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         moi.geminiApiKey3 = keyNhap3
         moi.dungGeminiQuetAnh = true
         moi.giaoDienHienThi = BangMauBCTD.giaoDienHienTai.rawValue
-        moi.kieuBoCucXuatAnh = (chonKieuBoCucXuatAnh.selectedSegmentIndex == 1) ? "luoi_2x2" : "doc"
+        moi.kieuBoCucXuatAnh = Self.maKieuBoCuc(tu: chonKieuBoCucXuatAnh.selectedSegmentIndex)
         KhoDuLieu.dungChung.luuCaiDat(moi)
     }
 
@@ -621,7 +637,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         chonKieuBoCucXuatAnh.heightAnchor.constraint(equalToConstant: 36).isActive = true
 
         let nhanMoTaKieuXuatAnh = UILabel()
-        nhanMoTaKieuXuatAnh.text = "Đồng bộ cả App iOS, Web 275 & Bot VPS. Kiểu 1: Ảnh dọc 1 cột truyền thống. Kiểu 2: Lưới 2×2 (góc trên trái là Doanh thu & NV, 3 góc còn lại là 3 bảng môn thi đua)."
+        nhanMoTaKieuXuatAnh.text = "Đồng bộ cả App iOS, Web 275 & Bot VPS. Kiểu 1: Ảnh dọc 1 cột. Kiểu 2: Lưới 2×2 (3 bảng môn). Kiểu 3: Thẻ 3 môn/hàng có thanh tiến độ ngang."
         nhanMoTaKieuXuatAnh.font = .systemFont(ofSize: 12, weight: .regular)
         nhanMoTaKieuXuatAnh.textColor = BangMauBCTD.chuMo
         nhanMoTaKieuXuatAnh.numberOfLines = 0

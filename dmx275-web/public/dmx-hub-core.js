@@ -2979,7 +2979,7 @@
             const lkVal = r.lkThuaThieuSauRT;
             if (lkVal !== null && lkVal !== undefined && Number.isFinite(Number(lkVal))) {
               const vLK = Number(lkVal);
-              const unitTxt = r.laSoLuong ? '' : ' tr';
+              const unitTxt = '';
               const lkStr = vLK >= -0.005 ? `+${fmtNum(Math.max(0, vLK))}${unitTxt}` : `-${fmtNum(Math.abs(vLK))}${unitTxt}`;
               ctx.fillStyle = vLK >= -0.005 ? '#15803D' : '#DC2626';
               ctx.font = '800 13px system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -3255,7 +3255,7 @@
 
             if (isRT) {
               const colMid = colX[6] + colW[6] / 2;
-              const unitTxt = r.laSoLuong ? '' : ' tr';
+              const unitTxt = '';
               if (r.lkThuaThieuSauRT !== null && r.lkThuaThieuSauRT !== undefined) {
                 const vLK = r.lkThuaThieuSauRT;
                 const lkOk = vLK >= -0.005;
@@ -3620,7 +3620,7 @@
             // Cột 6 (chỉ có ở Realtime): Thừa thiếu lũy kế (không nền pill — số dương xanh lá, số âm đỏ)
             if (isRT) {
               const colMid = colX[6] + colW[6] / 2;
-              const unitTxt = r.laSoLuong ? '' : ' tr';
+              const unitTxt = '';
               if (r.lkThuaThieuSauRT !== null && r.lkThuaThieuSauRT !== undefined) {
                 const vLK = r.lkThuaThieuSauRT;
                 const lkOk = vLK >= -0.005;
