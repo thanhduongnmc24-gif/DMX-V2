@@ -2955,7 +2955,7 @@
             const lkVal = r.lkThuaThieuSauRT;
             if (lkVal !== null && lkVal !== undefined && Number.isFinite(Number(lkVal))) {
               const vLK = Number(lkVal);
-              const unitTxt = r.isQty ? '' : ' tr';
+              const unitTxt = r.laSoLuong ? '' : ' tr';
               const lkStr = vLK >= -0.005 ? `+${fmtNum(Math.max(0, vLK))}${unitTxt}` : `-${fmtNum(Math.abs(vLK))}${unitTxt}`;
               ctx.fillStyle = vLK >= -0.005 ? '#15803D' : '#DC2626';
               ctx.font = '800 12.8px system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -2978,10 +2978,12 @@
           ctx.font = '900 20px system-ui, -apple-system, "Segoe UI", sans-serif';
           ctx.fillText(`${pctRounded}%`, rightX, cy + 58);
 
-          const diffOk = r.chenhLech >= -0.005;
+          const diff = Number(r.thucHien || 0) - Number(r.target || 0);
+          const diffOk = diff >= -0.005;
+          const diffTxt = diffOk ? `+${fmtNum(Math.max(0, diff))}` : `-${fmtNum(Math.abs(diff))}`;
           ctx.fillStyle = diffOk ? '#15803D' : '#DC2626';
           ctx.font = '800 14.8px system-ui, -apple-system, "Segoe UI", sans-serif';
-          ctx.fillText(fmtSignedDiff(r.chenhLech), rightX, cy + 82);
+          ctx.fillText(diffTxt, rightX, cy + 82);
           ctx.textAlign = 'left';
         };
 
@@ -3041,11 +3043,7 @@
           y += gb.totalH + GROUP_GAP;
         }
 
-        const dataUrl = canvas.toDataURL('image/png');
-        return {
-          dataUrl,
-          filename: `ThiDua_${isRT ? 'Realtime' : 'LuyKe'}_CotTienDo_${ngay || 'today'}.png`,
-        };
+        return new Promise((resolve) => canvas.toBlob(resolve, 'image/png', 0.96));
       }
 
       const isDocLayout = savedLayout === 'doc';
