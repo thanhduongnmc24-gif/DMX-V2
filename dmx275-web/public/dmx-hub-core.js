@@ -2706,6 +2706,7 @@
           byGid.get(gid).push(r);
         }
         compBuckets = [];
+        let sttCursor = 1;
         for (const g of td.groupsDef) {
           const list = byGid.get(g.id);
           if (list && list.length) {
@@ -2713,7 +2714,9 @@
               title: String(g.ten || g.id).toUpperCase(),
               palette: getExportGroupPalette(g.maMau),
               rows: list,
+              sttStart: sttCursor,
             });
+            sttCursor += list.length;
             byGid.delete(g.id);
           }
         }
@@ -2723,81 +2726,117 @@
             title: 'CÁC MÔN KHÁC',
             palette: getExportGroupPalette('xam'),
             rows: rest,
+            sttStart: sttCursor,
           });
         }
       }
 
-      const W = 1100;
-      const PAD = 18;
-      const CW = W - PAD * 2; // 1064
-      // Lũy kế: 6 cột (bỏ Cần bán) | Realtime: 7 cột (cột cuối là Thừa thiếu lũy kế)
-      const colW = isRT ? [46, 286, 168, 126, 122, 138, 178] : [48, 366, 206, 152, 138, 154];
-      const colX = [];
-      let cxPos = PAD;
-      for (const cw of colW) {
-        colX.push(cxPos);
-        cxPos += cw;
+      // Sắp xếp các nhóm / bảng môn thi đua nằm ngang cạnh nhau (tối đa 3 cột) — giữ nguyên màu sắc & cấu trúc cột
+      let tableCards = [];
+      if (!rows.length) {
+        tableCards = [{ title: '', palette: null, rows: [], sttStart: 1 }];
+      } else if (compBuckets && compBuckets.length > 0) {
+        tableCards = compBuckets;
+      } else {
+        const splitCols = rows.length >= 18 ? 3 : rows.length >= 10 ? 2 : 1;
+        let offset = 0;
+        for (let ci = 0; ci < splitCols; ci++) {
+          const remaining = rows.length - offset;
+          const cnt = Math.ceil(remaining / (splitCols - ci));
+          if (cnt > 0) {
+            tableCards.push({
+              title: '',
+              palette: null,
+              rows: rows.slice(offset, offset + cnt),
+              sttStart: offset + 1,
+            });
+            offset += cnt;
+          }
+        }
       }
 
-      // Đo chiều cao động từng dòng để tên môn xuống dòng trọn vẹn (không cắt chữ)
+      const numCols = Math.min(3, Math.max(1, tableCards.length));
+      const isCompact = numCols >= 2;
+      const PAD = 18;
+      const CARD_GAP = 14;
+      const colW =
+        numCols === 3
+          ? (isRT ? [34, 152, 114, 82, 68, 72, 102] : [36, 178, 128, 92, 76, 86])
+          : numCols === 2
+          ? (isRT ? [38, 180, 126, 94, 80, 84, 116] : [40, 210, 146, 106, 88, 98])
+          : (isRT ? [46, 286, 168, 126, 122, 138, 178] : [48, 366, 206, 152, 138, 154]);
+      const cardW = colW.reduce((a, b) => a + b, 0);
+      const W = PAD * 2 + cardW * numCols + CARD_GAP * (numCols - 1);
+
+      const nameFontSize = numCols === 3 ? 14.5 : numCols === 2 ? 16 : 18.5;
+      const numFontSize = numCols === 3 ? 14 : numCols === 2 ? 15.5 : 18.5;
+      const pctFontSize = numCols === 3 ? 14.5 : numCols === 2 ? 16 : 19;
+      const headFontSize = numCols === 3 ? 13 : numCols === 2 ? 14.5 : 18;
+      const lineStep = numCols === 3 ? 19 : numCols === 2 ? 21 : 24;
+      const minRowH = numCols === 3 ? 46 : numCols === 2 ? 50 : 56;
+      const tblHeadH = numCols === 3 ? 40 : numCols === 2 ? 44 : 54;
+      const groupH = numCols === 3 ? 42 : numCols === 2 ? 44 : 46;
+
+      // Đo chiều cao động từng dòng trong mỗi card
       const measureCanvas = document.createElement('canvas');
       const mCtx = measureCanvas.getContext('2d');
-      mCtx.font = '800 18.5px system-ui, -apple-system, "Segoe UI", sans-serif';
+      mCtx.font = `800 ${nameFontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
       const measureItem = (r) => {
-        const maxW = colW[1] - (r.isStarred ? 40 : 20);
-        const lines = wrapCanvasLines(mCtx, r.tenNganhHang, maxW, 3);
-        const h = Math.max(56, lines.length * 24 + 20);
+        const padLeft = r.isStarred ? (isCompact ? 26 : 40) : (isCompact ? 14 : 20);
+        const lines = wrapCanvasLines(mCtx, r.tenNganhHang, Math.max(60, colW[1] - padLeft), 3);
+        const h = Math.max(minRowH, lines.length * lineStep + 16);
         return { lines, h };
       };
 
-      const renderList = [];
-      let bodyRowsH = 0;
-      const tblHeadH = 54;
-      const groupH = 46;
-      if (!rows.length) {
-        bodyRowsH = 58;
-      } else if (compBuckets) {
-        let stt = 0;
-        for (const b of compBuckets) {
-          renderList.push({ kind: 'group', bucket: b, h: groupH });
-          bodyRowsH += groupH;
-          for (const r of b.rows) {
-            stt += 1;
-            const m = measureItem(r);
-            renderList.push({ kind: 'row', stt, item: r, palette: b.palette, ...m });
-            bodyRowsH += m.h;
-          }
-        }
-      } else {
-        rows.forEach((r, idx) => {
-          const m = measureItem(r);
-          renderList.push({ kind: 'row', stt: idx + 1, item: r, palette: getExportGroupPalette('xam'), ...m });
-          bodyRowsH += m.h;
-        });
+      const preparedCards = tableCards.map((card) => {
+        const hasGrp = Boolean(card.title && card.palette);
+        const measuredRows = card.rows.map((r, idx) => ({
+          stt: card.sttStart + idx,
+          item: r,
+          ...measureItem(r),
+        }));
+        const rowsH = measuredRows.length ? measuredRows.reduce((s, m) => s + m.h, 0) : 58;
+        const totalH = (hasGrp ? groupH : 0) + tblHeadH + rowsH;
+        return { ...card, hasGrp, measuredRows, totalH };
+      });
+
+      // Gom thành từng hàng ngang (mỗi hàng tối đa numCols card)
+      const cardBands = [];
+      for (let i = 0; i < preparedCards.length; i += numCols) {
+        const slice = preparedCards.slice(i, i + numCols);
+        const bandH = Math.max(...slice.map((c) => c.totalH));
+        cardBands.push({ cards: slice, bandH });
       }
+      const totalTablesH =
+        cardBands.reduce((s, b) => s + b.bandH, 0) + Math.max(0, cardBands.length - 1) * CARD_GAP;
 
       const empRows = buildCompetitionEmpRowsForCanvas(duLieu, caiDat, isRT);
       const metricOf = (r) => (dungDK ? Number(r.phanTramDuBao || 0) : Number(r.phanTramHT || 0));
       const canDichCount = rows.filter((r) => { const p = metricOf(r); return p >= 85 && p < 99.995; }).slice(0, 3).length;
       const nguyCoCount = rows.filter((r) => metricOf(r) < 50).slice(0, 3).length;
       const topH = measureDmxDashboardTopCanvas({ empCount: empRows.length, canDichCount, nguyCoCount });
-      const tableH = tblHeadH + bodyRowsH;
-      const H = topH + tableH + 18;
+      const H = topH + totalTablesH + 18;
 
+      // Scale 2x cho ảnh rộng (tránh vượt giới hạn 4096px trên iOS Safari) và 3x cho ảnh 1 cột
+      const scale = W > 1400 ? 2 : 3;
       const canvas = document.createElement('canvas');
-      canvas.width = W * 3;
-      canvas.height = H * 3;
+      canvas.width = Math.round(W * scale);
+      canvas.height = Math.round(H * scale);
       const ctx = canvas.getContext('2d');
-      ctx.scale(3, 3);
+      ctx.scale(scale, scale);
 
       ctx.fillStyle = '#F8FAFC';
       ctx.fillRect(0, 0, W, H);
 
       const logoImg = await loadDmxLogoImage();
-      const isEvent = Array.isArray(caiDat?.danhSachEvent) && caiDat.danhSachEvent.some((ev) => ngay && ev?.ngayBatDau && ev?.ngayKetThuc && ngay >= String(ev.ngayBatDau).slice(0, 10) && ngay <= String(ev.ngayKetThuc).slice(0, 10));
+      const isEvent =
+        Array.isArray(caiDat?.danhSachEvent) &&
+        caiDat.danhSachEvent.some(
+          (ev) => ngay && ev?.ngayBatDau && ev?.ngayKetThuc && ngay >= String(ev.ngayBatDau).slice(0, 10) && ngay <= String(ev.ngayKetThuc).slice(0, 10)
+        );
 
-      // 1-2. Phần đầu Dashboard ĐMX mới (Header + 3 thẻ KPI + 4 thẻ phụ + Quỹ giờ + 3 cột NV + Kết quả thi đua theo môn)
-      let y = drawDmxDashboardTopCanvas(ctx, {
+      // 1-2. Phần đầu Dashboard ĐMX (Header + 3 thẻ KPI + 4 thẻ phụ + Quỹ giờ + 3 cột NV + Kết quả thi đua theo môn)
+      let bandY = drawDmxDashboardTopCanvas(ctx, {
         W,
         PAD,
         storeName: storeName || storeUpper,
@@ -2812,180 +2851,245 @@
         logoImg,
       });
 
-      // 3. Bảng 6 cột (Lũy kế) / 7 cột (Realtime) chuẩn mẫu ĐMX mới
-      ctx.save();
-      roundRect(ctx, PAD, y, CW, tableH, 10);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fill();
-      ctx.clip();
+      // 3. Vẽ các bảng môn thi đua xếp hàng ngang (giữ nguyên màu sắc & cấu trúc cột)
+      const headTitles = isRT
+        ? (isCompact
+            ? ['STT', 'Môn thi đua', 'TH / Target', 'Thừa thiếu', 'HT', 'DK', 'TT LK']
+            : ['STT', 'Môn thi đua', 'Thực hiện / Target', 'Thừa thiếu', 'Hoàn thành', 'DK cuối ngày', 'Thừa thiếu lũy kế'])
+        : (isCompact
+            ? ['STT', 'Môn thi đua', 'TH / Target', 'Thừa thiếu', 'HT', 'DK']
+            : ['STT', 'Môn thi đua', 'Thực hiện / Target', 'Thừa thiếu', 'Hoàn thành', 'DK cuối tháng']);
 
-      // Header xanh navy đậm + vạch ngăn cột mảnh (cỡ chữ lớn 18px)
-      ctx.fillStyle = '#0D3B7A';
-      ctx.fillRect(PAD, y, CW, tblHeadH);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 18px system-ui, -apple-system, "Segoe UI", sans-serif';
-      const headLabels = isRT
-        ? [
-            { txt: 'STT', align: 'center', x: colX[0] + colW[0] / 2 },
-            { txt: 'Môn thi đua', align: 'left', x: colX[1] + 10 },
-            { txt: 'Thực hiện / Target', align: 'center', x: colX[2] + colW[2] / 2 },
-            { txt: 'Thừa thiếu', align: 'center', x: colX[3] + colW[3] / 2 },
-            { txt: 'Hoàn thành', align: 'center', x: colX[4] + colW[4] / 2 },
-            { txt: 'DK cuối ngày', align: 'center', x: colX[5] + colW[5] / 2 },
-            { txt: 'Thừa thiếu lũy kế', align: 'center', x: colX[6] + colW[6] / 2 },
-          ]
-        : [
-            { txt: 'STT', align: 'center', x: colX[0] + colW[0] / 2 },
-            { txt: 'Môn thi đua', align: 'left', x: colX[1] + 12 },
-            { txt: 'Thực hiện / Target', align: 'center', x: colX[2] + colW[2] / 2 },
-            { txt: 'Thừa thiếu', align: 'center', x: colX[3] + colW[3] / 2 },
-            { txt: 'Hoàn thành', align: 'center', x: colX[4] + colW[4] / 2 },
-            { txt: 'DK cuối tháng', align: 'center', x: colX[5] + colW[5] / 2 },
-          ];
-      headLabels.forEach((hl, idx) => {
-        ctx.textAlign = hl.align;
-        ctx.fillText(hl.txt, hl.x, y + 30);
-        if (idx < headLabels.length - 1) {
-          ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(colX[idx] + colW[idx], y + 4);
-          ctx.lineTo(colX[idx] + colW[idx], y + tblHeadH - 4);
-          ctx.stroke();
-        }
-      });
-      ctx.textAlign = 'left';
+      for (const band of cardBands) {
+        band.cards.forEach((card, ci) => {
+          const cardX = PAD + ci * (cardW + CARD_GAP);
+          const cardH = card.totalH;
 
-      let ry = y + tblHeadH;
-      if (!rows.length) {
-        ctx.fillStyle = '#64748B';
-        ctx.font = '600 15px system-ui, -apple-system, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('Chưa có môn thi đua nào trong danh sách.', W / 2, ry + 35);
-        ctx.textAlign = 'left';
-      } else {
-        for (const entry of renderList) {
-          if (entry.kind === 'group') {
-            const b = entry.bucket;
-            const datCnt = b.rows.filter((x) => x.daDatDuBao || x.daDat).length;
-            ctx.fillStyle = b.palette.header;
-            ctx.fillRect(PAD, ry, CW, entry.h);
-            ctx.fillStyle = b.palette.headerText || '#FFFFFF';
-            ctx.font = '800 18px system-ui, -apple-system, "Segoe UI", sans-serif';
-            ctx.fillText(`${b.title} (${b.rows.length} môn)`, PAD + 14, ry + 30);
-            ctx.textAlign = 'right';
-            ctx.fillText(`ĐK đạt: ${datCnt}/${b.rows.length} môn`, PAD + CW - 14, ry + 30);
-            ctx.textAlign = 'left';
-            ry += entry.h;
-            continue;
+          const colX = [];
+          let cxPos = cardX;
+          for (const cw of colW) {
+            colX.push(cxPos);
+            cxPos += cw;
           }
 
-          const { stt, item: r, lines, h } = entry;
-          const isAchieved = r.daDatDuBao || r.daDat;
-          ctx.fillStyle = isAchieved ? '#EDFBF2' : (stt % 2 === 1 ? '#FFFFFF' : '#F8FAFC');
-          ctx.fillRect(PAD, ry, CW, h);
+          ctx.save();
+          roundRect(ctx, cardX, bandY, cardW, cardH, 10);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fill();
+          ctx.clip();
 
-          // Cột 0: STT
-          ctx.fillStyle = '#334155';
-          ctx.font = '700 18px system-ui, -apple-system, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText(String(stt), colX[0] + colW[0] / 2, ry + h / 2 + 6.5);
-          ctx.textAlign = 'left';
+          let ry = bandY;
 
-          // Cột 1: Tên môn thi đua (multi-line + sao đỏ nếu đánh dấu sao)
-          const lineStep = 24;
-          const startY = ry + (h - (lines.length - 1) * lineStep) / 2 + 6.5;
-          ctx.fillStyle = r.isStarred ? '#DC2626' : '#0F172A';
-          ctx.font = '800 18.5px system-ui, -apple-system, "Segoe UI", sans-serif';
-          lines.forEach((ln, li) => {
-            const txt = r.isStarred && li === 0 ? `★ ${ln}` : ln;
-            ctx.fillText(txt, colX[1] + 12, startY + li * lineStep);
-          });
-
-          // Cột 2: Thực hiện / Target
-          ctx.textAlign = 'center';
-          ctx.fillStyle = r.thucHien < 0 ? '#DC2626' : '#0F172A';
-          ctx.font = '800 18.5px system-ui, -apple-system, "Segoe UI", sans-serif';
-          ctx.fillText(`${fmtNum(r.thucHien)} / ${fmtNum(r.target)}`, colX[2] + colW[2] / 2, ry + h / 2 + 6.5);
-
-          // Cột 3: Thừa thiếu
-          const diff = r.thucHien - r.target;
-          const diffOk = diff >= -0.005;
-          ctx.fillStyle = diffOk ? '#15803D' : '#DC2626';
-          ctx.font = '800 18.5px system-ui, -apple-system, "Segoe UI", sans-serif';
-          ctx.fillText(diffOk ? `+${fmtNum(Math.max(0, diff))}` : `-${fmtNum(Math.abs(diff))}`, colX[3] + colW[3] / 2, ry + h / 2 + 6.5);
-
-          // Cột 4: Hoàn thành (%)
-          const htClr = r.phanTramHT >= 100 ? '#15803D' : r.phanTramHT >= 85 ? '#B45309' : '#DC2626';
-          ctx.fillStyle = htClr;
-          ctx.font = '800 19px system-ui, -apple-system, "Segoe UI", sans-serif';
-          ctx.fillText(fmtPct(r.phanTramHT), colX[4] + colW[4] / 2, ry + h / 2 + 6.5);
-
-          // Cột 5: DK cuối ngày / DK cuối tháng
-          const dkOk = r.daDatDuBao;
-          const dkClr = r.phanTramDuBao >= 100 ? '#15803D' : r.phanTramDuBao >= 85 ? '#B45309' : '#DC2626';
-          ctx.fillStyle = dkClr;
-          ctx.font = '800 19px system-ui, -apple-system, "Segoe UI", sans-serif';
-          ctx.fillText(`${Math.round(r.phanTramDuBao)}%${dkOk ? ' ✓' : ''}`, colX[5] + colW[5] / 2, ry + h / 2 + 6.5);
-
-          // Cột 6 (chỉ có ở Realtime): Thừa thiếu lũy kế
-          if (isRT) {
-            const pillW = colW[6] - 16;
-            const pillH = 34;
-            const pillX = colX[6] + 8;
-            const pillY = ry + (h - pillH) / 2;
-            const unitTxt = r.laSoLuong ? '' : ' tr';
-            if (r.lkThuaThieuSauRT !== null && r.lkThuaThieuSauRT !== undefined) {
-              const vLK = r.lkThuaThieuSauRT;
-              roundRect(ctx, pillX, pillY, pillW, pillH, 17);
-              if (vLK >= -0.005) {
-                ctx.fillStyle = '#DBFAE6';
-                ctx.fill();
-                ctx.fillStyle = '#15803D';
-                ctx.font = '800 17.5px system-ui, -apple-system, "Segoe UI", sans-serif';
-                ctx.fillText(`+${fmtNum(Math.max(0, vLK))}${unitTxt}`, pillX + pillW / 2, pillY + 23);
-              } else {
-                ctx.fillStyle = '#0D3B7A';
-                ctx.fill();
-                ctx.fillStyle = '#FFD43B';
-                ctx.font = '800 17.5px system-ui, -apple-system, "Segoe UI", sans-serif';
-                ctx.fillText(`-${fmtNum(Math.abs(vLK))}${unitTxt}`, pillX + pillW / 2, pillY + 23);
-              }
-            } else {
-              ctx.fillStyle = '#64748B';
-              ctx.font = '700 18px system-ui, -apple-system, sans-serif';
-              ctx.fillText('—', pillX + pillW / 2, ry + h / 2 + 6.5);
+          // Tiêu đề nhóm màu (nếu có chia nhóm)
+          if (card.hasGrp) {
+            const datCnt = card.rows.filter((x) => (dungDK ? x.daDatDuBao : x.daDat)).length;
+            const leftTxt = `${card.title} (${card.rows.length} môn)`;
+            const rightTxt = `${dungDK ? 'ĐK đạt' : 'Đạt'}: ${datCnt}/${card.rows.length} môn`;
+            ctx.fillStyle = card.palette.header;
+            ctx.fillRect(cardX, ry, cardW, groupH);
+            ctx.fillStyle = card.palette.headerText || '#FFFFFF';
+            const grpFont = numCols === 3 ? 14.5 : numCols === 2 ? 16 : 18;
+            ctx.font = `800 ${grpFont}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+            const rightW = ctx.measureText(rightTxt).width + 18;
+            const maxLeftW = Math.max(100, cardW - rightW - 22);
+            let drawLeft = leftTxt;
+            while (drawLeft.length > 6 && ctx.measureText(drawLeft).width > maxLeftW) {
+              drawLeft = `${drawLeft.slice(0, -2)}…`;
             }
+            ctx.textAlign = 'left';
+            ctx.fillText(drawLeft, cardX + 12, ry + Math.round(groupH * 0.66));
+            ctx.textAlign = 'right';
+            ctx.fillText(rightTxt, cardX + cardW - 12, ry + Math.round(groupH * 0.66));
+            ctx.textAlign = 'left';
+            ry += groupH;
           }
 
+          // Header cột trung tính #E2E8F0 (không trùng màu nhóm hàng)
+          ctx.fillStyle = '#E2E8F0';
+          ctx.fillRect(cardX, ry, cardW, tblHeadH);
+          ctx.fillStyle = '#0F172A';
+          headTitles.forEach((txt, idx) => {
+            const align = idx === 1 ? 'left' : 'center';
+            const tx = idx === 1 ? colX[1] + (isCompact ? 8 : 12) : colX[idx] + colW[idx] / 2;
+            if (align === 'left') {
+              ctx.textAlign = 'left';
+              ctx.font = `800 ${headFontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+              ctx.fillText(txt, tx, ry + Math.round(tblHeadH * 0.63));
+            } else {
+              fitTextCentered(ctx, txt, tx, ry + Math.round(tblHeadH * 0.63), colW[idx] - 6, headFontSize, '800', 10.5);
+            }
+            if (idx < headTitles.length - 1) {
+              ctx.strokeStyle = 'rgba(148,163,184,0.55)';
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(colX[idx] + colW[idx], ry + 4);
+              ctx.lineTo(colX[idx] + colW[idx], ry + tblHeadH - 4);
+              ctx.stroke();
+            }
+          });
+          ctx.fillStyle = '#94A3B8';
+          ctx.fillRect(cardX, ry + tblHeadH - 1.2, cardW, 1.2);
           ctx.textAlign = 'left';
-          // Vạch ngăn cột dọc mảnh + đường kẻ ngang
-          ctx.strokeStyle = '#CBD5E1';
-          ctx.lineWidth = 0.9;
-          for (let ci = 0; ci < colW.length - 1; ci++) {
-            const vx = colX[ci] + colW[ci];
-            ctx.beginPath();
-            ctx.moveTo(vx, ry);
-            ctx.lineTo(vx, ry + h);
-            ctx.stroke();
+          ry += tblHeadH;
+
+          // Các dòng môn thi đua
+          if (!card.measuredRows.length) {
+            ctx.fillStyle = '#64748B';
+            ctx.font = '600 14.5px system-ui, -apple-system, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('Chưa có môn thi đua nào trong danh sách.', cardX + cardW / 2, ry + 35);
+            ctx.textAlign = 'left';
+          } else {
+            card.measuredRows.forEach((entry, rIdx) => {
+              const { stt, item: r, lines, h } = entry;
+              const isAchieved = r.daDatDuBao || r.daDat;
+              ctx.fillStyle = isAchieved ? '#EDFBF2' : (rIdx % 2 === 0 ? '#FFFFFF' : '#F8FAFC');
+              ctx.fillRect(cardX, ry, cardW, h);
+
+              const midY = ry + h / 2 + Math.round(numFontSize * 0.34);
+
+              // Cột 0: STT
+              ctx.fillStyle = '#334155';
+              ctx.font = `700 ${numFontSize}px system-ui, -apple-system, sans-serif`;
+              ctx.textAlign = 'center';
+              ctx.fillText(String(stt), colX[0] + colW[0] / 2, midY);
+              ctx.textAlign = 'left';
+
+              // Cột 1: Tên môn thi đua
+              const startY = ry + (h - (lines.length - 1) * lineStep) / 2 + Math.round(nameFontSize * 0.34);
+              ctx.fillStyle = r.isStarred ? '#DC2626' : '#0F172A';
+              ctx.font = `800 ${nameFontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+              lines.forEach((ln, li) => {
+                const txt = r.isStarred && li === 0 ? `★ ${ln}` : ln;
+                ctx.fillText(txt, colX[1] + (isCompact ? 7 : 12), startY + li * lineStep);
+              });
+
+              // Cột 2: Thực hiện / Target
+              ctx.fillStyle = r.thucHien < 0 ? '#DC2626' : '#0F172A';
+              fitTextCentered(
+                ctx,
+                `${fmtNum(r.thucHien)} / ${fmtNum(r.target)}`,
+                colX[2] + colW[2] / 2,
+                midY,
+                colW[2] - 8,
+                numFontSize,
+                '800',
+                10.5
+              );
+
+              // Cột 3: Thừa thiếu
+              const diff = r.thucHien - r.target;
+              const diffOk = diff >= -0.005;
+              ctx.fillStyle = diffOk ? '#15803D' : '#DC2626';
+              fitTextCentered(
+                ctx,
+                diffOk ? `+${fmtNum(Math.max(0, diff))}` : `-${fmtNum(Math.abs(diff))}`,
+                colX[3] + colW[3] / 2,
+                midY,
+                colW[3] - 8,
+                numFontSize,
+                '800',
+                10.5
+              );
+
+              // Cột 4: Hoàn thành (%)
+              const htClr = r.phanTramHT >= 100 ? '#15803D' : r.phanTramHT >= 85 ? '#B45309' : '#DC2626';
+              ctx.fillStyle = htClr;
+              fitTextCentered(ctx, fmtPct(r.phanTramHT), colX[4] + colW[4] / 2, midY, colW[4] - 6, pctFontSize, '800', 11);
+
+              // Cột 5: DK cuối ngày / DK cuối tháng
+              const dkOk = r.daDatDuBao;
+              const dkClr = r.phanTramDuBao >= 100 ? '#15803D' : r.phanTramDuBao >= 85 ? '#B45309' : '#DC2626';
+              ctx.fillStyle = dkClr;
+              fitTextCentered(
+                ctx,
+                `${Math.round(r.phanTramDuBao)}%${dkOk ? ' ✓' : ''}`,
+                colX[5] + colW[5] / 2,
+                midY,
+                colW[5] - 6,
+                pctFontSize,
+                '800',
+                11
+              );
+
+              // Cột 6 (chỉ có ở Realtime): Thừa thiếu lũy kế
+              if (isRT) {
+                const pillW = colW[6] - 10;
+                const pillH = isCompact ? 28 : 34;
+                const pillX = colX[6] + 5;
+                const pillY = ry + (h - pillH) / 2;
+                const unitTxt = r.laSoLuong ? '' : ' tr';
+                if (r.lkThuaThieuSauRT !== null && r.lkThuaThieuSauRT !== undefined) {
+                  const vLK = r.lkThuaThieuSauRT;
+                  roundRect(ctx, pillX, pillY, pillW, pillH, pillH / 2);
+                  if (vLK >= -0.005) {
+                    ctx.fillStyle = '#DBFAE6';
+                    ctx.fill();
+                    ctx.fillStyle = '#15803D';
+                    fitTextCentered(
+                      ctx,
+                      `+${fmtNum(Math.max(0, vLK))}${unitTxt}`,
+                      pillX + pillW / 2,
+                      pillY + Math.round(pillH * 0.67),
+                      pillW - 8,
+                      isCompact ? 13 : 17.5,
+                      '800',
+                      10
+                    );
+                  } else {
+                    ctx.fillStyle = '#0D3B7A';
+                    ctx.fill();
+                    ctx.fillStyle = '#FFD43B';
+                    fitTextCentered(
+                      ctx,
+                      `-${fmtNum(Math.abs(vLK))}${unitTxt}`,
+                      pillX + pillW / 2,
+                      pillY + Math.round(pillH * 0.67),
+                      pillW - 8,
+                      isCompact ? 13 : 17.5,
+                      '800',
+                      10
+                    );
+                  }
+                } else {
+                  ctx.fillStyle = '#64748B';
+                  ctx.font = `700 ${numFontSize}px system-ui, -apple-system, sans-serif`;
+                  ctx.textAlign = 'center';
+                  ctx.fillText('—', pillX + pillW / 2, midY);
+                }
+              }
+
+              ctx.textAlign = 'left';
+              // Vạch ngăn cột dọc mảnh + đường kẻ ngang
+              ctx.strokeStyle = '#CBD5E1';
+              ctx.lineWidth = 0.85;
+              for (let k = 0; k < colW.length - 1; k++) {
+                const vx = colX[k] + colW[k];
+                ctx.beginPath();
+                ctx.moveTo(vx, ry);
+                ctx.lineTo(vx, ry + h);
+                ctx.stroke();
+              }
+              ctx.beginPath();
+              ctx.moveTo(cardX, ry + h - 0.5);
+              ctx.lineTo(cardX + cardW, ry + h - 0.5);
+              ctx.stroke();
+
+              ry += h;
+            });
           }
+
+          ctx.restore();
+
+          // Viền card bảng
+          roundRect(ctx, cardX, bandY, cardW, cardH, 10);
           ctx.strokeStyle = '#CBD5E1';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(PAD, ry + h - 0.5);
-          ctx.lineTo(PAD + CW, ry + h - 0.5);
+          ctx.lineWidth = 1.25;
           ctx.stroke();
+        });
 
-          ry += h;
-        }
+        bandY += band.bandH + CARD_GAP;
       }
-      ctx.restore();
-
-      // Viền bảng
-      roundRect(ctx, PAD, y, CW, tableH, 10);
-      ctx.strokeStyle = '#CBD5E1';
-      ctx.lineWidth = 1.3;
-      ctx.stroke();
 
       return new Promise((resolve) => canvas.toBlob(resolve, 'image/png', 0.96));
     }
