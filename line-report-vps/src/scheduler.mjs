@@ -408,7 +408,7 @@ async function loadStoreDataset(userId, sieuThiId) {
   return dataset;
 }
 
-const RENDERER_VERSION = "v22";
+const RENDERER_VERSION = "v23";
 const R2_UPLOAD_CONCURRENCY = 4;
 
 function buildDatasetFingerprint(dataset) {
@@ -422,6 +422,7 @@ function buildDatasetFingerprint(dataset) {
         updatedAt: dataset.updatedAt,
         storeUpdatedAt: dataset.storeUpdatedAt || "",
         kieuHienThi: dataset.caiDat?.kieuHienThi ?? "bangChiTiet",
+        kieuBoCucXuatAnh: dataset.caiDat?.kieuBoCucXuatAnh || "doc",
         soCotXuatAnh: dataset.caiDat?.soCotXuatAnh ?? 3,
         batNhom: dataset.caiDat?.batHienThiTheoNhomThiDua ?? true,
         nhomMon: dataset.caiDat?.nhomMonThiDua || [],

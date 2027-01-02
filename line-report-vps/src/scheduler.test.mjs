@@ -502,6 +502,14 @@ test("VPS LINE account itself can bind a group with /gannhom and receive overdue
 
 test("VPS scheduler renders JPEG report images natively on VPS (without any pre-uploaded image URL from iOS app)", async () => {
   const folder = await mkdtemp(join(tmpdir(), "dmx-vps-render-"));
+  const todayVN = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const [tY, tM, tD] = todayVN.split("-");
+  const todayVNLabel = `${tD}/${tM}/${tY}`;
   try {
     for (const file of ["scheduler.mjs", "mentions.mjs", "state-store.mjs", "staff-commands.mjs"]) {
       const content = await readFile(join(srcDir, file), "utf8");
@@ -531,8 +539,8 @@ test("VPS scheduler renders JPEG report images natively on VPS (without any pre-
         return {
           store: { id: "s1", nguoi_dung_id: "u1", ma_sieu_thi: "275", ten_sieu_thi: "275 Quang Trung", cai_dat: { soCotXuatAnh: 3 } },
           days: [{
-            ngay: "2026-12-03",
-            ngay_cap_nhat: "2026-12-03T00:10:00Z",
+            ngay: "${todayVN}",
+            ngay_cap_nhat: "${todayVN}T00:10:00Z",
             du_lieu: {
               thongTinDonVi: "ĐMX 275 QUANG TRUNG",
               doanhThu: { doanhThuThuc: 420, doanhThuQuyDoi: 510, targetThuc: 400, targetQuyDoi: 500, duKienQuyDoi: 5200, phanTramTraGop: 35 },
@@ -596,7 +604,7 @@ test("VPS scheduler renders JPEG report images natively on VPS (without any pre-
     assert.equal(ev.uploaded[0].isJpeg, true);
     assert.ok(ev.uploaded[0].bytes > 10_000, "Rendered JPEG should be >10KB");
     assert.equal(ev.sent.length, 1);
-    assert.match(ev.sent[0].text, /03\/12\/2026/);
+    assert.ok(ev.sent[0].text.includes(todayVNLabel), `Expected ${todayVNLabel} in ${ev.sent[0].text}`);
   } finally {
     if (dirname(folder) === tmpdir()) await rm(folder, { recursive: true, force: true });
   }
