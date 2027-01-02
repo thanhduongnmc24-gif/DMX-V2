@@ -904,7 +904,7 @@ test("renderEmployeeRankingReport & renderTeamHealthReport adapt to small stores
 
   const lk5 = renderReportSvg("xep_hang_nv_luyke", dataset5);
   assert.ok(lk5?.svg);
-  assert.match(lk5.svg, /Đánh dấu nổi bật TOP 1 dẫn đầu &amp; BOTTOM 1 cuối bảng/);
+  assert.doesNotMatch(lk5.svg, /Đánh dấu nổi bật TOP/);
   assert.match(lk5.svg, /TOP 1/);
   assert.doesNotMatch(lk5.svg, /TOP 2/);
   assert.doesNotMatch(lk5.svg, /TOP 3/);

@@ -312,6 +312,12 @@
       if (typeof hubState.caiDat?.batHienThiTheoNhomThiDua === 'boolean') {
         hubState.compGroupEnabled = hubState.caiDat.batHienThiTheoNhomThiDua;
       }
+      if (hubState.caiDat?.kieuBoCucXuatAnh === 'doc' || hubState.caiDat?.kieuBoCucXuatAnh === 'luoi_2x2') {
+        try {
+          localStorage.setItem('dmx275_export_layout', hubState.caiDat.kieuBoCucXuatAnh);
+        } catch {}
+      }
+      window._dmxSyncExportLayoutBtns?.();
       const ds = data.dataset || {};
       hubState.ngay = ds.ngay || new Date().toISOString().slice(0, 10);
       hubState.dataVersion = Number(ds.data_version || 0);
@@ -6071,6 +6077,39 @@
     el('topbar-shell-switch')?.addEventListener('click', cycleShellPref);
     document.querySelectorAll('[data-shell-choice]').forEach((btn) => {
       btn.addEventListener('click', () => applyShellMode(btn.dataset.shellChoice));
+    });
+
+    const syncExportLayoutBtns = () => {
+      const val =
+        hubState.caiDat?.kieuBoCucXuatAnh === 'doc' || hubState.caiDat?.kieuBoCucXuatAnh === 'luoi_2x2'
+          ? hubState.caiDat.kieuBoCucXuatAnh
+          : localStorage.getItem('dmx275_export_layout') || 'luoi_2x2';
+      document.querySelectorAll('[data-export-layout]').forEach((b) => {
+        const isAct = b.dataset.exportLayout === val;
+        b.classList.toggle('btn-primary', isAct);
+        b.classList.toggle('btn-ghost', !isAct);
+      });
+    };
+    window._dmxSyncExportLayoutBtns = syncExportLayoutBtns;
+    syncExportLayoutBtns();
+
+    document.querySelectorAll('[data-export-layout]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const choice = btn.dataset.exportLayout === 'doc' ? 'doc' : 'luoi_2x2';
+        try {
+          localStorage.setItem('dmx275_export_layout', choice);
+        } catch {}
+        hubState.caiDat = { ...(hubState.caiDat || {}), kieuBoCucXuatAnh: choice };
+        syncExportLayoutBtns();
+        if (window.state?.user?.role === 'admin' || window.state?.user?.role === 'manager') {
+          await saveDaySections(null, {
+            caiDatPatch: { kieuBoCucXuatAnh: choice },
+            successMsg: choice === 'doc' ? 'Đã chọn Kiểu 1: Ảnh dọc (đồng bộ App & VPS)!' : 'Đã chọn Kiểu 2: Lưới 2×2 (đồng bộ App & VPS)!',
+          });
+        } else {
+          window.showToast?.(choice === 'doc' ? 'Đã chọn Kiểu 1: Ảnh dọc' : 'Đã chọn Kiểu 2: Lưới 2×2');
+        }
+      });
     });
 
     el('btn-admin-export-d1')?.addEventListener('click', async () => {

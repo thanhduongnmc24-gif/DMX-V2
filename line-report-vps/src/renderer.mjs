@@ -1580,8 +1580,19 @@ function resolveDayEventActive(dataset) {
   });
 }
 
-function drawThiDuaDashboardTop({ width: W, pad: PAD, dataset, items, realtime, duKien }) {
-  const CW = W - PAD * 2;
+function drawThiDuaDashboardTop({
+  width: W,
+  pad: PAD,
+  dataset,
+  items,
+  realtime,
+  duKien,
+  bodyW = null,
+  splitHeaderAndBody = false,
+}) {
+  const isCompactCard = Number.isFinite(bodyW) && bodyW > 0;
+  const BX = isCompactCard ? PAD + 12 : PAD;
+  const CW = isCompactCard ? bodyW - 24 : W - PAD * 2;
   const dl = obj(dataset?.duLieu);
   const cd = obj(dataset?.caiDat);
   const rev = obj(realtime ? dl.doanhThuRealtime : dl.doanhThu);
@@ -1622,10 +1633,10 @@ function drawThiDuaDashboardTop({ width: W, pad: PAD, dataset, items, realtime, 
   const updatedStr = fmtUpdatedVN(dataset?.capNhatLuc);
   const updatedTime = /\d{2}:\d{2}/.exec(updatedStr)?.[0] || updatedStr;
 
-  let s = "";
+  let headerSvg = "";
   const hdrH = 92;
   const gradId = isNeon ? "appBannerNeon" : "dmxTopGrad";
-  s += `<defs>
+  headerSvg += `<defs>
     <linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0%" stop-color="${isNeon ? "#0F172A" : "#083A8C"}"/>
       <stop offset="65%" stop-color="${isNeon ? "#1E3A8A" : "#0E56BD"}"/>
@@ -1645,83 +1656,84 @@ function drawThiDuaDashboardTop({ width: W, pad: PAD, dataset, items, realtime, 
     </linearGradient>
   </defs>`;
 
-  // 1. HEADER BANNER (Không dùng logo — Tiêu đề & tên siêu thị gọn đẹp + sọc chéo vàng + Ngày & Cập nhật)
-  s += `<rect x="0" y="0" width="${W}" height="${hdrH}" fill="url(#${gradId})"/>`;
+  // 1. HEADER BANNER (Tiêu đề & tên siêu thị + sọc chéo vàng + Ngày & Cập nhật)
+  headerSvg += `<rect x="0" y="0" width="${W}" height="${hdrH}" fill="url(#${gradId})"/>`;
   const diagX = W - 216;
-  s += `<polygon points="${diagX},0 ${diagX + 18},0 ${diagX - 8},${hdrH} ${diagX - 26},${hdrH}" fill="#FFD914"/>`;
-  s += `<polygon points="${diagX + 18},0 ${W},0 ${W},${hdrH} ${diagX - 8},${hdrH}" fill="#072D6B" fill-opacity="0.72"/>`;
+  headerSvg += `<polygon points="${diagX},0 ${diagX + 18},0 ${diagX - 8},${hdrH} ${diagX - 26},${hdrH}" fill="#FFD914"/>`;
+  headerSvg += `<polygon points="${diagX + 18},0 ${W},0 ${W},${hdrH} ${diagX - 8},${hdrH}" fill="#072D6B" fill-opacity="0.72"/>`;
 
-  // Tiêu đề chính & tên siêu thị
   const centerX = Math.round((diagX - 26) / 2);
   const modeTitle = realtime
     ? "BÁO CÁO THI ĐUA – REALTIME"
     : "BÁO CÁO THI ĐUA – LŨY KẾ";
-  s += `<text x="${centerX}" y="42" text-anchor="middle" font-size="26" font-weight="900" fill="#FFFFFF">${esc(modeTitle)}</text>`;
-  s += `<text x="${centerX}" y="70" text-anchor="middle" font-size="16" font-weight="700" fill="#E0F2FE">${esc(trunc(storeTitle, 52))}</text>`;
+  headerSvg += `<text x="${centerX}" y="42" text-anchor="middle" font-size="26" font-weight="900" fill="#FFFFFF">${esc(modeTitle)}</text>`;
+  headerSvg += `<text x="${centerX}" y="70" text-anchor="middle" font-size="16" font-weight="700" fill="#E0F2FE">${esc(trunc(storeTitle, 52))}</text>`;
 
-  // Ngày & Cập nhật góc phải
   const rx = diagX + 14;
-  s += `<rect x="${rx}" y="20" width="16" height="15" rx="2.5" fill="none" stroke="#E0F2FE" stroke-width="1.6"/>`;
-  s += `<line x1="${rx}" y1="25" x2="${rx + 16}" y2="25" stroke="#E0F2FE" stroke-width="1.4"/>`;
-  s += `<text x="${rx + 22}" y="33" font-size="14.5" font-weight="700" fill="#FFFFFF">Ngày: ${esc(dateVN)}</text>`;
+  headerSvg += `<rect x="${rx}" y="20" width="16" height="15" rx="2.5" fill="none" stroke="#E0F2FE" stroke-width="1.6"/>`;
+  headerSvg += `<line x1="${rx}" y1="25" x2="${rx + 16}" y2="25" stroke="#E0F2FE" stroke-width="1.4"/>`;
+  headerSvg += `<text x="${rx + 22}" y="33" font-size="14.5" font-weight="700" fill="#FFFFFF">Ngày: ${esc(dateVN)}</text>`;
 
-  s += `<circle cx="${rx + 8}" cy="61" r="7.5" fill="none" stroke="#E0F2FE" stroke-width="1.6"/>`;
-  s += `<path d="M${rx + 8} 56.5 V61 L${rx + 11.5} 63" fill="none" stroke="#E0F2FE" stroke-width="1.5" stroke-linecap="round"/>`;
-  s += `<text x="${rx + 22}" y="66" font-size="14.5" font-weight="700" fill="#E0F2FE">Cập nhật: ${esc(updatedTime || "—")}</text>`;
+  headerSvg += `<circle cx="${rx + 8}" cy="61" r="7.5" fill="none" stroke="#E0F2FE" stroke-width="1.6"/>`;
+  headerSvg += `<path d="M${rx + 8} 56.5 V61 L${rx + 11.5} 63" fill="none" stroke="#E0F2FE" stroke-width="1.5" stroke-linecap="round"/>`;
+  headerSvg += `<text x="${rx + 22}" y="66" font-size="14.5" font-weight="700" fill="#E0F2FE">Cập nhật: ${esc(updatedTime || "—")}</text>`;
 
-  let y = hdrH + 14;
+  const bodyStartY = isCompactCard ? hdrH + 26 : hdrH + 14;
+  let y = bodyStartY;
+  let s = "";
 
-  // 2. HÀNG 1: 3 THẺ KPI LỚN (Tăng mạnh cỡ chữ DT QĐ & % HT Target, thẻ Thi đua hiện Thực tế + Dự kiến)
-  const g1 = 12;
+  // 2. HÀNG 1: 3 THẺ KPI LỚN
+  const g1 = isCompactCard ? 10 : 12;
   const w1 = (CW - g1 * 2) / 3;
-  const h1 = 132;
+  const h1 = isCompactCard ? 124 : 132;
+  const kpiBigFs = isCompactCard ? 40 : 46;
+  const kpiUnitFs = isCompactCard ? 24 : 28;
+  const kpiLblFs = isCompactCard ? 14.5 : 16.5;
+  const kpiSubFs = isCompactCard ? 16 : 18.5;
 
-  // Card 1: DT QUY ĐỔI (Xanh lá đậm)
-  const c1x = PAD;
+  // Card 1: DT QUY ĐỔI
+  const c1x = BX;
   s += `<rect x="${c1x}" y="${y}" width="${w1}" height="${h1}" rx="12" fill="url(#kpiGreenGrad)"/>`;
-  // Icon đồng xu trắng
-  s += `<ellipse cx="${c1x + 34}" cy="${y + 52}" rx="15" ry="6" fill="none" stroke="#FFFFFF" stroke-width="2.5"/>`;
-  s += `<path d="M${c1x + 19} ${y + 52} v12 c0 3.3 6.7 6 15 6 s15 -2.7 15 -6 v-12" fill="none" stroke="#FFFFFF" stroke-width="2.5"/>`;
-  s += `<path d="M${c1x + 19} ${y + 64} v12 c0 3.3 6.7 6 15 6 s15 -2.7 15 -6 v-12" fill="none" stroke="#FFFFFF" stroke-width="2.5"/>`;
-  s += `<text x="${c1x + w1 * 0.56}" y="${y + 29}" text-anchor="middle" font-size="16.5" font-weight="800" fill="#D1FAE5">DT QUY ĐỔI</text>`;
-  s += `<text x="${c1x + w1 * 0.56}" y="${y + 82}" text-anchor="middle" font-size="46" font-weight="900" fill="#FFFFFF">${esc(fmtInt(dtQD))} <tspan font-size="28" font-weight="800">tr</tspan></text>`;
+  s += `<ellipse cx="${c1x + 30}" cy="${y + 48}" rx="13" ry="5.2" fill="none" stroke="#FFFFFF" stroke-width="2.3"/>`;
+  s += `<path d="M${c1x + 17} ${y + 48} v11 c0 3 5.8 5.2 13 5.2 s13 -2.2 13 -5.2 v-11" fill="none" stroke="#FFFFFF" stroke-width="2.3"/>`;
+  s += `<path d="M${c1x + 17} ${y + 59} v11 c0 3 5.8 5.2 13 5.2 s13 -2.2 13 -5.2 v-11" fill="none" stroke="#FFFFFF" stroke-width="2.3"/>`;
+  s += `<text x="${c1x + w1 * 0.57}" y="${y + 27}" text-anchor="middle" font-size="${kpiLblFs}" font-weight="800" fill="#D1FAE5">DT QUY ĐỔI</text>`;
+  s += `<text x="${c1x + w1 * 0.57}" y="${y + (isCompactCard ? 76 : 82)}" text-anchor="middle" font-size="${kpiBigFs}" font-weight="900" fill="#FFFFFF">${esc(fmtInt(dtQD))} <tspan font-size="${kpiUnitFs}" font-weight="800">tr</tspan></text>`;
   const c1Sub = duKienQD > 0 ? `DTDK: ${fmtInt(duKienQD)} tr` : `Target: ${fmtInt(targetQD)} tr`;
-  s += `<text x="${c1x + w1 * 0.56}" y="${y + 114}" text-anchor="middle" font-size="18.5" font-weight="800" fill="#FFD43B">${esc(c1Sub)}</text>`;
+  s += `<text x="${c1x + w1 * 0.57}" y="${y + (isCompactCard ? 106 : 114)}" text-anchor="middle" font-size="${kpiSubFs}" font-weight="800" fill="#FFD43B">${esc(c1Sub)}</text>`;
 
-  // Card 2: % HT TARGET NGÀY / THÁNG (Xanh dương đậm)
-  const c2x = PAD + w1 + g1;
+  // Card 2: % HT TARGET NGÀY / THÁNG
+  const c2x = BX + w1 + g1;
   s += `<rect x="${c2x}" y="${y}" width="${w1}" height="${h1}" rx="12" fill="url(#kpiBlueGrad)"/>`;
-  // Icon cột biểu đồ trắng
-  s += `<rect x="${c2x + 20}" y="${y + 68}" width="7" height="17" rx="1.6" fill="#FFFFFF"/>`;
-  s += `<rect x="${c2x + 30}" y="${y + 57}" width="7" height="28" rx="1.6" fill="#FFFFFF"/>`;
-  s += `<rect x="${c2x + 40}" y="${y + 45}" width="7" height="40" rx="1.6" fill="#FFFFFF"/>`;
+  s += `<rect x="${c2x + 18}" y="${y + 64}" width="6.5" height="16" rx="1.5" fill="#FFFFFF"/>`;
+  s += `<rect x="${c2x + 27}" y="${y + 54}" width="6.5" height="26" rx="1.5" fill="#FFFFFF"/>`;
+  s += `<rect x="${c2x + 36}" y="${y + 42}" width="6.5" height="38" rx="1.5" fill="#FFFFFF"/>`;
   const c2Lbl = realtime ? "% HT TARGET NGÀY" : duKien ? "% HT QĐ DỰ KIẾN" : "% HT TARGET THÁNG";
   const c2Sub = realtime ? `Target ngày: ${fmtInt(targetQD)} tr` : `Target tháng: ${fmtInt(targetQD)} tr`;
-  s += `<text x="${c2x + w1 * 0.56}" y="${y + 29}" text-anchor="middle" font-size="16.5" font-weight="800" fill="#DBEAFE">${esc(c2Lbl)}</text>`;
-  s += `<text x="${c2x + w1 * 0.56}" y="${y + 82}" text-anchor="middle" font-size="46" font-weight="900" fill="#FFFFFF">${esc(fmtPct(ptBig, 1))}</text>`;
-  s += `<text x="${c2x + w1 * 0.56}" y="${y + 114}" text-anchor="middle" font-size="18.5" font-weight="800" fill="#FFD43B">${esc(c2Sub)}</text>`;
+  s += `<text x="${c2x + w1 * 0.57}" y="${y + 27}" text-anchor="middle" font-size="${kpiLblFs}" font-weight="800" fill="#DBEAFE">${esc(c2Lbl)}</text>`;
+  s += `<text x="${c2x + w1 * 0.57}" y="${y + (isCompactCard ? 76 : 82)}" text-anchor="middle" font-size="${kpiBigFs}" font-weight="900" fill="#FFFFFF">${esc(fmtPct(ptBig, 1))}</text>`;
+  s += `<text x="${c2x + w1 * 0.57}" y="${y + (isCompactCard ? 106 : 114)}" text-anchor="middle" font-size="${kpiSubFs}" font-weight="800" fill="#FFD43B">${esc(c2Sub)}</text>`;
 
-  // Card 3: THI ĐUA HOÀN THÀNH (Thực tế ở trên, Dự kiến ở dưới)
-  const c3x = PAD + (w1 + g1) * 2;
+  // Card 3: THI ĐUA HOÀN THÀNH
+  const c3x = BX + (w1 + g1) * 2;
   s += `<rect x="${c3x}" y="${y}" width="${w1}" height="${h1}" rx="12" fill="#FFF9E0" stroke="#E8C97A" stroke-width="1.4"/>`;
-  // Icon cúp vàng có 2 quai
-  s += `<path d="M${c3x + 23} ${y + 44} h-6 c0 8.5 3.2 13 7.8 13" fill="none" stroke="#F59E0B" stroke-width="2.8" stroke-linecap="round"/>`;
-  s += `<path d="M${c3x + 47} ${y + 44} h6 c0 8.5 -3.2 13 -7.8 13" fill="none" stroke="#F59E0B" stroke-width="2.8" stroke-linecap="round"/>`;
-  s += `<path d="M${c3x + 23} ${y + 41} h24 v13 c0 8 -5.4 14 -12 14 s-12 -6 -12 -14 z" fill="#F59E0B"/>`;
-  s += `<rect x="${c3x + 32}" y="${y + 67}" width="6" height="10" fill="#D97706"/>`;
-  s += `<rect x="${c3x + 24}" y="${y + 77}" width="22" height="5" rx="2.2" fill="#D97706"/>`;
-  s += `<text x="${c3x + w1 * 0.58}" y="${y + 29}" text-anchor="middle" font-size="16.5" font-weight="800" fill="#1E293B">THI ĐUA HOÀN THÀNH</text>`;
-  s += `<text x="${c3x + w1 * 0.43}" y="${y + 80}" text-anchor="middle" font-size="38" font-weight="900" fill="#0F172A">${soDatThucTe}/${items.length}</text>`;
-  s += `<line x1="${c3x + w1 * 0.62}" y1="${y + 48}" x2="${c3x + w1 * 0.62}" y2="${y + 86}" stroke="#D4B45A" stroke-width="1.5"/>`;
-  s += `<text x="${c3x + w1 * 0.81}" y="${y + 74}" text-anchor="middle" font-size="19" font-weight="800" fill="#1E293B">Tỷ lệ: ${tyLeThucTe}%</text>`;
-  s += `<text x="${c3x + w1 * 0.58}" y="${y + 114}" text-anchor="middle" font-size="17" font-weight="800" fill="#0D52A1">Dự kiến: ${soDatDuKien}/${items.length} (${tyLeDuKien}%)</text>`;
+  s += `<path d="M${c3x + 21} ${y + 42} h-5.5 c0 8 3 12 7.2 12" fill="none" stroke="#F59E0B" stroke-width="2.6" stroke-linecap="round"/>`;
+  s += `<path d="M${c3x + 43} ${y + 42} h5.5 c0 8 -3 12 -7.2 12" fill="none" stroke="#F59E0B" stroke-width="2.6" stroke-linecap="round"/>`;
+  s += `<path d="M${c3x + 21} ${y + 39} h22 v12 c0 7.5 -5 13 -11 13 s-11 -5.5 -11 -13 z" fill="#F59E0B"/>`;
+  s += `<rect x="${c3x + 29}" y="${y + 63}" width="6" height="9" fill="#D97706"/>`;
+  s += `<rect x="${c3x + 22}" y="${y + 72}" width="20" height="4.8" rx="2" fill="#D97706"/>`;
+  s += `<text x="${c3x + w1 * 0.58}" y="${y + 27}" text-anchor="middle" font-size="${kpiLblFs}" font-weight="800" fill="#1E293B">THI ĐUA HOÀN THÀNH</text>`;
+  s += `<text x="${c3x + w1 * 0.43}" y="${y + (isCompactCard ? 74 : 80)}" text-anchor="middle" font-size="${isCompactCard ? 33 : 38}" font-weight="900" fill="#0F172A">${soDatThucTe}/${items.length}</text>`;
+  s += `<line x1="${c3x + w1 * 0.62}" y1="${y + 46}" x2="${c3x + w1 * 0.62}" y2="${y + (isCompactCard ? 80 : 86)}" stroke="#D4B45A" stroke-width="1.5"/>`;
+  s += `<text x="${c3x + w1 * 0.81}" y="${y + (isCompactCard ? 69 : 74)}" text-anchor="middle" font-size="${isCompactCard ? 16.5 : 19}" font-weight="800" fill="#1E293B">Tỷ lệ: ${tyLeThucTe}%</text>`;
+  s += `<text x="${c3x + w1 * 0.58}" y="${y + (isCompactCard ? 106 : 114)}" text-anchor="middle" font-size="${isCompactCard ? 15 : 17}" font-weight="800" fill="#0D52A1">Dự kiến: ${soDatDuKien}/${items.length} (${tyLeDuKien}%)</text>`;
 
-  y += h1 + 12;
+  y += h1 + 10;
 
   // 3. HÀNG 2: 4 THẺ CHỈ SỐ PHỤ
-  const g2 = 10;
+  const g2 = isCompactCard ? 8 : 10;
   const w2 = (CW - g2 * 3) / 4;
-  const h2 = 94;
+  const h2 = isCompactCard ? 88 : 94;
 
   const ssgVal = coSsg
     ? `${ssg > 0 ? "+" : ""}${fmtPct(ssg, 1)}`
@@ -1774,36 +1786,36 @@ function drawThiDuaDashboardTop({ width: W, pad: PAD, dataset, items, realtime, 
   ];
 
   subCards.forEach((sc, idx) => {
-    const sx = PAD + idx * (w2 + g2);
+    const sx = BX + idx * (w2 + g2);
     s += `<rect x="${sx}" y="${y}" width="${w2}" height="${h2}" rx="10" fill="${sc.bg}" stroke="${sc.border}" stroke-width="1.2"/>`;
     if (sc.icon === "bars") {
-      s += `<rect x="${sx + 16}" y="${y + 30}" width="4.5" height="10" rx="1" fill="#0284C7"/>`;
-      s += `<rect x="${sx + 23}" y="${y + 24}" width="4.5" height="16" rx="1" fill="#0284C7"/>`;
-      s += `<rect x="${sx + 30}" y="${y + 18}" width="4.5" height="22" rx="1" fill="#0284C7"/>`;
+      s += `<rect x="${sx + 14}" y="${y + 28}" width="4" height="9" rx="1" fill="#0284C7"/>`;
+      s += `<rect x="${sx + 20}" y="${y + 22}" width="4" height="15" rx="1" fill="#0284C7"/>`;
+      s += `<rect x="${sx + 26}" y="${y + 16}" width="4" height="21" rx="1" fill="#0284C7"/>`;
     } else if (sc.icon === "users") {
-      s += `<circle cx="${sx + 22}" cy="${y + 24}" r="4.5" fill="#0284C7"/>`;
-      s += `<path d="M${sx + 14} ${y + 38} c0 -4.5 3.6 -7 8 -7 s8 2.5 8 7" fill="#0284C7"/>`;
-      s += `<circle cx="${sx + 33}" cy="${y + 26}" r="3.5" fill="#38BDF8"/>`;
-      s += `<path d="M${sx + 28} ${y + 38} c0 -3.5 2.4 -5.5 5.5 -5.5 s5.5 2 5.5 5.5" fill="#38BDF8"/>`;
+      s += `<circle cx="${sx + 20}" cy="${y + 22}" r="4.2" fill="#0284C7"/>`;
+      s += `<path d="M${sx + 13} ${y + 35} c0 -4.2 3.3 -6.5 7 -6.5 s7 2.3 7 6.5" fill="#0284C7"/>`;
+      s += `<circle cx="${sx + 30}" cy="${y + 24}" r="3.2" fill="#38BDF8"/>`;
+      s += `<path d="M${sx + 25} ${y + 35} c0 -3.2 2.2 -5 5 -5 s5 1.8 5 5" fill="#38BDF8"/>`;
     } else if (sc.icon === "cart") {
-      s += `<path d="M${sx + 13} ${y + 20} h4.5 l3.2 13.5 h13.8 l3 -9.5 h-15.5 z" fill="#D97706"/>`;
-      s += `<path d="M${sx + 13} ${y + 20} h4.5 l3.2 13.5 h13.8" fill="none" stroke="#D97706" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
-      s += `<circle cx="${sx + 23}" cy="${y + 38.5}" r="2.5" fill="#D97706"/>`;
-      s += `<circle cx="${sx + 33}" cy="${y + 38.5}" r="2.5" fill="#D97706"/>`;
+      s += `<path d="M${sx + 12} ${y + 18} h4 l3 12.5 h12.5 l2.8 -8.8 h-14.2 z" fill="#D97706"/>`;
+      s += `<path d="M${sx + 12} ${y + 18} h4 l3 12.5 h12.5" fill="none" stroke="#D97706" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      s += `<circle cx="${sx + 21}" cy="${y + 35.5}" r="2.2" fill="#D97706"/>`;
+      s += `<circle cx="${sx + 30}" cy="${y + 35.5}" r="2.2" fill="#D97706"/>`;
     } else {
-      s += `<path d="M${sx + 14} ${y + 36} L${sx + 22} ${y + 27} L${sx + 28} ${y + 31} L${sx + 37} ${y + 20}" fill="none" stroke="#DC2626" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`;
-      s += `<path d="M${sx + 31} ${y + 20} H${sx + 37} V${y + 26}" fill="none" stroke="#DC2626" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+      s += `<path d="M${sx + 13} ${y + 34} L${sx + 20} ${y + 25} L${sx + 26} ${y + 29} L${sx + 34} ${y + 18}" fill="none" stroke="#DC2626" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+      s += `<path d="M${sx + 29} ${y + 18} H${sx + 34} V${y + 23}" fill="none" stroke="#DC2626" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
     }
     const tx = sx + w2 * 0.57;
-    s += `<text x="${tx}" y="${y + 25}" text-anchor="middle" font-size="14.5" font-weight="800" fill="#1E293B">${esc(sc.label)}</text>`;
-    s += `<text x="${tx}" y="${y + 59}" text-anchor="middle" font-size="29" font-weight="900" fill="${sc.valClr}">${esc(sc.val)}</text>`;
-    s += `<text x="${tx}" y="${y + 82}" text-anchor="middle" font-size="15" font-weight="700" fill="#475569">${esc(sc.sub)}</text>`;
+    s += `<text x="${tx}" y="${y + 23}" text-anchor="middle" font-size="${isCompactCard ? 12.8 : 14.5}" font-weight="800" fill="#1E293B">${esc(sc.label)}</text>`;
+    s += `<text x="${tx}" y="${y + (isCompactCard ? 55 : 59)}" text-anchor="middle" font-size="${isCompactCard ? 26 : 29}" font-weight="900" fill="${sc.valClr}">${esc(sc.val)}</text>`;
+    s += `<text x="${tx}" y="${y + (isCompactCard ? 77 : 82)}" text-anchor="middle" font-size="${isCompactCard ? 13.5 : 15}" font-weight="700" fill="#475569">${esc(sc.sub)}</text>`;
   });
 
-  y += h2 + 12;
+  y += h2 + 10;
 
-  // 4. HÀNG 3: QUỸ GIỜ BÁN HÀNG (Realtime) / QUỸ THỜI GIAN TRONG THÁNG (Lũy kế)
-  const hTime = 84;
+  // 4. HÀNG 3: QUỸ GIỜ BÁN HÀNG / QUỸ THỜI GIAN TRONG THÁNG
+  const hTime = 82;
   const pctTime = Math.max(
     0,
     Math.min(
@@ -1824,8 +1836,8 @@ function drawThiDuaDashboardTop({ width: W, pad: PAD, dataset, items, realtime, 
     )
   );
 
-  s += `<rect x="${PAD}" y="${y}" width="${CW}" height="${hTime}" rx="10" fill="#FFFFFF" stroke="#DCE5F0" stroke-width="1.2"/>`;
-  s += `<rect x="${PAD}" y="${y}" width="5" height="${hTime}" rx="2.5" fill="#FACC15"/>`;
+  s += `<rect x="${BX}" y="${y}" width="${CW}" height="${hTime}" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>`;
+  s += `<rect x="${BX}" y="${y}" width="5" height="${hTime}" rx="2.5" fill="#FACC15"/>`;
 
   let timeTitle = "";
   let timeLeftSub = "";
@@ -1839,7 +1851,7 @@ function drawThiDuaDashboardTop({ width: W, pad: PAD, dataset, items, realtime, 
     timeLeftSub = `${updatedTime ? `Lúc ${updatedTime}: ` : ""}đã qua ${pctTime}% quỹ giờ – còn ${rh}h${String(rm).padStart(2, "0")} bán hàng`;
     const dkVal = duKienQD > 0 ? duKienQD : pctTime > 0 ? (dtQD * 100) / pctTime : dtQD;
     const dkPct = targetQD > 0 ? Math.round((dkVal / targetQD) * 100) : Math.round(ptHTQD);
-    timeRightSub = `Dự kiến cuối ngày theo nhịp hiện tại: ${fmtInt(dkVal)} tr (${dkPct}% target)`;
+    timeRightSub = `Dự kiến cuối ngày: ${fmtInt(dkVal)} tr (${dkPct}% target)`;
   } else {
     const soNgay = Math.round(num(rev.soNgayDaQua));
     const tongNgay = Math.round(num(rev.tongSoNgay)) || 30;
@@ -1848,14 +1860,14 @@ function drawThiDuaDashboardTop({ width: W, pad: PAD, dataset, items, realtime, 
     timeLeftSub = `Đã qua ${pctTime}% quỹ thời gian – còn ${conNgay} ngày bán hàng`;
     const dkVal = duKienQD > 0 ? duKienQD : pctTime > 0 ? (dtQD * 100) / pctTime : dtQD;
     const dkPct = targetQD > 0 ? Math.round((dkVal / targetQD) * 100) : Math.round(ptDuKienQD);
-    timeRightSub = `Dự kiến cuối tháng theo nhịp hiện tại: ${fmtInt(dkVal)} tr (${dkPct}% target)`;
+    timeRightSub = `Dự kiến cuối tháng: ${fmtInt(dkVal)} tr (${dkPct}% target)`;
   }
 
-  s += `<text x="${PAD + 16}" y="${y + 23}" font-size="14" font-weight="800" fill="#1E293B">${esc(timeTitle)}</text>`;
-  const barX = PAD + 16;
-  const pillW = 118;
+  s += `<text x="${BX + 16}" y="${y + 22}" font-size="${isCompactCard ? 13.5 : 14}" font-weight="800" fill="#1E293B">${esc(timeTitle)}</text>`;
+  const barX = BX + 16;
+  const pillW = 114;
   const barW = CW - 32 - pillW - 12;
-  const barY = y + 34;
+  const barY = y + 33;
   s += `<rect x="${barX}" y="${barY}" width="${barW}" height="15" rx="7.5" fill="#E2E8F0"/>`;
   if (pctTime > 0) {
     const fw = Math.max(15, Math.round((barW * pctTime) / 100));
@@ -1863,14 +1875,14 @@ function drawThiDuaDashboardTop({ width: W, pad: PAD, dataset, items, realtime, 
   }
   const pillX = barX + barW + 12;
   s += `<rect x="${pillX}" y="${barY - 6}" width="${pillW}" height="27" rx="8" fill="#EDF2F7" stroke="#CBD5E1" stroke-width="1"/>`;
-  s += `<text x="${pillX + pillW / 2}" y="${barY + 12}" text-anchor="middle" font-size="14" font-weight="800" fill="#0F172A">Đã qua: ${pctTime}%</text>`;
+  s += `<text x="${pillX + pillW / 2}" y="${barY + 12}" text-anchor="middle" font-size="13.5" font-weight="800" fill="#0F172A">Đã qua: ${pctTime}%</text>`;
 
-  s += `<text x="${PAD + 16}" y="${y + 72}" font-size="13.5" font-weight="600" fill="#475569">${esc(timeLeftSub)}</text>`;
-  s += `<text x="${PAD + CW - 14}" y="${y + 72}" text-anchor="end" font-size="13.8" font-weight="800" fill="#0E56BD">${esc(timeRightSub)}</text>`;
+  s += `<text x="${BX + 16}" y="${y + 70}" font-size="${isCompactCard ? 12.5 : 13.5}" font-weight="600" fill="#475569">${esc(timeLeftSub)}</text>`;
+  s += `<text x="${BX + CW - 14}" y="${y + 70}" text-anchor="end" font-size="${isCompactCard ? 12.8 : 13.8}" font-weight="800" fill="#0E56BD">${esc(timeRightSub)}</text>`;
 
-  y += hTime + 12;
+  y += hTime + 10;
 
-  // 5. HÀNG 4: BẢNG XẾP HẠNG NHÂN VIÊN 3 CỘT ĐỀU NHAU (Tiêu đề vàng ĐMX)
+  // 5. HÀNG 4: BẢNG XẾP HẠNG NHÂN VIÊN 3 CỘT ĐỀU NHAU (CHIA KHUNG RÕ RÀNG)
   const empData = buildEmployeeRankingData(dataset, { realtime });
   const empRows = empData.rows || [];
   if (empRows.length > 0) {
@@ -1883,58 +1895,63 @@ function drawThiDuaDashboardTop({ width: W, pad: PAD, dataset, items, realtime, 
     const cols3 = splitIntoThreeBalancedColumns(enriched);
     const maxPerCol = Math.max(1, cols3[0].length, cols3[1].length, cols3[2].length);
     const empHdrH = 38;
-    const empRowH = 30;
-    const empBodyH = maxPerCol * empRowH + 14;
+    const empRowH = 31;
+    const empBodyH = maxPerCol * empRowH + 8;
     const empTotalH = empHdrH + empBodyH;
     const isEvent = resolveDayEventActive(dataset);
     const tongDTNV = empData.tongDT || empRows.reduce((acc, r) => acc + num(r.dtQD), 0);
     const perStaffTarget = targetQD > 0 && empRows.length > 0 ? targetQD / empRows.length : 0;
     const maxEmpDT = Math.max(1, ...empRows.map((r) => Math.max(0, num(r.dtQD))));
 
-    s += `<rect x="${PAD}" y="${y}" width="${CW}" height="${empTotalH}" rx="10" fill="#FFFFFF" stroke="#DCE5F0" stroke-width="1.2"/>`;
-    s += `<path d="M${PAD + 10} ${y} H${PAD + CW - 10} Q${PAD + CW} ${y} ${PAD + CW} ${y + 10} V${y + empHdrH} H${PAD} V${y + 10} Q${PAD} ${y} ${PAD + 10} ${y} Z" fill="#FFD43B"/>`;
+    s += `<rect x="${BX}" y="${y}" width="${CW}" height="${empTotalH}" rx="10" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.5"/>`;
+    s += `<path d="M${BX + 10} ${y} H${BX + CW - 10} Q${BX + CW} ${y} ${BX + CW} ${y + 10} V${y + empHdrH} H${BX} V${y + 10} Q${BX} ${y} ${BX + 10} ${y} Z" fill="#FFD43B"/>`;
+    s += `<line x1="${BX}" y1="${y + empHdrH}" x2="${BX + CW}" y2="${y + empHdrH}" stroke="#94A3B8" stroke-width="1.2"/>`;
 
     const empTitle = realtime
       ? `DOANH THU NHÂN VIÊN TRONG NGÀY ${dateShort}`
       : `DOANH THU NHÂN VIÊN LŨY KẾ THÁNG ${monthVN}`;
-    s += `<text x="${PAD + 14}" y="${y + 25}" font-size="15.5" font-weight="900" fill="#0F172A">${esc(empTitle)}</text>`;
+    s += `<text x="${BX + 14}" y="${y + 25}" font-size="${isCompactCard ? 14.5 : 15.5}" font-weight="900" fill="#0F172A">${esc(empTitle)}</text>`;
     const empMetaRight = `Tổng: ${fmtInt(tongDTNV)} tr   |   ${empRows.length} NV`;
     if (isEvent) {
       const fullTxt = `NGÀY EVENT   |   ${empMetaRight}`;
-      const starX = PAD + CW - 14 - fullTxt.length * 7.8 - 10;
+      const starX = BX + CW - 14 - fullTxt.length * 7.6 - 10;
       s += drawSvgStar(starX, y + 20, 6, "#0F172A");
-      s += `<text x="${PAD + CW - 14}" y="${y + 25}" text-anchor="end" font-size="14.5" font-weight="800" fill="#0F172A">${esc(fullTxt)}</text>`;
+      s += `<text x="${BX + CW - 14}" y="${y + 25}" text-anchor="end" font-size="${isCompactCard ? 13.5 : 14.5}" font-weight="800" fill="#0F172A">${esc(fullTxt)}</text>`;
     } else {
-      s += `<text x="${PAD + CW - 14}" y="${y + 25}" text-anchor="end" font-size="14.5" font-weight="800" fill="#0F172A">${esc(empMetaRight)}</text>`;
+      s += `<text x="${BX + CW - 14}" y="${y + 25}" text-anchor="end" font-size="${isCompactCard ? 13.5 : 14.5}" font-weight="800" fill="#0F172A">${esc(empMetaRight)}</text>`;
     }
 
-    const colGap = 14;
-    const colW3 = (CW - 24 - colGap * 2) / 3;
-    const bodyStartY = y + empHdrH + 7;
+    const colW3 = CW / 3;
+    const bodyStartYEmp = y + empHdrH + 4;
 
     cols3.forEach((colList, ci) => {
-      const cx = PAD + 12 + ci * (colW3 + colGap);
-      if (ci > 0) {
-        s += `<line x1="${cx - colGap / 2}" y1="${bodyStartY}" x2="${cx - colGap / 2}" y2="${bodyStartY + maxPerCol * empRowH - 4}" stroke="#E2E8F0" stroke-width="1"/>`;
-      }
+      const colLeft = BX + ci * colW3;
+      const cx = colLeft + 8;
+      const innerColW = colW3 - 16;
+
       colList.forEach((emp, ri) => {
-        const ry = bodyStartY + ri * empRowH;
-        const midY = ry + 19;
+        const ry = bodyStartYEmp + ri * empRowH;
+        const rowBg = ri % 2 === 1 ? "#F1F5F9" : "#FFFFFF";
+        s += `<rect x="${colLeft + 1}" y="${ry}" width="${colW3 - 2}" height="${empRowH}" fill="${rowBg}"/>`;
+        if (ri < maxPerCol - 1) {
+          s += `<line x1="${colLeft + 2}" y1="${ry + empRowH}" x2="${colLeft + colW3 - 2}" y2="${ry + empRowH}" stroke="#CBD5E1" stroke-width="0.9"/>`;
+        }
+        const midY = ry + 20;
         if (emp.rank <= 3) {
           const badgeClr = emp.rank === 1 ? "#F59E0B" : emp.rank === 2 ? "#94A3B8" : "#D97706";
           s += `<circle cx="${cx + 10}" cy="${midY - 4.5}" r="9.5" fill="${badgeClr}"/>`;
           s += `<text x="${cx + 10}" y="${midY + 0.5}" text-anchor="middle" font-size="12" font-weight="900" fill="#FFFFFF">${emp.rank}</text>`;
         } else {
-          s += `<text x="${cx + 10}" y="${midY}" text-anchor="middle" font-size="13.5" font-weight="700" fill="#475569">${emp.rank}</text>`;
+          s += `<text x="${cx + 10}" y="${midY}" text-anchor="middle" font-size="13" font-weight="700" fill="#475569">${emp.rank}</text>`;
         }
 
-        const nameX = cx + 25;
-        const nameMaxW = Math.min(96, Math.round(colW3 * 0.30));
-        s += `<text x="${nameX}" y="${midY}" font-size="13.8" font-weight="800" fill="#0F172A">${esc(trunc(emp.shortName, Math.floor(nameMaxW / 7.2)))}</text>`;
+        const nameX = cx + 24;
+        const nameMaxW = Math.min(isCompactCard ? 84 : 96, Math.round(innerColW * 0.30));
+        s += `<text x="${nameX}" y="${midY}" font-size="${isCompactCard ? 12.8 : 13.8}" font-weight="800" fill="#0F172A">${esc(trunc(emp.shortName, Math.floor(nameMaxW / 7.2)))}</text>`;
 
         const barLeft = nameX + nameMaxW + 4;
-        const rightZoneW = 108;
-        const miniBarMaxW = Math.max(26, colW3 - (barLeft - cx) - rightZoneW);
+        const rightZoneW = isCompactCard ? 96 : 108;
+        const miniBarMaxW = Math.max(22, innerColW - (barLeft - cx) - rightZoneW);
         const dtVal = num(emp.dtQD);
         const empPct = perStaffTarget > 0
           ? Math.round((dtVal / perStaffTarget) * 100)
@@ -1943,29 +1960,36 @@ function drawThiDuaDashboardTop({ width: W, pad: PAD, dataset, items, realtime, 
         const barClr = (perStaffTarget > 0 ? empPct >= 100 : emp.rank <= 3) ? "#59B368" : "#F4C28E";
         if (fillRatio > 0.005) {
           const fw = Math.max(5, Math.round(miniBarMaxW * fillRatio));
-          s += `<rect x="${barLeft}" y="${ry + 7}" width="${fw}" height="15" rx="3.5" fill="${barClr}"/>`;
+          s += `<rect x="${barLeft}" y="${ry + 8}" width="${fw}" height="15" rx="3.5" fill="${barClr}"/>`;
         } else {
-          s += `<rect x="${barLeft}" y="${ry + 7}" width="3" height="15" rx="1.5" fill="#CBD5E1"/>`;
+          s += `<rect x="${barLeft}" y="${ry + 8}" width="3" height="15" rx="1.5" fill="#CBD5E1"/>`;
         }
 
-        const dtX = cx + colW3 - 48;
-        s += `<text x="${dtX}" y="${midY}" text-anchor="end" font-size="13.8" font-weight="800" fill="${dtVal < 0 ? "#DC2626" : "#0F172A"}">${esc(fmtInt(dtVal))} tr</text>`;
+        const dtX = cx + innerColW - (isCompactCard ? 42 : 48);
+        s += `<text x="${dtX}" y="${midY}" text-anchor="end" font-size="${isCompactCard ? 12.8 : 13.8}" font-weight="800" fill="${dtVal < 0 ? "#DC2626" : "#0F172A"}">${esc(fmtInt(dtVal))} tr</text>`;
         const pctClr = (perStaffTarget > 0 ? empPct >= 100 : empPct >= 10) ? "#15803D" : "#DC2626";
-        s += `<text x="${cx + colW3}" y="${midY}" text-anchor="end" font-size="13.5" font-weight="800" fill="${pctClr}">${empPct}%</text>`;
+        s += `<text x="${cx + innerColW}" y="${midY}" text-anchor="end" font-size="${isCompactCard ? 12.5 : 13.5}" font-weight="800" fill="${pctClr}">${empPct}%</text>`;
       });
+
+      if (ci > 0) {
+        s += `<line x1="${colLeft}" y1="${y + empHdrH}" x2="${colLeft}" y2="${y + empTotalH}" stroke="#CBD5E1" stroke-width="1.2"/>`;
+      }
     });
 
-    y += empTotalH + 12;
+    // Viền ngoài vẽ sau cùng để khung luôn sắc nét
+    s += `<rect x="${BX}" y="${y}" width="${CW}" height="${empTotalH}" rx="10" fill="none" stroke="#94A3B8" stroke-width="1.5"/>`;
+
+    y += empTotalH + 10;
   }
 
-  // 6. HÀNG 5: KẾT QUẢ THI ĐUA THEO MÔN (cỡ chữ lớn +2)
-  s += `<text x="${PAD}" y="${y + 20}" font-size="19" font-weight="900" fill="#0F172A">KẾT QUẢ THI ĐUA THEO MÔN</text>`;
-  y += 30;
+  // 6. HÀNG 5: KẾT QUẢ THI ĐUA THEO MÔN
+  s += `<text x="${BX}" y="${y + 19}" font-size="${isCompactCard ? 17.5 : 19}" font-weight="900" fill="#0F172A">KẾT QUẢ THI ĐUA THEO MÔN</text>`;
+  y += 28;
 
-  const sumH = 80;
-  const donutZoneW = 178;
-  const sumCardsW = CW - donutZoneW - 14;
-  const sumGap = 10;
+  const sumH = isCompactCard ? 74 : 80;
+  const donutZoneW = isCompactCard ? 156 : 178;
+  const sumCardsW = CW - donutZoneW - 12;
+  const sumGap = isCompactCard ? 8 : 10;
   const sumW = (sumCardsW - sumGap * 2) / 3;
 
   const sumCards = [
@@ -1974,35 +1998,40 @@ function drawThiDuaDashboardTop({ width: W, pad: PAD, dataset, items, realtime, 
     { iconBg: "#DC2626", sym: "cross", val: `${soChuaDat} môn`, sub: dungDK ? "ĐK chưa đạt" : "Chưa đạt", valClr: "#DC2626" },
   ];
   sumCards.forEach((sc, idx) => {
-    const sx = PAD + idx * (sumW + sumGap);
-    s += `<rect x="${sx}" y="${y}" width="${sumW}" height="${sumH}" rx="10" fill="#FFFFFF" stroke="#DCE5F0" stroke-width="1.2"/>`;
-    s += `<rect x="${sx + 12}" y="${y + 18}" width="44" height="44" rx="10" fill="${sc.iconBg}"/>`;
+    const sx = BX + idx * (sumW + sumGap);
+    s += `<rect x="${sx}" y="${y}" width="${sumW}" height="${sumH}" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>`;
+    const iconSize = isCompactCard ? 38 : 44;
+    const iconY = y + (sumH - iconSize) / 2;
+    s += `<rect x="${sx + 10}" y="${iconY}" width="${iconSize}" height="${iconSize}" rx="9" fill="${sc.iconBg}"/>`;
+    const icx = sx + 10 + iconSize / 2;
+    const icy = iconY + iconSize / 2;
     if (sc.sym === "target") {
-      s += `<circle cx="${sx + 34}" cy="${y + 40}" r="11.5" fill="none" stroke="#FFFFFF" stroke-width="2.5"/>`;
-      s += `<circle cx="${sx + 34}" cy="${y + 40}" r="5.2" fill="none" stroke="#FFFFFF" stroke-width="2.5"/>`;
+      s += `<circle cx="${icx}" cy="${icy}" r="10.5" fill="none" stroke="#FFFFFF" stroke-width="2.4"/>`;
+      s += `<circle cx="${icx}" cy="${icy}" r="4.8" fill="none" stroke="#FFFFFF" stroke-width="2.4"/>`;
     } else if (sc.sym === "check") {
-      s += `<path d="M${sx + 25} ${y + 40} l6 6 l12 -12" fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+      s += `<path d="M${icx - 8} ${icy} l5.5 5.5 l11 -11" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>`;
     } else {
-      s += `<path d="M${sx + 26} ${y + 32} l16 16 M${sx + 42} ${y + 32} l-16 16" fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round"/>`;
+      s += `<path d="M${icx - 7.5} ${icy - 7.5} l15 15 M${icx + 7.5} ${icy - 7.5} l-15 15" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round"/>`;
     }
-    s += `<text x="${sx + 66}" y="${y + 38}" font-size="26" font-weight="900" fill="${sc.valClr}">${esc(sc.val)}</text>`;
-    s += `<text x="${sx + 66}" y="${y + 62}" font-size="15.5" font-weight="700" fill="#475569">${esc(sc.sub)}</text>`;
+    const textX = sx + 10 + iconSize + 10;
+    s += `<text x="${textX}" y="${y + (isCompactCard ? 34 : 38)}" font-size="${isCompactCard ? 22 : 26}" font-weight="900" fill="${sc.valClr}">${esc(sc.val)}</text>`;
+    s += `<text x="${textX}" y="${y + (isCompactCard ? 56 : 62)}" font-size="${isCompactCard ? 13.5 : 15.5}" font-weight="700" fill="#475569">${esc(sc.sub)}</text>`;
   });
 
-  const dcx = PAD + sumCardsW + 52;
+  const dcx = BX + sumCardsW + (isCompactCard ? 44 : 52);
   const dcy = y + sumH / 2;
-  const dr = 33;
+  const dr = isCompactCard ? 30 : 33;
   const circ = 2 * Math.PI * dr;
   const dash = (circ * Math.max(0, Math.min(100, tyLeMonDat))) / 100;
-  s += `<circle cx="${dcx}" cy="${dcy}" r="${dr}" fill="none" stroke="#CBD5E1" stroke-width="8"/>`;
+  s += `<circle cx="${dcx}" cy="${dcy}" r="${dr}" fill="none" stroke="#CBD5E1" stroke-width="7.5"/>`;
   if (dash > 0.5) {
-    s += `<circle cx="${dcx}" cy="${dcy}" r="${dr}" fill="none" stroke="#229A48" stroke-width="8" stroke-dasharray="${dash.toFixed(1)} ${circ.toFixed(1)}" transform="rotate(-90 ${dcx} ${dcy})" stroke-linecap="round"/>`;
+    s += `<circle cx="${dcx}" cy="${dcy}" r="${dr}" fill="none" stroke="#229A48" stroke-width="7.5" stroke-dasharray="${dash.toFixed(1)} ${circ.toFixed(1)}" transform="rotate(-90 ${dcx} ${dcy})" stroke-linecap="round"/>`;
   }
-  s += `<text x="${dcx}" y="${dcy + 6.5}" text-anchor="middle" font-size="18.5" font-weight="900" fill="#15803D">${tyLeMonDat}%</text>`;
-  s += `<text x="${dcx + 44}" y="${dcy - 3}" font-size="16" font-weight="800" fill="#1E293B">Tỷ lệ môn</text>`;
-  s += `<text x="${dcx + 44}" y="${dcy + 18}" font-size="16" font-weight="800" fill="#1E293B">đạt</text>`;
+  s += `<text x="${dcx}" y="${dcy + 6}" text-anchor="middle" font-size="${isCompactCard ? 16.5 : 18.5}" font-weight="900" fill="#15803D">${tyLeMonDat}%</text>`;
+  s += `<text x="${dcx + (isCompactCard ? 38 : 44)}" y="${dcy - 3}" font-size="${isCompactCard ? 14 : 16}" font-weight="800" fill="#1E293B">Tỷ lệ môn</text>`;
+  s += `<text x="${dcx + (isCompactCard ? 38 : 44)}" y="${dcy + 16}" font-size="${isCompactCard ? 14 : 16}" font-weight="800" fill="#1E293B">đạt</text>`;
 
-  y += sumH + 12;
+  y += sumH + 10;
 
   const metricOf = (d) => (dungDK ? num(d.ptDuKien) : num(d.pt));
   const canDich = items
@@ -2018,43 +2047,55 @@ function drawThiDuaDashboardTop({ width: W, pad: PAD, dataset, items, realtime, 
     .slice(0, 3);
 
   const hlRows = Math.max(1, canDich.length, nguyCo.length);
-  const hlH = 46 + hlRows * 26 + 10;
+  const hlH = 44 + hlRows * 25 + 10;
   const hlW = (CW - 12) / 2;
   const pctTag = dungDK ? "ĐK" : "HT";
+  const hlTitleFs = isCompactCard ? 14.5 : 16.5;
+  const hlItemFs = isCompactCard ? 14.5 : 16;
 
-  s += `<rect x="${PAD}" y="${y}" width="${hlW}" height="${hlH}" rx="10" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.2"/>`;
-  s += `<path d="M${PAD + 14} ${y + 14} h14 v6 c0 4 -3.1 7 -7 7 s-7 -3 -7 -7 z" fill="#F59E0B"/>`;
-  s += `<rect x="${PAD + 19.5}" y="${y + 27}" width="3" height="4" fill="#D97706"/>`;
-  s += `<rect x="${PAD + 16}" y="${y + 30.5}" width="10" height="2.5" rx="1" fill="#D97706"/>`;
-  s += `<text x="${PAD + 36}" y="${y + 28}" font-size="16.5" font-weight="800" fill="#1D4ED8">Cận đích (${pctTag} 85–99%) – Ưu tiên bứt phá</text>`;
+  s += `<rect x="${BX}" y="${y}" width="${hlW}" height="${hlH}" rx="10" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.2"/>`;
+  s += `<path d="M${BX + 14} ${y + 13} h14 v6 c0 4 -3.1 7 -7 7 s-7 -3 -7 -7 z" fill="#F59E0B"/>`;
+  s += `<rect x="${BX + 19.5}" y="${y + 26}" width="3" height="4" fill="#D97706"/>`;
+  s += `<rect x="${BX + 16}" y="${y + 29.5}" width="10" height="2.5" rx="1" fill="#D97706"/>`;
+  s += `<text x="${BX + 35}" y="${y + 27}" font-size="${hlTitleFs}" font-weight="800" fill="#1D4ED8">Cận đích (${pctTag} 85–99%) – Ưu tiên bứt phá</text>`;
   if (!canDich.length) {
-    s += `<text x="${PAD + 36}" y="${y + 58}" font-size="16" font-weight="600" fill="#475569">Không có môn nào</text>`;
+    s += `<text x="${BX + 35}" y="${y + 56}" font-size="${hlItemFs}" font-weight="600" fill="#475569">Không có môn nào</text>`;
   } else {
     canDich.forEach((d, idx) => {
-      const ly = y + 58 + idx * 26;
-      s += `<text x="${PAD + 36}" y="${ly}" font-size="16" font-weight="700" fill="#1E293B">${esc(trunc(d.ten, 32))}</text>`;
-      s += `<text x="${PAD + hlW - 14}" y="${ly}" text-anchor="end" font-size="16" font-weight="800" fill="#1D4ED8">${pctTag}: ${Math.round(metricOf(d))}%</text>`;
+      const ly = y + 56 + idx * 25;
+      s += `<text x="${BX + 35}" y="${ly}" font-size="${hlItemFs}" font-weight="700" fill="#1E293B">${esc(trunc(d.ten, isCompactCard ? 28 : 32))}</text>`;
+      s += `<text x="${BX + hlW - 14}" y="${ly}" text-anchor="end" font-size="${hlItemFs}" font-weight="800" fill="#1D4ED8">${pctTag}: ${Math.round(metricOf(d))}%</text>`;
     });
   }
 
-  const rx2 = PAD + hlW + 12;
+  const rx2 = BX + hlW + 12;
   s += `<rect x="${rx2}" y="${y}" width="${hlW}" height="${hlH}" rx="10" fill="#FEF2F2" stroke="#FECACA" stroke-width="1.2"/>`;
-  s += `<polygon points="${rx2 + 21},${y + 13} ${rx2 + 31},${y + 30} ${rx2 + 11},${y + 30}" fill="#DC2626"/>`;
-  s += `<rect x="${rx2 + 20}" y="${y + 19}" width="2" height="6" rx="0.8" fill="#FFFFFF"/>`;
-  s += `<circle cx="${rx2 + 21}" cy="${y + 27.2}" r="1.3" fill="#FFFFFF"/>`;
-  s += `<text x="${rx2 + 37}" y="${y + 28}" font-size="16.5" font-weight="800" fill="#B91C1C">Nguy cơ không đạt (${pctTag} dưới 50%)</text>`;
+  s += `<polygon points="${rx2 + 21},${y + 12} ${rx2 + 31},${y + 29} ${rx2 + 11},${y + 29}" fill="#DC2626"/>`;
+  s += `<rect x="${rx2 + 20}" y="${y + 18}" width="2" height="6" rx="0.8" fill="#FFFFFF"/>`;
+  s += `<circle cx="${rx2 + 21}" cy="${y + 26.2}" r="1.3" fill="#FFFFFF"/>`;
+  s += `<text x="${rx2 + 36}" y="${y + 27}" font-size="${hlTitleFs}" font-weight="800" fill="#B91C1C">Nguy cơ không đạt (${pctTag} dưới 50%)</text>`;
   if (!nguyCo.length) {
-    s += `<text x="${rx2 + 37}" y="${y + 58}" font-size="16" font-weight="600" fill="#15803D">Không có môn nào dưới 50%</text>`;
+    s += `<text x="${rx2 + 36}" y="${y + 56}" font-size="${hlItemFs}" font-weight="600" fill="#15803D">Không có môn nào dưới 50%</text>`;
   } else {
     nguyCo.forEach((d, idx) => {
-      const ly = y + 58 + idx * 26;
-      s += `<text x="${rx2 + 37}" y="${ly}" font-size="16" font-weight="700" fill="#1E293B">${esc(trunc(d.ten, 32))}</text>`;
-      s += `<text x="${rx2 + hlW - 14}" y="${ly}" text-anchor="end" font-size="16" font-weight="800" fill="#B91C1C">${pctTag}: ${Math.round(metricOf(d))}%</text>`;
+      const ly = y + 56 + idx * 25;
+      s += `<text x="${rx2 + 36}" y="${ly}" font-size="${hlItemFs}" font-weight="700" fill="#1E293B">${esc(trunc(d.ten, isCompactCard ? 28 : 32))}</text>`;
+      s += `<text x="${rx2 + hlW - 14}" y="${ly}" text-anchor="end" font-size="${hlItemFs}" font-weight="800" fill="#B91C1C">${pctTag}: ${Math.round(metricOf(d))}%</text>`;
     });
   }
 
-  y += hlH + 14;
-  return { svg: s, height: y };
+  y += hlH + 12;
+  if (splitHeaderAndBody) {
+    return {
+      headerSvg,
+      bodySvg: s,
+      headerH: hdrH,
+      bodyStartY,
+      bodyH: y - bodyStartY,
+      height: y,
+    };
+  }
+  return { svg: headerSvg + s, height: y };
 }
 
 function drawStoreFooterRibbon({ width: W, y, storeName }) {
@@ -2071,7 +2112,369 @@ function drawStoreFooterRibbon({ width: W, y, storeName }) {
   return { svg: s, height: fh };
 }
 
+function splitRenderEntriesIntoThreeCards(items, groups, measureRow, groupH) {
+  const mkRow = (stt, d, palette) => ({
+    kind: "row",
+    stt,
+    item: d,
+    palette,
+    ...measureRow(d),
+  });
+
+  if (items.length === 0) {
+    return [[], [], []];
+  }
+
+  // Trường hợp chưa chia nhóm: tự chia đều thành 3 bảng
+  if (!groups || groups.length === 0) {
+    const cards = [[], [], []];
+    let idx = 0;
+    for (let c = 0; c < 3; c += 1) {
+      const rem = items.length - idx;
+      const take = rem > 0 ? Math.ceil(rem / (3 - c)) : 0;
+      for (let k = 0; k < take; k += 1) {
+        const d = items[idx];
+        cards[c].push(mkRow(idx + 1, d, getGroupPalette("xam")));
+        idx += 1;
+      }
+    }
+    return cards;
+  }
+
+  // Helper tách 1 nhóm thành k phần cân bằng
+  const splitGroupInto = (g, parts) => {
+    const list = g.danhSach || [];
+    if (parts <= 1 || list.length <= 1) {
+      const out = [{ ...g, danhSach: list, sttBatDau: g.sttBatDau }];
+      while (out.length < parts) out.push(null);
+      return out;
+    }
+    const res = [];
+    let offset = 0;
+    for (let p = 0; p < parts; p += 1) {
+      const rem = list.length - offset;
+      const take = rem > 0 ? Math.ceil(rem / (parts - p)) : 0;
+      const slice = list.slice(offset, offset + take);
+      if (slice.length > 0) {
+        res.push({
+          ...g,
+          ten: `${g.ten} (${p + 1}/${parts})`,
+          danhSach: slice,
+          sttBatDau: g.sttBatDau + offset,
+        });
+      } else {
+        res.push(null);
+      }
+      offset += take;
+    }
+    return res;
+  };
+
+  let groupBuckets = [[], [], []];
+  if (groups.length === 1) {
+    const parts = splitGroupInto(groups[0], 3);
+    groupBuckets = parts.map((g) => (g ? [g] : []));
+  } else if (groups.length === 2) {
+    const g0 = groups[0];
+    const g1 = groups[1];
+    if ((g0.danhSach?.length || 0) >= (g1.danhSach?.length || 0)) {
+      const [a, b] = splitGroupInto(g0, 2);
+      groupBuckets = [a ? [a] : [], b ? [b] : [], [g1]];
+    } else {
+      const [a, b] = splitGroupInto(g1, 2);
+      groupBuckets = [[g0], a ? [a] : [], b ? [b] : []];
+    }
+  } else {
+    // >= 3 nhóm: phân bổ tham lam vào 3 bảng sao cho chiều cao cân bằng nhất
+    const weights = [0, 0, 0];
+    groups.forEach((g) => {
+      const gWeight = groupH + (g.danhSach || []).reduce((acc, d) => acc + measureRow(d).h, 0);
+      let minIdx = 0;
+      if (weights[1] < weights[minIdx]) minIdx = 1;
+      if (weights[2] < weights[minIdx]) minIdx = 2;
+      groupBuckets[minIdx].push(g);
+      weights[minIdx] += gWeight;
+    });
+  }
+
+  return groupBuckets.map((gList) => {
+    const entries = [];
+    for (const g of gList) {
+      entries.push({ kind: "group", nhom: g, h: groupH });
+      (g.danhSach || []).forEach((d, idx) => {
+        entries.push(mkRow(g.sttBatDau + idx, d, g.palette));
+      });
+    }
+    return entries;
+  });
+}
+
+function drawCompetitionTableCard({
+  x,
+  y,
+  w,
+  cardH,
+  entries,
+  realtime,
+  colW,
+  headerH,
+  clipId,
+  isBento = false,
+}) {
+  const colX = [];
+  let cx = x;
+  for (const cw of colW) {
+    colX.push(cx);
+    cx += cw;
+  }
+
+  const hdrFont = isBento ? 15.5 : 18;
+  const cellFont = isBento ? 16 : 18.5;
+  const pctFont = isBento ? 16.5 : 19;
+  const nameLineStep = isBento ? 21 : 24;
+  const rx = isBento ? 12 : 10;
+
+  let s = "";
+  s += `<defs><clipPath id="${clipId}"><rect x="${x}" y="${y}" width="${w}" height="${cardH}" rx="${rx}"/></clipPath></defs>`;
+  s += `<rect x="${x}" y="${y}" width="${w}" height="${cardH}" rx="${rx}" fill="#FFFFFF"/>`;
+  s += `<g clip-path="url(#${clipId})">`;
+
+  // Header bảng xám xanh trung tính không trùng màu nhóm hàng
+  s += `<rect x="${x}" y="${y}" width="${w}" height="${headerH}" fill="${isBento ? "#DCE6F2" : "#E2E8F0"}"/>`;
+  const headers = realtime
+    ? [
+        { txt: "STT", align: "middle", tx: colX[0] + colW[0] / 2 },
+        { txt: "Môn thi đua", align: "start", tx: colX[1] + 10 },
+        { txt: "Thực hiện / Target", align: "middle", tx: colX[2] + colW[2] / 2 },
+        { txt: "Thừa thiếu", align: "middle", tx: colX[3] + colW[3] / 2 },
+        { txt: "Hoàn thành", align: "middle", tx: colX[4] + colW[4] / 2 },
+        { txt: "DK cuối ngày", align: "middle", tx: colX[5] + colW[5] / 2 },
+        { txt: "Thừa thiếu lũy kế", align: "middle", tx: colX[6] + colW[6] / 2 },
+      ]
+    : [
+        { txt: "STT", align: "middle", tx: colX[0] + colW[0] / 2 },
+        { txt: "Môn thi đua", align: "start", tx: colX[1] + 12 },
+        { txt: "Thực hiện / Target", align: "middle", tx: colX[2] + colW[2] / 2 },
+        { txt: "Thừa thiếu", align: "middle", tx: colX[3] + colW[3] / 2 },
+        { txt: "Hoàn thành", align: "middle", tx: colX[4] + colW[4] / 2 },
+        { txt: "DK cuối tháng", align: "middle", tx: colX[5] + colW[5] / 2 },
+      ];
+  headers.forEach((h, idx) => {
+    s += `<text x="${h.tx}" y="${y + Math.round(headerH * 0.63)}" text-anchor="${h.align}" font-size="${hdrFont}" font-weight="800" fill="#0F172A">${esc(h.txt)}</text>`;
+    if (idx < headers.length - 1) {
+      const vx = colX[idx] + colW[idx];
+      s += `<line x1="${vx}" y1="${y + 4}" x2="${vx}" y2="${y + headerH - 4}" stroke="#94A3B8" stroke-opacity="0.6" stroke-width="1"/>`;
+    }
+  });
+  s += `<rect x="${x}" y="${y + headerH - 1.5}" width="${w}" height="1.5" fill="#94A3B8"/>`;
+
+  let ry = y + headerH;
+  if (!entries || entries.length === 0) {
+    s += `<rect x="${x}" y="${ry}" width="${w}" height="58" fill="#FFFFFF"/>`;
+    s += `<text x="${x + w / 2}" y="${ry + 35}" text-anchor="middle" font-size="15" font-weight="600" fill="#64748B">Chưa có môn thi đua nào trong danh sách.</text>`;
+  } else {
+    let rowVisualIdx = 0;
+    for (const entry of entries) {
+      if (entry.kind === "group") {
+        s += drawGroupHeaderBar({
+          x,
+          y: ry,
+          w,
+          h: entry.h,
+          nhom: entry.nhom,
+          useDuKien: true,
+          rx: 0,
+        });
+        ry += entry.h;
+        continue;
+      }
+
+      const { stt, item: d, lines, h } = entry;
+      const stHT = statusColor(d.pt);
+      const stDK = statusColor(d.ptDuKien);
+      const isAchieved = d.daHoanThanhDuBao || d.daDat;
+      const rowBg = isAchieved
+        ? isBento ? "#E4F8EC" : "#EDFBF2"
+        : rowVisualIdx % 2 === 0
+          ? "#FFFFFF"
+          : isBento ? "#F1F5F9" : "#F8FAFC";
+      rowVisualIdx += 1;
+      s += `<rect x="${x}" y="${ry}" width="${w}" height="${h}" fill="${rowBg}"/>`;
+      if (isBento && isAchieved) {
+        s += `<rect x="${x}" y="${ry}" width="4" height="${h}" fill="#16A34A"/>`;
+      }
+
+      // Cột 0: STT
+      s += `<text x="${colX[0] + colW[0] / 2}" y="${ry + h / 2 + 6}" text-anchor="middle" font-size="${cellFont}" font-weight="700" fill="#334155">${stt}</text>`;
+
+      // Cột 1: Tên môn thi đua
+      const nameColor = d.coSao ? "#DC2626" : "#0F172A";
+      const startNameY = ry + (h - (lines.length - 1) * nameLineStep) / 2 + 6;
+      lines.forEach((ln, li) => {
+        const textX = colX[1] + (isBento ? 10 : 12) + (d.coSao && li === 0 ? 18 : 0);
+        if (d.coSao && li === 0) {
+          s += drawSvgStar(colX[1] + (isBento ? 16 : 19), startNameY - 5.5, isBento ? 6.2 : 7.2, "#DC2626");
+        }
+        s += `<text x="${textX}" y="${startNameY + li * nameLineStep}" font-size="${cellFont}" font-weight="800" fill="${nameColor}">${esc(ln)}</text>`;
+      });
+
+      // Cột 2: Thực hiện / Target
+      const col2Mid = colX[2] + colW[2] / 2;
+      s += `<text x="${col2Mid}" y="${ry + h / 2 + 6}" text-anchor="middle" font-size="${cellFont}" font-weight="800" fill="${d.th < 0 ? "#DC2626" : "#0F172A"}">${esc(`${fmtNum(d.th)} / ${fmtNum(d.tg)}`)}</text>`;
+
+      // Cột 3: Thừa thiếu
+      const col3Mid = colX[3] + colW[3] / 2;
+      const diffOk = d.chenhLech >= -0.005;
+      const diffClr = diffOk ? "#15803D" : "#DC2626";
+      s += `<text x="${col3Mid}" y="${ry + h / 2 + 6}" text-anchor="middle" font-size="${cellFont}" font-weight="800" fill="${diffClr}">${esc(fmtSignedDiff(d.chenhLech))}</text>`;
+
+      // Cột 4: Hoàn thành (%)
+      const col4Mid = colX[4] + colW[4] / 2;
+      s += `<text x="${col4Mid}" y="${ry + h / 2 + 6}" text-anchor="middle" font-size="${pctFont}" font-weight="800" fill="${stHT.fg}">${esc(fmtPct(d.pt))}</text>`;
+
+      // Cột 5: DK cuối ngày (Realtime) / DK cuối tháng (Lũy kế)
+      const col5Mid = colX[5] + colW[5] / 2;
+      const dkRounded = `${Math.round(d.ptDuKien)}%`;
+      if (d.daHoanThanhDuBao) {
+        s += `<text x="${col5Mid - 8}" y="${ry + h / 2 + 6}" text-anchor="middle" font-size="${pctFont}" font-weight="800" fill="#15803D">${esc(dkRounded)}</text>`;
+        s += drawSvgCheck(col5Mid + (isBento ? 24 : 31), ry + h / 2 - 6.5, isBento ? 12.5 : 14, "#15803D");
+      } else {
+        s += `<text x="${col5Mid}" y="${ry + h / 2 + 6}" text-anchor="middle" font-size="${pctFont}" font-weight="800" fill="${stDK.fg}">${esc(dkRounded)}</text>`;
+      }
+
+      // Cột 6 (Realtime): Thừa thiếu lũy kế (không nền, dương xanh lá / âm đỏ)
+      if (realtime) {
+        const col6Mid = colX[6] + colW[6] / 2;
+        const unitTxt = d.laSoLuong ? "" : " tr";
+        if (d.lkThuaThieuSauRT !== null && d.lkThuaThieuSauRT !== undefined) {
+          const vLK = num(d.lkThuaThieuSauRT);
+          if (vLK >= -0.005) {
+            s += `<text x="${col6Mid}" y="${ry + h / 2 + 6}" text-anchor="middle" font-size="${cellFont}" font-weight="800" fill="#15803D">${esc(`+${fmtNum(Math.max(0, vLK))}${unitTxt}`)}</text>`;
+          } else {
+            s += `<text x="${col6Mid}" y="${ry + h / 2 + 6}" text-anchor="middle" font-size="${cellFont}" font-weight="800" fill="#DC2626">${esc(`-${fmtNum(Math.abs(vLK))}${unitTxt}`)}</text>`;
+          }
+        } else {
+          s += `<text x="${col6Mid}" y="${ry + h / 2 + 6}" text-anchor="middle" font-size="${cellFont}" font-weight="700" fill="#64748B">—</text>`;
+        }
+      }
+
+      // Vạch ngăn cột dọc + đường kẻ ngang sắc nét
+      for (let ci = 0; ci < colW.length - 1; ci++) {
+        const vx = colX[ci] + colW[ci];
+        s += `<line x1="${vx}" y1="${ry}" x2="${vx}" y2="${ry + h}" stroke="#CBD5E1" stroke-width="${isBento ? 1.1 : 0.9}"/>`;
+      }
+      s += `<line x1="${x}" y1="${ry + h - 0.5}" x2="${x + w}" y2="${ry + h - 0.5}" stroke="#CBD5E1" stroke-width="${isBento ? 1.1 : 1}"/>`;
+      ry += h;
+    }
+  }
+
+  s += `</g>`;
+  s += `<rect x="${x}" y="${y}" width="${w}" height="${cardH}" rx="${rx}" fill="none" stroke="${isBento ? "#94A3B8" : "#CBD5E1"}" stroke-width="${isBento ? 1.8 : 1.3}"/>`;
+  return s;
+}
+
 function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }, fontFamily) {
+  const exportLayout = str(dataset?.caiDat?.kieuBoCucXuatAnh).trim() === "luoi_2x2" ? "luoi_2x2" : "doc";
+
+  // === KIỂU 2: LƯỚI 2x2 (Trên-Trái: Doanh thu & NV | Trên-Phải: Bảng 1 | Dưới-Trái: Bảng 2 | Dưới-Phải: Bảng 3) ===
+  if (exportLayout === "luoi_2x2") {
+    const W = 1980;
+    const PAD = 18;
+    const CARD_GAP = 16;
+    const cardW = (W - PAD * 2 - CARD_GAP) / 2; // 964
+
+    const top = drawThiDuaDashboardTop({
+      width: W,
+      pad: PAD,
+      dataset,
+      items,
+      realtime,
+      duKien,
+      bodyW: cardW,
+      splitHeaderAndBody: true,
+    });
+
+    const headerH = 48;
+    const groupH = 40;
+    const colW = realtime
+      ? [40, 248, 152, 112, 108, 128, 176] // sum = 964
+      : [42, 326, 188, 136, 128, 144]; // sum = 964
+
+    const measureRow = (d) => {
+      const maxChars = realtime ? (d.coSao ? 18 : 20) : (d.coSao ? 25 : 28);
+      const lines = wrapLines(d.ten, maxChars, 3);
+      const h = Math.max(48, lines.length * 21 + 18);
+      return { lines, h };
+    };
+
+    const cardEntries = splitRenderEntriesIntoThreeCards(items, groups, measureRow, groupH);
+    const measureCardH = (entries) => {
+      if (!entries || entries.length === 0) return headerH + 58;
+      return headerH + entries.reduce((acc, e) => acc + e.h, 0);
+    };
+
+    const row1Y = top.headerH + 14;
+    const topLeftNaturalH = top.bodyH + 22;
+    const topRightNaturalH = measureCardH(cardEntries[0]);
+    const row1H = Math.max(topLeftNaturalH, topRightNaturalH);
+
+    const row2Y = row1Y + row1H + CARD_GAP;
+    const botLeftNaturalH = measureCardH(cardEntries[1]);
+    const botRightNaturalH = measureCardH(cardEntries[2]);
+    const row2H = Math.max(botLeftNaturalH, botRightNaturalH);
+
+    let body = top.headerSvg;
+    // Khung trắng Top-Left chứa doanh thu + quỹ giờ + nhân viên + tổng hợp thi đua
+    body += `<rect x="${PAD}" y="${row1Y}" width="${cardW}" height="${row1H}" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.8"/>`;
+    body += top.bodySvg;
+
+    // Top-Right: Bảng 1
+    body += drawCompetitionTableCard({
+      x: PAD + cardW + CARD_GAP,
+      y: row1Y,
+      w: cardW,
+      cardH: row1H,
+      entries: cardEntries[0],
+      realtime,
+      colW,
+      headerH,
+      clipId: "clipBentoCard0",
+      isBento: true,
+    });
+
+    // Bottom-Left: Bảng 2
+    body += drawCompetitionTableCard({
+      x: PAD,
+      y: row2Y,
+      w: cardW,
+      cardH: row2H,
+      entries: cardEntries[1],
+      realtime,
+      colW,
+      headerH,
+      clipId: "clipBentoCard1",
+      isBento: true,
+    });
+
+    // Bottom-Right: Bảng 3
+    body += drawCompetitionTableCard({
+      x: PAD + cardW + CARD_GAP,
+      y: row2Y,
+      w: cardW,
+      cardH: row2H,
+      entries: cardEntries[2],
+      realtime,
+      colW,
+      headerH,
+      clipId: "clipBentoCard2",
+      isBento: true,
+    });
+
+    const totalH = row2Y + row2H + 18;
+    return svgShell(W, totalH, body, { fontFamily, bgFill: "#DFE7F2" });
+  }
+
+  // === KIỂU 1: ẢNH DỌC TRUYỀN THỐNG (W = 1100) ===
   const W = 1100;
   const PAD = 18;
   const CW = W - PAD * 2; // 1064
@@ -2080,16 +2483,9 @@ function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }
   let body = top.svg;
   let y = top.height;
 
-  // Lũy kế: 6 cột (bỏ cột Cần bán) | Realtime: 7 cột (cột cuối là Thừa thiếu lũy kế)
   const colW = realtime
     ? [46, 286, 168, 126, 122, 138, 178] // sum = 1064
     : [48, 366, 206, 152, 138, 154]; // sum = 1064
-  const colX = [];
-  let cx = PAD;
-  for (const w of colW) {
-    colX.push(cx);
-    cx += w;
-  }
   const headerH = 54;
   const groupH = 46;
 
@@ -2123,140 +2519,19 @@ function renderThiDuaBangTienDoNhom(dataset, items, groups, { realtime, duKien }
   }
 
   const tableH = headerH + bodyRowsH;
-  const clipId = "clipBangTienDo";
-  body += `<defs><clipPath id="${clipId}"><rect x="${PAD}" y="${y}" width="${CW}" height="${tableH}" rx="10"/></clipPath></defs>`;
-  body += `<g clip-path="url(#${clipId})">`;
-
-  // Header xám xanh sáng trung tính (#E2E8F0) để không trùng bất kỳ màu nhóm hàng nào + vạch ngăn cột
-  body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${headerH}" fill="#E2E8F0"/>`;
-  const headers = realtime
-    ? [
-        { txt: "STT", align: "middle", tx: colX[0] + colW[0] / 2 },
-        { txt: "Môn thi đua", align: "start", tx: colX[1] + 10 },
-        { txt: "Thực hiện / Target", align: "middle", tx: colX[2] + colW[2] / 2 },
-        { txt: "Thừa thiếu", align: "middle", tx: colX[3] + colW[3] / 2 },
-        { txt: "Hoàn thành", align: "middle", tx: colX[4] + colW[4] / 2 },
-        { txt: "DK cuối ngày", align: "middle", tx: colX[5] + colW[5] / 2 },
-        { txt: "Thừa thiếu lũy kế", align: "middle", tx: colX[6] + colW[6] / 2 },
-      ]
-    : [
-        { txt: "STT", align: "middle", tx: colX[0] + colW[0] / 2 },
-        { txt: "Môn thi đua", align: "start", tx: colX[1] + 12 },
-        { txt: "Thực hiện / Target", align: "middle", tx: colX[2] + colW[2] / 2 },
-        { txt: "Thừa thiếu", align: "middle", tx: colX[3] + colW[3] / 2 },
-        { txt: "Hoàn thành", align: "middle", tx: colX[4] + colW[4] / 2 },
-        { txt: "DK cuối tháng", align: "middle", tx: colX[5] + colW[5] / 2 },
-      ];
-  headers.forEach((h, idx) => {
-    body += `<text x="${h.tx}" y="${y + 34}" text-anchor="${h.align}" font-size="18" font-weight="800" fill="#0F172A">${esc(h.txt)}</text>`;
-    if (idx < headers.length - 1) {
-      const vx = colX[idx] + colW[idx];
-      body += `<line x1="${vx}" y1="${y + 4}" x2="${vx}" y2="${y + headerH - 4}" stroke="#94A3B8" stroke-opacity="0.55" stroke-width="1"/>`;
-    }
+  body += drawCompetitionTableCard({
+    x: PAD,
+    y,
+    w: CW,
+    cardH: tableH,
+    entries: renderList,
+    realtime,
+    colW,
+    headerH,
+    clipId: "clipBangTienDo",
+    isBento: false,
   });
-  body += `<rect x="${PAD}" y="${y + headerH - 1.5}" width="${CW}" height="1.5" fill="#94A3B8"/>`;
 
-  let ry = y + headerH;
-  if (items.length === 0) {
-    body += `<rect x="${PAD}" y="${ry}" width="${CW}" height="58" fill="#FFFFFF"/>`;
-    body += `<text x="${W / 2}" y="${ry + 35}" text-anchor="middle" font-size="15" font-weight="600" fill="#64748B">Chưa có môn thi đua nào trong danh sách.</text>`;
-  } else {
-    let rowVisualIdx = 0;
-    for (const entry of renderList) {
-      if (entry.kind === "group") {
-        body += drawGroupHeaderBar({
-          x: PAD,
-          y: ry,
-          w: CW,
-          h: entry.h,
-          nhom: entry.nhom,
-          useDuKien: true,
-          rx: 0,
-        });
-        ry += entry.h;
-        continue;
-      }
-
-      const { stt, item: d, lines, h } = entry;
-      const stHT = statusColor(d.pt);
-      const stDK = statusColor(d.ptDuKien);
-      const isAchieved = d.daHoanThanhDuBao || d.daDat;
-      const rowBg = isAchieved ? "#EDFBF2" : rowVisualIdx % 2 === 0 ? "#FFFFFF" : "#F8FAFC";
-      rowVisualIdx += 1;
-      body += `<rect x="${PAD}" y="${ry}" width="${CW}" height="${h}" fill="${rowBg}"/>`;
-
-      // Cột 0: STT
-      body += `<text x="${colX[0] + colW[0] / 2}" y="${ry + h / 2 + 6.5}" text-anchor="middle" font-size="18" font-weight="700" fill="#334155">${stt}</text>`;
-
-      // Cột 1: Tên môn thi đua (+ sao đỏ SVG nếu đánh dấu sao)
-      const nameColor = d.coSao ? "#DC2626" : "#0F172A";
-      const lineStep = 24;
-      const startNameY = ry + (h - (lines.length - 1) * lineStep) / 2 + 6.5;
-      lines.forEach((ln, li) => {
-        const textX = colX[1] + 12 + (d.coSao && li === 0 ? 20 : 0);
-        if (d.coSao && li === 0) {
-          body += drawSvgStar(colX[1] + 19, startNameY - 6, 7.2, "#DC2626");
-        }
-        body += `<text x="${textX}" y="${startNameY + li * lineStep}" font-size="18.5" font-weight="800" fill="${nameColor}">${esc(ln)}</text>`;
-      });
-
-      // Cột 2: Thực hiện / Target
-      const col2Mid = colX[2] + colW[2] / 2;
-      body += `<text x="${col2Mid}" y="${ry + h / 2 + 6.5}" text-anchor="middle" font-size="18.5" font-weight="800" fill="${d.th < 0 ? "#DC2626" : "#0F172A"}">${esc(`${fmtNum(d.th)} / ${fmtNum(d.tg)}`)}</text>`;
-
-      // Cột 3: Thừa thiếu
-      const col3Mid = colX[3] + colW[3] / 2;
-      const diffOk = d.chenhLech >= -0.005;
-      const diffClr = diffOk ? "#15803D" : "#DC2626";
-      body += `<text x="${col3Mid}" y="${ry + h / 2 + 6.5}" text-anchor="middle" font-size="18.5" font-weight="800" fill="${diffClr}">${esc(fmtSignedDiff(d.chenhLech))}</text>`;
-
-      // Cột 4: Hoàn thành (%)
-      const col4Mid = colX[4] + colW[4] / 2;
-      body += `<text x="${col4Mid}" y="${ry + h / 2 + 6.5}" text-anchor="middle" font-size="19" font-weight="800" fill="${stHT.fg}">${esc(fmtPct(d.pt))}</text>`;
-
-      // Cột 5: DK cuối ngày (Realtime) / DK cuối tháng (Lũy kế)
-      const col5Mid = colX[5] + colW[5] / 2;
-      const dkRounded = `${Math.round(d.ptDuKien)}%`;
-      if (d.daHoanThanhDuBao) {
-        body += `<text x="${col5Mid - 9}" y="${ry + h / 2 + 6.5}" text-anchor="middle" font-size="19" font-weight="800" fill="#15803D">${esc(dkRounded)}</text>`;
-        body += drawSvgCheck(col5Mid + 31, ry + h / 2 - 7, 14, "#15803D");
-      } else {
-        body += `<text x="${col5Mid}" y="${ry + h / 2 + 6.5}" text-anchor="middle" font-size="19" font-weight="800" fill="${stDK.fg}">${esc(dkRounded)}</text>`;
-      }
-
-      // Cột 6 (chỉ có ở Realtime): Thừa thiếu lũy kế
-      if (realtime) {
-        const pillW = colW[6] - 16;
-        const pillH = 34;
-        const pillX = colX[6] + 8;
-        const pillY = ry + (h - pillH) / 2;
-        const unitTxt = d.laSoLuong ? "" : " tr";
-        if (d.lkThuaThieuSauRT !== null && d.lkThuaThieuSauRT !== undefined) {
-          const vLK = num(d.lkThuaThieuSauRT);
-          if (vLK >= -0.005) {
-            body += `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="17" fill="#DBFAE6"/>`;
-            body += `<text x="${pillX + pillW / 2}" y="${pillY + 23}" text-anchor="middle" font-size="17.5" font-weight="800" fill="#15803D">${esc(`+${fmtNum(Math.max(0, vLK))}${unitTxt}`)}</text>`;
-          } else {
-            body += `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="17" fill="#0D3B7A"/>`;
-            body += `<text x="${pillX + pillW / 2}" y="${pillY + 23}" text-anchor="middle" font-size="17.5" font-weight="800" fill="#FFD43B">${esc(`-${fmtNum(Math.abs(vLK))}${unitTxt}`)}</text>`;
-          }
-        } else {
-          body += `<text x="${pillX + pillW / 2}" y="${ry + h / 2 + 6.5}" text-anchor="middle" font-size="18" font-weight="700" fill="#64748B">—</text>`;
-        }
-      }
-
-      // Vạch ngăn cột dọc mảnh + đường kẻ ngang rõ nét chuẩn bảng mẫu
-      for (let ci = 0; ci < colW.length - 1; ci++) {
-        const vx = colX[ci] + colW[ci];
-        body += `<line x1="${vx}" y1="${ry}" x2="${vx}" y2="${ry + h}" stroke="#CBD5E1" stroke-width="0.9"/>`;
-      }
-      body += `<line x1="${PAD}" y1="${ry + h - 0.5}" x2="${PAD + CW}" y2="${ry + h - 0.5}" stroke="#CBD5E1" stroke-width="1"/>`;
-      ry += h;
-    }
-  }
-
-  body += `</g>`;
-  body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${tableH}" rx="10" fill="none" stroke="#CBD5E1" stroke-width="1.3"/>`;
   y += tableH + 18;
   return svgShell(W, y, body, { fontFamily, bgFill: "#F8FAFC" });
 }
@@ -2915,11 +3190,6 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
     : `${targetLabel}   •   Tổng DT QĐ: ${fmtNum(data.tongDTQD)}   •   Tổng đơn: ${fmtInt(data.tongSL)}   •   Giờ công ST: ${fmtNum(data.tongGioST, 1)}h (HT: ${fmtNum(data.tongGioHT, 1)}h)   •   % HT TB: ${fmtPct(data.tbHT, 1)}`;
 
   const { topCount, bottomCount } = getTopBottomQuota(list.length);
-  const topBottomNote = topCount > 0 && bottomCount > 0
-    ? `Đánh dấu nổi bật TOP ${topCount} dẫn đầu & BOTTOM ${bottomCount} cuối bảng`
-    : topCount > 0
-      ? `Đánh dấu nổi bật TOP ${topCount} dẫn đầu`
-      : "Bảng tổng hợp xếp hạng nhân viên";
 
   const hdr = drawHeader({
     width: W,
@@ -2928,8 +3198,8 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
       ? `BẢNG DOANH THU NHÂN VIÊN — REALTIME (${list.length} NV)`
       : `BẢNG XẾP HẠNG NHÂN VIÊN — LŨY KẾ (${list.length} NV • ${data.soMonThang} MÔN)`,
     subtitle: data.targetMoiNV > 0.0001
-      ? `Target doanh thu/NV: ${fmtNum(data.targetMoiNV, 1)} tr  •  ${topBottomNote}`
-      : topBottomNote,
+      ? `Target doanh thu/NV: ${fmtNum(data.targetMoiNV, 1)} tr`
+      : "",
     pillText: realtime ? "NV REALTIME" : "NV LŨY KẾ",
     pillColor: realtime ? "#F59E0B" : "#FACC15",
   });
@@ -2939,13 +3209,13 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
 
   // Khung tóm tắt & Target doanh thu màu xanh nhạt giống hệt trên app (hopTomTat)
   const summaryH = 42;
-  body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${summaryH}" rx="10" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.2"/>`;
+  body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${summaryH}" rx="10" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.4"/>`;
   body += `<text x="${PAD + 14}" y="${y + 26}" font-size="13.5" font-weight="800" fill="#1D4ED8">${esc(summaryLine)}</text>`;
   y += summaryH + 12;
 
   if (list.length === 0) {
     body += `
-      <rect x="${PAD}" y="${y}" width="${CW}" height="96" rx="12" fill="#FFFFFF" stroke="#CBD5E1"/>
+      <rect x="${PAD}" y="${y}" width="${CW}" height="96" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.6"/>
       <text x="${W / 2}" y="${y + 54}" text-anchor="middle" font-size="16" font-weight="600" fill="#64748B">Chưa có dữ liệu doanh thu nhân viên cho ngày ${esc(fmtDateVN(dataset.ngay))}</text>
     `;
     y += 116;
@@ -2954,8 +3224,8 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
     const rowH = 58;
     const tableH = headerH + list.length * rowH;
 
-    // Viền ngoài bảng + Header xanh ĐMX (#266BE9) kèm vạch vàng ĐMX (#FACC15)
-    body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${tableH}" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>`;
+    // Nền bảng + Header xanh ĐMX (#266BE9) kèm vạch vàng ĐMX (#FACC15)
+    body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${tableH}" rx="10" fill="#FFFFFF"/>`;
     body += `<path d="M ${PAD + 10} ${y} H ${PAD + CW - 10} Q ${PAD + CW} ${y} ${PAD + CW} ${y + 10} V ${y + headerH} H ${PAD} V ${y + 10} Q ${PAD} ${y} ${PAD + 10} ${y} Z" fill="#266BE9"/>`;
     body += `<rect x="${PAD}" y="${y + headerH - 3}" width="${CW}" height="3" fill="#FACC15"/>`;
 
@@ -2970,7 +3240,7 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
         body += `<text x="${tx}" y="${y + 35}" text-anchor="${anchor}" font-size="10.8" font-weight="800" fill="${fill}">${esc(c.lines[1])}</text>`;
       }
       if (idx < colPositions.length - 1) {
-        body += `<line x1="${c.x + c.w}" y1="${y}" x2="${c.x + c.w}" y2="${y + headerH - 3}" stroke="#FFFFFF" stroke-opacity="0.2" stroke-width="1"/>`;
+        body += `<line x1="${c.x + c.w}" y1="${y}" x2="${c.x + c.w}" y2="${y + headerH - 3}" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="1.1"/>`;
       }
     });
 
@@ -3000,7 +3270,7 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
         ? topBgColors[idx]
         : isBottom3
           ? bottomBgColors[fromBottom]
-          : (idx % 2 === 1 ? "#F8FAFC" : "#FFFFFF");
+          : (idx % 2 === 1 ? "#F1F5F9" : "#FFFFFF");
       const leftBarColor = isTop3
         ? topAccentColors[idx]
         : isBottom3
@@ -3012,7 +3282,7 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
         body += `<path d="M ${PAD + 1} ${ry} H ${PAD + CW - 1} V ${ry + rowH - 10} Q ${PAD + CW - 1} ${ry + rowH - 1} ${PAD + CW - 10} ${ry + rowH - 1} H ${PAD + 10} Q ${PAD + 1} ${ry + rowH - 1} ${PAD + 1} ${ry + rowH - 10} Z" fill="${bg}"/>`;
       } else {
         body += `<rect x="${PAD + 1}" y="${ry}" width="${CW - 2}" height="${rowH}" fill="${bg}"/>`;
-        body += `<line x1="${PAD}" y1="${ry + rowH}" x2="${PAD + CW}" y2="${ry + rowH}" stroke="#CBD5E1" stroke-width="1"/>`;
+        body += `<line x1="${PAD}" y1="${ry + rowH}" x2="${PAD + CW}" y2="${ry + rowH}" stroke="#CBD5E1" stroke-width="1.15"/>`;
       }
       // Vạch màu nhấn bên trái cho TOP 3 & BOTTOM 3 giống hệt App
       body += `<rect x="${PAD + 1}" y="${ry}" width="5" height="${isLastRow ? rowH - 1 : rowH}" fill="${leftBarColor}"/>`;
@@ -3027,7 +3297,7 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
 
       colPositions.forEach((c, cIdx) => {
         if (cIdx > 0) {
-          body += `<line x1="${c.x}" y1="${ry}" x2="${c.x}" y2="${ry + rowH}" stroke="#E2E8F0" stroke-width="1"/>`;
+          body += `<line x1="${c.x}" y1="${ry}" x2="${c.x}" y2="${ry + rowH}" stroke="#CBD5E1" stroke-width="1.1"/>`;
         }
         const cy = ry + rowH / 2 + 5;
 
@@ -3127,6 +3397,9 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
       });
     });
 
+    // Viền ngoài bảng vẽ sau cùng để khung luôn sắc nét
+    body += `<rect x="${PAD}" y="${y}" width="${CW}" height="${tableH}" rx="10" fill="none" stroke="#94A3B8" stroke-width="1.8"/>`;
+
     y += tableH + 16;
   }
 
@@ -3134,6 +3407,7 @@ function renderEmployeeRankingReport(dataset, { realtime = false }, fontFamily) 
   body += drawFooter(W, y, dataset.donVi);
   return svgShell(W, y + 18, body, {
     fontFamily,
+    bgFill: "#DFE7F2",
     accentGrad: realtime ? ["#C2410C", "#1E3A8A"] : ["#1D4ED8", "#0F4C81"],
   });
 }

@@ -15,6 +15,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
     private let nutTatBaoPhienBanMoi = UIButton(type: .system)
 
     private let congTacBaoSucKhoeTrongNhom = UISwitch()
+    private let chonKieuBoCucXuatAnh = UISegmentedControl(items: ["📄 Kiểu 1: Ảnh dọc", "🪟 Kiểu 2: Lưới 2×2"])
 
     // Cấu hình 3 ô nhập Gemini Flash API Key (nhập 1 dùng 1, nhập 2 dùng 2, nhập 3 dùng 3)
     private let nhanTrangThaiGeminiKey = UILabel()
@@ -47,6 +48,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         capNhatHienThiSieuThi()
         danhSachCumTu = cd.danhSachCumTuLocBo
         congTacBaoSucKhoeTrongNhom.isOn = cd.choPhepBaoSucKhoeTrongNhom
+        chonKieuBoCucXuatAnh.selectedSegmentIndex = (cd.kieuBoCucXuatAnh == "luoi_2x2") ? 1 : 0
         capNhatHienThiGeminiKey(tu: cd)
         napCauHinhKhoAnh()
         bangCumTu.reloadData()
@@ -61,6 +63,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         title = "Cài đặt"
         view.backgroundColor = BangMauBCTD.nenTrang
         congTacBaoSucKhoeTrongNhom.addTarget(self, action: #selector(thayDoiTuyChonHienThi), for: .valueChanged)
+        chonKieuBoCucXuatAnh.addTarget(self, action: #selector(thayDoiTuyChonHienThi), for: .valueChanged)
         [oNhapGeminiKey, oNhapGeminiKey2, oNhapGeminiKey3].forEach { tf in
             tf.addTarget(self, action: #selector(dangGoGeminiKey), for: .editingChanged)
             tf.addTarget(self, action: #selector(thayDoiGeminiKey), for: .editingDidEnd)
@@ -78,6 +81,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         capNhatHienThiSieuThi()
         danhSachCumTu = cd.danhSachCumTuLocBo
         congTacBaoSucKhoeTrongNhom.isOn = cd.choPhepBaoSucKhoeTrongNhom
+        chonKieuBoCucXuatAnh.selectedSegmentIndex = (cd.kieuBoCucXuatAnh == "luoi_2x2") ? 1 : 0
 
         taoGiaoDien()
         capNhatHienThiGeminiKey(tu: cd)
@@ -272,6 +276,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         moi.geminiApiKey3 = keyNhap3
         moi.dungGeminiQuetAnh = true
         moi.giaoDienHienThi = BangMauBCTD.giaoDienHienTai.rawValue
+        moi.kieuBoCucXuatAnh = (chonKieuBoCucXuatAnh.selectedSegmentIndex == 1) ? "luoi_2x2" : "doc"
         KhoDuLieu.dungChung.luuCaiDat(moi)
     }
 
@@ -596,6 +601,37 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         nganBotNhom.translatesAutoresizingMaskIntoConstraints = false
         khungBotNhom.addSubview(nganBotNhom)
 
+        // 0.7 KIỂU XUẤT ẢNH BÁO CÁO THI ĐUA (Kiểu 1: Ảnh dọc | Kiểu 2: Lưới 2×2)
+        let tieuDeKieuXuatAnh = taoTieuDeNhom("🖼️ KIỂU XUẤT ẢNH BÁO CÁO THI ĐUA")
+        let khungKieuXuatAnh = UIView()
+        khungKieuXuatAnh.backgroundColor = BangMauBCTD.nenThe
+        khungKieuXuatAnh.layer.cornerRadius = 12
+        khungKieuXuatAnh.layer.borderWidth = 1
+        khungKieuXuatAnh.layer.borderColor = BangMauBCTD.vienThe.cgColor
+
+        chonKieuBoCucXuatAnh.selectedSegmentTintColor = BangMauBCTD.xanhChuDao
+        chonKieuBoCucXuatAnh.setTitleTextAttributes([
+            .foregroundColor: UIColor.white,
+            .font: UIFont.systemFont(ofSize: 12.5, weight: .bold)
+        ], for: .selected)
+        chonKieuBoCucXuatAnh.setTitleTextAttributes([
+            .foregroundColor: BangMauBCTD.chuChinh,
+            .font: UIFont.systemFont(ofSize: 12.5, weight: .semibold)
+        ], for: .normal)
+        chonKieuBoCucXuatAnh.heightAnchor.constraint(equalToConstant: 36).isActive = true
+
+        let nhanMoTaKieuXuatAnh = UILabel()
+        nhanMoTaKieuXuatAnh.text = "Đồng bộ cả App iOS, Web 275 & Bot VPS. Kiểu 1: Ảnh dọc 1 cột truyền thống. Kiểu 2: Lưới 2×2 (góc trên trái là Doanh thu & NV, 3 góc còn lại là 3 bảng môn thi đua)."
+        nhanMoTaKieuXuatAnh.font = .systemFont(ofSize: 12, weight: .regular)
+        nhanMoTaKieuXuatAnh.textColor = BangMauBCTD.chuMo
+        nhanMoTaKieuXuatAnh.numberOfLines = 0
+
+        let nganKieuXuatAnh = UIStackView(arrangedSubviews: [chonKieuBoCucXuatAnh, nhanMoTaKieuXuatAnh])
+        nganKieuXuatAnh.axis = .vertical
+        nganKieuXuatAnh.spacing = 8
+        nganKieuXuatAnh.translatesAutoresizingMaskIntoConstraints = false
+        khungKieuXuatAnh.addSubview(nganKieuXuatAnh)
+
         // 0. CHỌN GIAO DIỆN HIỂN THỊ (Sáng / Tối Neon)
         let tieuDeGiaoDien = taoTieuDeNhom("CHỌN GIAO DIỆN HIỂN THỊ")
         let nganChonGiaoDien = taoKhoiChonGiaoDien()
@@ -859,6 +895,7 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
         }
         cacMucCaiDat.append(contentsOf: [
             tieuDeBotNhom, khungBotNhom,
+            tieuDeKieuXuatAnh, khungKieuXuatAnh,
             tieuDeGiaoDien, nganChonGiaoDien,
             tieuDeKieu, khungKieu,
             tieuDeKhoAnh, khungKhoAnh,
@@ -901,6 +938,11 @@ final class ManHinhCaiDat: UIViewController, UITableViewDataSource, UITableViewD
             nganBotNhom.leadingAnchor.constraint(equalTo: khungBotNhom.leadingAnchor, constant: 12),
             nganBotNhom.trailingAnchor.constraint(equalTo: khungBotNhom.trailingAnchor, constant: -12),
             nganBotNhom.bottomAnchor.constraint(equalTo: khungBotNhom.bottomAnchor, constant: -10),
+
+            nganKieuXuatAnh.topAnchor.constraint(equalTo: khungKieuXuatAnh.topAnchor, constant: 10),
+            nganKieuXuatAnh.leadingAnchor.constraint(equalTo: khungKieuXuatAnh.leadingAnchor, constant: 12),
+            nganKieuXuatAnh.trailingAnchor.constraint(equalTo: khungKieuXuatAnh.trailingAnchor, constant: -12),
+            nganKieuXuatAnh.bottomAnchor.constraint(equalTo: khungKieuXuatAnh.bottomAnchor, constant: -10),
 
             nganGemini.topAnchor.constraint(equalTo: khungGemini.topAnchor, constant: 10),
             nganGemini.leadingAnchor.constraint(equalTo: khungGemini.leadingAnchor, constant: 10),

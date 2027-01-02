@@ -644,6 +644,8 @@ struct CaiDatDMX: Codable {
     var hienThiNangSuatNhanVien: Bool = true
     var kieuSapXepThiDua: Int = 0
     var giaoDienHienThi: String = "sang"
+    /// Kiểu bố cục xuất ảnh báo cáo thi đua: "doc" (Kiểu 1: Ảnh dọc) hoặc "luoi_2x2" (Kiểu 2: Lưới 2×2).
+    var kieuBoCucXuatAnh: String = "doc"
     var danhSachEventNhanVien: [DotEventNhanVien] = []
     var idEventNhanVienDangChon: String? = nil
     var danhSachDotThiDua: [DotThiDuaKhoangNgay] = []
@@ -676,6 +678,7 @@ struct CaiDatDMX: Codable {
         case hienThiNangSuatNhanVien
         case kieuSapXepThiDua
         case giaoDienHienThi
+        case kieuBoCucXuatAnh
         case danhSachEventNhanVien
         case idEventNhanVienDangChon
         case danhSachDotThiDua
@@ -743,6 +746,7 @@ struct CaiDatDMX: Codable {
         hienThiNangSuatNhanVien: Bool = true,
         kieuSapXepThiDua: Int = 0,
         giaoDienHienThi: String = "sang",
+        kieuBoCucXuatAnh: String = "doc",
         danhSachEventNhanVien: [DotEventNhanVien] = [],
         idEventNhanVienDangChon: String? = nil,
         danhSachDotThiDua: [DotThiDuaKhoangNgay] = [],
@@ -783,6 +787,7 @@ struct CaiDatDMX: Codable {
         self.hienThiNangSuatNhanVien = hienThiNangSuatNhanVien
         self.kieuSapXepThiDua = kieuSapXepThiDua
         self.giaoDienHienThi = giaoDienHienThi
+        self.kieuBoCucXuatAnh = (kieuBoCucXuatAnh == "luoi_2x2") ? "luoi_2x2" : "doc"
         self.danhSachEventNhanVien = danhSachEventNhanVien
         self.idEventNhanVienDangChon = idEventNhanVienDangChon
         self.danhSachDotThiDua = danhSachDotThiDua
@@ -876,6 +881,12 @@ struct CaiDatDMX: Codable {
             giaoDienHienThi = gd
         } else {
             giaoDienHienThi = BangMauBCTD.giaoDienHienTai.rawValue
+        }
+        if let bc = try? c.decode(String.self, forKey: .kieuBoCucXuatAnh),
+           bc == "doc" || bc == "luoi_2x2" {
+            kieuBoCucXuatAnh = bc
+        } else {
+            kieuBoCucXuatAnh = "doc"
         }
         danhSachEventNhanVien = (try? c.decode([DotEventNhanVien].self, forKey: .danhSachEventNhanVien)) ?? []
         idEventNhanVienDangChon = try? c.decodeIfPresent(String.self, forKey: .idEventNhanVienDangChon)

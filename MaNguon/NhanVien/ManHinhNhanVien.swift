@@ -1087,14 +1087,6 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         }
 
         let (soTop, soBottom) = KhoDuLieu.soLuongTopBottom(tongNV: ds.count)
-        let ghiChuTopBot: String
-        if soTop > 0 && soBottom > 0 {
-            ghiChuTopBot = "Đánh dấu nổi bật TOP \(soTop) dẫn đầu & BOTTOM \(soBottom) cuối bảng"
-        } else if soTop > 0 {
-            ghiChuTopBot = "Đánh dấu nổi bật TOP \(soTop) dẫn đầu"
-        } else {
-            ghiChuTopBot = "Bảng tổng hợp xếp hạng nhân viên"
-        }
 
         struct CotXuat {
             let key: String
@@ -1139,7 +1131,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         let hAnh: CGFloat = bannerH + 14 + summaryH + 12 + tableH + 14 + footerH
 
         let khungBaoCao = UIView(frame: CGRect(x: 0, y: 0, width: wAnh, height: hAnh))
-        khungBaoCao.backgroundColor = UIColor(red: 0.957, green: 0.965, blue: 0.980, alpha: 1.0) // #F4F6FA
+        khungBaoCao.backgroundColor = UIColor(red: 0.875, green: 0.906, blue: 0.949, alpha: 1.0) // #DFE7F2
         khungBaoCao.overrideUserInterfaceStyle = .light
 
         // 1. Banner gradient xanh ĐMX + vạch vàng đáy + pill bên phải
@@ -1189,8 +1181,8 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
 
         let lbSub = UILabel(frame: CGRect(x: pad, y: 63, width: maxTitleW, height: 18))
         lbSub.text = targetMoiNV > 0.0001
-            ? "Target doanh thu/NV: \(targetMoiNV.chuoiSoMotLeVN) tr  •  \(ghiChuTopBot)"
-            : ghiChuTopBot
+            ? "Target doanh thu/NV: \(targetMoiNV.chuoiSoMotLeVN) tr"
+            : ""
         lbSub.font = .systemFont(ofSize: 12.5, weight: .semibold)
         lbSub.textColor = UIColor(red: 0.878, green: 0.906, blue: 1.0, alpha: 1.0) // #E0E7FF
         banner.addSubview(lbSub)
@@ -1206,8 +1198,8 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         let hopTomTat = UIView(frame: CGRect(x: pad, y: y, width: cw, height: summaryH))
         hopTomTat.backgroundColor = UIColor(red: 0.937, green: 0.965, blue: 1.0, alpha: 1.0) // #EFF6FF
         hopTomTat.layer.cornerRadius = 10
-        hopTomTat.layer.borderWidth = 1.2
-        hopTomTat.layer.borderColor = UIColor(red: 0.749, green: 0.859, blue: 0.996, alpha: 1.0).cgColor // #BFDBFE
+        hopTomTat.layer.borderWidth = 1.4
+        hopTomTat.layer.borderColor = UIColor(red: 0.576, green: 0.773, blue: 0.992, alpha: 1.0).cgColor // #93C5FD
         let lbTomTat = UILabel(frame: CGRect(x: 14, y: 0, width: cw - 28, height: summaryH))
         lbTomTat.text = chuTomTat
         lbTomTat.font = .systemFont(ofSize: 13.5, weight: .heavy)
@@ -1215,13 +1207,13 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
         hopTomTat.addSubview(lbTomTat)
         khungBaoCao.addSubview(hopTomTat)
 
-        // 3. Bảng dữ liệu bo góc chuẩn VPS
+        // 3. Bảng dữ liệu bo góc có khung viền rõ nét
         y += summaryH + 12
         let khungBang = UIView(frame: CGRect(x: pad, y: y, width: cw, height: tableH))
         khungBang.backgroundColor = .white
         khungBang.layer.cornerRadius = 10
-        khungBang.layer.borderWidth = 1.2
-        khungBang.layer.borderColor = UIColor(red: 0.796, green: 0.835, blue: 0.882, alpha: 1.0).cgColor // #CBD5E1
+        khungBang.layer.borderWidth = 1.8
+        khungBang.layer.borderColor = UIColor(red: 0.580, green: 0.639, blue: 0.722, alpha: 1.0).cgColor // #94A3B8
         khungBang.clipsToBounds = true
         khungBaoCao.addSubview(khungBang)
 
@@ -1250,8 +1242,8 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                 vHeader.addSubview(lb)
                 hx += col.w
                 if idx < cols.count - 1 {
-                    let vach = UIView(frame: CGRect(x: hx, y: 0, width: 1, height: headerH - 3))
-                    vach.backgroundColor = UIColor.white.withAlphaComponent(0.20)
+                    let vach = UIView(frame: CGRect(x: hx, y: 0, width: 1.1, height: headerH - 3))
+                    vach.backgroundColor = UIColor.white.withAlphaComponent(0.32)
                     vHeader.addSubview(vach)
                 }
             }
@@ -1357,7 +1349,7 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                 } else if isBottom {
                     vDong.backgroundColor = botBgColors[min(fromBottom, botBgColors.count - 1)]
                 } else {
-                    vDong.backgroundColor = (idx % 2 == 1) ? UIColor(red: 0.973, green: 0.980, blue: 0.988, alpha: 1) : .white
+                    vDong.backgroundColor = (idx % 2 == 1) ? UIColor(red: 0.945, green: 0.961, blue: 0.976, alpha: 1) : .white // #F1F5F9
                 }
 
                 let barLeft = UIView(frame: CGRect(x: 0, y: 0, width: 5, height: rowH))
@@ -1373,8 +1365,8 @@ final class BangNhanVienView: UIView, UITableViewDataSource, UITableViewDelegate
                 var cx: CGFloat = 0
                 for (cIdx, col) in cols.enumerated() {
                     if cIdx > 0 {
-                        let vCol = UIView(frame: CGRect(x: cx, y: 0, width: 1, height: rowH))
-                        vCol.backgroundColor = UIColor(red: 0.886, green: 0.910, blue: 0.941, alpha: 1) // #E2E8F0
+                        let vCol = UIView(frame: CGRect(x: cx, y: 0, width: 1.1, height: rowH))
+                        vCol.backgroundColor = UIColor(red: 0.796, green: 0.835, blue: 0.882, alpha: 1) // #CBD5E1
                         vDong.addSubview(vCol)
                     }
 
