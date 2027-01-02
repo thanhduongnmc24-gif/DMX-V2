@@ -3050,50 +3050,29 @@
               12.5
             );
 
-            // Cột 6 (chỉ có ở Realtime): Thừa thiếu lũy kế
+            // Cột 6 (chỉ có ở Realtime): Thừa thiếu lũy kế (không nền pill — số dương xanh lá, số âm đỏ)
             if (isRT) {
-              const pillW = colW[6] - 14;
-              const pillH = 32;
-              const pillX = colX[6] + 7;
-              const pillY = ry + (h - pillH) / 2;
+              const colMid = colX[6] + colW[6] / 2;
               const unitTxt = r.laSoLuong ? '' : ' tr';
               if (r.lkThuaThieuSauRT !== null && r.lkThuaThieuSauRT !== undefined) {
                 const vLK = r.lkThuaThieuSauRT;
-                roundRect(ctx, pillX, pillY, pillW, pillH, pillH / 2);
-                if (vLK >= -0.005) {
-                  ctx.fillStyle = '#DBFAE6';
-                  ctx.fill();
-                  ctx.fillStyle = '#15803D';
-                  fitTextCentered(
-                    ctx,
-                    `+${fmtNum(Math.max(0, vLK))}${unitTxt}`,
-                    pillX + pillW / 2,
-                    pillY + 22,
-                    pillW - 10,
-                    16,
-                    '800',
-                    11.5
-                  );
-                } else {
-                  ctx.fillStyle = '#0D3B7A';
-                  ctx.fill();
-                  ctx.fillStyle = '#FFD43B';
-                  fitTextCentered(
-                    ctx,
-                    `-${fmtNum(Math.abs(vLK))}${unitTxt}`,
-                    pillX + pillW / 2,
-                    pillY + 22,
-                    pillW - 10,
-                    16,
-                    '800',
-                    11.5
-                  );
-                }
+                const lkOk = vLK >= -0.005;
+                ctx.fillStyle = lkOk ? '#15803D' : '#DC2626';
+                fitTextCentered(
+                  ctx,
+                  lkOk ? `+${fmtNum(Math.max(0, vLK))}${unitTxt}` : `-${fmtNum(Math.abs(vLK))}${unitTxt}`,
+                  colMid,
+                  midY,
+                  colW[6] - 10,
+                  numFontSize,
+                  '800',
+                  12
+                );
               } else {
                 ctx.fillStyle = '#64748B';
                 ctx.font = `700 ${numFontSize}px system-ui, -apple-system, sans-serif`;
                 ctx.textAlign = 'center';
-                ctx.fillText('—', pillX + pillW / 2, midY);
+                ctx.fillText('—', colMid, midY);
               }
             }
 
