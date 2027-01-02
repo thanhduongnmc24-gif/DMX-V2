@@ -561,14 +561,24 @@ async function syncUpdatedStoresToR2(preloadedRows = null) {
     ...CORE_REPORT_TYPES.filter((t) => !priorityOrder.includes(t)),
   ];
 
+  const hasNewerStampForStore = (uId, sId, currentStamp) => {
+    if (!Array.isArray(pendingR2Candidates)) return false;
+    const match = pendingR2Candidates.find(
+      (r) => String(r?.nguoi_dung_id || "").trim() === uId && String(r?.id || "").trim() === sId
+    );
+    if (!match) return false;
+    const nextStamp = `${RENDERER_VERSION}|${String(match?.latest_ngay || "").trim()}|${String(match?.day_updated_at || "")}|${String(match?.store_updated_at || "")}`;
+    return nextStamp !== currentStamp;
+  };
+
   let hadErrors = false;
   for (const item of candidates) {
-    // Nếu vừa có dữ liệu/cài đặt mới hơn (data_ver tăng), nhường ưu tiên ngay để siêu thị mới nhất nhảy lên đầu hàng đợi
-    if (pendingR2Candidates !== null) {
-      console.log(`VPS_RENDER_PREEMPTED=new_data_arrived remaining=${candidates.length}`);
-      break;
-    }
     const { userId, sieuThiId, storeKey, quickStamp } = item;
+    // Nếu chính siêu thị này đã có dữ liệu/cài đặt mới hơn trong hàng đợi kế tiếp -> bỏ qua bản cũ để lượt sau dựng bản mới luôn
+    if (hasNewerStampForStore(userId, sieuThiId, quickStamp)) {
+      console.log(`VPS_RENDER_SKIP_STALE_STORE=${storeKey}`);
+      continue;
+    }
     try {
       const dataset = await loadStoreDataset(userId, sieuThiId);
       if (dataset.empty) {
@@ -582,9 +592,10 @@ async function syncUpdatedStoresToR2(preloadedRows = null) {
       const skTypes = listEmployeeHealthTypes(dataset);
       const total = coreTypes.length + skTypes.length;
       const coreRes = await renderAndUploadBatch(coreTypes, { userId, sieuThiId, storeKey, dataset });
-      if (pendingR2Candidates !== null && skTypes.length > 0) {
-        console.log(`VPS_RENDER_PREEMPTED_MID_STORE=${storeKey}`);
-        break;
+      // Chỉ ngắt dựng tiếp ảnh sức khỏe của chính siêu thị này nếu chính nó vừa có bản mới hơn; các siêu thị khác vẫn xếp hàng bình thường
+      if (skTypes.length > 0 && hasNewerStampForStore(userId, sieuThiId, quickStamp)) {
+        console.log(`VPS_RENDER_ABORT_STALE_SELF=${storeKey}`);
+        continue;
       }
       const skRes = await renderAndUploadBatch(skTypes, { userId, sieuThiId, storeKey, dataset });
       const uploaded = coreRes.uploaded + skRes.uploaded;
