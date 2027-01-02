@@ -2772,17 +2772,17 @@
       if (!savedLayout) savedLayout = 'luoi_2x2';
 
       if (savedLayout === 'cot_tien_do') {
-        // KIỂU 3: CỘT TIẾN ĐỘ (Mỗi nhóm là 1 khung bo tròn chứa lưới 3 cột thẻ môn, mỗi thẻ có cột tiến độ đứng trực quan)
-        const W = 1100;
-        const PAD = 18;
-        const CW = W - PAD * 2; // 1064
-        const GROUP_HDR_H = 46;
-        const GROUP_PAD = 12;
-        const GROUP_GAP = 14;
-        const CARD_GAP = 10;
-        const COLS = 3;
-        const CARD_W = (CW - GROUP_PAD * 2 - CARD_GAP * (COLS - 1)) / COLS; // ~340px
-        const CARD_H = isRT ? 116 : 106;
+        // KIỂU 3: THANH TIẾN ĐỘ NGANG (Lưới 4 cột gọn chiều cao, thanh tiến độ ngang, nhãn đầy đủ không viết tắt)
+        const W = 1360;
+        const PAD = 16;
+        const CW = W - PAD * 2; // 1328
+        const GROUP_HDR_H = 40;
+        const GROUP_PAD = 10;
+        const GROUP_GAP = 10;
+        const CARD_GAP = 8;
+        const COLS = 4;
+        const CARD_W = (CW - GROUP_PAD * 2 - CARD_GAP * (COLS - 1)) / COLS; // 321px
+        const CARD_H = 84;
 
         const groupsToDraw =
           compBuckets && compBuckets.length > 0
@@ -2800,7 +2800,7 @@
           const rowCount = Math.max(1, Math.ceil(b.rows.length / COLS));
           const bodyH = b.rows.length
             ? GROUP_PAD * 2 + rowCount * CARD_H + Math.max(0, rowCount - 1) * CARD_GAP
-            : 76;
+            : 64;
           return { bucket: b, rowCount, totalH: GROUP_HDR_H + bodyH };
         });
 
@@ -2811,7 +2811,7 @@
         const topH = measureDmxDashboardTopCanvas({ empCount: empRows.length, canDichCount, nguyCoCount });
         const groupsTotalH =
           groupBoxes.reduce((acc, g) => acc + g.totalH, 0) + Math.max(0, groupBoxes.length - 1) * GROUP_GAP;
-        const H = topH + groupsTotalH + 20;
+        const H = topH + groupsTotalH + 16;
 
         const scale = 2;
         const canvas = document.createElement('canvas');
@@ -2846,7 +2846,7 @@
         });
 
         const drawProgressCard = (r, stt, cx, cy) => {
-          const pct = isRT ? Number(r.phanTramDuBao || 0) : Number(r.phanTramDuBao || 0);
+          const pct = Number(r.phanTramDuBao || 0);
           const pctRounded = Math.round(pct);
           const isAchieved = r.daDatDuBao || r.daDat;
           const isMid = !isAchieved && pct >= 50;
@@ -2854,20 +2854,48 @@
           // Nền & viền thẻ
           const cardBg = isAchieved ? '#ECFDF3' : '#FFFFFF';
           const cardBorder = isAchieved ? '#86EFAC' : '#CBD5E1';
-          roundRect(ctx, cx, cy, CARD_W, CARD_H, 12);
+          roundRect(ctx, cx, cy, CARD_W, CARD_H, 10);
           ctx.fillStyle = cardBg;
           ctx.fill();
           ctx.strokeStyle = cardBorder;
-          ctx.lineWidth = isAchieved ? 1.5 : 1.3;
+          ctx.lineWidth = isAchieved ? 1.5 : 1.25;
           ctx.stroke();
 
-          // Hàng tiêu đề: STT + sao đỏ (nếu có) + Tên môn + tick xanh (nếu đạt)
-          const titleY = cy + 23;
-          const titleLeft = cx + 12;
-          const checkReserve = isAchieved ? 24 : 8;
-          const maxTitleW = CARD_W - 24 - checkReserve;
+          // Hàng 1: STT + sao đỏ + Tên môn (trái) | % Dự kiến lớn + dấu tích xanh (phải)
+          const titleY = cy + 20;
+          const innerPad = 10;
+          const rightX = cx + CARD_W - innerPad;
+          const pctTxt = `${pctRounded}%`;
+          ctx.font = '900 17px system-ui, -apple-system, "Segoe UI", sans-serif';
+          const pctW = ctx.measureText(pctTxt).width;
+          const rightReserve = pctW + (isAchieved ? 24 : 8);
+
+          ctx.textAlign = 'right';
+          ctx.fillStyle = isAchieved ? '#15803D' : isMid ? '#B45309' : '#DC2626';
+          ctx.fillText(pctTxt, rightX, titleY);
+
+          if (isAchieved) {
+            const chkX = rightX - pctW - 11;
+            const chkY = titleY - 5.5;
+            ctx.beginPath();
+            ctx.arc(chkX, chkY, 7.5, 0, Math.PI * 2);
+            ctx.fillStyle = '#16A34A';
+            ctx.fill();
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 1.8;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            ctx.moveTo(chkX - 3.4, chkY + 0.4);
+            ctx.lineTo(chkX - 1.0, chkY + 2.8);
+            ctx.lineTo(chkX + 3.6, chkY - 2.6);
+            ctx.stroke();
+          }
+
+          const titleLeft = cx + innerPad;
+          const maxTitleW = Math.max(80, CARD_W - innerPad * 2 - rightReserve - 6);
           const prefix = r.isStarred ? `${stt}. ★ ` : `${stt}. `;
-          ctx.font = '800 15px system-ui, -apple-system, "Segoe UI", sans-serif';
+          ctx.font = '800 14px system-ui, -apple-system, "Segoe UI", sans-serif';
           const fullTitle = `${prefix}${r.tenNganhHang}`;
           let drawTitle = fullTitle;
           while (drawTitle.length > 6 && ctx.measureText(drawTitle).width > maxTitleW) {
@@ -2889,68 +2917,59 @@
             ctx.fillText(drawTitle, titleLeft, titleY);
           }
 
-          if (isAchieved) {
-            const titleActualW = Math.min(maxTitleW, ctx.measureText(drawTitle).width);
-            const chkX = Math.min(cx + CARD_W - 18, titleLeft + titleActualW + 13);
-            const chkY = titleY - 5;
-            ctx.beginPath();
-            ctx.arc(chkX, chkY, 8.5, 0, Math.PI * 2);
-            ctx.fillStyle = '#16A34A';
-            ctx.fill();
-            ctx.strokeStyle = '#FFFFFF';
-            ctx.lineWidth = 2;
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
-            ctx.beginPath();
-            ctx.moveTo(chkX - 4, chkY + 0.5);
-            ctx.lineTo(chkX - 1.2, chkY + 3.2);
-            ctx.lineTo(chkX + 4.2, chkY - 3);
-            ctx.stroke();
-          }
-
-          // Cột tiến độ đứng bên trái (Vertical Progress Pillar)
-          const pilX = cx + 12;
-          const pilY = cy + 35;
-          const pilW = 26;
-          const pilH = CARD_H - 46;
+          // Hàng 2: Thanh tiến độ ngang toàn chiều rộng thẻ
+          const barX = cx + innerPad;
+          const barY = cy + 28;
+          const barW = CARD_W - innerPad * 2;
+          const barH = 11;
           const trackBg = isAchieved ? '#D1FAE5' : isMid ? '#FEF3C7' : '#FEE2E2';
-          const fillTop = isAchieved ? '#22C55E' : isMid ? '#FBBF24' : '#F87171';
-          const fillBot = isAchieved ? '#0D9488' : isMid ? '#EA580C' : '#DC2626';
+          const fillLeft = isAchieved ? '#10B981' : isMid ? '#F59E0B' : '#EF4444';
+          const fillRight = isAchieved ? '#16A34A' : isMid ? '#EA580C' : '#DC2626';
 
           ctx.save();
-          roundRect(ctx, pilX, pilY, pilW, pilH, 7);
+          roundRect(ctx, barX, barY, barW, barH, barH / 2);
           ctx.fillStyle = trackBg;
           ctx.fill();
           ctx.clip();
           const fillPct = Math.max(0, Math.min(100, pct));
           if (fillPct > 0.4) {
-            const fh = Math.max(8, Math.round((pilH * fillPct) / 100));
-            const fy = pilY + pilH - fh;
-            const gPil = ctx.createLinearGradient(pilX, fy, pilX, pilY + pilH);
-            gPil.addColorStop(0, fillTop);
-            gPil.addColorStop(1, fillBot);
-            ctx.fillStyle = gPil;
-            ctx.fillRect(pilX, fy, pilW, fh);
+            const fw = Math.max(10, Math.round((barW * fillPct) / 100));
+            const gBar = ctx.createLinearGradient(barX, barY, barX + fw, barY);
+            gBar.addColorStop(0, fillLeft);
+            gBar.addColorStop(1, fillRight);
+            ctx.fillStyle = gBar;
+            ctx.fillRect(barX, barY, fw, barH);
           }
           ctx.restore();
 
-          // Viền mảnh cho cột tiến độ để rõ hình khối
-          roundRect(ctx, pilX, pilY, pilW, pilH, 7);
+          roundRect(ctx, barX, barY, barW, barH, barH / 2);
           ctx.strokeStyle = isAchieved ? 'rgba(22,163,74,0.28)' : isMid ? 'rgba(217,119,6,0.28)' : 'rgba(220,38,38,0.22)';
-          ctx.lineWidth = 1;
+          ctx.lineWidth = 0.9;
           ctx.stroke();
 
-          // Cột thông số giữa (DK label + TH/TG + HT hoặc LK)
-          const infoX = pilX + pilW + 10;
+          // Hàng 3: Thực hiện / Target (trái) | Thừa/thiếu (phải)
+          const row3Y = cy + 56;
           ctx.textAlign = 'left';
-          ctx.fillStyle = '#64748B';
-          ctx.font = '700 11.5px system-ui, -apple-system, "Segoe UI", sans-serif';
-          ctx.fillText(isRT ? 'DK CUỐI NGÀY' : 'DK CUỐI THÁNG', infoX, cy + 50);
-
           ctx.fillStyle = '#1E293B';
-          ctx.font = '700 13.5px system-ui, -apple-system, "Segoe UI", sans-serif';
-          ctx.fillText(`TH/TG: ${fmtNum(r.thucHien)}/${fmtNum(r.target)}`, infoX, cy + 71);
+          ctx.font = '700 12.5px system-ui, -apple-system, "Segoe UI", sans-serif';
+          ctx.fillText(`Thực hiện: ${fmtNum(r.thucHien)} / ${fmtNum(r.target)}`, titleLeft, row3Y);
 
+          const diff = Number(r.thucHien || 0) - Number(r.target || 0);
+          const diffOk = diff >= -0.005;
+          const diffTxt = diffOk ? `+${fmtNum(Math.max(0, diff))}` : `-${fmtNum(Math.abs(diff))}`;
+          ctx.textAlign = 'right';
+          ctx.fillStyle = diffOk ? '#15803D' : '#DC2626';
+          ctx.font = '800 13px system-ui, -apple-system, "Segoe UI", sans-serif';
+          ctx.fillText(diffTxt, rightX, row3Y);
+
+          // Hàng 4: Hoàn thành % (trái) | Lũy kế thừa/thiếu (Realtime) hoặc Dự kiến cuối tháng (Lũy kế) (phải)
+          const row4Y = cy + 74;
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#475569';
+          ctx.font = '700 12px system-ui, -apple-system, "Segoe UI", sans-serif';
+          ctx.fillText(`Hoàn thành: ${fmtPct(r.phanTramHT)}`, titleLeft, row4Y);
+
+          ctx.textAlign = 'right';
           if (isRT) {
             const lkVal = r.lkThuaThieuSauRT;
             if (lkVal !== null && lkVal !== undefined && Number.isFinite(Number(lkVal))) {
@@ -2958,32 +2977,18 @@
               const unitTxt = r.laSoLuong ? '' : ' tr';
               const lkStr = vLK >= -0.005 ? `+${fmtNum(Math.max(0, vLK))}${unitTxt}` : `-${fmtNum(Math.abs(vLK))}${unitTxt}`;
               ctx.fillStyle = vLK >= -0.005 ? '#15803D' : '#DC2626';
-              ctx.font = '800 12.8px system-ui, -apple-system, "Segoe UI", sans-serif';
-              ctx.fillText(`LK: ${lkStr}`, infoX, cy + 93);
+              ctx.font = '800 12px system-ui, -apple-system, "Segoe UI", sans-serif';
+              ctx.fillText(`Lũy kế: ${lkStr}`, rightX, row4Y);
             } else {
               ctx.fillStyle = '#64748B';
-              ctx.font = '700 12.5px system-ui, -apple-system, "Segoe UI", sans-serif';
-              ctx.fillText(`HT: ${fmtPct(r.phanTramHT)}`, infoX, cy + 93);
+              ctx.font = '700 11.5px system-ui, -apple-system, "Segoe UI", sans-serif';
+              ctx.fillText('Dự kiến cuối ngày', rightX, row4Y);
             }
           } else {
-            ctx.fillStyle = '#475569';
-            ctx.font = '700 12.8px system-ui, -apple-system, "Segoe UI", sans-serif';
-            ctx.fillText(`HT: ${fmtPct(r.phanTramHT)}`, infoX, cy + 91);
+            ctx.fillStyle = '#64748B';
+            ctx.font = '700 11.5px system-ui, -apple-system, "Segoe UI", sans-serif';
+            ctx.fillText('Dự kiến cuối tháng', rightX, row4Y);
           }
-
-          // Cột phải: % Dự kiến lớn + Chênh lệch (+/-)
-          const rightX = cx + CARD_W - 12;
-          ctx.textAlign = 'right';
-          ctx.fillStyle = isAchieved ? '#15803D' : isMid ? '#B45309' : '#DC2626';
-          ctx.font = '900 20px system-ui, -apple-system, "Segoe UI", sans-serif';
-          ctx.fillText(`${pctRounded}%`, rightX, cy + 58);
-
-          const diff = Number(r.thucHien || 0) - Number(r.target || 0);
-          const diffOk = diff >= -0.005;
-          const diffTxt = diffOk ? `+${fmtNum(Math.max(0, diff))}` : `-${fmtNum(Math.abs(diff))}`;
-          ctx.fillStyle = diffOk ? '#15803D' : '#DC2626';
-          ctx.font = '800 14.8px system-ui, -apple-system, "Segoe UI", sans-serif';
-          ctx.fillText(diffTxt, rightX, cy + 82);
           ctx.textAlign = 'left';
         };
 
@@ -2994,15 +2999,15 @@
           // Bóng đổ nhẹ + khung trắng bọc nhóm
           ctx.save();
           ctx.shadowColor = 'rgba(15, 23, 42, 0.10)';
-          ctx.shadowBlur = 12;
+          ctx.shadowBlur = 10;
           ctx.shadowOffsetY = 3;
-          roundRect(ctx, PAD, y, CW, gb.totalH, 14);
+          roundRect(ctx, PAD, y, CW, gb.totalH, 12);
           ctx.fillStyle = '#FFFFFF';
           ctx.fill();
           ctx.restore();
 
           ctx.save();
-          roundRect(ctx, PAD, y, CW, gb.totalH, 14);
+          roundRect(ctx, PAD, y, CW, gb.totalH, 12);
           ctx.fillStyle = '#FFFFFF';
           ctx.fill();
           ctx.clip();
@@ -3011,18 +3016,18 @@
           ctx.fillStyle = b.palette.header;
           ctx.fillRect(PAD, y, CW, GROUP_HDR_H);
           ctx.fillStyle = b.palette.headerText || '#FFFFFF';
-          ctx.font = '800 18px system-ui, -apple-system, "Segoe UI", sans-serif';
+          ctx.font = '800 16.5px system-ui, -apple-system, "Segoe UI", sans-serif';
           ctx.textAlign = 'left';
-          ctx.fillText(`${b.title} (${b.rows.length} môn)`, PAD + 14, y + 30);
+          ctx.fillText(`${b.title} (${b.rows.length} môn)`, PAD + 14, y + 26);
           ctx.textAlign = 'right';
-          ctx.fillText(`${dungDK ? 'ĐK đạt' : 'Đạt'}: ${datCnt}/${b.rows.length} môn`, PAD + CW - 14, y + 30);
+          ctx.fillText(`${dungDK ? 'Dự kiến đạt' : 'Đạt'}: ${datCnt}/${b.rows.length} môn`, PAD + CW - 14, y + 26);
           ctx.textAlign = 'left';
 
           if (!b.rows.length) {
             ctx.fillStyle = '#64748B';
-            ctx.font = '600 15px system-ui, -apple-system, sans-serif';
+            ctx.font = '600 14px system-ui, -apple-system, sans-serif';
             ctx.textAlign = 'center';
-            ctx.fillText('Chưa có môn thi đua nào trong nhóm này.', W / 2, y + GROUP_HDR_H + 42);
+            ctx.fillText('Chưa có môn thi đua nào trong nhóm này.', W / 2, y + GROUP_HDR_H + 36);
             ctx.textAlign = 'left';
           } else {
             b.rows.forEach((r, idx) => {
@@ -3035,9 +3040,9 @@
           }
 
           ctx.restore();
-          roundRect(ctx, PAD, y, CW, gb.totalH, 14);
+          roundRect(ctx, PAD, y, CW, gb.totalH, 12);
           ctx.strokeStyle = '#94A3B8';
-          ctx.lineWidth = 1.6;
+          ctx.lineWidth = 1.5;
           ctx.stroke();
 
           y += gb.totalH + GROUP_GAP;

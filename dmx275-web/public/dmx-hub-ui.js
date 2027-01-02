@@ -6083,7 +6083,7 @@
     const EXPORT_LAYOUT_LABELS = {
       doc: 'Kiểu 1: Ảnh dọc',
       luoi_2x2: 'Kiểu 2: Lưới 2×2',
-      cot_tien_do: 'Kiểu 3: Cột tiến độ',
+      cot_tien_do: 'Kiểu 3: Thanh tiến độ',
     };
     const syncExportLayoutBtns = () => {
       const fromCloud = hubState.caiDat?.kieuBoCucXuatAnh;
