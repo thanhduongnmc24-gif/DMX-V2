@@ -2963,28 +2963,42 @@
           ctx.font = '800 14px system-ui, -apple-system, "Segoe UI", sans-serif';
           ctx.fillText(diffTxt, rightX, row3Y);
 
-          // Hàng 4: Ghi rõ % Dự kiến (trái) | Thừa/thiếu Lũy kế (Realtime, phải)
+          // Hàng 4: Ghi rõ % Dự kiến (trái) | Thừa thiếu lũy kế (Realtime, phải)
           const row4Y = cy + 81;
           const dkColor = pctDK >= 99.995 ? '#15803D' : pctDK >= 50 ? '#B45309' : '#DC2626';
-          ctx.textAlign = 'left';
-          ctx.fillStyle = dkColor;
-          ctx.font = '800 13.5px system-ui, -apple-system, "Segoe UI", sans-serif';
           const dkLabel = isRT
             ? `Dự kiến: ${Math.round(pctDK)}%${r.daDatDuBao ? ' ✓' : ''}`
             : `Dự kiến cuối tháng: ${Math.round(pctDK)}%${r.daDatDuBao ? ' ✓' : ''}`;
-          ctx.fillText(dkLabel, titleLeft, row4Y);
-
+          let lkFullText = '';
+          let lkColor = '#15803D';
           if (isRT) {
-            ctx.textAlign = 'right';
             const lkVal = r.lkThuaThieuSauRT;
             if (lkVal !== null && lkVal !== undefined && Number.isFinite(Number(lkVal))) {
               const vLK = Number(lkVal);
-              const unitTxt = '';
-              const lkStr = vLK >= -0.005 ? `+${fmtNum(Math.max(0, vLK))}${unitTxt}` : `-${fmtNum(Math.abs(vLK))}${unitTxt}`;
-              ctx.fillStyle = vLK >= -0.005 ? '#15803D' : '#DC2626';
-              ctx.font = '800 13px system-ui, -apple-system, "Segoe UI", sans-serif';
-              ctx.fillText(`Lũy kế: ${lkStr}`, rightX, row4Y);
+              const lkStr = vLK >= -0.005 ? `+${fmtNum(Math.max(0, vLK))}` : `-${fmtNum(Math.abs(vLK))}`;
+              lkColor = vLK >= -0.005 ? '#15803D' : '#DC2626';
+              lkFullText = `Thừa thiếu lũy kế: ${lkStr}`;
             }
+          }
+
+          let r4FontSize = isRT && lkFullText ? 12.5 : 13.5;
+          const innerW = rightX - titleLeft;
+          if (isRT && lkFullText) {
+            while (r4FontSize > 10.5) {
+              ctx.font = `800 ${r4FontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+              if (ctx.measureText(dkLabel).width + ctx.measureText(lkFullText).width <= innerW - 8) break;
+              r4FontSize -= 0.5;
+            }
+          }
+          ctx.font = `800 ${r4FontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+          ctx.textAlign = 'left';
+          ctx.fillStyle = dkColor;
+          ctx.fillText(dkLabel, titleLeft, row4Y);
+
+          if (lkFullText) {
+            ctx.textAlign = 'right';
+            ctx.fillStyle = lkColor;
+            ctx.fillText(lkFullText, rightX, row4Y);
           }
           ctx.textAlign = 'left';
         };
